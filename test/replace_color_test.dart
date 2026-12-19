@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:ink_lab/color_tools.dart';
+import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/hsv_surface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -211,11 +212,17 @@ void main() {
     addTearDown(() => t.binding.setSurfaceSize(null));
     await t.pumpWidget(
       MaterialApp(
-        home: ReplaceColorPanel(
+        theme: tipStrokeTheme(),
+        home: Scaffold(body: ReplaceColorPanel(
+          onFinish: (_) {},
+          camera: (
+            scale: 1, rotation: 0, origin: Offset.zero, logical: (p) => p,
+            navigate: (_, _, _, _) {}, interrupt: () {}, finish: () {}, fit: () {},
+          ),
           doc: doc,
           colors: ArtistColors(),
           drawn: const [],
-        ),
+        )),
       ),
     );
     final raw = find.byType(RawImage);
@@ -235,18 +242,23 @@ void main() {
     }
 
     await waitForPreview(320, 0xffed6a5a);
-    await t.tap(find.text('Replace with'));
-    await t.pump();
-    for (final size in [const Size(320, 568), const Size(480, 320), const Size(568, 320)]) {
+    for (final size in [const Size(320, 568), const Size(480, 320), const Size(1024, 768)]) {
       await t.binding.setSurfaceSize(size);
-      await t.pump();
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Frames'), findsNothing);
+      await t.tap(find.byTooltip('Replace with'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(wheel);
+      await t.pumpAndSettle();
       final box = t.getRect(wheel);
-      expect(box.width, greaterThanOrEqualTo(180));
+      expect(box.width, greaterThanOrEqualTo(112));
       expect(t.getSize(raw).shortestSide, greaterThanOrEqualTo(200));
-      expect(box.overlaps(t.getRect(raw)), isFalse);
+      final popup = find.ancestor(of: wheel, matching: find.byType(ChromeIsland));
       final drag = await t.startGesture(box.centerRight - const Offset(10, 0));
       await t.pump();
       int target() => t.widget<HsvSurface>(wheel).color.toColor().toARGB32();
+      expect(t.widget<ChromeIsland>(popup).transparent, isTrue);
+      expect(t.getRect(wheel), box);
       final red = target();
       await waitForPreview(224, red);
       for (var step = 1; step <= 16; step++) {
@@ -260,11 +272,32 @@ void main() {
       expect(doc.read(0, 0), skin);
       await drag.up();
       await waitForPreview(320, target());
-      expect(find.text('Apply').hitTestable(), findsOneWidget);
+      expect(t.widget<ChromeIsland>(popup).transparent, isFalse);
+      await t.tap(find.byTooltip('Close colors'));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Apply').hitTestable(), findsOneWidget);
     }
-    await t.tap(find.byTooltip('Back to replacement settings'));
+
+    await t.tap(find.byTooltip('Replace with'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Classic'));
+    await t.pumpAndSettle();
+    final slider = find.descendant(of: find.byKey(const ValueKey('color-palette')), matching: find.byType(Slider)).first;
+    await t.ensureVisible(slider);
+    await t.pumpAndSettle();
+    final position = t.getCenter(slider);
+    final slide = await t.startGesture(position);
+    await slide.moveBy(const Offset(40, 0));
     await t.pump();
-    expect(find.text('Replace with'), findsOneWidget);
+    final popup = find.ancestor(of: slider, matching: find.byType(ChromeIsland));
+    expect(t.widget<ChromeIsland>(popup).transparent, isTrue);
+    expect(t.getCenter(slider), position);
+    await slide.cancel();
+    await t.pump();
+    expect(t.widget<ChromeIsland>(popup).transparent, isFalse);
+    await t.tap(find.byTooltip('Close colors'));
+    await t.pumpAndSettle();
+    expect(doc.read(0, 0), skin);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -299,6 +332,21 @@ void main() {
       expect(raw, findsOneWidget);
       expect(doc.read(0, 0), skin);
       await t.pump(const Duration(milliseconds: 600));
+      expect(find.byType(CanvasHeader), findsOneWidget);
+      expect(find.byKey(const ValueKey('dock-tools')), findsNothing);
+      final playhead = doc.selectedFrame;
+      await t.tap(find.byTooltip('Frames'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Previous frame'));
+      await t.pumpAndSettle();
+      expect(doc.selectedFrame, playhead);
+      await t.tap(find.text('This frame'));
+      await t.pumpAndSettle();
+      expect(find.text('Frames 1 – 1'), findsOneWidget);
+      await t.tap(find.text('All frames'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Frames'));
+      await t.pumpAndSettle();
       final picker = await t.startGesture(t.getCenter(raw));
       await t.pump();
       expect(
@@ -317,13 +365,14 @@ void main() {
       await a.up();
       await b.up();
       await t.pump();
-      expect(
-        t.widget<TextButton>(find.widgetWithText(TextButton, 'Fit')).onPressed,
-        isNotNull,
-      );
+      expect(canvas.paper.zoom, greaterThan(1));
+      await t.tap(find.byTooltip('Replacement settings'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Fit'));
       await t.tap(find.text('Fit'));
-      await t.pump();
-      await t.tap(find.text('Lasso'));
+      await t.pumpAndSettle();
+      expect(canvas.paper.zoom, 1);
+      await t.tap(find.byTooltip('Lasso'));
       await canvas.cycle();
       final bounds = t.getRect(raw);
       final pen = await t.startGesture(bounds.topLeft + const Offset(4, 4));
@@ -333,13 +382,15 @@ void main() {
       await pen.up();
       await canvas.cycle();
       expect(doc.read(10, 10), skin);
-      await t.tap(find.text('Replace with'));
-      await t.pump();
+      await t.tap(find.byTooltip('Replace with'));
+      await t.pumpAndSettle();
       final wheel = find.byType(HsvSurface);
       await t.tapAt(t.getRect(wheel).centerLeft + const Offset(10, 0));
       await t.pump();
       final target = t.widget<HsvSurface>(wheel).color.toColor().toARGB32();
-      await t.tap(find.text('Apply'));
+      await t.tap(find.byTooltip('Close colors'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Apply'));
       await t.pumpAndSettle();
       expect(find.byType(ReplaceColorPanel), findsNothing);
       final result = doc.read(10, 10);

@@ -1,20 +1,22 @@
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'color_pick_loupe.dart';
 import 'color_tools.dart';
 import 'fine_slider.dart';
-import 'hsv_surface.dart';
+import 'display_rotation.dart';
+import 'editor_chrome.dart';
 import 'selection_geometry.dart';
 import 'sketch.dart';
 import 'tip_icon.dart';
 
 typedef _Preview = ({
-  SketchDiskImage image,
+  SketchDiskImage? image,
   Rect crop,
   Set<int> layers,
   PixelSelection? mask,
@@ -24,10 +26,66 @@ typedef _Preview = ({
   int h,
 });
 
-// Sample through the normal compositor so clipping, opacity and blend modes
-// match the editor. Only the displayed frame goes to the worker.
-Uint8List _render(_Preview input) {
-  final doc = Sketch()..restoreFromDisk(input.image);
+// The document is immutable for the duration of a replacement preview.
+// Restore a frame once, then send just changing parameters during color drags.
+void _previewLoop(SendPort replies) {
+  final requests = ReceivePort();
+  replies.send(requests.sendPort);
+  late Sketch frame;
+  requests.cast<_Preview>().listen((input) {
+    if (input.image case final snapshot?) {
+      frame = Sketch()..restoreFromDisk(snapshot);
+    }
+    replies.send(TransferableTypedData.fromList([_render(frame, input)]));
+  });
+}
+
+// One request in flight. Errors and unexpected exits arrive on the same port
+// so a disposed editor or a failed worker cannot leave a render waiting.
+class _PreviewWorker {
+  final _port = ReceivePort();
+  late final _messages = StreamIterator<dynamic>(_port);
+  Isolate? _isolate;
+  SendPort? _requests;
+  bool _closed = false;
+  int? frame;
+
+  Future<T> _next<T>() async {
+    if (await _messages.moveNext() && _messages.current is T) {
+      return _messages.current as T;
+    }
+    throw StateError('Replacement preview stopped');
+  }
+
+  Future<Uint8List> render(int index, _Preview input) async {
+    if (_requests == null) {
+      final worker = await Isolate.spawn(
+        _previewLoop,
+        _port.sendPort,
+        onError: _port.sendPort,
+        onExit: _port.sendPort,
+      );
+      if (_closed) {
+        worker.kill(priority: Isolate.immediate);
+        throw StateError('Replacement preview closed');
+      }
+      _isolate = worker;
+      _requests = await _next<SendPort>();
+    }
+    _requests!.send(input);
+    final bytes = await _next<TransferableTypedData>();
+    frame = index;
+    return bytes.materialize().asUint8List();
+  }
+
+  void close() {
+    _closed = true;
+    _isolate?.kill(priority: Isolate.immediate);
+    _port.close();
+  }
+}
+
+Uint8List _render(Sketch doc, _Preview input) {
   final bytes = Uint8List(input.w * input.h * 4);
   bool changed = false;
   int color(int layer, int pixel) {
@@ -68,23 +126,44 @@ Uint8List _render(_Preview input) {
   return bytes;
 }
 
+typedef ReplaceCamera = ({
+  Offset origin,
+  double scale,
+  double rotation,
+  Offset Function(Offset) logical,
+  void Function(Offset, Offset, double, double) navigate,
+  VoidCallback finish,
+  VoidCallback interrupt,
+  VoidCallback fit,
+});
+
+enum _Section { matching, area, frames }
+
 class ReplaceColorPanel extends StatefulWidget {
   const ReplaceColorPanel({
     super.key,
     required this.doc,
     required this.colors,
     required this.drawn,
+    required this.camera,
+    required this.onFinish,
+    this.colorAnchor,
+    this.reserveFooter = false,
   });
   final Sketch doc;
   final ArtistColors colors;
   final List<int> drawn;
+  final ReplaceCamera camera;
+  final ValueChanged<bool> onFinish;
+  final GlobalKey? colorAnchor;
+  final bool reserveFooter;
   @override
-  State<ReplaceColorPanel> createState() => _ReplaceColorState();
+  State<ReplaceColorPanel> createState() => ReplaceColorState();
 }
 
 enum _Scope { current, selected, all }
 
-class _ReplaceColorState extends State<ReplaceColorPanel> {
+class ReplaceColorState extends State<ReplaceColorPanel> {
   Sketch get doc => widget.doc;
   late int source = doc.color;
   late int target =
@@ -106,7 +185,8 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
   SelectionOperation operation = SelectionOperation.replace;
   Timer? timer;
   int generation = 0;
-  HSVColor? wheel;
+  _PreviewWorker _worker = _PreviewWorker();
+  _Section? section;
   bool dragging = false, pending = false;
   ui.Image? image;
   String? message;
@@ -137,6 +217,7 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
   @override
   void dispose() {
     timer?.cancel();
+    _worker.close();
     image?.dispose();
     super.dispose();
   }
@@ -167,15 +248,17 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
         ? 224
         : playing
         ? 280
-        : 640;
-    final region = crop;
+        : 1024;
+    final region = bounds;
     final scale = math.min(1.0, edge / region.longestSide);
     final w = math.max(1, (region.width * scale).round()),
         h = math.max(1, (region.height * scale).round());
     final clock = Stopwatch()..start();
     try {
-      final bytes = await compute(_render, (
-        image: doc.snapshotForFramePreview(frame),
+      final bytes = await _worker.render(frame, (
+        image: _worker.frame == frame
+            ? null
+            : doc.snapshotForFramePreview(frame),
         crop: region,
         layers: original || sampleAt != null ? <int>{} : layers,
         mask: mask,
@@ -198,8 +281,10 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
         next.dispose();
         return;
       }
-      image?.dispose();
-      displayed = region;
+      // The current RawImage may still be mounted until the next build.
+      if (image case final prior?) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => prior.dispose());
+      }
       image = next;
       failed = false;
       if (playing) {
@@ -217,11 +302,14 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
         );
       }
     } catch (_) {
+      if (!mounted || _worker._closed) return;
+      _worker.close();
+      _worker = _PreviewWorker();
       failed = true;
       playing = false;
     } finally {
       rendering = false;
-      if (mounted) {
+      if (mounted && !_worker._closed) {
         setState(() {});
         if (pending) _renderLatest();
       }
@@ -247,7 +335,7 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
       );
       if (!mounted) return;
       if (count > 0) {
-        Navigator.of(context).pop(true);
+        widget.onFinish(true);
         return;
       }
       message = stop
@@ -260,135 +348,70 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
     }
   }
 
+  void cancel() {
+    if (applying) {
+      stop = true;
+    } else if (section != null) {
+      pause();
+      setState(() => section = null);
+    } else {
+      widget.onFinish(false);
+    }
+  }
+
   Future<void> pickColor(bool from) async {
-    if (playing) update(() {});
-    final picked = await chooseArtistColor(
-      context,
-      from ? source : target,
-      widget.colors,
-      drawn: widget.drawn,
-    );
-    if (!mounted || picked == null) return;
-    update(() {
-      original = false;
-      if (from) {
-        source = picked;
-      } else {
-        target = picked;
-        wheel = HSVColor.fromColor(Color(target));
-      }
-    });
-  }
-
-  void changeTarget(HSVColor next) {
-    dragging = true;
-    if (playing) update(() {});
-    final rgb = next.toColor().toARGB32();
-    final changed = target != rgb;
-    // Keep hue even when saturation or brightness is zero.
-    setState(() {
-      wheel = next;
-      target = rgb;
-      message = null;
-    });
-    if (changed) _renderLatest();
-  }
-
-  void finishDrag() {
-    if (!dragging) return;
-    dragging = false;
-    _renderLatest();
-  }
-
-  Widget liveWheel(BoxConstraints bounds) {
-    final diameter = math.max(
-      0.0,
-      math.min(216.0, math.min(bounds.maxWidth - 80, bounds.maxHeight - 12)),
-    );
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Listener(
-          onPointerUp: (_) => finishDrag(),
-          onPointerCancel: (_) => finishDrag(),
-          child: SizedBox.square(
-            dimension: diameter,
-            child: HsvSurface(
-              wheel: true,
-              color: wheel!,
-              onChanged: changeTarget,
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            IconButton(
-              tooltip: 'Open full color picker',
-              onPressed: () => pickColor(false),
-              icon: CircleAvatar(
-                radius: 17,
-                backgroundColor: Color(target),
-                child: TipIcon(
-                  Icons.palette_outlined,
-                  color:
-                      ThemeData.estimateBrightnessForColor(Color(target)) ==
-                          Brightness.dark
-                      ? Colors.white
-                      : Colors.black,
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Back to replacement settings',
-              onPressed: () {
-                setState(() => wheel = null);
-                if (dragging) finishDrag();
-              },
-              icon: const TipIcon(Icons.tune),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  void openWheel() {
-    if (original || highlight || playing) {
+    final initial = from ? source : target;
+    if (playing || original || highlight) {
       update(() => original = highlight = false);
     }
-    setState(() => wheel = HSVColor.fromColor(Color(target)));
+    setState(() => section = null);
+    void preview(int value) {
+      if (!mounted || value == (from ? source : target)) return;
+      setState(() {
+        message = null;
+        if (from) {
+          source = value;
+        } else {
+          target = value;
+        }
+      });
+      // The field's pointer-down listener runs after its first color sample.
+      scheduleMicrotask(() {
+        if (mounted) _renderLatest();
+      });
+    }
+
+    void adjust(bool active) {
+      if (!mounted || dragging == active) return;
+      dragging = active;
+      if (!active) _renderLatest();
+    }
+
+    final picked = await chooseArtistColor(
+      context,
+      initial,
+      widget.colors,
+      anchor: widget.colorAnchor?.currentContext,
+      drawn: widget.drawn,
+      onPreview: preview,
+      onAdjusting: adjust,
+    );
+    adjust(false);
+    preview(picked ?? initial);
   }
 
-  Widget swatch(bool from) {
-    final value = from ? source : target;
-    final label = from ? 'Source' : 'Replace with';
-    return Expanded(
-      child: OutlinedButton(
-        onPressed: from ? () => pickColor(true) : openWheel,
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        ),
-        child: Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: Color(value),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.grey),
-              ),
-              child: const SizedBox.square(dimension: 24),
-            ),
-            Text(label),
-          ],
-        ),
+  Widget swatch(bool from) => IconButton(
+    tooltip: from ? 'Source' : 'Replace with',
+    onPressed: () => pickColor(from),
+    icon: DecoratedBox(
+      decoration: BoxDecoration(
+        color: Color(from ? source : target),
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white70),
       ),
-    );
-  }
+      child: const SizedBox.square(dimension: 26),
+    ),
+  );
 
   void finishLasso() {
     final next = PixelSelection.polygon(
@@ -433,7 +456,6 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
     doc.width.toDouble(),
     doc.height.toDouble(),
   );
-  late Rect crop = bounds, displayed = bounds;
 
   // Read the original cel, never the recolored or downsampled preview.
   void pick(Offset at, Offset logical) {
@@ -455,116 +477,107 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
         0xff000000;
   }
 
-  Widget preview() => Center(
-    child: AspectRatio(
-      aspectRatio: doc.width / doc.height,
-      child: LayoutBuilder(
-        builder: (_, c) {
-          final size = c.biggest;
-          final scale = size.width / crop.width;
-          Offset logical(Offset p) => crop.topLeft + p / scale;
-          void end(PointerEvent e, {bool cancel = false}) {
-            if (contacts.remove(e.pointer) == null || contacts.isNotEmpty)
-              return;
-            if (pinching || cancel) {
-              update(() {
-                pinching = false;
-                sampleAt = null;
-                points.clear();
-              });
-            } else if (lasso) {
-              finishLasso();
-            } else {
-              update(() {
-                source = sample!;
-                sampleAt = null;
-                original = false;
-              });
-            }
-          }
+  Widget preview(Size size) {
+    final camera = widget.camera;
+    void end(PointerEvent e, {bool cancel = false}) {
+      if (contacts.remove(e.pointer) == null || contacts.isNotEmpty) return;
+      if (pinching || cancel) {
+        if (pinching) camera.finish();
+        setState(() {
+          pinching = false;
+          sampleAt = null;
+          points.clear();
+        });
+        if (cancel && !playing) update(() {});
+      } else if (lasso && points.isNotEmpty) {
+        finishLasso();
+      } else if (sampleAt != null) {
+        update(() {
+          source = sample!;
+          sampleAt = null;
+          original = false;
+        });
+      }
+    }
 
-          return Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (e) {
-              if (playing || image == null) return;
-              contacts[e.pointer] = e.localPosition;
-              if (contacts.length > 1 || pinching) {
-                setState(() {
-                  pinching = true;
-                  points.clear();
-                  sampleAt = null;
-                });
-              } else if (lasso) {
-                setState(() => points.add(logical(e.localPosition)));
-              } else {
-                update(() => pick(e.localPosition, logical(e.localPosition)));
-              }
-            },
-            onPointerMove: (e) {
-              if (!contacts.containsKey(e.pointer)) return;
-              final old = contacts.values.take(2).toList();
-              contacts[e.pointer] = e.localPosition;
-              if (pinching) {
-                if (contacts.length != 2) return;
-                final a = contacts.values.first, b = contacts.values.last;
-                final focus = logical((old.first + old.last) / 2);
-                final factor =
-                    (a - b).distance /
-                    math.max(1, (old.first - old.last).distance);
-                final zoom = (bounds.width / crop.width * factor).clamp(
-                  1.0,
-                  math.max(16.0, bounds.longestSide / 8),
-                );
-                final next = bounds.size / zoom.toDouble();
-                final start = focus - (a + b) / 2 * (next.width / size.width);
-                setState(
-                  () => crop =
-                      Offset(
-                        start.dx.clamp(0.0, bounds.width - next.width),
-                        start.dy.clamp(0.0, bounds.height - next.height),
-                      ) &
-                      next,
-                );
-              } else if (lasso) {
-                setState(() => points.add(logical(e.localPosition)));
-              } else {
-                setState(() => pick(e.localPosition, logical(e.localPosition)));
-              }
-            },
-            onPointerUp: end,
-            onPointerCancel: (e) => end(e, cancel: true),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (failed)
-                  const Center(child: Text('Preview unavailable'))
-                else if (image == null)
-                  const Center(child: CircularProgressIndicator())
-                else
-                  Positioned.fromRect(
-                    rect:
-                        ((displayed.topLeft - crop.topLeft) * scale) &
-                        (displayed.size * scale),
-                    child: RawImage(
-                      image: image,
-                      fit: BoxFit.fill,
-                      filterQuality: FilterQuality.none,
-                    ),
-                  ),
-                ClipRect(
-                  child: CustomPaint(
-                    painter: _Outline(mask, List.of(points), crop),
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (e) {
+        camera.interrupt();
+        contacts[e.pointer] = e.localPosition;
+        final p = camera.logical(e.localPosition);
+        if (contacts.length > 1 || pinching) {
+          final sampling = sampleAt != null;
+          setState(() {
+            pinching = true;
+            points.clear();
+            sampleAt = null;
+          });
+          if (sampling) update(() {});
+        } else if (playing || image == null) {
+          return;
+        } else if (lasso) {
+          setState(() => points.add(p));
+        } else if (bounds.contains(p)) {
+          update(() => pick(e.localPosition, p));
+        }
+      },
+      onPointerMove: (e) {
+        final old = contacts[e.pointer];
+        if (old == null) return;
+        final p = e.localPosition;
+        contacts[e.pointer] = p;
+        if (pinching) {
+          if (contacts.length != 2) return;
+          final other = contacts.entries
+              .firstWhere((v) => v.key != e.pointer)
+              .value;
+          final a = old - other, b = p - other;
+          if (a.distance > 1 && b.distance > 1) {
+            camera.navigate(
+              (old + other) / 2,
+              (p + other) / 2,
+              b.distance / a.distance,
+              b.direction - a.direction,
+            );
+          }
+        } else if (points.isNotEmpty) {
+          setState(() => points.add(camera.logical(p)));
+        } else if (sampleAt != null) {
+          setState(() => pick(p, camera.logical(p)));
+        }
+      },
+      onPointerUp: end,
+      onPointerCancel: (e) => end(e, cancel: true),
+      child: Stack(
+        clipBehavior: Clip.hardEdge,
+        children: [
+          if (failed)
+            const Center(child: Text('Preview unavailable'))
+          else if (image == null)
+            const Center(child: CircularProgressIndicator())
+          else
+            Positioned.fromRect(
+              rect: camera.origin & (bounds.size * camera.scale),
+              child: Transform.rotate(
+                alignment: Alignment.topLeft,
+                angle: camera.rotation,
+                child: CustomPaint(
+                  foregroundPainter: _Outline(mask, List.of(points), bounds),
+                  child: RawImage(
+                    image: image,
+                    fit: BoxFit.fill,
+                    filterQuality: FilterQuality.none,
                   ),
                 ),
-                if (sampleAt case final at?)
-                  ColorPickLoupe(area: size, at: at, color: Color(sample!)),
-              ],
+              ),
             ),
-          );
-        },
+          if (sampleAt case final at?)
+            ColorPickLoupe(area: size, at: at, color: Color(sample!)),
+        ],
       ),
-    ),
-  );
+    );
+  }
 
   Widget timeline() => Row(
     children: [
@@ -605,83 +618,64 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
   );
 
   Widget controls() => ListView(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    shrinkWrap: true,
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
     children: [
-      Row(children: [swatch(true), const SizedBox(width: 8), swatch(false)]),
-      const SizedBox(height: 6),
-      Row(
-        children: [
-          Expanded(
-            child: SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('Pick')),
-                ButtonSegment(value: true, label: Text('Lasso')),
-              ],
-              selected: {lasso},
-              onSelectionChanged: (v) => update(() => lasso = v.single),
-            ),
-          ),
-          TextButton(
-            onPressed: crop == bounds
-                ? null
-                : () => update(() => crop = bounds),
-            child: const Text('Fit'),
-          ),
-        ],
-      ),
-      Text(
-        lasso
-            ? 'Drag to outline an area. Pinch to zoom.'
-            : 'Tap or drag to sample. Pinch to zoom.',
-      ),
-      const SizedBox(height: 12),
-      Text(
-        tolerance == 0 ? 'Tolerance 0 · Exact match' : 'Tolerance $tolerance',
-      ),
-      FineSlider(
-        value: tolerance.toDouble(),
-        max: 255,
-        label: '$tolerance',
-        divisions: 255,
-        semanticFormatterCallback: (v) => 'Tolerance ${v.round()}',
-        onChanged: (v) => update(() => tolerance = v.round()),
-      ),
-      if (tolerance > 0)
-        DropdownButton<ShadeTransfer>(
-          isExpanded: true,
-          value: shading,
-          items: const [
-            DropdownMenuItem(
-              value: ShadeTransfer.rgbOffsets,
-              child: Text('Keep RGB differences'),
-            ),
-            DropdownMenuItem(
-              value: ShadeTransfer.lightness,
-              child: Text('Keep relative lightness'),
-            ),
-            DropdownMenuItem(
-              value: ShadeTransfer.flat,
-              child: Text('Flat color'),
-            ),
-          ],
-          onChanged: (v) => update(() => shading = v!),
+      if (section == _Section.matching) ...[
+        TextButton.icon(
+          onPressed: widget.camera.fit,
+          icon: const TipIcon(Icons.fit_screen),
+          label: const Text('Fit'),
         ),
-      SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Highlight changes'),
-        value: highlight && !original,
-        onChanged: (v) => update(() {
-          highlight = v;
-          original = false;
-        }),
-      ),
-      SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Show original'),
-        value: original,
-        onChanged: (v) => update(() => original = v),
-      ),
-      if (doc.frameCount > 1) ...[
+        Text(
+          tolerance == 0 ? 'Tolerance 0 · Exact match' : 'Tolerance $tolerance',
+        ),
+        FineSlider(
+          value: tolerance.toDouble(),
+          max: 255,
+          label: '$tolerance',
+          divisions: 255,
+          semanticFormatterCallback: (v) => 'Tolerance ${v.round()}',
+          onChanged: (v) => update(() => tolerance = v.round()),
+        ),
+        if (tolerance > 0)
+          DropdownButton<ShadeTransfer>(
+            isExpanded: true,
+            value: shading,
+            items: const [
+              DropdownMenuItem(
+                value: ShadeTransfer.rgbOffsets,
+                child: Text('Keep RGB differences'),
+              ),
+              DropdownMenuItem(
+                value: ShadeTransfer.lightness,
+                child: Text('Keep relative lightness'),
+              ),
+              DropdownMenuItem(
+                value: ShadeTransfer.flat,
+                child: Text('Flat color'),
+              ),
+            ],
+            onChanged: (v) => update(() => shading = v!),
+          ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Highlight changes'),
+          value: highlight && !original,
+          onChanged: (v) => update(() {
+            highlight = v;
+            original = false;
+          }),
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Show original'),
+          value: original,
+          onChanged: (v) => update(() => original = v),
+        ),
+      ],
+      if (section == _Section.frames) ...[
+        timeline(),
         Wrap(
           spacing: 8,
           children: [
@@ -714,200 +708,314 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
           }),
         ),
       ],
-      DropdownButton<_Scope>(
-        isExpanded: true,
-        value: scope,
-        items: const [
-          DropdownMenuItem(value: _Scope.current, child: Text('Current layer')),
-          DropdownMenuItem(
-            value: _Scope.selected,
-            child: Text('Selected layers'),
-          ),
-          DropdownMenuItem(
-            value: _Scope.all,
-            child: Text('All unlocked paint layers'),
-          ),
-        ],
-        onChanged: (v) => update(() => scope = v!),
-      ),
-      Text(
-        '${layers.length} eligible • Locked, linked, photo and generated layers are skipped. Hidden paint can change.',
-      ),
-      if (List.generate(
-        doc.layerCount,
-        doc.isTimelineBackground,
-      ).contains(true))
-        const Text(
-          'Shared backgrounds require all frames and one common area.',
+      if (section == _Section.matching) ...[
+        DropdownButton<_Scope>(
+          isExpanded: true,
+          value: scope,
+          items: const [
+            DropdownMenuItem(
+              value: _Scope.current,
+              child: Text('Current layer'),
+            ),
+            DropdownMenuItem(
+              value: _Scope.selected,
+              child: Text('Selected layers'),
+            ),
+            DropdownMenuItem(
+              value: _Scope.all,
+              child: Text('All unlocked paint layers'),
+            ),
+          ],
+          onChanged: (v) => update(() => scope = v!),
         ),
-      const Divider(),
-      Text(
-        mask == null
-            ? 'Entire canvas'
-            : masks.containsKey(frame)
-            ? 'Custom area on this frame'
-            : 'Shared selection',
-      ),
-      if (doc.frameCount > 1)
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Adjust only this frame'),
-          value: local,
-          onChanged: (v) => update(() => local = v),
+        Text(
+          '${layers.length} eligible • Locked, linked, photo and generated layers are skipped. Hidden paint can change.',
         ),
-      Wrap(
-        spacing: 6,
-        children: [
-          for (final op in [
-            SelectionOperation.replace,
-            SelectionOperation.add,
-            SelectionOperation.subtract,
-          ])
-            ChoiceChip(
-              label: Text(op.label),
-              selected: operation == op,
-              onSelected: (_) => update(() => operation = op),
-            ),
-          if (mask != null || masks.isNotEmpty)
-            TextButton(
-              onPressed: () => update(() {
-                if (local) {
-                  masks.remove(frame);
-                } else {
-                  area = null;
-                  masks.clear();
-                }
-              }),
-              child: Text(local ? 'Reset frame' : 'Clear all areas'),
-            ),
-          if (doc.region != null)
-            TextButton(
-              onPressed: () => update(() {
-                if (local) {
-                  masks[frame] = doc.region!;
-                } else {
-                  area = doc.region;
-                  masks.remove(frame);
-                }
-              }),
-              child: const Text('Use canvas selection'),
-            ),
-        ],
-      ),
+        if (List.generate(
+          doc.layerCount,
+          doc.isTimelineBackground,
+        ).contains(true))
+          const Text(
+            'Shared backgrounds require all frames and one common area.',
+          ),
+      ],
+      if (section == _Section.area) ...[
+        Text(
+          mask == null
+              ? 'Entire canvas'
+              : masks.containsKey(frame)
+              ? 'Custom area on this frame'
+              : 'Shared selection',
+        ),
+        if (doc.frameCount > 1)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Adjust only this frame'),
+            value: local,
+            onChanged: (v) => update(() => local = v),
+          ),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final op in [
+              SelectionOperation.replace,
+              SelectionOperation.add,
+              SelectionOperation.subtract,
+            ])
+              ChoiceChip(
+                label: Text(op.label),
+                selected: operation == op,
+                onSelected: (_) => update(() => operation = op),
+              ),
+            if (mask != null || masks.isNotEmpty)
+              TextButton(
+                onPressed: () => update(() {
+                  if (local) {
+                    masks.remove(frame);
+                  } else {
+                    area = null;
+                    masks.clear();
+                  }
+                }),
+                child: Text(local ? 'Reset frame' : 'Clear all areas'),
+              ),
+            if (doc.region != null)
+              TextButton(
+                onPressed: () => update(() {
+                  if (local) {
+                    masks[frame] = doc.region!;
+                  } else {
+                    area = doc.region;
+                    masks.remove(frame);
+                  }
+                }),
+                child: const Text('Use canvas selection'),
+              ),
+          ],
+        ),
+      ],
     ],
   );
 
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !applying,
-    child: Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  void pause() {
+    if (playing) update(() {});
+  }
+
+  void toggle(_Section value) {
+    pause();
+    setState(() => section = section == value ? null : value);
+  }
+
+  String get scopeSummary {
+    final layer = switch (scope) {
+      _Scope.current => doc.layerName(doc.activeLayer),
+      _Scope.selected => '${layers.length} selected layers',
+      _Scope.all => 'All unlocked paint layers',
+    };
+    if (doc.frameCount == 1) return layer;
+    final frames = full
+        ? 'All frames'
+        : first == last
+        ? 'Frame ${first + 1}'
+        : 'Frames ${first + 1}–${last + 1}';
+    return '$layer · $frames';
+  }
+
+  Widget dock(double width) {
+    final wide = width >= 600;
+    Widget tool(
+      String label,
+      IconData icon,
+      VoidCallback? tap, {
+      bool selected = false,
+    }) => IconButton(
+      tooltip: label,
+      onPressed: tap,
+      icon: TipIcon(icon, color: selected ? canvasAccent : null),
+    );
+
+    final canApply = !applying && layers.isNotEmpty && !failed && image != null;
+    return ChromeIsland(
+      child: SizedBox(
+        height: 52,
+        child: Row(
           children: [
-            const Text('Replace color'),
-            Text(
-              [
-                if (doc.frameCount > 1)
-                  full
-                      ? 'All frames'
-                      : first == last
-                      ? 'Frame ${first + 1}'
-                      : 'Frames ${first + 1}–${last + 1}',
-                if (layers.length == 1)
-                  doc.layerName(layers.first)
-                else
-                  '${layers.length} layers',
-              ].join(' · '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall,
+            tool(
+              applying ? 'Stop' : 'Cancel',
+              Icons.close,
+              applying ? cancel : () => widget.onFinish(false),
             ),
-          ],
-        ),
-        actions: [
-          if (applying)
-            TextButton(onPressed: () => stop = true, child: const Text('Stop'))
-          else if (original)
-            TextButton(
-              onPressed: () => update(() => original = false),
-              child: const Text('Preview'),
-            )
-          else
-            TextButton(
-              onPressed: layers.isEmpty || failed || image == null
-                  ? null
-                  : apply,
-              child: const Text('Apply'),
-            ),
-        ],
-      ),
-      body: SafeArea(
-        child: AbsorbPointer(
-          absorbing: applying,
-          child: Column(
-            children: [
-              if (applying) const LinearProgressIndicator(),
-              if (message != null || layers.isEmpty)
-                Text(
-                  message ?? 'Choose unlocked paint layers below.',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (_, c) {
-                    final wide =
-                        c.maxWidth > c.maxHeight &&
-                        (c.maxWidth > 520 || wheel != null);
-                    return Flex(
-                      direction: wide ? Axis.horizontal : Axis.vertical,
-                      children: [
-                        Expanded(
-                          child: ColoredBox(
-                            color: Colors.black26,
-                            child: Column(
-                              children: [
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(8),
-                                    child: preview(),
-                                  ),
-                                ),
-                                if (doc.frameCount > 1)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                    ),
-                                    child: timeline(),
-                                  ),
-                              ],
-                            ),
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: IgnorePointer(
+                  ignoring: applying,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      swatch(true),
+                      const TipIcon(Icons.arrow_forward, size: 15),
+                      swatch(false),
+                      tool('Pick', Icons.colorize, () {
+                        pause();
+                        setState(() {
+                          lasso = false;
+                          section = null;
+                        });
+                      }, selected: !lasso),
+                      tool('Lasso', Icons.gesture, () {
+                        pause();
+                        if (lasso) {
+                          toggle(_Section.area);
+                        } else {
+                          setState(() {
+                            lasso = true;
+                            section = null;
+                          });
+                        }
+                      }, selected: lasso),
+                      if (wide) ...[
+                        const Text('Tolerance'),
+                        SizedBox(
+                          width: 142,
+                          child: FineSlider(
+                            value: tolerance.toDouble(),
+                            max: 255,
+                            divisions: 255,
+                            label: '$tolerance',
+                            onChanged: (v) =>
+                                update(() => tolerance = v.round()),
                           ),
                         ),
-                        if (wheel == null)
-                          Expanded(child: controls())
-                        else
-                          SizedBox(
-                            width: wide
-                                ? math.min(304, c.maxWidth * .55)
-                                : null,
-                            height: wide
-                                ? null
-                                : math.min(228, c.maxHeight * .46),
-                            child: LayoutBuilder(
-                              builder: (_, bounds) => liveWheel(bounds),
-                            ),
-                          ),
+                        Text('$tolerance'),
                       ],
+                      tool(
+                        'Replacement settings',
+                        Icons.tune,
+                        () => toggle(_Section.matching),
+                        selected: section == _Section.matching,
+                      ),
+                      if (doc.frameCount > 1)
+                        tool(
+                          'Frames',
+                          Icons.movie_outlined,
+                          () => toggle(_Section.frames),
+                          selected: section == _Section.frames,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (applying)
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: SizedBox.square(
+                  dimension: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            else
+              IconButton.filled(
+                tooltip: original ? 'Preview' : 'Apply',
+                onPressed: original
+                    ? () => update(() => original = false)
+                    : canApply
+                    ? apply
+                    : null,
+                icon: TipIcon(original ? Icons.visibility : Icons.check),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, c) {
+      final notice =
+          message ??
+          (layers.isEmpty ? 'Choose unlocked paint layers in settings.' : null);
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          AbsorbPointer(absorbing: applying, child: preview(c.biggest)),
+          UprightPanel(
+            child: SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  8,
+                  62,
+                  8,
+                  widget.reserveFooter ? 76 : 8,
+                ),
+                child: LayoutBuilder(
+                  builder: (_, space) {
+                    final width = math.min(space.maxWidth, 660.0);
+                    return Align(
+                      alignment: Alignment.bottomCenter,
+                      child: SizedBox(
+                        width: width,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (notice == null &&
+                                section == null &&
+                                (doc.frameCount > 1 || scope != _Scope.current))
+                              Flexible(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: ChromeIsland(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 5,
+                                      ),
+                                      child: Text(
+                                        scopeSummary,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (notice != null)
+                              Flexible(
+                                child: ChromeIsland(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Text(notice),
+                                  ),
+                                ),
+                              ),
+                            if (section != null && !applying)
+                              Flexible(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 360,
+                                      maxHeight: 310,
+                                    ),
+                                    child: ChromeIsland(child: controls()),
+                                  ),
+                                ),
+                              ),
+                            dock(width),
+                          ],
+                        ),
+                      ),
                     );
                   },
                 ),
               ),
-            ],
+            ),
           ),
-        ),
-      ),
-    ),
+        ],
+      );
+    },
   );
 }
 

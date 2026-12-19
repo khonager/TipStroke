@@ -103,7 +103,7 @@ On `628cdfef`, Maven Central rate-limited the Kotlin 2.4.20 plugin marker, the A
 
 ## Replace color, 14 December
 
-Tools → Replace color edits existing paint across a frame range in one undo step. Nearby shades preserve RGB differences by default. Tap the active picker mode again to copy the color, or use the copy button beside Hex. The [animation notes](FLUTTER_PARITY.md#replace-color) describe matching and selection scope. Check stylus lasso accuracy and playback speed on physical phones with long timelines.
+Tools → Replace color now uses the canvas camera, a compact replacement bar and the shared live color picker. It edits existing paint across a frame range in one undo step. Nearby shades preserve RGB differences by default. Tap the active picker mode again to copy the color, or use the copy button beside Hex. The [animation notes](FLUTTER_PARITY.md#replace-color) describe matching and selection scope. Check stylus lasso accuracy and playback speed on physical phones with long timelines.
 
 ## Release checks, 14 December
 

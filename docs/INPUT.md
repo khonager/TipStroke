@@ -223,7 +223,7 @@ creates an insertion guide or reorders on release.
 
 Drags that start on a color wheel or Classic square keep adjusting the color
 until release, even outside the field. Swipe beside, above or below the field
-to scroll the picker.
+to scroll the picker. In **Replace color**, only the active field stays visible from the picker during the drag. The canvas updates live. See [replacement controls](FLUTTER_PARITY.md#replace-color).
 
 Canvas background color opens the same Wheel, Sliders, and Values editor as tip
 color. Changes appear live; Values includes hex, RGB, and HSV fields. Background

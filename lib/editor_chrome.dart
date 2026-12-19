@@ -65,18 +65,20 @@ ThemeData tipStrokeTheme() {
 
 class ChromeIsland extends StatelessWidget {
   static const normal = BorderRadius.all(Radius.circular(15));
-  const ChromeIsland({super.key, required this.child, this.corners = normal});
+  const ChromeIsland({super.key, required this.child, this.corners = normal, this.transparent = false});
+  final bool transparent;
   final BorderRadius corners;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => Material(
-    color: canvasControlSurface,
+    color: transparent ? Colors.transparent : canvasControlSurface,
+    animationDuration: transparent ? Duration.zero : kThemeChangeDuration,
     elevation: 3,
     shadowColor: Colors.transparent,
     shape: RoundedRectangleBorder(
       borderRadius: corners,
-      side: const BorderSide(color: _edge),
+      side: transparent ? BorderSide.none : const BorderSide(color: _edge),
     ),
     clipBehavior: Clip.antiAlias,
     child: IconTheme.merge(

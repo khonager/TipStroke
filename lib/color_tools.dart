@@ -320,12 +320,15 @@ Future<int?> chooseArtistColor(
   String? linkedLayerName,
   bool bookColors = false,
   Widget? existingColors,
+  ValueChanged<int>? onPreview,
+  ValueChanged<bool>? onAdjusting,
 }) async {
   int? draft;
   final picked = await showEditorPanel<int>(
     context,
     anchor: anchor,
     size: const Size(328, 480),
+    ownChrome: onPreview != null,
     builder: (_) => Theme(
       data: tipStrokeTheme(),
       child: _ColorPanel(
@@ -337,7 +340,12 @@ Future<int?> chooseArtistColor(
         linkedLayerName: linkedLayerName,
         bookColors: bookColors,
         existingColors: existingColors,
-        onDraft: (value) => draft = value,
+        live: onPreview != null,
+        onAdjusting: onAdjusting,
+        onDraft: (value) {
+          draft = value;
+          if (value != null) onPreview?.call(value);
+        },
       ),
     ),
   );
@@ -358,6 +366,8 @@ class _ColorPanel extends StatefulWidget {
     required this.bookColors,
     this.existingColors,
     required this.onDraft,
+    required this.live,
+    this.onAdjusting,
   });
   final int start;
   final ArtistColors colors;
@@ -368,6 +378,8 @@ class _ColorPanel extends StatefulWidget {
   final bool bookColors;
   final Widget? existingColors;
   final ValueChanged<int?> onDraft;
+  final bool live;
+  final ValueChanged<bool>? onAdjusting;
   @override
   State<_ColorPanel> createState() => _ColorPanelState();
 }
@@ -447,6 +459,34 @@ class _ColorPanelState extends State<_ColorPanel> {
     });
   }
 
+  // Clip paint only. Keeping the original layout and pointer route prevents
+  // the wheel or fine slider from moving under the finger during a drag.
+  Rect? activeField;
+  int? activePointer;
+
+  Widget field(Widget child) {
+    if (!widget.live) return child;
+    void finish(PointerEvent e) {
+      if (activePointer != e.pointer) return;
+      activePointer = null;
+      setState(() => activeField = null);
+      widget.onAdjusting?.call(false);
+    }
+    return Builder(builder: (fieldContext) => Listener(
+      onPointerDown: (e) {
+        if (activePointer != null) return;
+        activePointer = e.pointer;
+        final box = fieldContext.findRenderObject() as RenderBox;
+        final offset = box.localToGlobal(Offset.zero, ancestor: context.findRenderObject());
+        setState(() => activeField = offset & box.size);
+        widget.onAdjusting?.call(true);
+      },
+      onPointerUp: finish,
+      onPointerCancel: finish,
+      child: child,
+    ));
+  }
+
   Widget slider(
     String label,
     double value,
@@ -456,12 +496,12 @@ class _ColorPanelState extends State<_ColorPanel> {
     children: [
       SizedBox(width: 27, child: Text(label)),
       Expanded(
-        child: FineSlider(
+        child: field(FineSlider(
           value: value.clamp(0, max),
           max: max,
           onChanged: change,
           semanticFormatterCallback: (v) => '$label ${v.round()}',
-        ),
+        )),
       ),
       SizedBox(width: 30, child: Text('${value.round()}')),
     ],
@@ -500,7 +540,7 @@ class _ColorPanelState extends State<_ColorPanel> {
                 : sidePanel
                 ? 216
                 : 190,
-            child: HsvSurface(wheel: wheel, color: color, onChanged: update),
+            child: field(HsvSurface(wheel: wheel, color: color, onChanged: update)),
           ),
         );
     final controls = SingleChildScrollView(
@@ -696,7 +736,7 @@ class _ColorPanelState extends State<_ColorPanel> {
         ],
       ),
     );
-    return CallbackShortcuts(
+    final panel = CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.enter, control: true): useColor,
         const SingleActivator(LogicalKeyboardKey.enter, meta: true): useColor,
@@ -726,7 +766,23 @@ class _ColorPanelState extends State<_ColorPanel> {
         ),
       ),
     );
+    if (!widget.live) return panel;
+    return ChromeIsland(
+      transparent: activeField != null,
+      child: ClipRect(clipper: _ColorFieldClip(activeField), child: panel),
+    );
   }
+}
+
+class _ColorFieldClip extends CustomClipper<Rect> {
+  const _ColorFieldClip(this.field);
+  final Rect? field;
+
+  @override
+  Rect getClip(Size size) => field ?? Offset.zero & size;
+
+  @override
+  bool shouldReclip(_ColorFieldClip old) => field != old.field;
 }
 
 class QuickColorShelf extends StatelessWidget {

@@ -319,7 +319,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _playbackTap.clear();
     }
     _emptyTap =
-        (_adjustingTip != null || (ready && _eraserSelected)) &&
+        !_replacing && (_adjustingTip != null || (ready && _eraserSelected)) &&
             _canvasContacts.isEmpty &&
             event is PointerDownEvent &&
             event.buttons == kPrimaryButton &&
@@ -363,6 +363,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _canvasPreview = GlobalKey<CanvasPreviewState>();
   final _previewRevision = ValueNotifier(0);
   PhotoTransformSession? _photoSession;
+  final _replacement = GlobalKey<ReplaceColorState>();
+  List<int>? _replacementColors;
+  bool get _replacing => _replacementColors != null;
+
+  void _endReplacement(bool applied) {
+    setState(() => _replacementColors = null);
+    if (applied) {
+      surface.currentState?._schedule();
+      _changed();
+    }
+  }
+
   bool get _transformingPhoto => _hidePhotoChrome || _photoSession != null;
   bool _previewOpen = false, _controlsHidden = false, _hidePhotoChrome = false;
   final _deskKey = GlobalKey();
@@ -510,6 +522,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   void _hostShortcut(String shortcut, int? timeMs) {
     if (!mounted ||
         !ready ||
+        _replacing ||
         exiting ||
         _blockingFill ||
         committingPhoto ||
@@ -758,6 +771,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _shortcut(PenShortcut action, Offset point) {
+    if (_replacing) {
+      if (action == PenShortcut.undo) _replacement.currentState?.cancel();
+      return;
+    }
     if (_photoSession != null && action == PenShortcut.undo) {
       _photoSession!.cancel();
       return;
@@ -1754,9 +1771,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       await _photoSession!.finish() && mounted;
 
   Widget _drawingChrome(Widget child) =>
-      IgnorePointer(
-        ignoring: _hidePhotoChrome,
-        child: Opacity(opacity: _hidePhotoChrome ? 0 : 1, child: child),
+      AbsorbPointer(
+        absorbing: _replacing,
+        child: IgnorePointer(
+          ignoring: _hidePhotoChrome,
+          child: Opacity(opacity: _hidePhotoChrome ? 0 : 1, child: child),
+        ),
       );
 
   Future<void> _transformPhotoLayer(String id) async {
@@ -1930,16 +1950,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           content: Text('Stop playback or recording before replacing colors.')));
         return;
       }
-      final panel = ReplaceColorPanel(
-        doc: doc, colors: colors, drawn: _sampleDrawingPalette(colors.drawingCount),
-      );
-      final applied = await Navigator.of(context).push<bool>(
-        MaterialPageRoute(builder: (_) => panel, fullscreenDialog: true),
-      );
-      if (applied == true && mounted) {
-        surface.currentState?._schedule();
-        _changed();
-      }
+      setState(() {
+        _openGroup = null;
+        _tipControlsOpen = false;
+        _replacementColors = _sampleDrawingPalette(colors.drawingCount);
+      });
       return;
     }
     if (choice == 'fill') {
@@ -2190,7 +2205,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _changePage(Future<void> Function() change) async {
-    if (turningPage || !ready || exiting || filling || committingPhoto || _transformingPhoto ||
+    if (turningPage || !ready || exiting || filling || committingPhoto || _replacing || _transformingPhoto ||
         _canvasContacts.isNotEmpty || doc.hasFloatingMove) {
       _pages.currentState?.reset();
       return;
@@ -2862,6 +2877,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         ? _Paper(
             key: surface,
             showPhotoTransform: _showPhotoTransform,
+            replacement: !_replacing ? null : (camera) => ReplaceColorPanel(
+              key: _replacement,
+              doc: doc,
+              colors: colors,
+              drawn: _replacementColors!,
+              colorAnchor: _colorsButton,
+              camera: camera,
+              reserveFooter: horizontalTabletDock,
+              onFinish: _endReplacement,
+            ),
             vector: vector,
             transform: _transform,
             preview: _previewOpen ? _canvasPreview : null,
@@ -2968,7 +2993,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     // is a side of the host, shared with the tool dock or selection panel.
     final aboveFooter = portraitTablet && turns == 0;
     final timelineDock = Offstage(
-      offstage: _controlsHidden || _strokeViewport != null || _photoSession != null,
+      offstage: _replacing || _controlsHidden || _strokeViewport != null || _photoSession != null,
       child: _drawingChrome(UprightPanel(
         child: Align(
           alignment: Alignment.bottomCenter,
@@ -2982,7 +3007,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final canvasOverlays = Stack(
       fit: StackFit.expand,
       children: [
-        if (_previewOpen && !_transformingPhoto)
+        if (_previewOpen && !_transformingPhoto && !_replacing)
           CanvasPreview(
             key: _canvasPreview,
             doc: doc,
@@ -3034,7 +3059,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     // Rotate the whole panel so its rows, text and hit targets share the
     // device's axes. Keep it attached to the stationary dock.
-    final selection = _photoSession == null && (_transform != null || doc.tool == DrawingTool.select && _selectionPanelOpen)
+    final selection = !_replacing && _photoSession == null && (_transform != null || doc.tool == DrawingTool.select && _selectionPanelOpen)
         ? RotatedBox(
             quarterTurns: turns,
             child: ConstrainedBox(
@@ -3060,7 +3085,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         doc.region = null;
       });
     }
-    final deselect = _photoSession == null && selection == null &&
+    final deselect = !_replacing && _photoSession == null && selection == null &&
             doc.region != null && !doc.hasFloatingMove
         ? Tooltip(
             message: 'Deselect',
@@ -3112,6 +3137,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || committingPhoto || turningPage) return;
+        if (_replacing) {
+          _replacement.currentState?.cancel();
+          return;
+        }
         if (visiblePicker != null) return _dismissGroup();
         if (_photoSession case final session?) return session.cancel();
         if (vector != null) return vector.close();
@@ -3343,7 +3372,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     ),
                   )),
                 if (committingPhoto) const LinearProgressIndicator(),
-                if (colorAction != null && !filling && _photoSession == null)
+                if (!_replacing && colorAction != null && !filling && _photoSession == null)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     child: ConstrainedBox(
@@ -3416,11 +3445,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                if (widget.book case final book? when !_controlsHidden && _strokeViewport == null && _photoSession == null)
+                if (widget.book case final book? when !_replacing && !_controlsHidden && _strokeViewport == null && _photoSession == null)
                   PageControls(book: book, desk: _pages, turn: _turnPage, manage: _managePages, add: ()=>_changePage(()=>book.edit('add'))),
                 if (error != null && _strokeViewport == null) Text(error!),
                 if (timelineVisible && turns.isEven && !aboveFooter) timelineDock,
-                if (landscapeRails && !_controlsHidden)
+                if (_replacing && !tablet)
+                  const Spacer()
+                else if (landscapeRails && !_controlsHidden)
                   Expanded(
                     child: LandscapeCanvasWorkspace(
                       edges: edges,
@@ -3442,8 +3473,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       canvas: canvasOverlays,
                       timeline: timelineVisible && turns.isOdd ? timelineDock : null,
                       showTools: !_controlsHidden && !_hidePhotoChrome && (_photoSession == null || turns.isEven),
-                      brush: brushShortcuts,
-                      tools: tools,
+                      brush: AbsorbPointer(absorbing: _replacing, child: brushShortcuts),
+                      tools: AbsorbPointer(absorbing: _replacing, child: tools),
                       adjustments: tipControls,
                       adjustmentStatus: tiltStatus,
                       selection: selection,
@@ -3551,7 +3582,9 @@ class _FillGuard extends StatelessWidget {
 
 class _Paper extends StatefulWidget {
   final Future<bool> Function(PhotoTransformSession) showPhotoTransform;
+  final Widget Function(ReplaceCamera)? replacement;
   const _Paper({
+    this.replacement,
     required this.showPhotoTransform,
     super.key,
     this.pageCamera,
@@ -6080,6 +6113,20 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           paper: Size(widget.doc.width * base * zoom, widget.doc.height * base * zoom),
           rotation: rotation, navigate: _navigate, finishNavigation: saveOrientation,
         ), finishClipPlacement);
+      }
+      if (widget.replacement case final replacement?) {
+        return Listener(
+          key: const ValueKey('drawing-surface'),
+          onPointerSignal: _scrollCamera,
+          onPointerPanZoomStart: _trackpadStart,
+          onPointerPanZoomUpdate: _trackpadUpdate,
+          onPointerPanZoomEnd: _trackpadEnd,
+          child: replacement((
+            origin: origin, rotation: rotation, scale: base * zoom,
+            logical: logical, navigate: _navigate, finish: saveOrientation,
+            interrupt: _interruptFit, fit: () => fit(),
+          )),
+        );
       }
       final texture = widget.clipPlayback.active;
       final doc = widget.doc;

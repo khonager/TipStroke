@@ -71,6 +71,7 @@ Future<T?> showEditorPanel<T>(
   BuildContext context, {
   BuildContext? anchor,
   required Size size,
+  bool ownChrome = false,
   required WidgetBuilder builder,
 }) {
   final scope = (anchor ?? context)
@@ -82,19 +83,18 @@ Future<T?> showEditorPanel<T>(
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     transitionDuration: const Duration(milliseconds: 130),
     pageBuilder: (context, _, _) {
+      final content = MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          padding: EdgeInsets.zero,
+          viewPadding: EdgeInsets.zero,
+          viewInsets: EdgeInsets.zero,
+        ),
+        child: Builder(builder: builder),
+      );
       final panel = EditorPanel(
         anchor: anchor,
         size: size,
-        child: ChromeIsland(
-          child: MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              padding: EdgeInsets.zero,
-              viewPadding: EdgeInsets.zero,
-              viewInsets: EdgeInsets.zero,
-            ),
-            child: Builder(builder: builder),
-          ),
-        ),
+        child: ownChrome ? content : ChromeIsland(child: content),
       );
       if (scope == null) return panel;
       return Stack(
