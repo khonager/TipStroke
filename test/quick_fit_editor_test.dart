@@ -402,6 +402,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(doc.read(doc.width ~/ 2 + 100, doc.height ~/ 2), isNot(0));
 
+    // A fast 40% contraction used to snap back to fit.
+    await pinch(100, 60, 100);
+    final dynamic paper = tester.state(
+      find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Paper'),
+    );
+    expect(paper.zoom, closeTo(.6, .001));
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
