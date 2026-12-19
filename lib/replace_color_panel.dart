@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
-import 'color_pick_loupe.dart';
 import 'package:flutter/material.dart';
-import 'fine_slider.dart';
+
+import 'color_pick_loupe.dart';
 import 'color_tools.dart';
+import 'fine_slider.dart';
+import 'hsv_surface.dart';
 import 'selection_geometry.dart';
 import 'sketch.dart';
 import 'tip_icon.dart';
@@ -103,6 +106,8 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
   SelectionOperation operation = SelectionOperation.replace;
   Timer? timer;
   int generation = 0;
+  HSVColor? wheel;
+  bool dragging = false, pending = false;
   ui.Image? image;
   String? message;
   ColorReplacement get rule => ColorReplacement(
@@ -148,10 +153,21 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
   }
 
   Future<void> _renderLatest() async {
-    if (rendering) return;
+    // A wheel drag can outpace the compositor. Publish each completed sample
+    // and render only the newest queued color. Structural edits still invalidate
+    // older frames via generation.
+    if (rendering) {
+      pending = true;
+      return;
+    }
+    pending = false;
     rendering = true;
     final request = generation;
-    final edge = playing ? 280 : 640;
+    final edge = dragging
+        ? 224
+        : playing
+        ? 280
+        : 640;
     final region = crop;
     final scale = math.min(1.0, edge / region.longestSide);
     final w = math.max(1, (region.width * scale).round()),
@@ -206,11 +222,8 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
     } finally {
       rendering = false;
       if (mounted) {
-        if (request != generation) {
-          _renderLatest();
-        } else {
-          setState(() {});
-        }
+        setState(() {});
+        if (pending) _renderLatest();
       }
     }
   }
@@ -247,30 +260,113 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
     }
   }
 
+  Future<void> pickColor(bool from) async {
+    if (playing) update(() {});
+    final picked = await chooseArtistColor(
+      context,
+      from ? source : target,
+      widget.colors,
+      drawn: widget.drawn,
+    );
+    if (!mounted || picked == null) return;
+    update(() {
+      original = false;
+      if (from) {
+        source = picked;
+      } else {
+        target = picked;
+        wheel = HSVColor.fromColor(Color(target));
+      }
+    });
+  }
+
+  void changeTarget(HSVColor next) {
+    dragging = true;
+    if (playing) update(() {});
+    final rgb = next.toColor().toARGB32();
+    final changed = target != rgb;
+    // Keep hue even when saturation or brightness is zero.
+    setState(() {
+      wheel = next;
+      target = rgb;
+      message = null;
+    });
+    if (changed) _renderLatest();
+  }
+
+  void finishDrag() {
+    if (!dragging) return;
+    dragging = false;
+    _renderLatest();
+  }
+
+  Widget liveWheel(BoxConstraints bounds) {
+    final diameter = math.max(
+      0.0,
+      math.min(216.0, math.min(bounds.maxWidth - 80, bounds.maxHeight - 12)),
+    );
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Listener(
+          onPointerUp: (_) => finishDrag(),
+          onPointerCancel: (_) => finishDrag(),
+          child: SizedBox.square(
+            dimension: diameter,
+            child: HsvSurface(
+              wheel: true,
+              color: wheel!,
+              onChanged: changeTarget,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+              tooltip: 'Open full color picker',
+              onPressed: () => pickColor(false),
+              icon: CircleAvatar(
+                radius: 17,
+                backgroundColor: Color(target),
+                child: TipIcon(
+                  Icons.palette_outlined,
+                  color:
+                      ThemeData.estimateBrightnessForColor(Color(target)) ==
+                          Brightness.dark
+                      ? Colors.white
+                      : Colors.black,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Back to replacement settings',
+              onPressed: () {
+                setState(() => wheel = null);
+                if (dragging) finishDrag();
+              },
+              icon: const TipIcon(Icons.tune),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  void openWheel() {
+    if (original || highlight || playing) {
+      update(() => original = highlight = false);
+    }
+    setState(() => wheel = HSVColor.fromColor(Color(target)));
+  }
+
   Widget swatch(bool from) {
     final value = from ? source : target;
     final label = from ? 'Source' : 'Replace with';
     return Expanded(
       child: OutlinedButton(
-        onPressed: () async {
-          if (playing) update(() {});
-          final picked = await chooseArtistColor(
-            context,
-            value,
-            widget.colors,
-            drawn: widget.drawn,
-          );
-          if (mounted && picked != null) {
-            update(() {
-              original = false;
-              if (from) {
-                source = picked;
-              } else {
-                target = picked;
-              }
-            });
-          }
-        },
+        onPressed: from ? () => pickColor(true) : openWheel,
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         ),
@@ -760,7 +856,9 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
               Expanded(
                 child: LayoutBuilder(
                   builder: (_, c) {
-                    final wide = c.maxWidth > c.maxHeight && c.maxWidth > 520;
+                    final wide =
+                        c.maxWidth > c.maxHeight &&
+                        (c.maxWidth > 520 || wheel != null);
                     return Flex(
                       direction: wide ? Axis.horizontal : Axis.vertical,
                       children: [
@@ -786,7 +884,20 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
                             ),
                           ),
                         ),
-                        Expanded(child: controls()),
+                        if (wheel == null)
+                          Expanded(child: controls())
+                        else
+                          SizedBox(
+                            width: wide
+                                ? math.min(304, c.maxWidth * .55)
+                                : null,
+                            height: wide
+                                ? null
+                                : math.min(228, c.maxHeight * .46),
+                            child: LayoutBuilder(
+                              builder: (_, bounds) => liveWheel(bounds),
+                            ),
+                          ),
                       ],
                     );
                   },

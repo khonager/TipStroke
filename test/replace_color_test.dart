@@ -1,4 +1,7 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:ink_lab/color_tools.dart';
+import 'package:ink_lab/hsv_surface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
@@ -197,6 +200,74 @@ void main() {
     expect(doc.read(0, 0), skin);
   });
 
+  testWidgets('live target wheel shows the latest ink before lift on phones', (
+    t,
+  ) async {
+    final canvas = CanvasSnapshot(t);
+    final doc = Sketch(width: 320, height: 320)
+      ..addImportedTiles(0, {0: paint()})
+      ..color = skin;
+    await t.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(
+      MaterialApp(
+        home: ReplaceColorPanel(
+          doc: doc,
+          colors: ArtistColors(),
+          drawn: const [],
+        ),
+      ),
+    );
+    final raw = find.byType(RawImage);
+    final wheel = find.byType(HsvSurface);
+    Future<void> waitForPreview(int edge, int expected) async {
+      for (var i = 0; i < 150; i++) {
+        await canvas.cycle();
+        if (raw.evaluate().isEmpty) continue;
+        final image = t.widget<RawImage>(raw).image!;
+        if (image.width != edge) continue;
+        final data = await t.runAsync(
+          () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
+        );
+        if (data!.getUint32(0) == ((expected << 8) | 255) & 0xffffffff) return;
+      }
+      fail('Preview did not reach ${expected.toRadixString(16)} at $edge');
+    }
+
+    await waitForPreview(320, 0xffed6a5a);
+    await t.tap(find.text('Replace with'));
+    await t.pump();
+    for (final size in [const Size(320, 568), const Size(480, 320), const Size(568, 320)]) {
+      await t.binding.setSurfaceSize(size);
+      await t.pump();
+      final box = t.getRect(wheel);
+      expect(box.width, greaterThanOrEqualTo(180));
+      expect(t.getSize(raw).shortestSide, greaterThanOrEqualTo(200));
+      expect(box.overlaps(t.getRect(raw)), isFalse);
+      final drag = await t.startGesture(box.centerRight - const Offset(10, 0));
+      await t.pump();
+      int target() => t.widget<HsvSurface>(wheel).color.toColor().toARGB32();
+      final red = target();
+      await waitForPreview(224, red);
+      for (var step = 1; step <= 16; step++) {
+        await drag.moveTo(
+          Offset.lerp(box.centerRight, box.bottomCenter, step / 16)!,
+        );
+        await t.pump();
+      }
+      expect(target(), isNot(red));
+      await waitForPreview(224, target());
+      expect(doc.read(0, 0), skin);
+      await drag.up();
+      await waitForPreview(320, target());
+      expect(find.text('Apply').hitTestable(), findsOneWidget);
+    }
+    await t.tap(find.byTooltip('Back to replacement settings'));
+    await t.pump();
+    expect(find.text('Replace with'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'open from Tools, sample actual ink, preview and apply across frames',
     (t) async {
@@ -262,10 +333,17 @@ void main() {
       await pen.up();
       await canvas.cycle();
       expect(doc.read(10, 10), skin);
+      await t.tap(find.text('Replace with'));
+      await t.pump();
+      final wheel = find.byType(HsvSurface);
+      await t.tapAt(t.getRect(wheel).centerLeft + const Offset(10, 0));
+      await t.pump();
+      final target = t.widget<HsvSurface>(wheel).color.toColor().toARGB32();
       await t.tap(find.text('Apply'));
       await t.pumpAndSettle();
       expect(find.byType(ReplaceColorPanel), findsNothing);
       final result = doc.read(10, 10);
+      expect(result, target);
       expect(result, isNot(skin));
       doc.selectFrame(0);
       expect(doc.read(10, 10), result);
