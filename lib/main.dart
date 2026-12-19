@@ -405,6 +405,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _transform == null && colorAction == null &&
       drawingAction == null &&
       (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil);
+  bool get _drawingTipActive => _drawingTipSelected || _activeTrayTool != null;
   bool get _eraserSelected =>
       _transform == null && colorAction == null &&
       drawingAction == null &&
@@ -421,15 +422,24 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     action: drawingAction,
     colorAction: colorAction,
   );
-  void _changeTool(VoidCallback change) {
+  void _changeTool(VoidCallback change, {bool tipOnly = false}) {
+    final keepTool = tipOnly && _activeTrayTool != null;
     _resetWand();
-    _finishTransform();
+    if (!keepTool) _finishTransform();
     final before = _toolChoice;
     _clearTipPreview();
     setState(() {
-      colorAction = null;
-      doc.colorPushTip = false;
+      if (!keepTool) {
+        colorAction = null;
+        doc.colorPushTip = false;
+        drawingAction = null;
+      }
       change();
+      // Retouch tools keep their own size and strength while Draw gets the new tip.
+      if (keepTool && before.tool.retouches) {
+        doc.tool = before.tool;
+        doc.size = doc.preferredSize;
+      }
       if (_activeTrayTool != null) _lastTrayTool = _activeTrayTool;
     });
     if (_eraserSelected && (before.tool != DrawingTool.eraser ||
@@ -753,7 +763,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       case PenShortcut.nextTip:
         final pins = brushPrefs?.pinnedTips;
         if (pins == null || pins.isEmpty || doc.hasFloatingMove) return;
-        final current = _drawingTipSelected
+        final current = _drawingTipActive
             ? pins.indexWhere((tip) => tip.id == _drawingTipId)
             : -1;
         _equipBrush(pins[(current + 1) % pins.length], erasing: false);
@@ -1048,7 +1058,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     surface.currentState?.abort();
     _changeTool(() {
-      drawingAction = null;
       if (erasing) {
         doc.usePixelEraser = false;
         prefs.eraserId = brush.id;
@@ -1060,7 +1069,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         doc.libraryBrush = brush;
       }
       doc.size = doc.preferredSize;
-    });
+    }, tipOnly: !erasing);
     _saveBrushPreferences();
   }
 
@@ -1480,7 +1489,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final ink = doc.color;
     surface.currentState?.fillFeedback.clear();
     setState(() {
-      colorAction = null;
       filling = _blockingFill = true;
     });
     try {
@@ -1520,7 +1528,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _clearFillHover();
     if (point == null) return;
     doc.color = drop.data;
-    colorAction = 'fill';
     applyColorAction(
       point,
       prepared: prepared?.cancelled == false ? prepared : null,
@@ -1528,10 +1535,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> applyColorAction(Offset point, {PreparedFill? prepared}) async {
-    final action = colorAction;
-    if (action == null || (action == 'fill' && filling)) return;
+    if (filling) return;
     final x = point.dx.floor(), y = point.dy.floor();
-    setState(() => colorAction = null);
     final canvas = surface.currentState;
     final ink = doc.color;
     if (doc.colorDropUnavailableReason case final reason?) {
@@ -1805,7 +1810,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (!mounted) return;
     surface.currentState?.abort();
     _changeTool(() {
-      drawingAction = null;
       lastDrawingTip = DrawingTool.pen;
       if (doc.pixelTip == tip) {
         doc.tool = DrawingTool.pen;
@@ -1813,7 +1817,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       } else {
         doc.choosePixelTip(tip);
       }
-    });
+    }, tipOnly: true);
   }
 
   Future<void> _openDrawingTools() async {
@@ -1867,6 +1871,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Future<void> _chooseDrawingTool(String choice) async {
     surface.currentState?.abort();
     _finishTransform();
+    if (choice == 'draw') {
+      if (await _select(lastDrawingTip) && mounted) {
+        setState(() => _lastTrayTool = null);
+      }
+      return;
+    }
     setState(() {
       _lastTrayTool = TrayTool.values.byName(choice);
       _clearTipPreview();
@@ -1911,7 +1921,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       return;
     }
     if (choice == 'fill') {
-      if (filling) return;
+      if (filling || !await _select(lastDrawingTip) || !mounted) return;
       setState(() => colorAction = 'fill');
       return;
     }
@@ -2040,7 +2050,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _changeTool(() {
       drawingAction = action;
       doc.colorPushTip = action == DrawingAction.colorPush;
-      if ((action != null && !action.isPointerTool) || value == DrawingTool.pencil)
+      if (value == DrawingTool.pencil)
         doc.pixelTip = null;
       doc.tool = value;
       _selectionPanelOpen = true;
@@ -2498,7 +2508,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       final buttonId = category == null ? id : slot;
       final anchor = _tipButtons.putIfAbsent(buttonId, GlobalKey.new);
       final current = category == activeCategory && (index == null || _drawingTipId == id);
-      final selected = current && _drawingTipSelected;
+      final selected = current && _drawingTipActive;
       final pixel = brush == null ? doc.pixelTip : brushPrefs?.pixelTool(brush);
       final name =
           pixel?.label ??
@@ -2510,7 +2520,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
       Future<void> select() async {
         if (brush == null) {
-          await _select(lastDrawingTip);
+          if (_activeTrayTool == null) await _select(lastDrawingTip);
         } else {
           await _equipBrush(brush, erasing: false, category: category);
         }
@@ -2579,13 +2589,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               if (!selected) select();
             },
             onLongPressStart: (_) => _holdTip(
-              id,
+              selected ? _activeTrayTool ?? id : id,
               isSelected: () =>
-                  _drawingTipSelected && (_drawingTipId ?? 'current-tip') == id,
+                  _drawingTipActive && (_drawingTipId ?? 'current-tip') == id,
               select: select,
             ),
             onLongPressMoveUpdate: (event) =>
-                _moveTipAdjustment(id, event.globalPosition),
+                _moveTipAdjustment(_activeTrayTool ?? id, event.globalPosition),
             onLongPressEnd: (_) => _tipDrag.finish(),
             onLongPressCancel: _tipDrag.finish,
             child: Container(
@@ -3308,7 +3318,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     ),
                   )),
                 if (committingPhoto) const LinearProgressIndicator(),
-                if (colorAction != null && _photoSession == null)
+                if (colorAction != null && !filling && _photoSession == null)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     child: ConstrainedBox(

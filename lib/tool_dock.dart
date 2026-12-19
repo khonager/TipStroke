@@ -500,6 +500,11 @@ Future<String?> showDrawingToolsTray(
                   ).textTheme.titleLarge?.copyWith(color: _ink),
                 ),
               ),
+              if (action != null || smudging || filter != null || filling || transforming)
+                TextButton(
+                  onPressed: () => Navigator.pop(context, 'draw'),
+                  child: const Text('Draw'),
+                ),
               IconButton(
                 tooltip: 'Close drawing tools',
                 icon: const TipIcon(Icons.close, color: _ink),

@@ -9,6 +9,7 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/studio_icon.dart';
 import 'package:ink_lab/tip_adjustment_stamp.dart';
+import 'package:ink_lab/tool_dock.dart';
 
 import 'support/canvas_snapshot.dart';
 
@@ -147,6 +148,49 @@ void main() {
     expect(doc.read(56,138),0);
     expect(doc.read(175,138),isNot(0));
     await pen.removePointer();
+    await view.close();
+  });
+
+  testWidgets('tip changes keep the tray tool until Draw is chosen', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 256, height: 256));
+    final doc = view.paper.widget.doc as Sketch;
+    Future<void> choose(String name) async {
+      await t.tap(find.byKey(const ValueKey('dock-tools')));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text(name));
+      await t.tap(find.text(name));
+      await t.pumpAndSettle();
+    }
+
+    Future<void> tip(String id) async {
+      await t.tap(find.byKey(ValueKey('tip-button-$id')));
+      await t.pumpAndSettle();
+      expect(doc.libraryBrush?.id, id);
+    }
+
+    await choose('Color push');
+    doc.changeTipSize(42);
+    doc.tipOpacity = .86;
+    await tip('pencil-v1');
+    expect(doc.tool, DrawingTool.smudge);
+    expect(doc.colorPushTip, isTrue);
+    expect(doc.size, 42);
+    expect(doc.tipOpacity, .86);
+    await choose('Hand');
+    await tip('ink-v1');
+    expect(view.paper.widget.drawingAction, DrawingAction.hand);
+    await choose('Bucket fill');
+    await tip('pencil-v1');
+    expect(view.paper.widget.onColorPoint, isNotNull);
+    await t.tapAt(view.screen(128, 128));
+    await t.pumpAndSettle();
+    expect(view.paper.widget.onColorPoint, isNotNull);
+    await choose('Draw');
+    expect(view.paper.widget.onColorPoint, isNull);
+    expect(view.paper.widget.drawingAction, isNull);
+    expect(doc.tool, DrawingTool.pen);
+    expect(doc.libraryBrush?.id, 'pencil-v1');
     await view.close();
   });
 

@@ -788,6 +788,8 @@ Tap the same dock preview or tap outside with one finger to close the picker. A 
 
 Screen readers announce the current tip as a Brushes button with the tip name and each pinned tip as a separate button. Tap Eraser to erase, then tap it again to choose an eraser tip. Tools opens the drawing tools tray, including Smudge. A configured stylus shortcut opens the same tray.
 
+Picking a tip keeps the current drawing tool active. Choose **Tools → Draw** to paint with that tip. Smudge, Color push, Blur and Pixelate keep their own settings. Bucket fill stays active for repeated taps until cancelled or another tool is chosen. Dragging a color still fills once.
+
 Hold the current tip to open the rail. **Adjust tip** sits between Size and Opacity. Size changes affect the next samples of a wet stroke. Android volume keys also step through sizes while the rail is open and the pen is hovering or drawing. The non-alphabetic Xiaomi Smart Pen Keyboard sends Page Up and Page Down for its two buttons.
 
 Eraser hover shows only the size outline, including when the pen pauses after lift. The erase sample belongs to explicit tip adjustment.

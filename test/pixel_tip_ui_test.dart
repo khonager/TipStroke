@@ -51,6 +51,11 @@ void main() {
         matching: find.byType(Scrollable),
       ));
       await tester.pumpAndSettle();
+      final tools = find.byKey(const ValueKey('dock-tools'));
+      await tester.tap(tools);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Blur'));
+      await tester.pumpAndSettle();
       await tester.tap(group);
       await tester.pumpAndSettle();
       expect(find.byTooltip('Open tip library'), findsNothing);
@@ -70,6 +75,14 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('pixel-dither-v1')));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Brushes · Dither'), findsOneWidget);
+      final dynamic editor = tester.state(find.byType(DrawingPage));
+      expect(editor.doc.tool, DrawingTool.blur);
+      await tester.tap(tools);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Draw'));
+      await tester.pumpAndSettle();
+      expect(editor.doc.tool, DrawingTool.pen);
+      expect(editor.doc.pixelTip.id, 'pixel-dither-v1');
       await tester.tap(library);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Open tip library'));
