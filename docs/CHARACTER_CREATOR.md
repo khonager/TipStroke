@@ -6,7 +6,7 @@
 
 1. Open **Canvas actions → Character creator → New character**. Assign an existing paint layer as the head or start a new one.
 2. Tap **+** beside Eyes, Mouth, Hair, Torso or Outfit. Name a choice and draw on a new layer or assign an existing one. Draw the artwork where it belongs. Add a custom slot for other parts.
-3. Tap a choice to switch it on, or **None** to hide that slot. Give several layers the same slot and choice name to switch them together. Use Layers to stack a coat behind the torso and its collar in front. The slot menu lets you edit or detach a layer and position all variants together.
+3. Tap a choice to switch it on, or **None** to hide that slot. Give several layers the same slot and choice name to switch them together. Use Layers to stack a coat behind the torso and its collar in front. Tap the three dots beside the slot to show each layer’s thumbnail, drawing and detach controls in place. Position all choices together or tap the checkmark to return to the choices.
 4. **Pose head** moves Head, Eyes, Mouth and Hair. **Pose body** moves Torso and Outfit. **Pose all** includes custom slots. These use the regular Transform tool. Hidden choices move with the visible ones. Each pose or switch is one undo step.
 5. Copy a character and use **Pose all** to move the copy away from the original. The copy has independent choices and edits. The character picker follows the active part when reopened.
 

@@ -42,6 +42,31 @@ Sketch seed() {
 }
 
 void main() {
+  testWidgets(
+    'manage character parts inline and detach only the chosen layer',
+    (t) async {
+      final doc = seed();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CharacterPanel(doc: doc, changed: () {}),
+          ),
+        ),
+      );
+      await t.tap(find.byTooltip('Manage Eyes'));
+      await t.pumpAndSettle();
+      expect(find.byType(SimpleDialog), findsNothing);
+      expect(find.text('Position all Eyes choices'), findsOneWidget);
+      final detach = find.byTooltip('Detach and keep layer');
+      expect(detach, findsNWidgets(2));
+      await t.tap(detach.first);
+      await t.pumpAndSettle();
+      expect(doc.characterPart(1), isNull);
+      expect(doc.characterPart(2), isNotNull);
+      expect(doc.layerCount, 8);
+    },
+  );
+
   test(
     'copies pose independently, blink, swap a layered outfit, undo and reopen',
     () async {

@@ -85,29 +85,14 @@ class _CharacterPanelState extends State<CharacterPanel> {
     Navigator.pop(context, hidden);
   }
 
-  Future<void> manage(int index) async {
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(doc.layerName(index)),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(ctx, 'edit'),
-            child: const Text('Draw on this layer'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(ctx, 'detach'),
-            child: const Text('Detach and keep layer'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || result == null) return;
+  String? managing;
+
+  void manage(int index, {required bool detach}) {
     if (doc.isLayerLocked(index)) {
       setState(() => error = 'Unlock this layer in Layers first.');
       return;
     }
-    if (result == 'detach') {
+    if (detach) {
       doc.assignPart(index, null);
       refresh();
     } else {
@@ -166,31 +151,14 @@ class _CharacterPanelState extends State<CharacterPanel> {
               ),
             ),
             if (ids.isNotEmpty)
-              PopupMenuButton<int>(
-                tooltip: 'Manage $slot',
-                onSelected: (index) {
-                  if (index == -1) {
-                    pose({slot});
-                  } else {
-                    manage(index);
-                  }
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: -1,
-                    child: Text('Position all $slot choices'),
-                  ),
-                  const PopupMenuDivider(),
-                  for (final i in ids)
-                    PopupMenuItem(
-                      value: i,
-                      child: Text(
-                        '${part(i)!.choice} · ${doc.layerName(i)}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
+              IconButton(
+                tooltip: managing == slot
+                    ? 'Done managing $slot'
+                    : 'Manage $slot',
+                icon: Icon(managing == slot ? Icons.check : Icons.more_horiz),
+                onPressed: () => setState(() {
+                  managing = managing == slot ? null : slot;
+                }),
               ),
             IconButton(
               tooltip: 'Add $slot',
@@ -199,7 +167,42 @@ class _CharacterPanelState extends State<CharacterPanel> {
             ),
           ],
         ),
-        if (ids.isNotEmpty)
+        if (ids.isNotEmpty && managing == slot) ...[
+          TextButton.icon(
+            onPressed: () => pose({slot}),
+            icon: const Icon(Icons.open_with),
+            label: Text('Position all $slot choices'),
+          ),
+          for (final i in ids)
+            Row(
+              children: [
+                LayerArtworkThumbnail(
+                  doc: doc,
+                  index: i,
+                  size: 32,
+                  cache: widget.cache,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${part(i)!.choice} · ${doc.layerName(i)}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Draw on this layer',
+                  onPressed: () => manage(i, detach: false),
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+                IconButton(
+                  tooltip: 'Detach and keep layer',
+                  onPressed: () => manage(i, detach: true),
+                  icon: const Icon(Icons.link_off),
+                ),
+              ],
+            ),
+        ] else if (ids.isNotEmpty)
           Wrap(
             spacing: 6,
             children: [
@@ -245,6 +248,7 @@ class _CharacterPanelState extends State<CharacterPanel> {
                         ],
                         onChanged: (v) => setState(() {
                           name = v;
+                          managing = null;
                           error = null;
                         }),
                       ),
