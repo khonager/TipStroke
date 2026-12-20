@@ -7,6 +7,7 @@ import 'package:ink_lab/display_rotation.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/tip_group_picker.dart';
+import 'package:ink_lab/timeline_panel.dart';
 import 'package:ink_lab/replace_color_panel.dart';
 import 'package:ink_lab/stylus_input.dart';
 
@@ -35,6 +36,8 @@ void main() {
       addTearDown(
         () => messenger.setMockMethodCallHandler(StylusHost.channel, null),
       );
+      File('${directory.path}/sketch.timeline-visible')
+          .writeAsStringSync('true');
       final view = CanvasSnapshot(t);
       await t.pumpWidget(
         MaterialApp(
@@ -85,7 +88,17 @@ void main() {
         await t.tap(slot);
         await t.pumpAndSettle();
       }
+      t.view.physicalSize = const Size(634, 800);
+      await t.pumpAndSettle();
+      final compact = t.widget<TipGroupPicker>(find.byType(TipGroupPicker));
+      expect(
+        bounds(find.byType(TimelinePanel)).top -
+            bounds(find.byKey(compact.panel)).bottom,
+        inInclusiveRange(9, 24),
+      );
       await t.tap(find.byTooltip('Open tip library'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Show tip names'));
       await t.pumpAndSettle();
       for (final size in [const Size(1152, 720), const Size(720, 1152)]) {
         t.view.physicalSize = size;
@@ -94,6 +107,19 @@ void main() {
           await t.pumpAndSettle();
           final picker = t.widget<TipGroupPicker>(find.byType(TipGroupPicker));
           final panel = bounds(find.byKey(picker.panel));
+          expect(panel.overlaps(bounds(find.byType(TimelinePanel))), isFalse);
+          expect(picker.groupData.names, isTrue);
+          expect(
+            find
+                .descendant(
+                  of: find.byKey(
+                    const ValueKey('expanded-Pens & Pencils-pencil-v1'),
+                  ),
+                  matching: find.text('Pencil'),
+                )
+                .hitTestable(),
+            findsOneWidget,
+          );
           expect(panel.overlaps(bounds(find.byType(CanvasHeader))), isFalse);
           expect(panel.overlaps(bounds(find.byType(CanvasDock))), isFalse);
           expect(

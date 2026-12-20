@@ -89,6 +89,8 @@ class TipGroupPicker extends StatefulWidget {
     super.key,
     required this.groupData,
     this.header,
+    this.timeline,
+    this.navigation = 0,
     this.expanded = false,
     required this.anchor,
     required this.panel,
@@ -104,7 +106,8 @@ class TipGroupPicker extends StatefulWidget {
     required this.onSelect,
     required this.revision,
   });
-  final GlobalKey? header;
+  final GlobalKey? header, timeline;
+  final int navigation;
   final TipGroupData groupData;
   final bool expanded;
   final GlobalKey anchor, panel, strip;
@@ -129,6 +132,9 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
   Offset? target;
   double headerBottom = 0;
   double? openingX;
+  double? timelineTop;
+  Size? measuredSize;
+  int navigation = -1;
   @override
   void initState() {
     super.initState();
@@ -183,22 +189,41 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
               : Offset(p.dx, edge.dy - extra - 10);
         }
       }
-      if (widget.expanded && next == null) return;
-      final header =
-          widget.header?.currentContext?.findRenderObject() as RenderBox?;
-      final bottom = header != null && header.hasSize
-          ? root
-                .globalToLocal(
-                  header.localToGlobal(header.size.bottomLeft(Offset.zero)),
-                )
-                .dy
-          : 0.0;
-      if (next != target || (headerBottom - bottom).abs() > .1)
+      Rect? boundsOf(GlobalKey? key) {
+        final box = key?.currentContext?.findRenderObject() as RenderBox?;
+        if (box == null || !box.hasSize) return null;
+        return MatrixUtils.transformRect(
+          box.getTransformTo(root),
+          Offset.zero & box.size,
+        );
+      }
+
+      var top = boundsOf(widget.header)?.bottom ?? 0.0;
+      double? bottom;
+      final timeline = boundsOf(widget.timeline);
+      if (timeline != null) {
+        if (timeline.center.dy < root.size.height / 2) {
+          top = math.max(top, timeline.bottom);
+        } else {
+          bottom = timeline.top;
+        }
+      }
+      if (widget.expanded) next ??= target;
+      if (next != target ||
+          headerBottom != top ||
+          timelineTop != bottom ||
+          measuredSize != root.size ||
+          navigation != widget.navigation) {
         setState(() {
+          if (measuredSize != root.size) openingX = null;
+          measuredSize = root.size;
+          navigation = widget.navigation;
           target = next;
-          headerBottom = bottom;
-          if (widget.expanded && next != null) openingX ??= next.dx;
+          headerBottom = top;
+          timelineTop = bottom;
+          if (widget.expanded) openingX ??= next?.dx;
         });
+      }
     });
   }
 
@@ -212,9 +237,13 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
         final safe = MediaQuery.paddingOf(context);
         final vertical = widget.vertical;
         final inset = math.max(safe.top, headerBottom);
+        final limit = math.min(
+          vertical ? bounds.maxHeight - safe.bottom : p.dy - 5,
+          (timelineTop ?? double.infinity) - (vertical ? 0 : 10),
+        );
         final available = Size(
           bounds.maxWidth - safe.right - (vertical ? p.dx + 10 : safe.left) - 8,
-          (vertical ? bounds.maxHeight - safe.bottom : p.dy - 10) - inset - 8,
+          limit - inset - 8,
         );
         final rotated = widget.turns.isOdd;
         final space = rotated ? available.flipped : available;
@@ -257,9 +286,12 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
                     top + available.height - compact.height - gap,
                   )
                   .toDouble()
-            : p.dy - 9 - compact.height - gap;
-        final y = wide ? (vertical ? top : p.dy - 9 - size.height) : compactY;
-        final rowTop = rotated ? 0.0 : math.max(0.0, compactY - y - 48);
+            : limit - 4 - compact.height;
+        final y = wide ? top : compactY;
+        final infoAbove = !vertical && !rotated;
+        final rowTop = rotated
+            ? 0.0
+            : math.max(0.0, compactY - y - (infoAbove ? 96 : 48));
         return Stack(
           children: [
             Positioned(
@@ -281,6 +313,9 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
                     child: wide
                         ? _ExpandedGroups(
                             picker: widget,
+                            navigation: navigation,
+                            infoAbove: infoAbove,
+                            viewport: size,
                             rowTop: rowTop,
                             compact: panel,
                           )
@@ -431,7 +466,7 @@ class _Pointer extends CustomPainter {
     final a = base - half, b = base + half;
     canvas.drawPath(
       Path()
-        ..moveTo(tip.dx, tip.dy)
+        ..moveTo(vertical ? -9 : base.dx, vertical ? base.dy : size.height + 9)
         ..lineTo(a.dx, a.dy)
         ..lineTo(b.dx, b.dy)
         ..close(),

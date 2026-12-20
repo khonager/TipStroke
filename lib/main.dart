@@ -2682,7 +2682,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             }
           }
           picker = TipGroupPicker(
-            key: expanded ? ValueKey(_tipNavigation) : ValueKey(groupKey),
+            key: expanded ? const ValueKey('expanded-tip-library') : ValueKey(groupKey),
+            navigation: _tipNavigation,
+            timeline: timelineVisible ? _timelineKey : null,
             anchor: anchor, panel: _groupPanel,
             header: tablet ? _canvasHeader : null,
             expanded: expanded,
@@ -3154,9 +3156,21 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         child: Align(
           alignment: Alignment.bottomCenter,
           heightFactor: 1,
-          child: followDevice
-              ? Padding(padding: const EdgeInsets.all(6), child: timeline)
-              : timeline,
+          child: NotificationListener<SizeChangedLayoutNotification>(
+            onNotification: (_) {
+              if (_openGroup != null) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && _openGroup != null) setState(() {});
+                });
+              }
+              return false;
+            },
+            child: SizeChangedLayoutNotifier(
+              child: followDevice
+                  ? Padding(padding: const EdgeInsets.all(6), child: timeline)
+                  : timeline,
+            ),
+          ),
         ),
       )),
     );

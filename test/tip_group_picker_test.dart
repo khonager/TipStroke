@@ -204,6 +204,23 @@ void main() {
       Finder tile(String name, int i) =>
           find.byKey(ValueKey('expanded-$name-${members[i].id}'));
       expect((t.getCenter(tile('Study', 0)) - old).distance, lessThan(1));
+      final picker = find.byType(TipGroupPicker);
+      final state = t.state(picker);
+      final otherSlot = find.byKey(const ValueKey('tip-button-category:Other'));
+      final start = t.getCenter(tile('Other', 6)).dy;
+      await t.tap(otherSlot);
+      await t.pump();
+      expect(t.state(picker), same(state));
+      expect(find.byTooltip('Collapse library'), findsOneWidget);
+      await t.pump();
+      await t.pump(); // Start the ticker after the new slot has been measured.
+      await t.pump(const Duration(milliseconds: 60));
+      final midway = t.getCenter(tile('Other', 6)).dy;
+      await t.pumpAndSettle();
+      expect(midway, lessThan(start));
+      expect(t.getCenter(tile('Other', 6)).dy, lessThan(midway));
+      await tap(group);
+      expect(t.state(picker), same(state));
       await tap(find.byTooltip('Show tip names'));
       await tap(tile('Other', 6));
       expect((t.getCenter(tile('Study', 0)) - old).distance, lessThan(1));

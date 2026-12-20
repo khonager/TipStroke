@@ -80,12 +80,17 @@ typedef _MoveTip = ({String group, String id});
 class _ExpandedGroups extends StatefulWidget {
   const _ExpandedGroups({
     required this.picker,
+    required this.navigation,
+    required this.infoAbove,
+    required this.viewport,
     required this.rowTop,
     required this.compact,
   });
   final TipGroupPicker picker;
+  final int navigation;
+  final bool infoAbove;
   final double rowTop;
-  final Size compact;
+  final Size compact, viewport;
   @override
   State<_ExpandedGroups> createState() => _ExpandedGroupsState();
 }
@@ -93,20 +98,54 @@ class _ExpandedGroups extends StatefulWidget {
 class _ExpandedGroupsState extends State<_ExpandedGroups> {
   TipGroupData get data => widget.picker.groupData;
   List<String> get groups => data.rows.keys.toList();
+  late int opening = groups.indexOf(data.activeRow);
+  late double initialTop = widget.rowTop;
+  double get destination => opening * widget.compact.height - initialTop;
+  late double initialPadding = math.max(0, -destination);
   late final scroll = ScrollController(
-    initialScrollOffset:
-        groups.indexOf(data.activeRow) * widget.compact.height +
-        initialPadding -
-        widget.rowTop,
+    initialScrollOffset: destination + initialPadding,
     keepScrollOffset: false,
   );
-  // Reserve only the space needed to keep the opening row anchored at the edges.
-  late final int opening = groups.indexOf(data.activeRow);
-  late final double initialPadding = math.max(
-    0,
-    widget.rowTop - opening * widget.compact.height,
-  );
-  late final double initialTop = widget.rowTop;
+
+  @override
+  void didUpdateWidget(_ExpandedGroups oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final navigate = widget.navigation != oldWidget.navigation;
+    if (!navigate &&
+        widget.infoAbove == oldWidget.infoAbove &&
+        widget.compact == oldWidget.compact &&
+        widget.viewport == oldWidget.viewport)
+      return;
+    if (navigate) {
+      searching = false;
+      query.clear();
+    }
+    opening = groups.indexOf(data.activeRow);
+    initialTop = widget.rowTop;
+    final previous = initialPadding;
+    initialPadding = math.max(navigate ? previous : 0.0, -destination);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !scroll.hasClients) return;
+      final target = (destination + initialPadding).clamp(
+        0.0,
+        scroll.position.maxScrollExtent,
+      );
+      if (!navigate) {
+        scroll.jumpTo(target);
+        return;
+      }
+      // Compensate for extra leading space when navigating to the first group.
+      if (initialPadding > previous) {
+        scroll.jumpTo(scroll.offset + initialPadding - previous);
+      }
+      scroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
   final flow = GlobalKey();
   final query = TextEditingController();
   bool searching = false;
@@ -421,6 +460,36 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
   Widget build(BuildContext context) {
     final names = groups;
     final selected = data.visible[widget.picker.active];
+    final info = Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.centerLeft,
+      child: Row(
+        children: [
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                selected?.name ?? '',
+                maxLines: 2,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+          if (selected != null && widget.compact.width > 210) ...[
+            const SizedBox(width: 10),
+            Text(
+              selected.style.label,
+              style: const TextStyle(fontSize: 12, color: Colors.white60),
+            ),
+          ],
+        ],
+      ),
+    );
     final filter = query.text.trim().toLowerCase();
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(
@@ -501,7 +570,10 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                 ],
               ),
             ),
+            // Leave the opening six tips against the bottom dock.
+            if (widget.infoAbove) info,
             Expanded(
+              key: const ValueKey('tip-rows'),
               child: LayoutBuilder(
                 builder: (_, c) {
                   final bottom = math.max(
@@ -546,39 +618,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                 },
               ),
             ),
-            Container(
-              height: 48,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              alignment: Alignment.centerLeft,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        selected?.name ?? '',
-                        maxLines: 2,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (selected != null && widget.compact.width > 210) ...[
-                    const SizedBox(width: 10),
-                    Text(
-                      selected.style.label,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.white60,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            if (!widget.infoAbove) info,
           ],
         ),
       ),
