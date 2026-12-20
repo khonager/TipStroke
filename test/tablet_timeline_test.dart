@@ -149,6 +149,21 @@ void main() {
             expect(header.right, lessThan(bounds(timeline).left));
         }
       }
+      await t.tap(find.byTooltip('Show hold lengths'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Loop a frame range'));
+      await t.pumpAndSettle();
+      final loop = find.byKey(const ValueKey('preview-loop'));
+      t.widget<RangeSlider>(loop).onChanged!(const RangeValues(3, 8));
+      for (final turn in [0, 3, 2, 1]) {
+        turns.add(turn);
+        await check();
+        expect(loop.hitTestable(), findsOneWidget);
+        expect(t.widget<RangeSlider>(loop).values, const RangeValues(3, 8));
+        expect(bounds(loop).overlaps(bounds(list)), isFalse);
+      }
+      await t.tap(find.byTooltip('Clear preview loop'));
+      await t.pumpAndSettle();
       await t.tap(frame);
       await t.pumpAndSettle();
       expect(state.doc.selectedFrame, 3);

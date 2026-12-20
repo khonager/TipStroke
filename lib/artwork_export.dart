@@ -398,7 +398,22 @@ Future<bool> deliverEditableProjects(
   }
 }
 
-Future<void> exportEditableProject(
+const editableNotice = 'Editable files may include original photos, hidden layers, earlier drafts and replay history. Cropping or blurring may leave the original intact. For viewing only, share a checked PNG instead.';
+
+Future<bool> confirmEditableExport(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Save an editable project?'),
+        content: const SingleChildScrollView(child: Text(editableNotice)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Continue')),
+        ],
+      ),
+    ) ?? false;
+
+Future<bool> exportEditableProject(
   BuildContext context,
   Sketch doc,
   String title,
@@ -406,8 +421,8 @@ Future<void> exportEditableProject(
   try {
     final projects = <ProjectPackageInput>[], covers = <int, Uint8List>{};
     await addEditableDrawing(projects, covers, doc, title, doc.videoDirectory);
-    if (!context.mounted) return;
-    await deliverEditableProjects(
+    if (!context.mounted) return false;
+    return await deliverEditableProjects(
       context,
       ExportDestination.files,
       title,
@@ -419,5 +434,6 @@ Future<void> exportEditableProject(
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Project export failed: $error')));
+    return false;
   }
 }

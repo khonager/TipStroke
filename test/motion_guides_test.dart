@@ -539,11 +539,15 @@ void main() {
       expect(doc.guides.previewSample, doc.guides.spacingTimes.first);
       await tap('Drawing rate');
       await t.tap(find.text('4 fps'));
+      await t.pump();
+      await t.tap(find.text('Apply').last);
       await t.pumpAndSettle();
       expect(doc.guides.spacingTimes.length, 4);
       expect(doc.frameCount, 1);
       await tap('Drawing rate');
       await t.tap(find.text('6 fps'));
+      await t.pump();
+      await t.tap(find.text('Apply').last);
       await t.pumpAndSettle();
       await t.tap(find.text('Generate'));
       await t.pumpAndSettle();

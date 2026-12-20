@@ -20,7 +20,11 @@ Future<void> chooseDragFormat(BuildContext context) =>
       context,
       title: 'Drag out as',
       values: _formats.keys.toList(),
-      label: (v) => v.label,
+      label: (v) => switch (v) {
+        BatchFormat.editable => '${v.label} · May include original media and replay history',
+        BatchFormat.mp4 => '${v.label} · Silent',
+        _ => v.label,
+      },
     );
 
 Future<File> prepareDrag(

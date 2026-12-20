@@ -1,0 +1,13 @@
+TipStroke privacy policy
+
+Drawing and storage
+TipStroke works locally without an account. Drawings, layers, imported media, preferences, gallery previews and optional drawing progress are stored on your device. TipStroke does not send your artwork or activity to a developer server, sell personal information or use advertising or analytics services.
+
+Activity and diagnostics
+On-device records can include drawing activity, export history, the name or identifier of a sharing app, errors and file paths. Review diagnostic material before sharing it. Device-level diagnostics and backups may be controlled separately by your operating system.
+
+Photos, files and sharing
+TipStroke uses the access you grant to import media and save exports. When you share, drag or export files, the destination you choose can keep a copy under its own privacy rules. Editable projects may include original photographs, hidden layers, earlier drafts and replay data. Cropping or blurring the visible artwork does not necessarily remove this information.
+
+Control and deletion
+Manage permissions in device settings. Remove drawings in the gallery and permanently delete them from Trash. Remove copies outside TipStroke separately, including files in other apps and backups. Removing app data also removes locally stored projects and settings. Back up work you want to keep first.

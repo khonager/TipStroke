@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:flutter/material.dart';
 import 'fine_slider.dart';
+import 'frame_rate.dart';
 import 'tip_icon.dart';
 import 'display_rotation.dart';
 import 'editor_chrome.dart';
@@ -54,6 +55,21 @@ class TimelinePanelState extends State<TimelinePanel>
   Set<String>? _marked;
   int? _rangeAnchor;
 
+  bool _exposures = false;
+  RangeValues? _loop;
+
+  // Preview bounds are inclusive frame numbers. Convert to ticks at playback
+  // so editing a hold never leaves an endpoint in the middle of a drawing.
+  (int, int)? get _loopTicks {
+    final range = _loop;
+    if (range == null || doc.videoEdit != null) return null;
+    return (doc.tickAtFrame(range.start.round()), doc.tickAtFrame(range.end.round() + 1));
+  }
+
+  double _frameWidth(int i) => _exposures && expanded && doc.videoEdit == null
+      ? _chipWidth * doc.frameHoldTicks(i).clamp(1, 5)
+      : _chipWidth;
+
   void _beginSelection() {
     _frameRequest = null;
     _loadingFrame = null;
@@ -81,6 +97,10 @@ class TimelinePanelState extends State<TimelinePanel>
   void didUpdateWidget(TimelinePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.doc != doc) _marked = null;
+    if (oldWidget.doc != doc || doc.videoEdit != null || doc.frameCount < 2 ||
+        (_loop?.end ?? -1) >= doc.frameCount) {
+      _loop = null;
+    }
     if (_marked != null) {
       _marked!.retainAll({for (var i = 0; i < doc.frameCount; i++) doc.frameId(i)});
       if (_rangeAnchor != null && _rangeAnchor! >= doc.frameCount) _rangeAnchor = null;
@@ -126,8 +146,13 @@ class TimelinePanelState extends State<TimelinePanel>
     if (!_frameStrip.hasClients) return;
     final position = _frameStrip.position;
     if (!position.hasContentDimensions) return;
-    final start = _stripPadding + index * (_chipWidth + _chipGap);
-    final end = start + _chipWidth;
+    var start = _stripPadding + index * (_chipWidth + _chipGap);
+    if (_exposures && expanded && doc.videoEdit == null) {
+      for (int i = 0; i < index; i++) {
+        start += _frameWidth(i) - _chipWidth;
+      }
+    }
+    final end = start + _frameWidth(index);
     final offset = position.pixels;
     final target = start < offset ? start : math.max(offset, end - position.viewportDimension);
     if (target != offset) {
@@ -405,11 +430,16 @@ class TimelinePanelState extends State<TimelinePanel>
       if (mode == PlaybackMode.once && time >= media.durationUs - 1) stop();
       return;
     }
-    final tick = startTick + elapsed.inMicroseconds * doc.fps ~/ 1000000;
+    var tick = startTick + elapsed.inMicroseconds * doc.fps ~/ 1000000;
+    final loop = _loopTicks;
+    if (loop != null) {
+      final (first, end) = loop;
+      tick = first + (tick - first) % (end - first);
+    }
     _playhead.value = tick;
     if (doc.guides.takes.isNotEmpty) doc.guides.seek(doc.playbackPosition(tick) * 1000000 ~/ doc.fps);
     showFrame(doc.frameAtPlaybackTick(tick), widget.preview,
-      playback: true, last: doc.playbackMode == PlaybackMode.once && tick >= doc.totalTicks);
+      playback: true, last: loop == null && doc.playbackMode == PlaybackMode.once && tick >= doc.totalTicks);
   }
 
   void play() {
@@ -427,6 +457,10 @@ class TimelinePanelState extends State<TimelinePanel>
             _currentTick >= doc.totalTicks - 1
         ? 0
         : _currentTick;
+    if (_loopTicks case (final first, final end)) {
+      final current = doc.playbackPosition(_currentTick);
+      startTick = current >= first && current < end ? current : first;
+    }
     widget.playing(true);
     ticker.start();
   }
@@ -505,17 +539,38 @@ class TimelinePanelState extends State<TimelinePanel>
         itemBuilder: (context, i) {
           final id = doc.frameId(i);
           final hold = doc.frameHoldTicks(i);
+          final width = _frameWidth(i);
           final selected = marked?.contains(id) ??
               (doc.mediaDrawingActive && doc.selectedFrame == i);
           final painted = coverage?.painted.contains(id);
           Widget preview() =>
               FrameThumbnail(doc: doc, index: i, cache: thumbnails, size: chipWidth - 10);
           Widget label() => SizedBox(
-            width: chipWidth - 4,
+            width: width - 4,
             height: chipWidth - 4,
             child: Stack(
               children: [
                 Center(child: preview()),
+                if (width > chipWidth)
+                  Positioned(
+                    left: 5, right: 5, bottom: 3,
+                    child: Container(height: 3, color: canvasAccent),
+                  ),
+                if (selected && expanded && coverage == null && marked == null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ValueListenableBuilder<int?>(
+                        valueListenable: _playhead,
+                        builder: (_, __, ___) {
+                          final tick = _scrubberPosition - doc.tickAtFrame(i);
+                          return Align(
+                            alignment: Alignment(2 * ((tick + .5) / hold).clamp(0, 1) - 1, 0),
+                            child: Container(width: 2, color: canvasAccent),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
                 if (marked != null && selected)
                   const Positioned(
                     top: 1, right: 1,
@@ -561,7 +616,7 @@ class TimelinePanelState extends State<TimelinePanel>
               ],
             ),
           );
-          final content = SizedBox(width: chipWidth, child: ChoiceChip(
+          final content = SizedBox(width: width, child: ChoiceChip(
             showCheckmark: false,
             padding: EdgeInsets.zero,
             labelPadding: EdgeInsets.zero,
@@ -748,7 +803,10 @@ class TimelinePanelState extends State<TimelinePanel>
     final expandButton = IconButton(
       tooltip: expanded ? 'Collapse timeline' : 'Expand timeline',
       icon: UprightControl(child: TipIcon(expanded ? Icons.expand_more : Icons.expand_less)),
-      onPressed: () => setState(() => expanded = !expanded),
+      onPressed: () => setState(() {
+        expanded = !expanded;
+        if (!expanded) _loop = null;
+      }),
     );
     final menu = Builder(builder: (anchor) => PopupMenuButton<String>(
       tooltip: 'Timeline options',
@@ -889,6 +947,31 @@ class TimelinePanelState extends State<TimelinePanel>
                   icon: UprightControl(child: TipIcon(doc.guides.muted
                       ? Icons.visibility_off_outlined : Icons.visibility_outlined)),
                 ),
+              if (coverage == null) ...[
+                IconButton(
+                  tooltip: _exposures ? 'Equal frame widths' : 'Show hold lengths',
+                  icon: UprightControl(child: TipIcon(Icons.view_week_outlined,
+                    color: _exposures ? canvasAccent : null)),
+                  onPressed: running ? null : () {
+                    setState(() => _exposures = !_exposures);
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) _revealFrame(doc.selectedFrame);
+                    });
+                  },
+                ),
+                IconButton(
+                  tooltip: _loop == null ? 'Loop a frame range' : 'Clear preview loop',
+                  icon: UprightControl(child: TipIcon(Icons.repeat,
+                    color: _loop == null ? null : const Color(0xffffce72))),
+                  onPressed: running || doc.frameCount < 2 ? null : () {
+                    setState(() {
+                      _loop = _loop == null
+                          ? RangeValues(0, doc.frameCount - 1.0)
+                          : null;
+                    });
+                  },
+                ),
+              ],
               if (coverage != null)
                 for (final forward in [false, true])
                   IconButton(
@@ -1187,7 +1270,35 @@ class TimelinePanelState extends State<TimelinePanel>
           ]),
         );
 
-    Widget timeSlider() => ValueListenableBuilder<int?>(
+    Widget timeSlider() {
+      if (_loop case final range?) {
+        return Row(children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 112),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Text('Loop ${range.start.round() + 1}–${range.end.round() + 1}',
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+          Expanded(flex: 2, child: RangeSlider(
+            key: const ValueKey('preview-loop'),
+            activeColor: const Color(0xffffce72),
+            values: range,
+            max: doc.frameCount - 1.0,
+            divisions: doc.frameCount - 1,
+            semanticFormatterCallback: (v) => 'Frame ${v.round() + 1}',
+            onChanged: running ? null : (next) {
+              final frame = (next.start != range.start ? next.start : next.end).round();
+              setState(() => _loop = next);
+              _playhead.value = doc.tickAtFrame(frame);
+              _revealFrame(frame);
+              showFrame(frame, widget.preview);
+            },
+          )),
+        ]);
+      }
+      return ValueListenableBuilder<int?>(
           valueListenable: _playhead,
           builder: (_, __, ___) => FineSlider(
             sliderKey: const ValueKey('animation-time-scrubber'),
@@ -1217,6 +1328,8 @@ class TimelinePanelState extends State<TimelinePanel>
             },
           ),
         );
+
+    }
 
     final showTime = coverage == null && (expanded || scrubber) && doc.totalTicks > 1;
     final wide = widget.landscape;
@@ -1434,7 +1547,7 @@ class _TimingState extends State<_Timing> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              field('Frames per second', fps, 60),
+              FrameRateField(controller: fps, onChanged: () => setState(() => sourceFeedback = null)),
               if (sources.length == 1)
                 TextButton(
                   onPressed: matchingRate ? null : () => _matchSource(sources.single),

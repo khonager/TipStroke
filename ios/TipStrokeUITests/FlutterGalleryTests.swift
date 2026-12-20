@@ -115,6 +115,9 @@ final class FlutterGalleryTests: XCTestCase {
 
         export.tap()
         item("Export editable project").tap()
+        let proceed = item("Continue")
+        XCTAssertTrue(proceed.waitForExistence(timeout: 10), app.debugDescription)
+        proceed.tap()
         let filesSave = app.buttons["Save"].firstMatch
         XCTAssertTrue(filesSave.waitForExistence(timeout: 30), app.debugDescription)
         if !filesSave.isEnabled {
@@ -183,7 +186,7 @@ final class FlutterGalleryTests: XCTestCase {
         }
         XCTAssertTrue(sheetClosed(within: 15), app.debugDescription)
         // Some activities complete the export while dismissing their sheet.
-        if !item("Export motion").exists && export.isHittable {
+        if !item("Export animation").exists && export.isHittable {
             export.tap()
             item("Export animation").tap()
         }
@@ -198,14 +201,14 @@ final class FlutterGalleryTests: XCTestCase {
         // A busy simulator can surface Photos permission after encoding finishes.
         // Keep watching for the decision until the export dialog actually closes.
         let deadline = Date().addingTimeInterval(100)
-        while item("Export motion").exists && Date() < deadline {
+        while item("Export animation").exists && Date() < deadline {
             if permissions.exists {
                 let allow = permissions.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Allow' OR label BEGINSWITH[c] 'Add'")).firstMatch
                 if allow.exists && allow.isHittable { allow.tap() }
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         }
-        XCTAssertFalse(item("Export motion").exists, app.debugDescription)
+        XCTAssertFalse(item("Export animation").exists, app.debugDescription)
         item("Undo").tap()
         item("Canvas actions").tap()
         item("Animation timeline").tap()

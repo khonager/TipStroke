@@ -10,6 +10,32 @@ import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  testWidgets('Privacy policy opens locally from Settings', (t) async {
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(body: Builder(builder: (context) => TextButton(
+        onPressed: () => showGestureSettings(context, GestureOptions(), TipAdjustments()),
+        child: const Text('Open'),
+      ))),
+    ));
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    final policy = find.text('Privacy policy');
+    await t.scrollUntilVisible(policy, 160, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+    await t.tap(policy);
+    for (var i = 0; i < 80 && find.byType(SelectableText).evaluate().isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 12)));
+      await t.pump();
+    }
+    await t.pumpAndSettle();
+    final text = t.widget<SelectableText>(find.byType(SelectableText)).data!;
+    expect(text, contains('TipStroke privacy policy'));
+    expect(text, contains('original photographs'));
+    await t.tap(find.text('Done'));
+    await t.pumpAndSettle();
+    expect(find.byType(SelectableText), findsNothing);
+  });
+
   testWidgets('iPad offers Pencil overrides and preserves the system default', (t) async {
     final options = GestureOptions();
     await t.pumpWidget(MaterialApp(

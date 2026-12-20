@@ -1,21 +1,26 @@
-import 'background_export.dart';
-import 'gallery_vault.dart' show VaultShield;
-import 'export_destination.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
-import 'tip_icon.dart';
 import 'package:image/image.dart' as img;
 
+import 'background_export.dart';
+import 'export_destination.dart';
+import 'gallery_vault.dart' show VaultShield;
 import 'mp4_export.dart';
-import 'sketch.dart';
 import 'page_orientation.dart';
 import 'progress_recording.dart';
+import 'sketch.dart';
+import 'tip_icon.dart';
 import 'video_renderer.dart';
+
+part 'clip_preview.dart';
 
 enum ClipFormat {
   gif('Animated GIF', 'gif', 'image/gif'),
@@ -860,6 +865,7 @@ Future<Uint8List> encodeClip(
   int longEdge, {
   void Function(int, int)? progress,
   double? scaleFraction,
+  bool? gifLoop,
 }) async {
   final (w, h) = _clipSize(source, longEdge, scaleFraction);
   Future<Uint8List> render(int index) =>
@@ -904,7 +910,9 @@ Future<Uint8List> encodeClip(
         ));
         temporaryBytes += bytes.length;
         if (temporaryBytes > 256 * 1024 * 1024) {
-          throw StateError('The sequence exceeds the 256 MiB export budget. Choose a smaller size.');
+          throw StateError(
+            'The sequence exceeds the 256 MiB export budget. Choose a smaller size.',
+          );
         }
         ticks.add(source.ticks(i));
         await File(
@@ -916,7 +924,7 @@ Future<Uint8List> encodeClip(
     return await compute(_combineGif, (
       directory: dir.path,
       preview: null,
-      loop: source.playbackMode != PlaybackMode.once,
+      loop: gifLoop ?? (source.playbackMode != PlaybackMode.once),
       ticks: ticks,
       fps: source.fps,
     ));
@@ -934,9 +942,11 @@ Future<void> showClipExport(
   Future<void> Function()? exportCurrentFrame,
   ClipSource Function(VideoExportTiming, ClipFormat)? videoSource,
 }) async {
+  final preview = _ClipPreviewController();
   final still = await showDialog<bool>(
     context: context,
     builder: (_) => _ClipDialog(
+      preview: preview,
       source: source,
       title: title,
       progressAtSpeed: progressAtSpeed,
@@ -946,6 +956,8 @@ Future<void> showClipExport(
     ),
     barrierDismissible: false,
   );
+  final pending = preview.stop();
+  if (videoSource != null) await pending;
   if (still == true && context.mounted) await exportCurrentFrame?.call();
   if (still == false && backgroundRecording != null && context.mounted) {
     Navigator.pop(context);
@@ -953,7 +965,9 @@ Future<void> showClipExport(
 }
 
 class _ClipDialog extends StatefulWidget {
+  final _ClipPreviewController preview;
   const _ClipDialog({
+    required this.preview,
     required this.source,
     required this.title,
     required this.allowStill,
@@ -991,6 +1005,26 @@ class _ClipDialogState extends State<_ClipDialog> {
   late int total = widget.source.count;
   var timing = VideoExportTiming.smooth;
   ExportDestination? savingTo;
+  late bool repeat = widget.source.playbackMode != PlaybackMode.once;
+  late ClipSource clip = widget.source;
+  late int ticks = _ticks();
+
+  int _ticks() {
+    if (widget.videoSource != null) return clip.count;
+    var total = 0;
+    for (var i = 0; i < clip.count; i++) {
+      total += clip.ticks(i);
+    }
+    return total;
+  }
+
+  void updateClip() {
+    clip = format == ClipFormat.gif && timing == VideoExportTiming.smooth
+        ? widget.source
+        : widget.videoSource?.call(timing, format) ?? widget.source;
+    ticks = _ticks();
+  }
+
   Future<void> save({bool share = false}) async {
     setState(() {
       busy = true;
@@ -1003,15 +1037,13 @@ class _ClipDialogState extends State<_ClipDialog> {
           ? ExportDestination.share
           : await chooseExportDestination(context, format.mime);
       if (destination == null || !mounted) return;
-      final source =
-          widget.progressAtSpeed?.call(speed) ??
-          (format == ClipFormat.gif && timing == VideoExportTiming.smooth
-              ? widget.source
-              : widget.videoSource?.call(timing, format) ?? widget.source);
+      final source = widget.progressAtSpeed?.call(speed) ?? clip;
       setState(() {
         savingTo = destination;
         total = source.count;
       });
+      await widget.preview.stop();
+      if (!mounted) return;
       final name = '${exportBaseName(fileName)}.${format.extension}';
       final recording = widget.backgroundRecording;
       if (recording != null) {
@@ -1083,6 +1115,7 @@ class _ClipDialogState extends State<_ClipDialog> {
           source,
           format,
           0,
+          gifLoop: widget.progressAtSpeed == null ? repeat : null,
           scaleFraction: scale,
           progress: progress,
         );
@@ -1099,19 +1132,48 @@ class _ClipDialogState extends State<_ClipDialog> {
     } catch (e) {
       if (mounted) setState(() => error = 'Export failed. $e');
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted)
+        setState(() {
+          widget.preview.stopped = false;
+          busy = false;
+        });
     }
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
-    child: AlertDialog(
-      scrollable: true,
-      title: const Text('Export motion'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+  Widget build(BuildContext context) {
+    final animation = widget.progressAtSpeed == null;
+    final (w, h) = _clipSize(clip, 0, scale);
+    final mp4 = format == ClipFormat.mp4;
+    final gif = format == ClipFormat.gif;
+    final wide = animation && MediaQuery.sizeOf(context).width >= 700;
+    final settings = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (animation &&
+            MediaQuery.textScalerOf(context).scale(14) <= 17 &&
+            MediaQuery.sizeOf(context).width >= 390)
+          SegmentedButton<ClipFormat>(
+            style: SegmentedButton.styleFrom(
+              selectedBackgroundColor: Theme.of(context).colorScheme.primary,
+              selectedForegroundColor: Theme.of(context).colorScheme.onPrimary,
+            ),
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: ClipFormat.gif, label: Text('GIF')),
+              ButtonSegment(value: ClipFormat.mp4, label: Text('MP4')),
+              ButtonSegment(value: ClipFormat.sequence, label: Text('PNG ZIP')),
+            ],
+            selected: {format},
+            onSelectionChanged: busy
+                ? null
+                : (v) => setState(() {
+                    format = v.single;
+                    updateClip();
+                  }),
+          )
+        else
           DropdownButton<ClipFormat>(
             isExpanded: true,
             value: format,
@@ -1119,66 +1181,177 @@ class _ClipDialogState extends State<_ClipDialog> {
               for (final f in ClipFormat.values)
                 DropdownMenuItem(value: f, child: Text(f.label)),
             ],
-            onChanged: busy ? null : (v) => setState(() => format = v!),
+            onChanged: busy
+                ? null
+                : (v) => setState(() {
+                    format = v!;
+                    updateClip();
+                  }),
           ),
-          if (widget.progressAtSpeed != null)
-            ProgressSpeedPicker(
-              value: speed,
-              steps: widget.source.count,
-              onChanged: busy ? null : (v) => setState(() => speed = v),
-            ),
-          if (widget.videoSource != null)
-            VideoTimingPicker(
-              value: timing,
-              onChanged: busy ? null : (v) => setState(() => timing = v),
-            ),
-          DropdownButton<double>(
-            isExpanded: true,
-            value: scale,
-            items: [
-              for (final e in sizes.entries)
-                DropdownMenuItem(value: e.key, child: Text(e.value)),
-            ],
-            onChanged: busy ? null : (v) => setState(() => scale = v!),
+
+        if (animation) ...[
+          const SizedBox(height: 12),
+          Text(
+            '${mp4 ? (w + 1) & ~1 : w} × ${mp4 ? (h + 1) & ~1 : h} px  ·  ${clip.fps} fps  ·  ${(ticks / clip.fps).toStringAsFixed(2)} s',
           ),
-          TextFormField(
-            initialValue: fileName,
-            enabled: !busy,
-            decoration: InputDecoration(
-              labelText: 'Filename',
-              suffixText: '.${format.extension}',
+          if (gif)
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Loop GIF'),
+              value: repeat,
+              onChanged: busy ? null : (v) => setState(() => repeat = v),
             ),
-            onChanged: (value) => fileName = value,
-          ),
-          if (widget.allowStill)
-            TextButton.icon(
-              onPressed: busy ? null : () => Navigator.pop(context, true),
-              icon: const TipIcon(Icons.image_outlined),
-              label: const Text('Export current frame as an image'),
-            ),
-          if (busy && savingTo != null) ...[
-            Text(
-              '${exportDestinationLabel(savingTo!)} · $complete of $total frames',
-            ),
-            LinearProgressIndicator(
-              value: complete == total ? null : complete / total,
-            ),
-          ],
-          if (error != null) Text(error!),
         ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: busy ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
+        if (gif || mp4 || animation)
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0x20eeac45),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            padding: const EdgeInsets.all(10),
+            child: Text(
+              gif
+                  ? 'GIF uses up to 256 colors per palette.'
+                  : mp4
+                  ? 'Silent MP4 · No audio is included.'
+                  : 'ZIP includes numbered PNG files and timing data.',
+            ),
+          ),
+        if (widget.progressAtSpeed != null)
+          ProgressSpeedPicker(
+            value: speed,
+            steps: widget.source.count,
+            onChanged: busy ? null : (v) => setState(() => speed = v),
+          ),
+        if (widget.videoSource != null)
+          VideoTimingPicker(
+            value: timing,
+            onChanged: busy
+                ? null
+                : (v) => setState(() {
+                    timing = v;
+                    updateClip();
+                  }),
+          ),
+        DropdownButton<double>(
+          isExpanded: true,
+          value: scale,
+          items: [
+            for (final e in sizes.entries)
+              DropdownMenuItem(value: e.key, child: Text(e.value)),
+          ],
+          onChanged: busy ? null : (v) => setState(() => scale = v!),
         ),
-        TextButton.icon(
-          onPressed: busy ? null : () => save(share: true),
-          icon: const TipIcon(Icons.ios_share),
-          label: const Text('Share'),
+        TextFormField(
+          initialValue: fileName,
+          enabled: !busy,
+          decoration: InputDecoration(
+            labelText: 'Filename',
+            suffixText: '.${format.extension}',
+          ),
+          onChanged: (value) => fileName = value,
         ),
-        FilledButton(onPressed: busy ? null : save, child: const Text('Save')),
+        if (widget.allowStill)
+          TextButton.icon(
+            onPressed: busy ? null : () => Navigator.pop(context, true),
+            icon: const TipIcon(Icons.image_outlined),
+            label: const Text('Export current frame as an image'),
+          ),
+        if (busy && savingTo != null) ...[
+          Text(
+            '${exportDestinationLabel(savingTo!)} · $complete of $total frames',
+          ),
+          LinearProgressIndicator(
+            value: complete == total ? null : complete / total,
+          ),
+        ],
+        if (error != null) Text(error!),
       ],
-    ),
-  );
+    );
+    final preview = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!busy)
+          _ClipPreview(
+            key: ValueKey((format, scale, timing)),
+            controller: widget.preview,
+            source: clip,
+            scale: scale,
+            gif: gif,
+            repeat: gif && repeat,
+            duration: ticks,
+          ),
+        if (!busy)
+          Text(
+            'Scaled preview · Export includes the full animation.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+      ],
+    );
+    return PopScope(
+      canPop: !busy,
+      child: Dialog(
+        backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh
+            .withValues(alpha: .97),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        constraints: BoxConstraints(maxWidth: wide ? 900 : 500),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        animation ? 'Export animation' : 'Export motion',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const Divider(height: 24),
+                      if (wide)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: preview),
+                            const SizedBox(width: 24),
+                            Expanded(child: settings),
+                          ],
+                        )
+                      else ...[
+                        if (animation) preview,
+                        settings,
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              OverflowBar(
+                spacing: 4,
+                alignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: busy ? null : () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                  TextButton.icon(
+                    onPressed: busy ? null : () => save(share: true),
+                    icon: const TipIcon(Icons.ios_share),
+                    label: const Text('Share'),
+                  ),
+                  FilledButton(
+                    onPressed: busy ? null : save,
+                    child: const Text('Save'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -126,6 +126,25 @@ Future<void> showGestureSettings(
                   builder: (_) => const EditorLogDialog(),
                 ),
               ),
+              ListTile(
+                leading: const TipIcon(Icons.privacy_tip_outlined),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Privacy policy'),
+                onTap: () async {
+                  final text = await DefaultAssetBundle.of(context).loadString('assets/privacy.txt');
+                  if (!context.mounted) return;
+                  await showDialog<void>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      scrollable: true,
+                      content: SelectableText(text),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
+                      ],
+                    ),
+                  );
+                },
+              ),
               Text(
                 'Gestures and pen',
                 style: Theme.of(context).textTheme.titleLarge,

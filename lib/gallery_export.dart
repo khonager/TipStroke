@@ -99,16 +99,60 @@ Future<T> _withGalleryClip<T>(
   });
 }
 
-Future<void> _writeEditableBooks(File output, List<GalleryProject> projects, void Function(int,String) progress) async {
-  final ordinary = projects.where((p)=>p.book==null).toList();
+Future<void> _writeEditableBooks(
+  File output,
+  List<GalleryProject> projects,
+  List<ProjectPackageStack> stacks,
+  void Function(int, String) progress,
+) async {
   File? drawings;
   try {
-    if(ordinary.isNotEmpty){
-      final data=await encodeGallerySelection(ordinary,BatchFormat.editable,0,progress);
-      drawings=await File('${output.path}.drawings').writeAsBytes(data.bytes);
+    if (projects.any((p) => p.book == null)) {
+      final indices = <int, int>{};
+      final inputs = <ProjectPackageInput>[], covers = <int, Uint8List>{};
+      for (final (i, project) in projects.indexed) {
+        if (project.book != null) continue;
+        indices[i] = inputs.length;
+        progress(i, project.name);
+        final doc = Sketch();
+        if (!await SketchStore(project.sketchFile).open(doc)) {
+          throw StateError('Missing drawing: ${project.name}');
+        }
+        await addEditableDrawing(
+          inputs,
+          covers,
+          doc,
+          project.name,
+          project.directory,
+        );
+      }
+      final groups = <ProjectPackageStack>[];
+      for (final stack in stacks) {
+        final members = [
+          for (final i in stack.members)
+            if (indices[i] case final j?) j,
+        ];
+        if (members.isNotEmpty)
+          groups.add((name: stack.name, members: members));
+      }
+      drawings = File('${output.path}.drawings');
+      await compute(
+        (r) => writeNativePackages(
+          r.file,
+          r.inputs,
+          stacks: r.groups,
+          covers: r.covers,
+        ),
+        (file: drawings, inputs: inputs, groups: groups, covers: covers),
+      );
     }
-    await writePageArchive(output,[for(final p in projects) if(p.book!=null)(directory:p.directory,title:p.name)],drawings:drawings);
-  } finally { if(drawings!=null && await drawings.exists()) await drawings.delete(); }
+    await writePageArchive(output, [
+      for (final p in projects)
+        if (p.book != null) (directory: p.directory, title: p.name),
+    ], drawings: drawings);
+  } finally {
+    if (drawings != null && await drawings.exists()) await drawings.delete();
+  }
 }
 
 Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
@@ -127,7 +171,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
   try {
     if(format==BatchFormat.editable && projects.any((p)=>p.book!=null)){
       final file=File('${temp.path}/books.tipstroke');
-      await _writeEditableBooks(file,projects,progress);
+      await _writeEditableBooks(file,projects,stacks,progress);
       return (bytes:await file.readAsBytes(),name:projects.length==1?'${safeExportName(projects.first.name)}.tipstroke':'Drawings.tipstroke',mime:format.mime);
     }
     if (projects.length > 1 && format != BatchFormat.editable)
@@ -412,7 +456,7 @@ class _BatchState extends State<_Batch> {
         try {
           final filename=widget.projects.length==1?'${safeExportName(widget.projects.single.name)}.tipstroke':'Drawings.tipstroke';
           final output=File('${tmp.path}/$filename');
-          await _writeEditableBooks(output,widget.projects,progress);
+          await _writeEditableBooks(output,widget.projects,widget.stacks,progress);
           if(!mounted)return;
           saved=await deliverExportFile(context,destination,output,filename,format.mime);
         } finally { await tmp.delete(recursive:true); }
@@ -506,6 +550,13 @@ class _BatchState extends State<_Batch> {
             ],
             onChanged: busy ? null : (v) => setState(() => format = v!),
           ),
+          if (format == BatchFormat.editable) ...[
+            const Text(editableNotice),
+            if (widget.projects.any((p) => p.book != null))
+              const Text('Books are exported separately from drawing stacks.'),
+          ],
+          if (format == BatchFormat.mp4 || format == BatchFormat.progressMp4)
+            const Text('Silent MP4 · No audio is included.'),
           if ([
             BatchFormat.gif,
             BatchFormat.mp4,

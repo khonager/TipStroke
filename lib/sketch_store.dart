@@ -99,6 +99,8 @@ Map<String, dynamic> _decodeManifest(String text) =>
 class SketchStore {
   SketchStore(this.file, {this.retainVersions = false});
   final bool retainVersions;
+  bool _recoveredBackup = false;
+  bool get recoveredBackup => _recoveredBackup;
   final File file;
   Directory get _blobs => Directory('${file.path}.tiles');
   File get _previous => File('${file.path}.previous');
@@ -158,6 +160,10 @@ class SketchStore {
     final map = text.length > 128 * 1024
         ? await compute(_decodeManifest, text)
         : _decodeManifest(text);
+    if (map['format'] == 'tipstroke.tiles' && map['version'] is int &&
+        (map['version'] as int) > 1) {
+      throw UnsupportedError('This drawing requires a newer TipStroke version.');
+    }
     if (map['format'] != 'tipstroke.tiles' ||
         map['version'] != 1 ||
         map['revision'] is! String)
@@ -513,27 +519,35 @@ class SketchStore {
   });
 
   Future<bool> open(Sketch doc) => _exclusive(() async {
-    if (!await file.exists() && !await _previous.exists()) return false;
+    _recoveredBackup = false;
     String? revision;
-    var recovered = false;
     try {
       revision = await _load(doc, file, openingForChanges: true);
-    } on Object {
-      if (!await _previous.exists()) rethrow;
+    } catch (failure) {
+      // A failure reading a tile, a permission error or a newer format must
+      // never cause an older manifest to overwrite a potentially valid one.
+      final missing = failure is PathNotFoundException && failure.path == file.path;
+      if (!missing && failure is! FormatException) rethrow;
+      if (!await _previous.exists()) {
+        if (missing) return false;
+        rethrow;
+      }
       revision = await _load(doc, _previous, openingForChanges: true);
-      recovered = true;
+      _recoveredBackup = true;
       await _previous.copy(_staging.path);
       await _staging.rename(file.path);
     }
     // The exclusive lock covers the entire open and any backup restoration.
     // Only legacy files need the size and timestamp identity after a copy.
     _base = revision ?? await _identity();
-    _previousBlobs = recovered ? _currentBlobs : {};
-    if (!recovered && await _previous.exists()) {
+    _previousBlobs = recoveredBackup ? _currentBlobs : {};
+    if (!recoveredBackup && await _previous.exists()) {
       try {
         _previousBlobs = manifestReferences(await _manifest(_previous));
       } on FormatException {
         // A valid primary generation is sufficient to repair the backup on the next write.
+      } on UnsupportedError {
+        // Do not block a valid primary on an unreadable backup version.
       }
     }
     return true;

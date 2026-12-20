@@ -371,21 +371,6 @@ class _MotionPanelState extends State<_MotionPanel>
                     math.min(maxVideoUs, math.max(end + 5000000, 10000000))) -
                 take.length,
           );
-    final rateOptions = <int>{
-      1,
-      2,
-      3,
-      4,
-      6,
-      8,
-      10,
-      12,
-      15,
-      20,
-      24,
-      30,
-      doc.fps,
-    }.where((n) => n <= doc.fps).toList()..sort();
     return ChromeIsland(
       child: SliderTheme(
         data: SliderTheme.of(context).copyWith(
@@ -803,30 +788,19 @@ class _MotionPanelState extends State<_MotionPanel>
                         padding: const EdgeInsets.fromLTRB(2, 0, 8, 6),
                         child: Row(
                           children: [
-                            PopupMenuButton<int>(
-                              tooltip: 'Drawing rate',
-                              onSelected: (v) {
-                                rate = v;
+                            Tooltip(message: 'Drawing rate', child: TextButton.icon(
+                              onPressed: () async {
+                                final next = await showEditorPanel<int>(
+                                  context, anchor: context, size: const Size(380, 340),
+                                  builder: (_) => GuideRateDialog(rate: rate, max: doc.fps),
+                                );
+                                if (!mounted || next == null) return;
+                                rate = next;
                                 reviewFrames();
                               },
-                              itemBuilder: (_) => [
-                                for (final n in rateOptions)
-                                  PopupMenuItem(
-                                    value: n,
-                                    child: Text('$n fps'),
-                                  ),
-                              ],
-                              child: Padding(
-                                padding: const EdgeInsets.all(10),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text('$rate fps'),
-                                    const Icon(Icons.arrow_drop_down),
-                                  ],
-                                ),
-                              ),
-                            ),
+                              icon: const TipIcon(Icons.edit_outlined, semanticLabel: 'Drawing rate'),
+                              label: Text('$rate fps'),
+                            )),
                             Expanded(
                               child: Text(
                                 drawingTimes.length == 1

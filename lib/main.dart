@@ -1,3 +1,4 @@
+import 'save_warning.dart';
 import 'file_drops.dart';
 import 'fill_gap_dialog.dart';
 import 'media_import.dart';
@@ -1123,6 +1124,31 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   String? recordingError;
   Future<void>? writing;
   bool ready = false, pendingSave = false;
+  bool _saveFailed = false, _rescuing = false;
+  DateTime? _lastSaved;
+
+  Future<void> _recoverSave({required bool copy}) async {
+    if (_rescuing) return;
+    setState(() => _rescuing = true);
+    try {
+      if (!copy) {
+        await _flushPending();
+        return;
+      }
+      surface.currentState?.finishPenContact();
+      if (!await confirmEditableExport(context) || !mounted) return;
+      final saved = await exportEditableProject(context, doc, '${widget.title} copy');
+      if (saved && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Copy exported. Check it in Files. The original saves separately.'),
+        ));
+      }
+    } catch (failure) {
+      debugPrint('Save retry failed: $failure');
+    } finally {
+      if (mounted) setState(() => _rescuing = false);
+    }
+  }
   String? error;
   @override
   void initState() {
@@ -1156,7 +1182,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (mounted && handle != _windowHandle) setState(() => _windowHandle = handle);
   }
 
-  bool get _canDrop => mounted && ready && !exiting && !turningPage &&
+  bool get _canDrop => mounted && ready && store != null && !exiting && !turningPage &&
       !filling && !committingPhoto && !_transformingPhoto && !animationPlaying &&
       _canvasContacts.isEmpty && ModalRoute.of(context)?.isCurrent == true;
 
@@ -1210,6 +1236,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       doc.videoDirectory = file.parent;
       final opened = parked?.store ?? SketchStore(file);
       final found = parked != null || await opened.open(doc);
+      if (found) {
+        final stat = await opened.file.stat();
+        if (stat.type == FileSystemEntityType.file) _lastSaved = stat.modified.toLocal();
+        if (opened.recoveredBackup && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Opened the previous save. Recent changes may be missing.'),
+          ));
+        }
+      }
       if (doc.vectorFrames != null && mounted) {
         setState(() => store = opened);
         return;
@@ -1236,7 +1271,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }
     } catch (failure, stack) {
       debugPrint('Opening sketch failed: $failure\n$stack');
-      error = 'Saved sketch could not be opened.';
+      store = null;
+      error = failure is UnsupportedError
+          ? 'This drawing requires a newer version of TipStroke.'
+          : 'Saved sketch could not be opened.';
     }
     if (mounted) {
       setState(() => ready = true);
@@ -1279,13 +1317,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         pendingSave = false;
         if (widget.book case final book? when book.paletteDirty) await book.save();
         await opened.save(doc);
+        _lastSaved = DateTime.now();
       }
-      if (mounted && error != null) setState(() => error = null);
+      if (mounted && _saveFailed) setState(() => _saveFailed = false);
     } catch (failure, stack) {
       pendingSave = true;
       debugPrint('Saving sketch failed: $failure\n$stack');
       unawaited(recordEditorError('Saving sketch', failure, stack));
-      if (mounted) setState(() => error = 'Sketch could not be saved.');
+      if (mounted) setState(() => _saveFailed = true);
       rethrow;
     }
   }
@@ -2141,7 +2180,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       await _saveBeforeExit();
       return ui.AppExitResponse.exit;
     } catch (_) {
-      if (mounted) setState(() => error = 'Could not save before closing. Try again.');
+      if (mounted && !_saveFailed) setState(() => error = 'Could not save before closing. Try again.');
       return ui.AppExitResponse.cancel;
     }
   }
@@ -2350,7 +2389,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (v == 'projectExport') {
       surface.currentState?.abort();
       await recording?.drained;
-      if (!mounted) return;
+      if (!mounted || !await confirmEditableExport(context) || !mounted) return;
       if (widget.book case final book?) {
         await _saveBeforeExit();
         try {
@@ -2487,6 +2526,25 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final screen = constraints.biggest;
+      if (ready && store == null) {
+        return Scaffold(
+          appBar: AppBar(title: Text(widget.title)),
+          body: Center(child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(error ?? 'Saved sketch could not be opened.'),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: () {
+                setState(() {
+                  ready = false;
+                  error = null;
+                });
+                _load();
+              }, child: const Text('Retry')),
+            ]),
+          )),
+        );
+      }
       if (doc.vectorFrames != null && store != null) {
         return VectorTools(
           store: store!, doc: doc, title: widget.title,
@@ -3158,6 +3216,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             child: Offstage(offstage: _reviewingGaps, child: layoutControls(controls)),
           ),
           if (visiblePicker != null) visiblePicker,
+          if (_saveFailed)
+            SaveWarning(
+              lastSaved: _lastSaved,
+              busy: _rescuing,
+              page: widget.book != null,
+              retry: () => _recoverSave(copy: false),
+              copy: () => _recoverSave(copy: true),
+            ),
         ],
       );
       return TipTapObserver(
