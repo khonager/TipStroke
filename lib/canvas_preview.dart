@@ -456,7 +456,7 @@ class CanvasPreviewState extends State<CanvasPreview>
                         children: [...previous, ?current],
                       ),
                       child: tucked
-                          ? _LiquidHandle(
+                          ? _PreviewTab(
                               key: const ValueKey('canvas-preview-paint'),
                               right: _rightEdge!,
                               pull: _pull,
@@ -616,16 +616,16 @@ class _BinIcon extends CustomPainter {
 }
 
 /// Damped surface motion. Stops after the dock or release transition.
-class _LiquidReturn extends Curve {
-  const _LiquidReturn();
+class _TabReturn extends Curve {
+  const _TabReturn();
 
   @override
   double transformInternal(double t) =>
       1 - math.exp(-5.4 * t) * (math.cos(10 * t) + .54 * math.sin(10 * t));
 }
 
-class _LiquidHandle extends StatelessWidget {
-  const _LiquidHandle({
+class _PreviewTab extends StatelessWidget {
+  const _PreviewTab({
     required super.key,
     required this.right,
     required this.pull,
@@ -658,25 +658,20 @@ class _LiquidHandle extends StatelessWidget {
   Widget _paint(BuildContext context, List<int> samples) {
     final main = samples.isEmpty ? ink.withAlpha(255) : Color(samples.first);
     final base = Color.alphaBlend(paper, const Color(0xff808080));
-    final dark = main.computeLuminance() < .35;
-    final contrast = dark ? Colors.white : Colors.black;
-    final secondary = samples.length > 1
-        ? Color(samples[1])
-        : Color.lerp(main, base, .38)!;
-    final pigments = (
-      body: main,
-      tip: samples.length > 2 ? Color(samples[2]) : secondary,
-      root: Color.lerp(secondary, contrast, .24)!,
-    );
-    return TweenAnimationBuilder<_Pigments>(
+    // Keep the entire tab one flat color, even on a single-color canvas.
+    final luminance = main.computeLuminance();
+    final color = (luminance - base.computeLuminance()).abs() < .15
+        ? Color.lerp(main, luminance < .35 ? Colors.white : Colors.black, .32)!
+        : main;
+    return TweenAnimationBuilder<Color?>(
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 300),
-      tween: _PigmentTween(pigments),
-      builder: (_, colors, _) => TweenAnimationBuilder<Offset>(
+      tween: ColorTween(begin: color, end: color),
+      builder: (_, tint, _) => TweenAnimationBuilder<Offset>(
         duration: animate ? const Duration(milliseconds: 490) : Duration.zero,
         tween: Tween(begin: const Offset(.29, -9), end: pull),
-        curve: const _LiquidReturn(),
+        curve: const _TabReturn(),
         builder: (_, offset, _) => LayoutBuilder(
           builder: (_, constraints) {
             final size = constraints.biggest;
@@ -687,10 +682,10 @@ class _LiquidHandle extends StatelessWidget {
             );
             final end = destination;
             final bead = CustomPaint(
-              painter: _EdgePaint(right, Offset(stretch, offset.dy), colors),
+              painter: _EdgePaint(right, Offset(stretch, offset.dy), tint!),
             );
             if (end == null || form == 0) return bead;
-            // Start inside the stretched bulb. Its center and outline become
+            // Start at the tip of the tab. Its center and outline become
             // the exact frame that takes over when the gesture detaches.
             final x = 34 + (size.width - 44).clamp(0.0, 20.0) * .65;
             final start = Rect.fromCircle(
@@ -715,11 +710,7 @@ class _LiquidHandle extends StatelessWidget {
                     elevation: 3 * form,
                     borderRadius: BorderRadius.circular(radius),
                     clipBehavior: Clip.antiAlias,
-                    color: Color.lerp(
-                      colors.body,
-                      const Color(0xff45464a),
-                      form,
-                    ),
+                    color: Color.lerp(tint, const Color(0xff45464a), form),
                     child: Opacity(opacity: form, child: artwork),
                   ),
                 ),
@@ -732,24 +723,11 @@ class _LiquidHandle extends StatelessWidget {
   }
 }
 
-typedef _Pigments = ({Color body, Color tip, Color root});
-
-class _PigmentTween extends Tween<_Pigments> {
-  _PigmentTween(_Pigments colors) : super(begin: colors, end: colors);
-
-  @override
-  _Pigments lerp(double t) => (
-    body: Color.lerp(begin!.body, end!.body, t)!,
-    tip: Color.lerp(begin!.tip, end!.tip, t)!,
-    root: Color.lerp(begin!.root, end!.root, t)!,
-  );
-}
-
 class _EdgePaint extends CustomPainter {
-  const _EdgePaint(this.right, this.pull, this.colors);
+  const _EdgePaint(this.right, this.pull, this.color);
   final bool right;
   final Offset pull;
-  final _Pigments colors;
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -766,49 +744,26 @@ class _EdgePaint extends CustomPainter {
         (pull.dy + 2 * stretch).clamp(-12.0, 12.0) * (.63 + .37 * stretch);
     final rx = 8.5 + extra * .25 * (1 - stretch) - 1.5 * stretch - 2 * squash;
     final ry = 10 + extra * .16 * (1 - stretch) - 2.8 * stretch + 2 * squash;
-    final neck = x * .43;
-    final sag = y * .53 + 2.5 * stretch;
-    final width = 1.05 + 10.35 * math.pow(1 - stretch, 2) + 2 * squash;
-
-    // Both ends meet the edge tangentially. Blend from a single round
-    // lobe into a narrow neck as the handle pulls away from the glass.
-    final bend = stretch * stretch * (3 - 2 * stretch);
-    final slope = (1 - bend) * 1.6;
-    final reach = math.min(rx * .65, (x - neck) * .48);
+    // Extend the rounded end all the way to the edge. The sides flex
+    // with the pull, keeping a continuous band beneath the forming preview.
+    final half = ry + 2.5 * (1 - stretch);
+    final front = x + rx;
+    final corner = math.min(rx, ry) * .85;
     final path = Path()
-      ..moveTo(0, -22)
-      ..cubicTo(0, -14, neck * .45, sag - width - slope, neck, sag - width)
-      ..cubicTo(neck * 1.55, sag - width + slope, x - reach, y - ry, x, y - ry)
-      ..cubicTo(x + rx * .56, y - ry, x + rx, y - ry * .56, x + rx, y)
-      ..cubicTo(x + rx, y + ry * .56, x + rx * .56, y + ry, x, y + ry)
-      ..cubicTo(
-        x - reach,
-        y + ry,
-        neck * 1.55,
-        sag + width - slope,
-        neck,
-        sag + width,
-      )
-      ..cubicTo(neck * .45, sag + width + slope, 0, 14, 0, 22)
+      ..moveTo(0, -half)
+      ..cubicTo(x * .45, -half, x * .55, y - ry, front - corner, y - ry)
+      ..quadraticBezierTo(front, y - ry, front, y - ry + corner)
+      ..lineTo(front, y + ry - corner)
+      ..quadraticBezierTo(front, y + ry, front - corner, y + ry)
+      ..cubicTo(x * .55, y + ry, x * .45, half, 0, half)
       ..close();
-    canvas.drawShadow(path, const Color(0x80000000), 1.5, false);
-    // The color pool follows the moving bulb while the base stays pinned.
-    canvas.drawPath(
-      path,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          Offset(x + rx * .58, y - ry * .52),
-          15 + extra * .6 + stretch * 21,
-          [colors.tip, colors.body, colors.root],
-          const [0, .52, 1],
-        ),
-    );
+    canvas.drawPath(path, Paint()..color = color);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_EdgePaint old) =>
-      old.right != right || old.pull != pull || old.colors != colors;
+      old.right != right || old.pull != pull || old.color != color;
 }
 
 class _PreviewDrag {

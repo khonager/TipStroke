@@ -117,10 +117,12 @@ class CanvasHeader extends StatelessWidget {
   // Reserve the center for the window handle. The compact groups each
   // need 169 dp, plus room at the left for an expanded tablet dock.
   static bool canSpanHandle(MediaQueryData media, {
-    required bool rail, required int turns,
+    required bool rail,
   }) {
     final half = media.size.width / 2;
-    return turns == 0 && media.padding.horizontal == 0 &&
+    // The host window and header stay fixed when the artist turns the
+    // tablet. The caption stays centered in the same window coordinates.
+    return media.padding.horizontal == 0 &&
         media.padding.top <= 32 && media.displayFeatures.isEmpty &&
         half >= 169 + 40 + (rail ? 124 : 0);
   }

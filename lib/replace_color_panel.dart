@@ -148,7 +148,7 @@ class ReplaceColorPanel extends StatefulWidget {
     required this.camera,
     required this.onFinish,
     this.colorAnchor,
-    this.reserveFooter = false,
+    this.panelSpace,
   });
   final Sketch doc;
   final ArtistColors colors;
@@ -156,7 +156,7 @@ class ReplaceColorPanel extends StatefulWidget {
   final ReplaceCamera camera;
   final ValueChanged<bool> onFinish;
   final GlobalKey? colorAnchor;
-  final bool reserveFooter;
+  final GlobalKey? panelSpace;
   @override
   State<ReplaceColorPanel> createState() => ReplaceColorState();
 }
@@ -208,9 +208,37 @@ class ReplaceColorState extends State<ReplaceColorPanel> {
         i,
   };
 
+  // Measure the editor's free area in the stationary window before
+  // rotating the controls. The preview and camera keep their full extent.
+  Rect? _available;
+  void _measureSpace() {
+    if (widget.panelSpace == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final space = widget.panelSpace?.currentContext?.findRenderObject();
+      final panel = context.findRenderObject();
+      if (space is! RenderBox || panel is! RenderBox || !space.hasSize) return;
+      final rect = Rect.fromPoints(
+        panel.globalToLocal(space.localToGlobal(Offset.zero)),
+        panel.globalToLocal(
+          space.localToGlobal(space.size.bottomRight(Offset.zero)),
+        ),
+      ).intersect(Offset.zero & panel.size);
+      if (!rect.isEmpty && rect != _available)
+        setState(() => _available = rect);
+    });
+  }
+
+  @override
+  void didUpdateWidget(ReplaceColorPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _measureSpace();
+  }
+
   @override
   void initState() {
     super.initState();
+    _measureSpace();
     _renderLatest();
   }
 
@@ -941,78 +969,89 @@ class ReplaceColorState extends State<ReplaceColorPanel> {
         fit: StackFit.expand,
         children: [
           AbsorbPointer(absorbing: applying, child: preview(c.biggest)),
-          UprightPanel(
-            child: SafeArea(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  8,
-                  62,
-                  8,
-                  widget.reserveFooter ? 76 : 8,
-                ),
-                child: LayoutBuilder(
-                  builder: (_, space) {
-                    final width = math.min(space.maxWidth, 660.0);
-                    return Align(
-                      alignment: Alignment.bottomCenter,
-                      child: SizedBox(
-                        width: width,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (notice == null &&
-                                section == null &&
-                                (doc.frameCount > 1 || scope != _Scope.current))
-                              Flexible(
-                                child: Padding(
-                                  padding: const EdgeInsets.only(bottom: 6),
-                                  child: ChromeIsland(
+          if (widget.panelSpace == null || _available != null)
+            Positioned.fromRect(
+              rect: widget.panelSpace == null
+                  ? Offset.zero & c.biggest
+                  : _available!,
+              child: UprightPanel(
+                child: SafeArea(
+                  left: widget.panelSpace == null,
+                  right: widget.panelSpace == null,
+                  top: widget.panelSpace == null,
+                  bottom: widget.panelSpace == null,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      8,
+                      widget.panelSpace == null ? 62 : 8,
+                      8,
+                      8,
+                    ),
+                    child: LayoutBuilder(
+                      builder: (_, space) {
+                        final width = math.min(space.maxWidth, 660.0);
+                        return Align(
+                          alignment: Alignment.bottomCenter,
+                          child: SizedBox(
+                            width: width,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (notice == null &&
+                                    section == null &&
+                                    (doc.frameCount > 1 ||
+                                        scope != _Scope.current))
+                                  Flexible(
                                     child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 5,
-                                      ),
-                                      child: Text(
-                                        scopeSummary,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: ChromeIsland(
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 5,
+                                          ),
+                                          child: Text(
+                                            scopeSummary,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
-                            if (notice != null)
-                              Flexible(
-                                child: ChromeIsland(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(8),
-                                    child: Text(notice),
-                                  ),
-                                ),
-                              ),
-                            if (section != null && !applying)
-                              Flexible(
-                                child: Padding(
-                                  padding: const EdgeInsets.only(bottom: 6),
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 360,
-                                      maxHeight: 310,
+                                if (notice != null)
+                                  Flexible(
+                                    child: ChromeIsland(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(8),
+                                        child: Text(notice),
+                                      ),
                                     ),
-                                    child: ChromeIsland(child: controls()),
                                   ),
-                                ),
-                              ),
-                            dock(width),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                                if (section != null && !applying)
+                                  Flexible(
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 360,
+                                          maxHeight: 310,
+                                        ),
+                                        child: ChromeIsland(child: controls()),
+                                      ),
+                                    ),
+                                  ),
+                                dock(width),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       );
     },

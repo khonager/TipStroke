@@ -30,7 +30,7 @@ When ordinary freehand painting runs behind, a fine blue trail connects the last
 - Selecting a layer keeps the layer list compact. Its chevron expands settings below the row, with icon actions and inline opacity/image-scale sliders. Tap the chevron again or select another layer to collapse. Back/Front buttons are removed; long-press drag reorders layers.
 - In the Layers panel, hold a layer row to drag it. Rows stay in place until release. Over the name/control side, a blue line marks the nearest legal gap and a label says which layer or group it is above/below. Drop on a thumbnail to group two layers. To join an existing group, drop on its heading, a member thumbnail or the middle of a member row. A blue outline marks the target. The panel scrolls when a dragged layer nears its top or bottom edge, gradually speeding up toward the edge. A right swipe still adds a layer to the multi-layer selection.
 - In the shared editor, erasing with multiple layers selected previews the erase on all eligible layers. Lifting commits the paint and editable photo masks in one undo step. Cancel restores the original tiles. Hidden, locked and transparency-locked layers are skipped. Image masks retain their original source pixels.
-- **Canvas actions → Canvas preview** shows the full drawing independently of the canvas zoom. Drag the window to move it, pull a corner to resize it, and drag the window past either side to tuck it. The tucked handle looks like a bead of liquid paint. Tap to restore or pull inward until the drop grows into the full preview. The pull takes 112 logical pixels or 38% of the available width on narrow screens, whichever is less. A shorter pull settles back against the edge. The touch target stays fixed during the stretch. To remove the preview, release it over the trash target or choose **Hide canvas preview**.
+- **Canvas actions → Canvas preview** shows the full drawing independently of the canvas zoom. Drag the window to move it, pull a corner to resize it, and drag the window past either side to tuck it. Tap the tucked tab to restore or pull inward until it expands into the full preview. The pull takes 112 logical pixels or 38% of the available width on narrow screens, whichever is less. A shorter pull settles back against the edge. The touch target stays fixed during the stretch. To remove the preview, release it over the trash target or choose **Hide canvas preview**.
 - **Canvas actions → Hide controls** keeps the drawing active and expands the workspace. Tap **Show drawing controls** or press Android Back to restore the controls.
 - To reorder a frame in the shared timeline, hold its chip, drag to another frame, and release at the shown insertion line. The selected frame stays selected after it moves. Source-timed video cels keep their original time order.
 - **Tools → Hand** pans with a finger, pen or mouse. **Tools → Laser pointer** shows a red dot on contact and a trail that fades over 750 ms. The overlay never enters a layer, undo history, recording or export. Both tools temporarily override one-finger drawing and hold shortcuts. Select a brush to resume the configured gestures.
@@ -727,9 +727,9 @@ settings also accept document-coordinate vanishing points outside the canvas.
 Choose **Canvas preview** from **More canvas actions** to see the whole drawing
 while keeping the main canvas zoomed in. Drag the artwork to move the preview, or drag any corner
 to resize it while preserving its proportions. Push it past either side and
-release to tuck it into a small drop. Pull the drop inward to restore the preview.
-The drop blends colors from the drawing color shelf. During a pull it stretches
-and reveals the cached thumbnail as the bulb grows into a rounded rectangle.
+release to tuck it into a rounded tab. The tab uses one flat color from the drawing
+color shelf, adjusted for contrast with the paper. Pulling it inward stretches
+the tab and reveals the cached thumbnail as it grows into a rounded rectangle.
 Its touch area is 44 × 48 logical pixels, extended to 64 × 60 on Android so you
 can start a pull farther inside the screen.
 
@@ -755,7 +755,7 @@ In an open gallery preview, press and hold the artwork to replay the recorded dr
 
 Pinch inward anywhere in the gallery or spread across different drawings to resize cards. The gallery remembers the result. Select and Reorder keep the same card positions. As you drag, drawings resize and move between columns to fill the width while keeping their saved order. Pinch outward on a drawing to inspect it. Release below half the fitted preview size to return to the grid. At or above that threshold the artwork takes over the screen in place and accepts further zoom. Pinching below half size again or closing the preview returns to the same gallery position.
 
-On wide landscape tablets, Back and Export sit beside the tip rail. The rail has its own top and bottom margins. When a fullscreen window reports a caption and both control groups fit beside the handle, the header leaves the center clear.
+On wide landscape tablets, Back and Export sit beside the tip rail. The rail has its own top and bottom margins. When a fullscreen window reports a caption and both control groups fit beside the handle, the header leaves the center clear through all four physical turns. On tablets, **Replace color** places its bar and settings inside the measured space between the header and tip dock before rotating them. Its drawing preview still spans the full canvas.
 
 Toolbar panels such as Drawing tools, Layers, Colors, Export and Canvas actions open in the space between controls. Placement follows the current dock, including open sliders, and the timeline through rotation. On small windows the panel can use more of the screen when the available width or height would make its controls hard to use.
 

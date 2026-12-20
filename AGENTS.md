@@ -17,6 +17,8 @@ Use the current Flutter editor and gallery as the visual reference unless the us
 
 Review new controls next to the existing ones on the rendered screen. Check contrast and opacity over both light and dark artwork, and check placement and accessibility on narrow and wide layouts and with large text. Keep the canvas dominant.
 
+For editor layout changes, run `./tipstroke test test/tablet_panels_test.dart` and extend it for new panels. Check portrait and landscape host windows through all four physical turns, including large text and a centered Android caption. Compare the rendered bounds of each open panel and its settings against the tip dock, header and other controls. Verify the actions remain tappable and the caption leaves no unused strip when the header fits around it.
+
 ## Modules
 
 - `lib/`, `test/` and `plugins/`: shared Dart gallery, drawing surface, project storage, native interchange and device plugin adapters.

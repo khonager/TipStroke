@@ -172,7 +172,7 @@ void main() {
     expect(doc.undoCount, 0);
   });
 
-  testWidgets('liquid handle stretches on either edge, settles and pulls free', (t) async {
+  testWidgets('preview tab stretches on either edge, settles and pulls free', (t) async {
     final doc = Sketch(width: 128, height: 128);
     final changes = ValueNotifier(0);
     addTearDown(changes.dispose);
@@ -219,7 +219,7 @@ void main() {
     expect(doc.undoCount, 0);
   });
 
-  testWidgets('a tucked handle follows the palette without capturing the canvas', (t) async {
+  testWidgets('tucked tab has one continuous color and follows the palette without captures', (t) async {
     final doc = _CountingSketch();
     final changes = ValueNotifier(0);
     final palette = ValueNotifier([0xfff01010]);
@@ -247,6 +247,11 @@ void main() {
       });
       picture.dispose();
       final i = (30 * 64 + (right ? 44 : 20)) * 4;
+      for (var x = 0; x < 30; x++) {
+        final pixel = (30 * 64 + (right ? 63 - x : x)) * 4;
+        expect(data!.getUint32(pixel), data.getUint32(i));
+        expect(data.getUint8(pixel + 3), 255);
+      }
       return Color.fromARGB(data!.getUint8(i + 3), data.getUint8(i),
           data.getUint8(i + 1), data.getUint8(i + 2));
     }

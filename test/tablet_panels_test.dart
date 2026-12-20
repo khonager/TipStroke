@@ -1,0 +1,159 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/display_rotation.dart';
+import 'package:ink_lab/editor_chrome.dart';
+import 'package:ink_lab/main.dart';
+import 'package:ink_lab/replace_color_panel.dart';
+import 'package:ink_lab/stylus_input.dart';
+
+import 'support/canvas_snapshot.dart';
+
+void main() {
+  testWidgets(
+    'tablet panels clear the dock, header and caption on every turn',
+    (t) async {
+      final turns = StreamController<int>.broadcast();
+      final active = ValueNotifier(true);
+      final directory = Directory.systemTemp.createTempSync('tablet-panels');
+      addTearDown(turns.close);
+      addTearDown(active.dispose);
+      addTearDown(() => directory.deleteSync(recursive: true));
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1152, 720);
+      t.view.padding = const FakeViewPadding(top: 24);
+      addTearDown(t.view.reset);
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        StylusHost.channel,
+        (call) async => call.method == 'hasWindowHandle' ? true : null,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(StylusHost.channel, null),
+      );
+      final view = CanvasSnapshot(t);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: tipStrokeTheme(),
+          builder: (_, child) => EditorDisplay(
+            active: active,
+            rotation: turns.stream,
+            child: child!,
+          ),
+          initialRoute: '/drawing',
+          routes: {
+            '/': (_) => const SizedBox.shrink(),
+            '/drawing': (_) => StationaryViewport(
+              child: DrawingPage(
+                brushDirectory: directory,
+                sketchFile: File('${directory.path}/sketch'),
+              ),
+            ),
+          },
+        ),
+      );
+      final tools = find.byKey(const ValueKey('dock-tools'));
+      for (var i = 0; i < 120 && view.canvas.evaluate().isEmpty; i++) {
+        await view.cycle();
+      }
+      await t.pumpAndSettle();
+      await t.tap(tools);
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Replace color'));
+      await t.tap(find.text('Replace color'));
+      await t.pump();
+      final preview = find.descendant(
+        of: find.byType(ReplaceColorPanel),
+        matching: find.byType(RawImage),
+      );
+      for (var i = 0; i < 120 && preview.evaluate().isEmpty; i++) {
+        await view.cycle();
+      }
+      expect(preview, findsOneWidget);
+
+      // Compare painted bounds in the fixed host, including rotated panels.
+      final host = t.renderObject<RenderBox>(view.canvas);
+      Rect bounds(Finder finder) {
+        final box = t.renderObject<RenderBox>(finder);
+        return MatrixUtils.transformRect(
+          box.getTransformTo(host),
+          Offset.zero & box.size,
+        );
+      }
+
+      Future<void> check() async {
+        await t.pumpAndSettle();
+        final dock = bounds(find.byType(CanvasDock));
+        final header = bounds(find.byType(CanvasHeader));
+        final dots = Rect.fromLTWH(
+          t.view.physicalSize.width / 2 - 40,
+          0,
+          80,
+          24,
+        );
+        expect(header.top, closeTo(0, .01));
+        final islands = <Rect>[];
+        for (final element in find.byType(ChromeIsland).evaluate()) {
+          final island = bounds(find.byWidget(element.widget));
+          for (final other in islands) {
+            expect(
+              island.deflate(.01).overlaps(other),
+              isFalse,
+              reason: 'Editor controls overlap at $island and $other',
+            );
+          }
+          islands.add(island);
+          expect(
+            island.overlaps(dots),
+            isFalse,
+            reason: 'Caption overlaps $island',
+          );
+        }
+        final panels = find.descendant(
+          of: find.byType(ReplaceColorPanel),
+          matching: find.byType(ChromeIsland),
+        );
+        expect(panels, findsWidgets);
+        for (final element in panels.evaluate()) {
+          final rect = bounds(find.byWidget(element.widget));
+          expect(
+            rect.overlaps(dock),
+            isFalse,
+            reason: '$rect overlaps dock $dock',
+          );
+          expect(
+            rect.overlaps(header),
+            isFalse,
+            reason: '$rect overlaps header $header',
+          );
+        }
+        expect(find.byTooltip('Apply').hitTestable(), findsOneWidget);
+        expect(
+          find.byTooltip('Replacement settings').hitTestable(),
+          findsOneWidget,
+        );
+      }
+
+      await check();
+      await t.tap(find.byTooltip('Replacement settings'));
+      for (final size in [
+        const Size(1152, 720),
+        const Size(720, 1152),
+        const Size(840, 600),
+      ]) {
+        t.view.physicalSize = size;
+        t.platformDispatcher.textScaleFactorTestValue = size.width == 840
+            ? 1.5
+            : 1;
+        for (final turn in [1, 3, 2, 0]) {
+          turns.add(turn);
+          await check();
+        }
+      }
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+}

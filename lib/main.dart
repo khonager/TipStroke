@@ -2780,7 +2780,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final showTabletTools = tabletRails && vector == null && !_controlsHidden &&
         !_hidePhotoChrome && (_photoSession == null || turns.isEven);
     final spanHandle = _windowHandle && vector == null &&
-        CanvasHeader.canSpanHandle(media, rail: tabletRails, turns: turns);
+        CanvasHeader.canSpanHandle(media, rail: tabletRails);
     final besideCamera = CanvasHeader.canSpanCamera(media) ||
         (spanHandle && screen.width < 1024);
     final topInset = spanHandle ? 0.0 : CanvasHeader.topInset(media);
@@ -2902,7 +2902,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               drawn: _replacementColors!,
               colorAnchor: _colorsButton,
               camera: camera,
-              reserveFooter: horizontalTabletDock,
+              panelSpace: tablet ? _panelSpace : null,
               onFinish: _endReplacement,
             ),
             vector: vector,
