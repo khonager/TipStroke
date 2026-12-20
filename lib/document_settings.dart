@@ -282,13 +282,25 @@ class _LayerPreviewFrame {
   }
 }
 
+typedef _SettingsDraft = ({
+  String name,
+  double opacity,
+  bool locked,
+  bool editLock,
+  bool reference,
+  LayerBlendMode mode,
+  int clip,
+});
+
 class _LayerSettings extends StatefulWidget {
   const _LayerSettings({
     required this.doc,
     required this.index,
     required this.onChanged,
     this.onPreview,
+    this.draft,
   });
+  final _SettingsDraft? draft;
   final Sketch doc;
   final int index;
   final VoidCallback onChanged;
@@ -299,17 +311,30 @@ class _LayerSettings extends StatefulWidget {
 
 class _LayerSettingsState extends State<_LayerSettings> {
   late final name = TextEditingController(
-    text: widget.doc.layerName(widget.index),
+    text: widget.draft?.name ?? widget.doc.layerName(widget.index),
   );
-  late final opacity = ValueNotifier(widget.doc.layerOpacity(widget.index));
+  late final opacity = ValueNotifier(
+    widget.draft?.opacity ?? widget.doc.layerOpacity(widget.index),
+  );
   final _previewFrame = _LayerPreviewFrame();
-  late bool locked = widget.doc.isAlphaLocked(widget.index);
-  late bool editLock = widget.doc.isLayerLocked(widget.index);
-  late bool reference = widget.doc.isReferenceLayer(widget.index);
-  late int clip = widget.doc.layerClip(widget.index) ?? -1;
-  late LayerBlendMode mode = widget.doc.layerBlendMode(widget.index);
+  late bool locked =
+      widget.draft?.locked ?? widget.doc.isAlphaLocked(widget.index);
+  late bool editLock =
+      widget.draft?.editLock ?? widget.doc.isLayerLocked(widget.index);
+  late bool reference =
+      widget.draft?.reference ?? widget.doc.isReferenceLayer(widget.index);
+  late int clip =
+      widget.draft?.clip ?? widget.doc.layerClip(widget.index) ?? -1;
+  late LayerBlendMode mode =
+      widget.draft?.mode ?? widget.doc.layerBlendMode(widget.index);
   late final blendScroll = FixedExtentScrollController(initialItem: mode.index);
   bool comparingBlends = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.draft != null) _preview();
+  }
 
   void _preview() => _previewFrame.schedule(() {
     widget.doc.previewLayerAppearance(widget.index, opacity.value, mode);
@@ -376,24 +401,22 @@ class _LayerSettingsState extends State<_LayerSettings> {
                 _preview();
               },
             ),
-          DropdownButtonFormField<int>(
-            initialValue: clip,
-            decoration: const InputDecoration(labelText: 'Clip to layer'),
-            isExpanded: true,
-            items: [
-              const DropdownMenuItem(value: -1, child: Text('None')),
-              for (int i = 0; i < widget.doc.layerCount; i++)
-                if (widget.doc.canClipLayer(widget.index, i))
-                  DropdownMenuItem(
-                    value: i,
-                    child: Text(
-                      widget.doc.layerName(i),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-            ],
-            onChanged: (value) {
-              if (value != null) setState(() => clip = value);
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Clip to layer'),
+            subtitle: Text(clip < 0 ? 'None' : widget.doc.layerName(clip)),
+            trailing: const TipIcon(Icons.link),
+            onTap: () {
+              _clearPreview();
+              Navigator.pop<_SettingsDraft>(context, (
+                name: name.text,
+                opacity: opacity.value,
+                locked: locked,
+                editLock: editLock,
+                reference: reference,
+                mode: mode,
+                clip: clip,
+              ));
             },
           ),
           SwitchListTile(

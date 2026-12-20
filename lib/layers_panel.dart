@@ -642,15 +642,60 @@ class _LayerControlsState extends State<_LayerControls>
     icon: IconTheme.merge(data: IconThemeData(size: 19, color: color), child: icon),
   );
 
-  Future<void> settings(int i) => showDialog<void>(
-    context: context,
-    builder: (_) => _LayerSettings(
-      doc: doc,
-      index: i,
-      onChanged: () => update(true),
-      onPreview: widget.onPreview,
-    ),
-  );
+  int? _clipping;
+  _SettingsDraft? _clipDraft;
+  int? get _clipSource => _clipDraft != null
+      ? _clipDraft!.clip
+      : _clipping == null
+      ? null
+      : doc.layerClip(_clipping!);
+
+  void _pickClip(int i, [_SettingsDraft? draft]) {
+    clearOpacity();
+    setState(() {
+      _clipping = i;
+      _clipDraft = draft;
+      expandedGroup = null;
+      editableName = null;
+    });
+  }
+
+  void _finishClip([int? choice]) {
+    final index = _clipping!;
+    final draft = _clipDraft;
+    setState(() {
+      _clipping = null;
+      _clipDraft = null;
+    });
+    if (draft != null) {
+      settings(index, (
+        name: draft.name,
+        opacity: draft.opacity,
+        locked: draft.locked,
+        editLock: draft.editLock,
+        reference: draft.reference,
+        mode: draft.mode,
+        clip: choice ?? draft.clip,
+      ));
+    } else if (choice != null) {
+      update(doc.setLayerClip(index, choice < 0 ? null : choice));
+    }
+    _revealSettings(doc.layerId(index));
+  }
+
+  Future<void> settings(int i, [_SettingsDraft? draft]) async {
+    final next = await showDialog<_SettingsDraft>(
+      context: context,
+      builder: (_) => _LayerSettings(
+        doc: doc,
+        index: i,
+        draft: draft,
+        onChanged: () => update(true),
+        onPreview: widget.onPreview,
+      ),
+    );
+    if (mounted && next != null) _pickClip(i, next);
+  }
 
   Widget _groupHeading(int index) {
     final group = doc.layerGroup(index)!;
@@ -662,6 +707,16 @@ class _LayerControlsState extends State<_LayerControls>
       if (doc.layerGroup(i) != group) continue;
       count++;
       if (!doc.isLayerSelected(i)) selected = false;
+    }
+    if (_clipping != null) {
+      return ListTile(
+        dense: true,
+        title: Text('Group · $count layers'),
+        leading: TipIcon(collapsed ? Icons.chevron_right : Icons.expand_more),
+        onTap: () => setState(() {
+          if (!_collapsed.remove(group)) _collapsed.add(group);
+        }),
+      );
     }
     return SizedBox(
       key: _headingKeys.putIfAbsent(doc.layerId(index), GlobalKey.new),
@@ -764,19 +819,25 @@ class _LayerControlsState extends State<_LayerControls>
         if (!collapsed)
           SizedBox(
             height: rowHeight,
-            child: _LayerDragGesture(
-              start: (scrollable, down) => _startDrag(id, scrollable, down),
-              dragging:
-                  _dragging == id ||
-                  (_wholeGroup &&
-                      _dragging != null &&
-                      doc.layerGroup(_findLayer(_dragging!)) ==
-                          doc.layerGroup(i)),
-              select: () => toggleSelection(i),
-              child: _layerRow(i),
-            ),
+            child: _clipping != null
+                ? _layerRow(i)
+                : _LayerDragGesture(
+                    start: (scrollable, down) =>
+                        _startDrag(id, scrollable, down),
+                    dragging:
+                        _dragging == id ||
+                        (_wholeGroup &&
+                            _dragging != null &&
+                            doc.layerGroup(_findLayer(_dragging!)) ==
+                                doc.layerGroup(i)),
+                    select: () => toggleSelection(i),
+                    child: _layerRow(i),
+                  ),
           ),
-        if (!collapsed && doc.activeLayer == i && expandedLayer == id)
+        if (_clipping == null &&
+            !collapsed &&
+            doc.activeLayer == i &&
+            expandedLayer == id)
           _inlineSettings(i),
       ],
     );
@@ -784,7 +845,10 @@ class _LayerControlsState extends State<_LayerControls>
 
   Widget _layerRow(int i) {
     final floating = widget.floating;
-    final active = i == doc.activeLayer, selected = doc.isLayerSelected(i);
+    final picking = _clipping != null;
+    final eligible = !picking || doc.canClipLayer(_clipping!, i);
+    final active = picking ? _clipSource == i : i == doc.activeLayer;
+    final selected = picking ? active : doc.isLayerSelected(i);
     final scheme = Theme.of(context).colorScheme;
     final textColor = floating ? const Color(0xfff5f2ee) : scheme.onSurface;
     final secondary = floating
@@ -794,7 +858,11 @@ class _LayerControlsState extends State<_LayerControls>
     Widget opacityLabel(double value) =>
         _OpacityLabel(value, TextStyle(color: secondary, fontSize: 11));
     final linkedColor = doc.layerLinkedColor(i);
-    final kind = linkedColor != null ? 'Linked color' : doc.layerPhoto(i) == null ? 'Paint' : 'Image';
+    final kind = linkedColor != null
+        ? 'Linked color'
+        : doc.layerPhoto(i) == null
+        ? 'Paint'
+        : 'Image';
     final mode = doc.layerBlendMode(i);
     final indented = doc.layerGroup(i) != null;
     final selectionLabel =
@@ -818,16 +886,20 @@ class _LayerControlsState extends State<_LayerControls>
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => _selectRow(i),
+          onTap: !eligible
+              ? null
+              : picking
+              ? () => _finishClip(i)
+              : () => _selectRow(i),
           child: Row(
             children: [
               Tooltip(
-                message: selectionLabel,
+                message: picking ? doc.layerName(i) : selectionLabel,
                 child: Semantics(
                   button: true,
-                  label: selectionLabel,
+                  label: picking ? doc.layerName(i) : selectionLabel,
                   child: InkWell(
-                    onTap: () => toggleSelection(i),
+                    onTap: picking ? null : () => toggleSelection(i),
                     child: SizedBox(
                       width: 46,
                       height: 48,
@@ -853,9 +925,11 @@ class _LayerControlsState extends State<_LayerControls>
                                 left: 0,
                                 bottom: 0,
                                 child: Container(
-                                  width: 14, height: 14,
+                                  width: 14,
+                                  height: 14,
                                   decoration: BoxDecoration(
-                                    shape: BoxShape.circle, color: Color(linkedColor),
+                                    shape: BoxShape.circle,
+                                    color: Color(linkedColor),
                                     border: Border.all(color: Colors.white),
                                   ),
                                 ),
@@ -911,7 +985,9 @@ class _LayerControlsState extends State<_LayerControls>
                       ),
                     Text(
                       [
-                        if (active) 'Active',
+                        if (active) picking ? 'Clip source' : 'Active',
+                        if (_clipping == i) 'Clipping',
+                        if (!eligible && _clipping != i) 'Unavailable',
                         kind,
                         if (mode != LayerBlendMode.normal) mode.label,
                       ].join(' · '),
@@ -922,36 +998,55 @@ class _LayerControlsState extends State<_LayerControls>
                   ],
                 ),
               ),
-              if (doc.isLayerLocked(i))
-                TipIcon(Icons.lock_outline, size: 13, color: secondary),
-              if (active)
-                RepaintBoundary(
-                  child: ValueListenableBuilder<double?>(
-                    valueListenable: draftOpacity,
-                    builder: (_, draft, _) => opacityLabel(
-                      opacityLayer == doc.layerId(i) && draft != null
-                          ? draft
-                          : doc.layerOpacity(i),
-                    ),
+              if (picking)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TipIcon(
+                    !eligible
+                        ? Icons.block
+                        : active
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    color: active ? marker : secondary,
+                    size: 20,
                   ),
                 )
-              else
-                opacityLabel(doc.layerOpacity(i)),
-              actionIcon(
-                '${expandedLayer == doc.layerId(i) ? 'Collapse' : 'Expand'} settings for ${doc.layerName(i)}',
-                TipIcon(expandedLayer == doc.layerId(i)
-                    ? Icons.expand_less
-                    : Icons.expand_more),
-                () => _selectRow(i, expand: true),
-              ),
-              actionIcon(
-                '${doc.isLayerVisible(i) ? 'Hide' : 'Show'} layer ${i + 1}',
-                TipIcon(doc.isLayerVisible(i)
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined),
-                () => update(doc.setLayerVisible(i, !doc.isLayerVisible(i))),
-                color: doc.isLayerVisible(i) ? textColor : secondary,
-              ),
+              else ...[
+                if (doc.isLayerLocked(i))
+                  TipIcon(Icons.lock_outline, size: 13, color: secondary),
+                if (active)
+                  RepaintBoundary(
+                    child: ValueListenableBuilder<double?>(
+                      valueListenable: draftOpacity,
+                      builder: (_, draft, _) => opacityLabel(
+                        opacityLayer == doc.layerId(i) && draft != null
+                            ? draft
+                            : doc.layerOpacity(i),
+                      ),
+                    ),
+                  )
+                else
+                  opacityLabel(doc.layerOpacity(i)),
+                actionIcon(
+                  '${expandedLayer == doc.layerId(i) ? 'Collapse' : 'Expand'} settings for ${doc.layerName(i)}',
+                  TipIcon(
+                    expandedLayer == doc.layerId(i)
+                        ? Icons.expand_less
+                        : Icons.expand_more,
+                  ),
+                  () => _selectRow(i, expand: true),
+                ),
+                actionIcon(
+                  '${doc.isLayerVisible(i) ? 'Hide' : 'Show'} layer ${i + 1}',
+                  TipIcon(
+                    doc.isLayerVisible(i)
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  () => update(doc.setLayerVisible(i, !doc.isLayerVisible(i))),
+                  color: doc.isLayerVisible(i) ? textColor : secondary,
+                ),
+              ],
             ],
           ),
         ),
@@ -1037,24 +1132,11 @@ class _LayerControlsState extends State<_LayerControls>
                           ? () => update(doc.duplicateLayer(i))
                           : null,
                     ),
-                    PopupMenuButton<int>(
-                      tooltip: 'Clip to layer',
-                      icon: TipIcon(
-                        Icons.link,
-                        color: doc.layerClip(i) != null ? dropColor : null,
-                      ),
-                      onSelected: (source) => update(
-                        doc.setLayerClip(i, source < 0 ? null : source),
-                      ),
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(value: -1, child: Text('None')),
-                        for (var source = 0; source < doc.layerCount; source++)
-                          if (doc.canClipLayer(i, source))
-                            PopupMenuItem(
-                              value: source,
-                              child: Text(doc.layerName(source)),
-                            ),
-                      ],
+                    actionIcon(
+                      'Clip to layer',
+                      const TipIcon(Icons.link),
+                      () => _pickClip(i),
+                      color: doc.layerClip(i) != null ? dropColor : null,
                     ),
                     if (photo == null)
                       actionIcon(
@@ -1420,67 +1502,97 @@ class _LayerControlsState extends State<_LayerControls>
       update(doc.groupSelectedLayers());
       revealActive();
     }
-    final header = Padding(
-      padding: EdgeInsets.fromLTRB(floating ? 14 : 0, 3, floating ? 4 : 0, 0),
-      child: Row(
-        children: [
-          Expanded(child: title),
-          if (!floating && doc.canGroupSelection)
-            actionIcon(
-              'Group selected layers',
-              const TipIcon(Icons.create_new_folder_outlined),
-              groupSelection,
-            ),
-          if (doc.selectedLayerCount > 1)
-            actionIcon(
-              'Duplicate ${doc.selectedLayerCount} selected layers',
-              const StudioIcon(StudioGlyph.duplicate),
-              selectedCount <= availableLayers
-                  ? () => update(doc.duplicateLayer(doc.activeLayer))
-                  : null,
-            ),
-          if (floating)
-            IconButton(
-              tooltip: 'Canvas background',
-              icon: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Color(doc.effectiveBackground),
-                  border: Border.all(color: Colors.white70),
-                ),
-                child: const SizedBox.square(dimension: 20),
+    final picking = _clipping != null;
+    final header = picking
+        ? Row(
+            children: [
+              actionIcon(
+                'Cancel clipping',
+                const TipIcon(Icons.close),
+                () => _finishClip(),
               ),
-              onPressed: () async {
-                final changed = await _editPaper(
-                  context,
-                  doc,
-                  widget.onPreview,
-                );
-                if (mounted) update(changed);
-              },
+              Expanded(
+                child: Text(
+                  'Clip ${doc.layerName(_clipping!)} to…',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if ((_clipSource ?? -1) >= 0)
+                actionIcon(
+                  'Remove clip',
+                  const TipIcon(Icons.link_off),
+                  () => _finishClip(-1),
+                ),
+            ],
+          )
+        : Padding(
+            padding: EdgeInsets.fromLTRB(
+              floating ? 14 : 0,
+              3,
+              floating ? 4 : 0,
+              0,
             ),
-          if (floating)
-            actionIcon(
-              'Close layers',
-              const TipIcon(Icons.close),
-              () => Navigator.pop(context),
+            child: Row(
+              children: [
+                Expanded(child: title),
+                if (!floating && doc.canGroupSelection)
+                  actionIcon(
+                    'Group selected layers',
+                    const TipIcon(Icons.create_new_folder_outlined),
+                    groupSelection,
+                  ),
+                if (doc.selectedLayerCount > 1)
+                  actionIcon(
+                    'Duplicate ${doc.selectedLayerCount} selected layers',
+                    const StudioIcon(StudioGlyph.duplicate),
+                    selectedCount <= availableLayers
+                        ? () => update(doc.duplicateLayer(doc.activeLayer))
+                        : null,
+                  ),
+                if (floating)
+                  IconButton(
+                    tooltip: 'Canvas background',
+                    icon: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Color(doc.effectiveBackground),
+                        border: Border.all(color: Colors.white70),
+                      ),
+                      child: const SizedBox.square(dimension: 20),
+                    ),
+                    onPressed: () async {
+                      final changed = await _editPaper(
+                        context,
+                        doc,
+                        widget.onPreview,
+                      );
+                      if (mounted) update(changed);
+                    },
+                  ),
+                if (floating)
+                  actionIcon(
+                    'Close layers',
+                    const TipIcon(Icons.close),
+                    () => Navigator.pop(context),
+                  ),
+                if (!floating) ...[
+                  actionIcon(
+                    'Import photo',
+                    const TipIcon(Icons.add_photo_alternate_outlined),
+                    canImport ? importPhoto : null,
+                  ),
+                  TextButton.icon(
+                    onPressed: canAdd ? add : null,
+                    icon: const TipIcon(Icons.add),
+                    label: const Text('Add layer'),
+                  ),
+                ],
+              ],
             ),
-          if (!floating) ...[
-            actionIcon(
-              'Import photo',
-              const TipIcon(Icons.add_photo_alternate_outlined),
-              canImport ? importPhoto : null,
-            ),
-            TextButton.icon(
-              onPressed: canAdd ? add : null,
-              icon: const TipIcon(Icons.add),
-              label: const Text('Add layer'),
-            ),
-          ],
-        ],
-      ),
-    );
-    final actions = Padding(
+          );
+    final actions = picking ? const SizedBox.shrink() : Padding(
       padding: const EdgeInsets.fromLTRB(12, 1, 12, 7),
       child: Row(
         children: [
@@ -1513,7 +1625,7 @@ class _LayerControlsState extends State<_LayerControls>
       ),
     );
     final active = doc.activeLayer;
-    final footer = Column(
+    final footer = picking ? const SizedBox.shrink() : Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         const Divider(height: 1, color: Color(0xff3d3c41)),
@@ -1570,7 +1682,7 @@ class _LayerControlsState extends State<_LayerControls>
         ),
       ],
     );
-    final feedback = [
+    final feedback = picking ? <Widget>[] : [
       if (availableLayers == 0 || selectedCount > availableLayers)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -1738,7 +1850,7 @@ class _LayerControlsState extends State<_LayerControls>
     }
     Widget paintRow(int i) {
       final child = row(i);
-      if (anchors.isEmpty) return child;
+      if (picking || anchors.isEmpty) return child;
       Widget dropHalf(bool above) {
         final anchor = above ? doc.layerId(i) : (i > 0 ? doc.layerId(i - 1) : null);
         return Expanded(
@@ -1776,7 +1888,7 @@ class _LayerControlsState extends State<_LayerControls>
       if (widget.onMediaTrack != null && (edit == null || edit.sequenceLength > 0))
         (index: edit?.indexAt(doc.videoPositionUs) ?? 0, media: true),
     ];
-    Widget entry(int i) => entries[i].media ? mediaRow(entries[i].index) : paintRow(entries[i].index);
+    Widget entry(int i) => entries[i].media ? (picking ? const SizedBox.shrink() : mediaRow(entries[i].index)) : paintRow(entries[i].index);
     final contents = cramped
         ? ListView(
             shrinkWrap: true,
@@ -1818,7 +1930,8 @@ class _LayerControlsState extends State<_LayerControls>
         ),
       ),
       child: PopScope(
-        canPop: !importing,
+        canPop: !importing && !picking,
+        onPopInvokedWithResult: (popped, _) { if (!popped && _clipping != null) _finishClip(); },
         child: AbsorbPointer(absorbing: importing, child: contents),
       ),
     );

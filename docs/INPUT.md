@@ -560,6 +560,8 @@ choosing the name and size.
 ### Compact Android layer controls
 Layer names are editable directly in the layer row, including while settings are
 collapsed. Done or leaving the field commits a nonblank name as one rename.
+**Clip to layer** uses the existing rows and thumbnails in Layers. Tap an eligible row to use its alpha. The linked layer is marked, and the source layer and circular links are disabled. Use Remove clip to unlink or Cancel clipping to keep the current source. When opened from Layer settings, pending edits return with you and stay pending until Apply.
+
 Expanded settings show blend/opacity and image scale without a repeated name.
 The Layers popup uses the same translucent background as the canvas controls. The compact blend wheel highlights the current mode. While scrolling, only the center strip remains over the live canvas. Settling commits one change.
 Dragging a layer or group opacity slider leaves only the slider and its translucent
