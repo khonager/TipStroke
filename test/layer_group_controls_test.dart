@@ -7,6 +7,68 @@ import 'package:ink_lab/sketch.dart';
 import 'layers_panel_test.dart' show openLayers;
 
 void main() {
+  testWidgets('collapsed folders drag as a block and expand in place', (
+    t,
+  ) async {
+    final doc = Sketch()
+      ..addLayer()
+      ..addLayer()
+      ..groupWithBelow(1)
+      ..setGroupAppearance(0, opacity: .45);
+    await openLayers(t, doc, const Size(1050, 740));
+    await t.tap(find.byTooltip('Collapse group'));
+    await t.pumpAndSettle();
+    expect(find.text('Layer 1'), findsNothing);
+    final before = doc.undoCount;
+    final drag = await t.startGesture(
+      t.getCenter(find.byTooltip('Select group')),
+    );
+    await t.pump(const Duration(milliseconds: 550));
+    await drag.moveTo(t.getTopLeft(find.text('Layer 3')));
+    await t.pump();
+    expect(find.byKey(const ValueKey('layer-insertion-line')), findsOneWidget);
+    await drag.up();
+    await t.pumpAndSettle();
+    expect(List.generate(3, doc.layerName), ['Layer 3', 'Layer 1', 'Layer 2']);
+    expect(doc.groupOpacity(2), .45);
+    expect(doc.undoCount, before + 1);
+    await t.tap(find.byTooltip('Expand group'));
+    await t.pumpAndSettle();
+    expect(find.text('Layer 1'), findsOneWidget);
+    doc.undo();
+    expect(doc.layerName(0), 'Layer 1');
+  });
+
+  testWidgets(
+    'insertion line inside an expanded group places a layer between members',
+    (t) async {
+      final doc = Sketch()
+        ..addLayer()
+        ..addLayer()
+        ..groupWithBelow(1);
+      await openLayers(t, doc, const Size(1050, 740));
+      final drag = await t.startGesture(t.getCenter(find.text('Layer 3')));
+      await t.pump(const Duration(milliseconds: 550));
+      await drag.moveTo(
+        t.getCenter(find.text('Layer 1')) - const Offset(0, 17),
+      );
+      await t.pump();
+      expect(
+        find.byKey(const ValueKey('layer-insertion-line')),
+        findsOneWidget,
+      );
+      await drag.up();
+      await t.pumpAndSettle();
+      expect(List.generate(3, doc.layerName), [
+        'Layer 1',
+        'Layer 3',
+        'Layer 2',
+      ]);
+      expect(doc.layerGroup(1), doc.layerGroup(2));
+      expect(doc.layerGroup(1), isNotNull);
+    },
+  );
+
   test(
     'duplicated groups have independent controls and new members inherit them',
     () {

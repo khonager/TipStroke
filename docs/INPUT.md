@@ -380,7 +380,7 @@ Optional **Image snapping** aligns image bounds to canvas/visible photo edges an
 
 For composites, import the source photos as separate layers, lower opacity to align landmarks, reshape with Push/Bulge/Pinch, finish editing, and erase unwanted image regions. Draw the reference on a paint layer above. This is manual compositing; it does not generate missing anatomy or blend two subjects automatically.
 
-Layer reorder hit testing chooses the nearest measured boundary in the stationary list. The blue line and release callback share the same anchor layer and above/below direction; removing the source adjusts the destination index exactly once. Outside layers can only reorder before or after a whole group, while members can reorder inside their own group. The guide includes group-heading heights. Moving horizontally into the thumbnail column selects grouping, with no insertion fallback for the source preview, same-group previews, or gaps. Releasing outside the list or cancelling commits nothing.
+Tap the chevron to collapse or expand a group. Hold its heading to move all members together, even when collapsed. Drop at an indented line to insert at that exact position inside the group. Full-width lines place the layer outside. Dropping on a member thumbnail or name joins the group there. Releasing outside the list cancels the move.
 The blue line is drawn at that destination slot using measured item positions and heights. Releasing commits the placement shown by the preview.
 
 ## iPhone and iPad input

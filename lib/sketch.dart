@@ -4287,8 +4287,24 @@ class Sketch {
   _Layer? _dropPreviewSource;
   var _dropAppearance = <_Layer, ({bool visible, double opacity})>{};
 
-  bool previewLayerDrop(int from, int to, {required bool above, required bool group}) {
-    final plan = _planLayerDrop(from, to, above: above, group: group);
+  bool _previewWholeGroup = false;
+
+  bool previewLayerDrop(
+    int from,
+    int to, {
+    required bool above,
+    required bool group,
+    bool wholeGroup = false,
+    bool inside = false,
+  }) {
+    final plan = _planLayerDrop(
+      from,
+      to,
+      above: above,
+      group: group,
+      wholeGroup: wholeGroup,
+      inside: inside,
+    );
     if (plan == null) return clearLayerDropPreview();
     final order = plan.$1;
     // Joining a group can change appearance even without a change of order.
@@ -4305,18 +4321,22 @@ class Sketch {
       }
     }
     if (listEquals(_dropPreviewOrder ?? _layers, order) &&
-        mapEquals(_dropAppearance, appearance)) return false;
+        mapEquals(_dropAppearance, appearance))
+      return false;
+    _previewWholeGroup = wholeGroup;
     _dropPreviewSource = _layers[from];
     _dropPreviewOrder = order;
     _invalidateLayerDrop(appearance);
     return true;
   }
 
-  void _invalidateLayerDrop(Map<_Layer, ({bool visible, double opacity})> next) {
+  void _invalidateLayerDrop(
+    Map<_Layer, ({bool visible, double opacity})> next,
+  ) {
     final changed = _dropAppearance.isNotEmpty || next.isNotEmpty;
     _dropAppearance = next;
     // A media overlay can extend beyond the paint of the row it follows.
-    if (changed || previewMediaAbove.isNotEmpty) {
+    if (_previewWholeGroup || changed || previewMediaAbove.isNotEmpty) {
       _touchDisplay();
     } else {
       _touchLayerAppearance(_dropPreviewSource!, preview: true);
@@ -4331,38 +4351,69 @@ class Sketch {
     return true;
   }
 
-  bool dropLayer(int from, int to, {required bool above, required bool group}) {
+  bool dropLayer(
+    int from,
+    int to, {
+    required bool above,
+    required bool group,
+    bool wholeGroup = false,
+    bool inside = false,
+  }) {
     clearLayerDropPreview();
-    final plan = _planLayerDrop(from, to, above: above, group: group);
+    final plan = _planLayerDrop(
+      from,
+      to,
+      above: above,
+      group: group,
+      wholeGroup: wholeGroup,
+      inside: inside,
+    );
     return plan != null && _reorder(plan.$1, plan.$2);
   }
 
-  (List<_Layer>, Map<_Layer, String?>)? _planLayerDrop(int from, int to, {required bool above, required bool group}) {
-    if (!_validLayer(from) || !_validLayer(to) || from == to) return null;
+  (List<_Layer>, Map<_Layer, String?>)? _planLayerDrop(
+    int from,
+    int to, {
+    required bool above,
+    required bool group,
+    bool wholeGroup = false,
+    bool inside = false,
+  }) {
+    if (!_validLayer(from) ||
+        !_validLayer(to) ||
+        (from == to && _layers[from].groupId == null))
+      return null;
     final source = _layers[from], target = _layers[to];
     final sameGroup =
         source.groupId != null && source.groupId == target.groupId;
     if (group && sameGroup) return null;
-    final order = List.of(_layers)..removeAt(from);
     final groups = {for (final layer in _layers) layer: layer.groupId};
     final targetGroup = target.groupId;
-    var anchor = order.indexOf(target);
-    if (!sameGroup && targetGroup != null) {
+    if (wholeGroup && (sameGroup || source.groupId == null)) return null;
+    final moving = wholeGroup
+        ? _layers.where((layer) => layer.groupId == source.groupId).toList()
+        : [source];
+    final order = List.of(_layers);
+    // Resolve the slot before removal so a member can exit its own folder
+    // without changing its visual position.
+    var anchor = to;
+    if (!inside && targetGroup != null) {
       anchor = above || group
           ? order.lastIndexWhere((layer) => layer.groupId == targetGroup)
           : order.indexWhere((layer) => layer.groupId == targetGroup);
     }
+    var slot = anchor + (above || group ? 1 : 0);
     if (group) {
       final id = targetGroup ?? _unusedGroupId();
       groups[source] = groups[target] = id;
-    } else if (!sameGroup) {
-      groups[source] = null;
+    } else if (!wholeGroup) {
+      groups[source] = inside ? targetGroup : null;
     }
-    final position = anchor + (above || group ? 1 : 0);
-    if (position == from && groups[source] == source.groupId && !group) {
+    slot -= order.take(slot).where(moving.contains).length;
+    order.removeWhere(moving.contains);
+    order.insertAll(slot, moving);
+    if (listEquals(order, _layers) && groups[source] == source.groupId)
       return null;
-    }
-    order.insert(position, source);
     final counts = <String, int>{};
     for (final id in groups.values.whereType<String>()) {
       counts.update(id, (count) => count + 1, ifAbsent: () => 1);

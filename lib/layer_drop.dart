@@ -11,86 +11,101 @@ typedef LayerDropRow = ({
 typedef LayerDropTarget = ({
   String id,
   bool above,
+  bool inside,
   double? lineY,
   Rect? highlight,
 });
 
-/// Rows are in visual order (frontmost first). The thumbnail column groups
-/// and its gaps have no drop target.
+// Rows run front to back. Keep the two sides of a group boundary distinct:
+// the heading belongs to the stack, the member rows to the folder.
 LayerDropTarget? locateLayerDrop(
   List<LayerDropRow> rows,
   String source,
   Offset point,
-  Rect viewport,
-) {
+  Rect viewport, {
+  bool wholeGroup = false,
+}) {
   final from = rows.indexWhere((row) => row.id == source);
   if (from < 0 || !point.isFinite || !viewport.contains(point)) return null;
   final group = rows[from].group;
-  double? thumbnailRight;
-  for (final row in rows) {
-    final thumb = row.thumbnail;
-    if (row.group != null && row.group != group) {
-      // Keep the outside edges available for reordering around the group.
-      final heading = row.heading;
-      if (heading != null && heading.contains(point)) {
-        return (id: row.id, above: true, lineY: null, highlight: heading);
-      }
-      final bounds = row.bounds;
-      if (bounds != null && thumb != null) {
-        final middle = Rect.fromLTRB(
-          bounds.left,
-          thumb.top,
-          bounds.right,
-          thumb.bottom,
-        );
-        if (middle.contains(point)) {
-          return (id: row.id, above: true, lineY: null, highlight: middle);
-        }
-      }
-    }
-    if (thumb == null) continue;
-    if (thumbnailRight == null || thumb.right > thumbnailRight) {
-      thumbnailRight = thumb.right;
-    }
+  LayerDropTarget? best;
+  void line(LayerDropRow row, bool above, double y, {bool inside = false}) {
+    if (y < viewport.top || y > viewport.bottom) return;
+    if (best != null && (best!.lineY! - point.dy).abs() <= (y - point.dy).abs())
+      return;
+    best = (
+      id: row.id,
+      above: above,
+      inside: inside,
+      lineY: y,
+      highlight: null,
+    );
   }
-  if (thumbnailRight != null && point.dx <= thumbnailRight) {
-    for (final row in rows) {
+
+  for (var i = 0; i < rows.length; i++) {
+    final row = rows[i], bounds = row.bounds;
+    if (bounds == null || bounds.isEmpty) continue;
+    final heading = row.heading, thumb = row.thumbnail;
+    final grouped = row.group != null;
+    final first = !grouped || i == 0 || rows[i - 1].group != row.group;
+    final last =
+        !grouped || i == rows.length - 1 || rows[i + 1].group != row.group;
+    if (first) line(row, true, bounds.top);
+    if (!wholeGroup &&
+        grouped &&
+        heading != null &&
+        heading.contains(point) &&
+        point.dy > heading.top + 9 &&
+        point.dy < heading.bottom - 6 &&
+        row.group != group) {
+      return (
+        id: row.id,
+        above: true,
+        inside: true,
+        lineY: null,
+        highlight: heading,
+      );
+    }
+    if (!wholeGroup && thumb != null) {
+      final member = Rect.fromLTRB(
+        bounds.left,
+        thumb.top,
+        bounds.right,
+        thumb.bottom,
+      );
       if (row.id != source &&
-          (group == null || group != row.group) &&
-          row.thumbnail?.contains(point) == true) {
-        return (id: row.id, above: true, lineY: null, highlight: row.thumbnail);
+          (!grouped || group != row.group) &&
+          (thumb.contains(point) ||
+              (grouped &&
+                  member.contains(point) &&
+                  (point.dy - thumb.center.dy).abs() <= 10))) {
+        return (
+          id: row.id,
+          above: true,
+          inside: true,
+          lineY: null,
+          highlight: grouped ? member : thumb,
+        );
+      }
+      if (grouped) {
+        line(row, true, heading?.bottom ?? bounds.top, inside: true);
+        // The last few pixels below the last member leave the group.
+        line(row, false, bounds.bottom - (last ? 10 : 0), inside: true);
       }
     }
+    if (last || (heading != null && thumb == null))
+      line(row, false, bounds.bottom);
+  }
+  final target = best;
+  if (target == null) return null;
+  final dest = rows.indexWhere((r) => r.id == target.id);
+  if (wholeGroup && rows[dest].group == group) return null;
+  if (target.inside && rows[dest].group == group && dest == from) return null;
+  if (!target.inside &&
+      group == null &&
+      (dest == from ||
+          dest + (target.above ? 0 : 1) == from ||
+          dest + (target.above ? 0 : 1) == from + 1))
     return null;
-  }
-  double? y;
-  int? boundary;
-  for (var i = 0; i <= rows.length; i++) {
-    final before = i == 0 ? null : rows[i - 1];
-    final after = i == rows.length ? null : rows[i];
-    if (before?.group != null &&
-        before!.group == after?.group &&
-        before.group != group) {
-      continue;
-    }
-    final bottom = before?.bounds?.bottom, top = after?.bounds?.top;
-    final line = bottom != null && top != null
-        ? (bottom + top) / 2
-        : bottom ?? top;
-    if (line == null || line < viewport.top || line > viewport.bottom) continue;
-    if (y == null || (line - point.dy).abs() < (y - point.dy).abs()) {
-      y = line;
-      boundary = i;
-    }
-  }
-  if (boundary == null || boundary - (from < boundary ? 1 : 0) == from) {
-    return null;
-  }
-  final above = boundary <= from;
-  return (
-    id: rows[above ? boundary : boundary - 1].id,
-    above: above,
-    lineY: y,
-    highlight: null,
-  );
+  return target;
 }

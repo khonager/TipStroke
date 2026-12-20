@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Layer groups** · Drag a folder heading as a unit or drop between members at the indicated line. [Tests](../test/layer_group_controls_test.dart) cover collapse, insertion, retained opacity and undo.
+
 **Android dev build** · [The signed APK build](https://github.com/khonager/TipStroke/actions/runs/50583009365) hit HTTP 429 on Kotlin coroutines 1.8.1. Android project repositories now prefer Google's Central mirror for Kotlin and kotlinx on GitHub Actions. Check assembly, lint, signature verification and the rolling dev release on the next unstable push.
 
 **Animation and recovery** · Expanded drawing timelines support exposure widths, temporary loops and manual frame rates with presets. Export includes a scaled preview. Save failures offer retry and editable copy. [Regression coverage](../test/animation_review_test.dart) includes a blocked write, newer manifest, unavailable tiles, GIF repeat and mixed book export. [Store checks](STORE_CHECKS.md) track outstanding physical device, native exchange, signed distribution and policy verification.

@@ -147,7 +147,9 @@ class _LayerControlsState extends State<_LayerControls>
   final _otherDragContacts = <int>{};
   bool _dragMoved = false;
   final _dropPreviewFrame = _LayerPreviewFrame();
-  (String, bool, bool)? _proposedDrop;
+  (String, bool, bool, bool)? _proposedDrop;
+  bool _wholeGroup = false;
+  final _collapsed = <String>{};
   Offset _dragPoint = Offset.zero, _dragStart = Offset.zero;
   final draftOpacity = ValueNotifier<double?>(null);
   final _opacityFrame = _LayerPreviewFrame();
@@ -205,7 +207,8 @@ class _LayerControlsState extends State<_LayerControls>
   double _layerTop(int index) {
     var top = 0.0;
     for (var i = doc.layerCount - 1; i > index; i--) {
-      top += rowHeight + (_startsGroup(i) ? groupHeadingHeight : 0);
+      if (!_collapsed.contains(doc.layerGroup(i))) top += rowHeight;
+      if (_startsGroup(i)) top += groupHeadingHeight;
     }
     return top;
   }
@@ -235,9 +238,11 @@ class _LayerControlsState extends State<_LayerControls>
   void _startDrag(
     String id,
     ScrollableState scrollable,
-    PointerDownEvent down,
-  ) {
+    PointerDownEvent down, {
+    bool wholeGroup = false,
+  }) {
     if (_dragPointer != null) return;
+    _wholeGroup = wholeGroup;
     setState(() => _dragging = id);
     _dragPoint = _dragStart = down.position;
     _dragMoved = false;
@@ -274,7 +279,13 @@ class _LayerControlsState extends State<_LayerControls>
       } else {
         final layer = _findLayer(_dragging!);
         _clearDrag();
-        if (layer >= 0) toggleSelection(layer);
+        if (layer >= 0) {
+          if (_wholeGroup) {
+            update(doc.selectLayerGroup(layer));
+          } else {
+            toggleSelection(layer);
+          }
+        }
       }
       if (mounted) setState(() {});
     } else if (event is PointerCancelEvent) {
@@ -300,8 +311,11 @@ class _LayerControlsState extends State<_LayerControls>
     // A held row can travel beyond the top or bottom while scrolling.
     // Leaving the list sideways stops scrolling; dropping still requires
     // a point inside the list.
-    if (viewport == null || viewport.isEmpty ||
-        _dragPoint.dx < viewport.left || _dragPoint.dx >= viewport.right) return 0;
+    if (viewport == null ||
+        viewport.isEmpty ||
+        _dragPoint.dx < viewport.left ||
+        _dragPoint.dx >= viewport.right)
+      return 0;
     final edge = math.min(40.0, viewport.height / 2);
     final fromTop = _dragPoint.dy - viewport.top;
     final fromBottom = viewport.bottom - _dragPoint.dy;
@@ -334,15 +348,31 @@ class _LayerControlsState extends State<_LayerControls>
 
   void _previewDrag() {
     final id = _dragging, viewport = _dragViewport();
-    final target = id == null || viewport == null || _otherDragContacts.isNotEmpty
-        ? null : locateLayerDrop(_dropRows(), id, _dragPoint, viewport);
-    final next = target == null ? null : (target.id, target.above, target.lineY == null);
+    final target =
+        id == null || viewport == null || _otherDragContacts.isNotEmpty
+        ? null
+        : locateLayerDrop(
+            _dropRows(),
+            id,
+            _dragPoint,
+            viewport,
+            wholeGroup: _wholeGroup,
+          );
+    final next = target == null
+        ? null
+        : (target.id, target.above, target.lineY == null, target.inside);
     if (_proposedDrop == next) return;
     _proposedDrop = next;
     final changed = next == null
         ? doc.clearLayerDropPreview()
-        : doc.previewLayerDrop(_findLayer(id!), _findLayer(next.$1),
-            above: next.$2, group: next.$3);
+        : doc.previewLayerDrop(
+            _findLayer(id!),
+            _findLayer(next.$1),
+            above: next.$2,
+            group: next.$3,
+            inside: next.$4,
+            wholeGroup: _wholeGroup,
+          );
     if (changed) widget.onPreview?.call();
   }
 
@@ -367,7 +397,13 @@ class _LayerControlsState extends State<_LayerControls>
     final id = _dragging, viewport = _dragViewport();
     final target = id == null || viewport == null
         ? null
-        : locateLayerDrop(_dropRows(), id, point, viewport);
+        : locateLayerDrop(
+            _dropRows(),
+            id,
+            point,
+            viewport,
+            wholeGroup: _wholeGroup,
+          );
     _clearDrag();
     if (id == null || target == null) return;
     expandedGroup = null;
@@ -377,6 +413,8 @@ class _LayerControlsState extends State<_LayerControls>
         _findLayer(target.id),
         above: target.above,
         group: target.lineY == null,
+        inside: target.inside,
+        wholeGroup: _wholeGroup,
       ),
     );
   }
@@ -390,7 +428,7 @@ class _LayerControlsState extends State<_LayerControls>
     final from = _findLayer(id);
     if (from < 0) return const SizedBox.shrink();
     final rows = _dropRows();
-    final target = locateLayerDrop(rows, id, _dragPoint, viewport);
+    final target = locateLayerDrop(rows, id, _dragPoint, viewport, wholeGroup: _wholeGroup);
     var hint = 'Release to keep in place';
     if (target != null) {
       final destination = _findLayer(target.id);
@@ -399,7 +437,7 @@ class _LayerControlsState extends State<_LayerControls>
       if (target.lineY == null) {
         hint = group == null ? 'Group with $name' : "Add to $name’s group";
       } else {
-        final unit = group != null && group != doc.layerGroup(from)
+        final unit = group != null && !target.inside
             ? '$name’s group'
             : name;
         hint = 'Move ${target.above ? 'above' : 'below'} $unit';
@@ -415,7 +453,7 @@ class _LayerControlsState extends State<_LayerControls>
           if (line != null)
             Positioned(
               key: const ValueKey('layer-insertion-line'),
-              left: viewport.left - origin.dx + 8,
+              left: viewport.left - origin.dx + (target!.inside ? 24 : 8),
               right: box.size.width - viewport.right + origin.dx + 8,
               top: line - origin.dy - 1,
               height: 2,
@@ -446,7 +484,7 @@ class _LayerControlsState extends State<_LayerControls>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      doc.layerName(from),
+                      _wholeGroup ? 'Group' : doc.layerName(from),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white),
@@ -481,6 +519,7 @@ class _LayerControlsState extends State<_LayerControls>
 
   void update(bool changed) {
     if (!changed) return;
+    _collapsed.retainAll(List.generate(doc.layerCount, doc.layerGroup).whereType<String>());
     if (expandedGroup != null &&
         !List.generate(doc.layerCount, doc.layerGroup).contains(expandedGroup)) {
       expandedGroup = null;
@@ -617,6 +656,7 @@ class _LayerControlsState extends State<_LayerControls>
     final group = doc.layerGroup(index)!;
     final visible = doc.isGroupVisible(index);
     final open = expandedGroup == group;
+    final collapsed = _collapsed.contains(group);
     var count = 0, selected = true;
     for (int i = 0; i < doc.layerCount; i++) {
       if (doc.layerGroup(i) != group) continue;
@@ -626,70 +666,91 @@ class _LayerControlsState extends State<_LayerControls>
     return SizedBox(
       key: _headingKeys.putIfAbsent(doc.layerId(index), GlobalKey.new),
       height: groupHeadingHeight,
-      child: Row(
-        children: [
-          Expanded(
-            child: Semantics(
-              selected: selected,
-              child: Tooltip(
-                message: 'Select group',
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(
-                    alignment: AlignmentDirectional.centerStart,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  onPressed: () => update(doc.selectLayerGroup(index)),
-                  icon: TipIcon(
-                    selected ? Icons.check : Icons.folder_outlined,
-                    size: 16,
-                  ),
-                  label: LayoutBuilder(
-                    builder: (context, bounds) => Text(
-                      bounds.maxWidth < MediaQuery.textScalerOf(context).scale(112)
-                          ? 'Group ($count)'
-                          : 'Group · $count layers',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+      child: _LayerDragGesture(
+        start: (scrollable, down) =>
+            _startDrag(doc.layerId(index), scrollable, down, wholeGroup: true),
+        dragging: _wholeGroup && _dragging == doc.layerId(index),
+        select: () => update(doc.selectLayerGroup(index)),
+        child: Row(
+          children: [
+            actionIcon(
+              collapsed ? 'Expand group' : 'Collapse group',
+              TipIcon(collapsed ? Icons.chevron_right : Icons.expand_more),
+              () => setState(() {
+                if (!_collapsed.remove(group)) _collapsed.add(group);
+              }),
+            ),
+            Expanded(
+              child: Semantics(
+                selected: selected,
+                child: Tooltip(
+                  message: 'Select group',
+                  triggerMode: TooltipTriggerMode.manual,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      alignment: AlignmentDirectional.centerStart,
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                    ),
+                    onPressed: () => update(doc.selectLayerGroup(index)),
+                    icon: TipIcon(
+                      selected ? Icons.check : Icons.folder_outlined,
+                      size: 16,
+                    ),
+                    label: LayoutBuilder(
+                      builder: (context, bounds) => Text(
+                        bounds.maxWidth <
+                                MediaQuery.textScalerOf(context).scale(112)
+                            ? 'Group ($count)'
+                            : 'Group · $count layers',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          actionIcon(
-            'Group opacity',
-            Text(
-              '${(doc.groupOpacity(index) * 100).round()}%',
-              style: TextStyle(fontSize: 11, color: open ? accent : null),
+            actionIcon(
+              'Group opacity',
+              Text(
+                '${(doc.groupOpacity(index) * 100).round()}%',
+                style: TextStyle(fontSize: 11, color: open ? accent : null),
+              ),
+              () {
+                setState(() {
+                  expandedGroup = open ? null : group;
+                  expandedLayer = null;
+                });
+                if (!open) _revealSettings(doc.layerId(index));
+              },
             ),
-            () {
-              setState(() {
-                expandedGroup = open ? null : group;
-                expandedLayer = null;
-              });
-              if (!open) _revealSettings(doc.layerId(index));
-            },
-          ),
-          actionIcon(
-            visible ? 'Hide group' : 'Show group',
-            TipIcon(visible ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-            () => update(doc.setGroupAppearance(index, visible: !visible)),
-          ),
-          actionIcon(
-            'Ungroup',
-            const TipIcon(Icons.layers_clear_outlined),
-            () {
-              expandedGroup = null;
-              update(doc.ungroup(index));
-            },
-          ),
-        ],
+            actionIcon(
+              visible ? 'Hide group' : 'Show group',
+              TipIcon(
+                visible
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+              () => update(doc.setGroupAppearance(index, visible: !visible)),
+            ),
+            actionIcon(
+              'Ungroup',
+              const TipIcon(Icons.layers_clear_outlined),
+              () {
+                expandedGroup = null;
+                update(doc.ungroup(index));
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget row(int i) {
     final id = doc.layerId(i);
+    final collapsed = _collapsed.contains(doc.layerGroup(i));
+    if (collapsed && !_startsGroup(i)) return const SizedBox.shrink();
     return Column(
       key: _rowKeys.putIfAbsent(id, GlobalKey.new),
       mainAxisSize: MainAxisSize.min,
@@ -700,16 +761,23 @@ class _LayerControlsState extends State<_LayerControls>
           if (expandedGroup == doc.layerGroup(i))
             _opacitySlider(i, label: 'Group opacity', group: true),
         ],
-        SizedBox(
-          height: rowHeight,
-          child: _LayerDragGesture(
-            start: (scrollable, down) => _startDrag(id, scrollable, down),
-            dragging: _dragging == id,
-            select: () => toggleSelection(i),
-            child: _layerRow(i),
+        if (!collapsed)
+          SizedBox(
+            height: rowHeight,
+            child: _LayerDragGesture(
+              start: (scrollable, down) => _startDrag(id, scrollable, down),
+              dragging:
+                  _dragging == id ||
+                  (_wholeGroup &&
+                      _dragging != null &&
+                      doc.layerGroup(_findLayer(_dragging!)) ==
+                          doc.layerGroup(i)),
+              select: () => toggleSelection(i),
+              child: _layerRow(i),
+            ),
           ),
-        ),
-        if (doc.activeLayer == i && expandedLayer == id) _inlineSettings(i),
+        if (!collapsed && doc.activeLayer == i && expandedLayer == id)
+          _inlineSettings(i),
       ],
     );
   }
@@ -735,13 +803,14 @@ class _LayerControlsState extends State<_LayerControls>
       padding: EdgeInsets.fromLTRB(indented ? 16 : 6, 2, 6, 2),
       child: Material(
         color: selected
-            ? (floating ? const Color(0x8054484a) : scheme.secondaryContainer)
+            ? (floating ? const Color(0xb3734946) : scheme.secondaryContainer)
             : (floating ? Colors.transparent : Colors.transparent),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),
           side: BorderSide(
+            width: active || selected ? 2 : 1,
             color: active
-                ? marker.withValues(alpha: .87)
+                ? marker
                 : selected
                 ? dropColor
                 : const Color(0xff414349),
@@ -791,7 +860,7 @@ class _LayerControlsState extends State<_LayerControls>
                                   ),
                                 ),
                               ),
-                            if (selected && doc.selectedLayerCount > 1)
+                            if (selected)
                               Positioned(
                                 right: -3,
                                 bottom: -3,
