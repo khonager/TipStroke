@@ -976,6 +976,18 @@ class _LayerControlsState extends State<_LayerControls>
                 doc: doc,
                 index: i,
                 begin: clearOpacity,
+                isolate: (wheel) {
+                  if (!widget.floating || !mounted) return;
+                  if (wheel == null) {
+                    if (opacityLayer == null) _opacityTrack.value = null;
+                    return;
+                  }
+                  final box = wheel.findRenderObject() as RenderBox;
+                  final center = box.localToGlobal(box.size.center(Offset.zero),
+                      ancestor: context.findRenderObject());
+                  _opacityTrack.value = Rect.fromCenter(center: center,
+                      width: box.size.width, height: 40);
+                },
                 onPreview: widget.onPreview,
                 onChanged: () => update(true),
               ),
@@ -1825,12 +1837,14 @@ class _InlineLayerBlend extends StatefulWidget {
     required this.doc,
     required this.index,
     required this.begin,
+    required this.isolate,
     required this.onChanged,
     this.onPreview,
   });
   final Sketch doc;
   final int index;
   final VoidCallback begin, onChanged;
+  final ValueChanged<BuildContext?> isolate;
   final VoidCallback? onPreview;
 
   @override
@@ -1874,6 +1888,7 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
 
   @override
   void dispose() {
+    if (controller != null) widget.isolate(null);
     _discard();
     controller?.dispose();
     super.dispose();
@@ -1882,39 +1897,47 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
   @override
   Widget build(BuildContext context) {
     final mode = draft ?? widget.doc.layerBlendMode(widget.index);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(child: Text(mode.label)),
-            IconButton(
-              tooltip: controller == null
-                  ? 'Choose blend mode'
-                  : 'Close blend modes',
-              icon: const StudioIcon(StudioGlyph.blend, size: 19),
-              onPressed: _toggle,
-            ),
-          ],
+        Expanded(
+          child: controller == null
+              ? Text(mode.label)
+              : NotificationListener<ScrollNotification>(
+                  onNotification: (event) {
+                    if (event is ScrollStartNotification) {
+                      widget.isolate(event.context);
+                    } else if (event is ScrollEndNotification) {
+                      widget.isolate(null);
+                    }
+                    return false;
+                  },
+                  child: _BlendWheel(
+                    controller: controller!,
+                    mode: mode,
+                    onChanged: (next) {
+                      if (next ==
+                          (draft ?? widget.doc.layerBlendMode(widget.index)))
+                        return;
+                      widget.begin();
+                      setState(() => draft = next);
+                      widget.doc.previewLayerAppearance(
+                        widget.index,
+                        widget.doc.layerOpacity(widget.index),
+                        next,
+                      );
+                      widget.onPreview?.call();
+                    },
+                    onSettled: _settle,
+                  ),
+                ),
         ),
-        if (controller case final scroll?)
-          _BlendWheel(
-            controller: scroll,
-            mode: mode,
-            onChanged: (next) {
-              if (next == (draft ?? widget.doc.layerBlendMode(widget.index)))
-                return;
-              widget.begin();
-              setState(() => draft = next);
-              widget.doc.previewLayerAppearance(
-                widget.index,
-                widget.doc.layerOpacity(widget.index),
-                next,
-              );
-              widget.onPreview?.call();
-            },
-            onSettled: _settle,
-          ),
+        IconButton(
+          tooltip: controller == null
+              ? 'Choose blend mode'
+              : 'Close blend modes',
+          icon: const StudioIcon(StudioGlyph.blend, size: 19),
+          onPressed: _toggle,
+        ),
       ],
     );
   }

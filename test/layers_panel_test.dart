@@ -557,6 +557,7 @@ void main() {
     await tester.tap(find.byTooltip('Choose blend mode'));
     await tester.pumpAndSettle();
     final wheel = find.byType(ListWheelScrollView);
+    expect(tester.getSize(wheel).height, lessThanOrEqualTo(108));
     final scroll = await tester.startGesture(tester.getCenter(wheel));
     await scroll.moveBy(
       const Offset(0, -22),
@@ -567,6 +568,7 @@ void main() {
       timeStamp: const Duration(milliseconds: 100),
     );
     await tester.pump();
+    expect(find.byTooltip('Close layers').hitTestable(), findsNothing);
     expect(doc.layerBlendMode(1), LayerBlendMode.normal);
     expect(
       doc.compositeTile(0, showAppearancePreview: true)![0],
@@ -575,6 +577,7 @@ void main() {
     expect(doc.undoCount, before);
     await scroll.up(timeStamp: const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
+    expect(find.byTooltip('Close layers').hitTestable(), findsOneWidget);
     expect(doc.layerBlendMode(1), isNot(LayerBlendMode.normal));
     expect(doc.undoCount, before + 1);
     doc.undo();

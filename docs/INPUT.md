@@ -561,7 +561,7 @@ choosing the name and size.
 Layer names are editable directly in the layer row, including while settings are
 collapsed. Done or leaving the field commits a nonblank name as one rename.
 Expanded settings show blend/opacity and image scale without a repeated name.
-The Layers popup uses the same translucent background as the canvas controls.
+The Layers popup uses the same translucent background as the canvas controls. The compact blend wheel highlights the current mode. While scrolling, only the center strip remains over the live canvas. Settling commits one change.
 Dragging a layer or group opacity slider leaves only the slider and its translucent
 background visible over the live canvas. Release to commit the change
 or cancel to restore the previous opacity. Both bring back the full popup.

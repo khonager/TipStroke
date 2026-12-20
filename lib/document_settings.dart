@@ -464,7 +464,7 @@ class _BlendWheel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 180,
+    height: 108,
     child: NotificationListener<ScrollEndNotification>(
       onNotification: (_) {
         final settle = onSettled;
@@ -484,8 +484,19 @@ class _BlendWheel extends StatelessWidget {
           childCount: LayerBlendMode.values.length,
           builder: (context, index) {
             final value = LayerBlendMode.values[index];
-            return Center(
+            final selected = value == mode;
+            return Semantics(
+              selected: selected,
               child: TextButton(
+                style: TextButton.styleFrom(
+                  backgroundColor: selected ? const Color(0xffed6a5a) : null,
+                  foregroundColor: selected
+                      ? const Color(0xff211516)
+                      : Colors.white70,
+                  minimumSize: const Size.fromHeight(34),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: () async {
                   await controller.animateToItem(
                     index,
@@ -494,10 +505,13 @@ class _BlendWheel extends StatelessWidget {
                   );
                   onSettled?.call();
                 },
-                child: Text(
-                  value.label,
-                  style: TextStyle(
-                    fontWeight: value == mode ? FontWeight.bold : null,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    value.label,
+                    style: TextStyle(
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                    ),
                   ),
                 ),
               ),
