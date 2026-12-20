@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**In-place controls** · Clipping uses existing layer rows. Blend scrubbing isolates the selected mode. Layers, video clips, overlays, tip categories and drawing tips stage order changes in their existing panels. Verify clipping and arranging in a narrow split view on device.
+
 **Layer groups** · Drag a folder heading as a unit or drop between members at the indicated line. [Tests](../test/layer_group_controls_test.dart) cover collapse, insertion, retained opacity and undo.
 
 **Android dev build** · [The signed APK build](https://github.com/khonager/TipStroke/actions/runs/50583009365) hit HTTP 429 on Kotlin coroutines 1.8.1. Android project repositories now prefer Google's Central mirror for Kotlin and kotlinx on GitHub Actions. Check assembly, lint, signature verification and the rolling dev release on the next unstable push.

@@ -451,6 +451,8 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
     _preview();
   }
 
+  final _arrange = GlobalKey<ArrangeHostState>();
+
   Future<void> _arrangeTrack(VideoEdit edit) async {
     _stop();
     final overlay = edit.isOverlay(selected);
@@ -459,8 +461,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
         if (edit.isOverlay(i) == overlay) clip,
     ];
     final current = edit.clips[selected];
-    final order = await arrangeItems<VideoClip>(
-      context,
+    final order = await _arrange.currentState!.start<VideoClip>(
       title: overlay ? 'Arrange overlays' : 'Arrange clips',
       items: track,
       label: (clip) => Text('${edit.clips.indexOf(clip) + 1}. ${clip.name}'),
@@ -605,7 +606,10 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ArrangeHost(key: _arrange, child: _controls(context));
+
+  Widget _controls(BuildContext context) {
     final edit = doc.videoEdit;
     final clip = edit == null
         ? null

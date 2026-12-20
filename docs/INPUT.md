@@ -882,6 +882,8 @@ In Page options, **Arrange pages** makes the existing thumbnails wiggle in place
 
 Use **Arrange clips** or **Arrange overlays** to drag items within their track. Saving keeps the selected clip active and preserves overlay start times. Hold a frame chip and drag it to the insertion line to reorder frames directly.
 
+Arrange mode stays inside the current panel for layers, video clips, overlays, tip categories and drawing tips. Use the handles to move items, then confirm or cancel.
+
 **Arrange layers** moves groups intact and applies the whole order in one undo step. Drag a single layer directly in Layers to reorder it within a group or change its membership.
 
 ## Organizing and exchanging drawings

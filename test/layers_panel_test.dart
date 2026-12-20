@@ -427,6 +427,11 @@ void main() {
       await t.tap(find.byTooltip('Arrange layers'));
       await t.pump();
       await t.pump(const Duration(milliseconds: 350));
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.descendant(
+        of: find.byKey(const ValueKey('layers-palette')),
+        matching: find.byTooltip('Save order'),
+      ), findsOneWidget);
       await dragRow(t, 0, 1);
       expect(doc.layerId(2), top);
       await t.tap(find.byTooltip(save ? 'Save order' : 'Cancel arranging'));

@@ -528,20 +528,22 @@ class _LayerControlsState extends State<_LayerControls>
     if (mounted) setState(() {});
   }
 
+  final _arrange = GlobalKey<ArrangeHostState>();
+
   Future<void> _arrangeLayers() async {
     final units = <List<int>>[];
     for (var i = doc.layerCount - 1; i >= 0; i--) {
       if (doc.layerGroup(i) == null || _startsGroup(i)) units.add([]);
       units.last.add(i);
     }
-    final order = await arrangeItems<List<int>>(
-      context,
+    final order = await _arrange.currentState!.start<List<int>>(
       title: 'Arrange layers',
       items: units,
       label: (unit) => Text(unit.map(doc.layerName).join(' · '),
           maxLines: 2, overflow: TextOverflow.ellipsis),
-      leading: (unit) => TipIcon(unit.length > 1
-          ? Icons.folder_outlined : Icons.layers_outlined),
+      leading: (unit) => unit.length > 1
+          ? const TipIcon(Icons.folder_outlined)
+          : LayerArtworkThumbnail(doc: doc, index: unit.first, size: layerThumbnailSize, cache: thumbnails),
     );
     if (!mounted || order == null) return;
     if (doc.arrangeLayers(order.expand((unit) => unit).toList().reversed.toList())) {
@@ -1939,7 +1941,7 @@ class _LayerControlsState extends State<_LayerControls>
       clipper: _OpacityClip(_opacityTrack),
       child: ChromeIsland(
         key: const ValueKey('layers-palette'),
-        child: panel,
+        child: ArrangeHost(key: _arrange, child: panel),
       ),
     );
   }

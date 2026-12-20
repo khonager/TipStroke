@@ -434,9 +434,11 @@ class _BrushShelfState extends State<BrushShelf> {
     );
   }
 
+  final _arrange = GlobalKey<ArrangeHostState>();
+  final _categoryArrange = GlobalKey<ArrangeHostState>();
+
   Future<void> arrangeCategories() async {
-    final ordered = await arrangeItems<String>(
-      context,
+    final ordered = await (_categoryArrange.currentState ?? _arrange.currentState!).start<String>(
       title: 'Arrange categories',
       items: shelf.categories.keys.toList(),
       label: (name) => Text(name),
@@ -481,7 +483,7 @@ class _BrushShelfState extends State<BrushShelf> {
         return Dialog(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480, maxHeight: 540),
-            child: Column(
+            child: ArrangeHost(key: _categoryArrange, child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
@@ -595,7 +597,7 @@ class _BrushShelfState extends State<BrushShelf> {
                     ),
                   ),
               ],
-            ),
+            )),
           ),
         );
       },
@@ -1002,8 +1004,8 @@ class _BrushShelfState extends State<BrushShelf> {
                       tooltip: 'Arrange drawing tips',
                       icon: const TipIcon(Icons.reorder),
                       onPressed: busy ? null : () async {
-                        final order = await arrangeItems<Object>(
-                          context, title:'Arrange drawing tips', items:items,
+                        final order = await _arrange.currentState!.start<Object>(
+                          title:'Arrange drawing tips', items:items,
                           label:(tip) => Text(tip is LibraryBrush ? tip.name : widget.builtIns[tip]!),
                         );
                         if (mounted && order != null) {
@@ -1169,7 +1171,7 @@ class _BrushShelfState extends State<BrushShelf> {
         ? (group == null || group == BrushPreferences.experimentalSection
             ? familyShelf(members, shelf.custom) : members)
         : members.where((brush) => matches(brush, query)).toList();
-    final content = quick ? _tipChooser(visible) : _fullShelf(all, visible);
+    final content = ArrangeHost(key: _arrange, child: quick ? _tipChooser(visible) : _fullShelf(all, visible));
     if (widget.expanded && !quick) {
       return Material(color: const Color(0xf52c2d32), child: content);
     }
