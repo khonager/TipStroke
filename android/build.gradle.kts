@@ -3,6 +3,16 @@ allprojects {
         // Flutter registers its own engine repository for every project.
         // A 429 from Central would otherwise stop resolution before reaching it.
         google { content { excludeGroup("io.flutter") } }
+        // Flutter plugins use these project repositories rather than the
+        // settings-level CI mirror. Central can rate-limit Kotlin transitives.
+        if (System.getenv("GITHUB_ACTIONS") == "true") {
+            maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+                content {
+                    includeGroup("org.jetbrains.kotlin")
+                    includeGroup("org.jetbrains.kotlinx")
+                }
+            }
+        }
         mavenCentral { content { excludeGroup("io.flutter") } }
     }
 }

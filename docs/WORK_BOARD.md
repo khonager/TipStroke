@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Android dev build** · [The signed APK build](https://github.com/khonager/TipStroke/actions/runs/50583009365) hit HTTP 429 on Kotlin coroutines 1.8.1. Android project repositories now prefer Google's Central mirror for Kotlin and kotlinx on GitHub Actions. Check assembly, lint, signature verification and the rolling dev release on the next unstable push.
+
 **Animation and recovery** · Expanded drawing timelines support exposure widths, temporary loops and manual frame rates with presets. Export includes a scaled preview. Save failures offer retry and editable copy. [Regression coverage](../test/animation_review_test.dart) includes a blocked write, newer manifest, unavailable tiles, GIF repeat and mixed book export. [Store checks](STORE_CHECKS.md) track outstanding physical device, native exchange, signed distribution and policy verification.
 
 **Tablet controls** · The header now sits beside the full-height brush rail. [Layout tests](../test/editor_chrome_test.dart) cover a 1152 × 720 window at 1.6× text scale. Verified Back, Export, the top window handle, the bottom tool margin, opening both sliders and the placement of Drawing tools, Colors and Layers on a Xiaomi Pad 6 with ADB.
