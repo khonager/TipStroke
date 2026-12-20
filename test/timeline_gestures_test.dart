@@ -107,19 +107,96 @@ void main() {
     },
   );
 
+  testWidgets(
+    'short strips fill the viewport, manual zoom only refits at the limit',
+    (t) async {
+      final s = await mount(t, count: 2);
+      final list = find.byType(ListView);
+      final plus = find.byTooltip('Add blank frame');
+      final first = find.widgetWithText(ChoiceChip, '1');
+      double width() => t.getSize(find.byType(ChoiceChip).first).width;
+      void fills() {
+        expect(t.getRect(plus).right, closeTo(t.getRect(list).right - 8, .1));
+        expect(t.getRect(first).left, closeTo(t.getRect(list).left + 8, .1));
+      }
+
+      fills();
+      final initial = width();
+      expect(initial, greaterThan(300));
+      await t.tap(plus);
+      await t.pumpAndSettle();
+      expect(width(), lessThan(initial));
+      fills();
+      final fit = width();
+      await pinch(t, t.getCenter(list), 1.05);
+      expect(width(), closeTo(fit * 1.05, .1));
+      await t.tap(find.byTooltip('Duplicate frame'));
+      await t.pumpAndSettle();
+      expect(width(), closeTo(fit * 1.05, .1));
+      await pinch(t, t.getCenter(list), .9);
+      final partial = width();
+      await t.tap(find.byTooltip('Duplicate frame'));
+      await t.pumpAndSettle();
+      expect(width(), closeTo(partial, .1));
+      await pinch(t, t.getCenter(list), .25);
+      fills();
+      final reset = width();
+      await t.tap(plus);
+      await t.pumpAndSettle();
+      expect(s.frameCount, 6);
+      expect(width(), lessThan(reset));
+      fills();
+    },
+  );
+
+  testWidgets(
+    'long strips scroll by default and stay fully fitted after reaching minimum zoom',
+    (t) async {
+      final s = await mount(t, count: 24);
+      final list = find.byType(ListView);
+      final plus = find.byTooltip('Add blank frame');
+      final first = find.widgetWithText(ChoiceChip, '1');
+      expect(t.getSize(first).width, 54);
+      expect(plus.hitTestable(), findsNothing);
+      await pinch(t, t.getCenter(list), .25);
+      expect(plus.hitTestable(), findsOneWidget);
+      expect(t.getRect(plus).right, closeTo(t.getRect(list).right - 8, .1));
+      final width = t.getSize(first).width;
+      await t.tap(plus);
+      await t.pumpAndSettle();
+      expect(s.frameCount, 25);
+      expect(t.getSize(first).width, lessThan(width));
+      expect(t.getRect(plus).right, closeTo(t.getRect(list).right - 8, .1));
+    },
+  );
+
+  testWidgets('very long sequences fit without subpixel thumbnail widgets', (
+    t,
+  ) async {
+    final s = await mount(t, count: 150);
+    final center = t.getCenter(find.byType(ListView));
+    await pinch(t, center, .05);
+    expect(find.byKey(const ValueKey('frame-overview')), findsOneWidget);
+    expect(find.byTooltip('Add blank frame').hitTestable(), findsOneWidget);
+    await pinch(t, center, 4);
+    expect(find.byType(ChoiceChip), findsWidgets);
+    expect(s.selectedFrame, 0);
+    expect(s.totalTicks, 150);
+  });
+
   testWidgets('zoom survives collapse and duration drag uses scaled ticks', (
     t,
   ) async {
     final s = await mount(t);
     final frame = find.widgetWithText(ChoiceChip, '3');
     final width = t.getSize(frame).width;
-    await pinch(t, t.getCenter(frame), .5);
-    expect(t.getSize(frame).width, closeTo(width * 2 / 3, .1));
+    await pinch(t, t.getCenter(frame), 1.15);
+    expect(t.getSize(frame).width, closeTo(width * 1.15, .1));
     await t.tap(find.byTooltip('Collapse timeline'));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Expand timeline'));
     await t.pumpAndSettle();
-    expect(t.getSize(frame).width, closeTo(width * 2 / 3, .1));
+    expect(t.getSize(frame).width, closeTo(width * 1.15, .1));
     await t.tap(frame);
     await t.pumpAndSettle();
     final grip = find.byKey(const ValueKey('frame-duration'));

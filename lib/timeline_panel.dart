@@ -444,7 +444,11 @@ class TimelinePanelState extends State<TimelinePanel>
   @override
   void didUpdateWidget(TimelinePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.doc != doc) _marked = null;
+    if (oldWidget.doc != doc) {
+      _marked = null;
+      _manualWidth = null;
+      _fitAll = false;
+    }
     if (oldWidget.doc != doc || doc.videoEdit != null || (_selection?.$2 ?? -1) >= doc.frameCount) {
       _clearSelection();
     }
@@ -476,25 +480,90 @@ class TimelinePanelState extends State<TimelinePanel>
   static const _stripPadding = 8.0;
   bool get _roomy => expanded && MediaQuery.sizeOf(context).shortestSide >= 600;
   double get _chipHeight => _roomy ? 54 : 48;
-  double _zoom = 1, _startZoom = 1, _zoomAnchor = 0;
-  double get _scale => expanded && doc.videoEdit == null ? _zoom : 1;
-  double get _chipWidth => _chipHeight * _scale;
-  double get _chipGap => (_roomy ? 6 : 4) * _scale;
+  // Default sizing preserves readable previews. At the pinch-out limit the
+  // whole sequence stays in view, even as the user adds or removes frames.
+  static const _appendWidth = 48.0;
+  double? _manualWidth;
+  bool _fitAll = false;
+  double _fitWidth = 0;
+  double _startWidth = 0, _anchorUnits = 0;
+  int _anchorGaps = 0;
+
+  bool get _drawingStrip =>
+      expanded && doc.videoEdit == null && _marked == null;
+  double get _chipWidth {
+    if (!_drawingStrip) return _chipHeight;
+    return _manualWidth ??
+        (_fitAll ? _fitWidth : math.max(_fitWidth, _chipHeight));
+  }
+
+  double get _normalGap => _roomy ? 6 : 4;
+  double get _chipGap => math.min(_normalGap, _chipWidth * .12);
+
+  double _widthToFit(double viewport) {
+    final available = math.max(
+      1.0,
+      viewport - 2 * _stripPadding - _appendWidth,
+    );
+    final count = doc.frameCount;
+    var units = count;
+    if (_exposures && doc.totalTicks != count) {
+      // Use committed holds while a grip is moving so its scale stays steady.
+      units = 0;
+      for (var i = 0; i < count; i++) {
+        units += doc.frameHoldTicks(i).clamp(1, 5);
+      }
+    }
+    // One gap per frame, including the gap before the append button.
+    return math.max(
+      (available - _normalGap * count) / units,
+      available / (units + .12 * count),
+    );
+  }
 
   void _startPinch(double center) {
-    _startZoom = _zoom;
-    _zoomAnchor = (_frameStrip.offset + center - _stripPadding) / _zoom;
+    _startWidth = _chipWidth;
+    // Keep the gaps out of the scaling calculation. They stay at their
+    // normal size until the previews are too narrow for that spacing.
+    final position = _frameStrip.offset + center - _stripPadding;
+    var x = 0.0;
+    _anchorGaps = 0;
+    while (_anchorGaps < doc.frameCount) {
+      x += _frameWidth(_anchorGaps) + _chipGap;
+      if (x > position) break;
+      _anchorGaps++;
+    }
+    _anchorUnits = (position - _anchorGaps * _chipGap) / _startWidth;
   }
 
   void _updatePinch(double center, double scale) {
-    final zoom = (_startZoom * scale).clamp(2 / 3, 3.0);
-    if (_zoom != zoom) setState(() => _zoom = zoom);
-    final target = _stripPadding + _zoomAnchor * zoom - center;
+    final requested = _startWidth * scale;
+    final fit = scale <= 1 && requested <= _fitWidth + .001;
+    final width = fit
+        ? null
+        : math.min(
+            requested,
+            math.max(_startWidth, math.max(_chipHeight, _fitWidth) * 3),
+          );
+    if (_manualWidth != width || _fitAll != fit) {
+      setState(() {
+        _manualWidth = width;
+        _fitAll = fit;
+      });
+    }
+    final target = fit
+        ? 0.0
+        : _stripPadding +
+              _anchorUnits * _chipWidth +
+              _anchorGaps * _chipGap -
+              center;
     // The resized list has its new scroll limits only after layout.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_frameStrip.hasClients || !expanded || _zoom != zoom) {
+      if (!mounted ||
+          !_frameStrip.hasClients ||
+          !_drawingStrip ||
+          _manualWidth != width)
         return;
-      }
       final position = _frameStrip.position;
       final offset = target.clamp(0.0, position.maxScrollExtent);
       if (position.pixels != offset) _frameStrip.jumpTo(offset);
@@ -903,28 +972,70 @@ class TimelinePanelState extends State<TimelinePanel>
     final coverage = doc.videoEdit == null ? null : doc.drawingCoverage;
     final nextUndrawn = coverage?.nextUndrawn(doc.videoPositionUs, doc.fps);
     final marked = _marked;
-    final chipWidth = _chipWidth, chipHeight = _chipHeight, chipGap = _chipGap;
-    final frameList = SizedBox(
+    Widget frameStrip(
+      double chipWidth,
+      double chipHeight,
+      double chipGap,
+      bool overview,
+    ) => SizedBox(
       height: chipHeight + 4,
       child: ListView.separated(
         controller: _frameStrip,
         padding: const EdgeInsets.symmetric(horizontal: _stripPadding),
         scrollDirection: Axis.horizontal,
-        itemCount:
-            doc.frameCount + (coverage == null && marked == null ? 1 : 0),
+        itemCount: overview
+            ? 2
+            : doc.frameCount + (coverage == null && marked == null ? 1 : 0),
         separatorBuilder: (_, __) => SizedBox(width: chipGap),
         itemBuilder: (context, i) {
-          if (i == doc.frameCount) {
+          if (overview && i == 0) {
+            var x = -chipGap;
+            final ends = List.generate(
+              doc.frameCount,
+              (j) => x += _frameWidth(j) + chipGap,
+            );
+            return GestureDetector(
+              key: const ValueKey('frame-overview'),
+              behavior: HitTestBehavior.opaque,
+              onTapUp: running
+                  ? null
+                  : (event) {
+                      final index = ends.indexWhere(
+                        (end) => end >= event.localPosition.dx,
+                      );
+                      if (index >= 0) {
+                        _playhead.value = doc.tickAtFrame(index);
+                        showFrame(index, widget.change);
+                      }
+                    },
+              child: CustomPaint(
+                size: Size(ends.last, chipHeight),
+                painter: _FrameOverview(
+                  ends,
+                  chipGap,
+                  doc.selectedFrame,
+                  _range,
+                ),
+              ),
+            );
+          }
+          if (overview || i == doc.frameCount) {
             // A drop on the append button moves the block to the end.
             return MetaData(
-              metaData: _FrameChipId(doc.frameId(i - 1), i - 1),
+              metaData: _FrameChipId(
+                doc.frameId(doc.frameCount - 1),
+                doc.frameCount - 1,
+              ),
               behavior: HitTestBehavior.opaque,
-              child: IconButton(
-                tooltip: 'Add blank frame',
-                icon: const TipIcon(Icons.add),
-                onPressed: running || loadingDrawing
-                    ? null
-                    : () => _commit(doc.addFrame(after: doc.frameCount - 1)),
+              child: SizedBox(
+                width: _appendWidth,
+                child: IconButton(
+                  tooltip: 'Add blank frame',
+                  icon: const TipIcon(Icons.add),
+                  onPressed: running || loadingDrawing
+                      ? null
+                      : () => _commit(doc.addFrame(after: doc.frameCount - 1)),
+                ),
               ),
             );
           }
@@ -1131,6 +1242,17 @@ class TimelinePanelState extends State<TimelinePanel>
           );
         },
       ),
+    );
+    final frameList = LayoutBuilder(
+      builder: (_, bounds) {
+        if (_drawingStrip) _fitWidth = _widthToFit(bounds.maxWidth);
+        return frameStrip(
+          _chipWidth,
+          _chipHeight,
+          _chipGap,
+          _drawingStrip && _chipWidth < 12,
+        );
+      },
     );
     if (marked != null) {
       final all = marked.length == doc.frameCount;

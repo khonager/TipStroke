@@ -190,3 +190,42 @@ class _TimelinePinch extends OneSequenceGestureRecognizer {
     resolve(GestureDisposition.rejected);
   }
 }
+
+/// Below thumbnail size, paint the entire sequence without requesting
+/// thousands of thumbnail decodes or constructing one widget per frame.
+class _FrameOverview extends CustomPainter {
+  _FrameOverview(this.ends, this.gap, this.active, this.range);
+  final List<double> ends;
+  final double gap;
+  final int active;
+  final (int, int)? range;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = const Color(0xff65666b);
+    final track = Path();
+    double start(int i) => i == 0 ? 0 : ends[i - 1] + gap;
+    for (var i = 0; i < ends.length; i++) {
+      track.addRect(Rect.fromLTRB(start(i), 5, ends[i], size.height - 5));
+    }
+    canvas.drawPath(track, paint);
+    if (range case (final first, final last)) {
+      canvas.drawRect(
+        Rect.fromLTRB(start(first), 5, ends[last], size.height - 5),
+        paint..color = canvasAccent.withValues(alpha: .35),
+      );
+    }
+    canvas.drawRect(
+      Rect.fromLTRB(
+        start(active),
+        2,
+        math.max(start(active) + 2, ends[active]),
+        size.height - 2,
+      ),
+      paint..color = canvasAccent,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FrameOverview old) => true;
+}

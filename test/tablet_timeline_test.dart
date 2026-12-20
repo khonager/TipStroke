@@ -132,7 +132,10 @@ void main() {
         expect(bounds(slider).overlaps(bounds(list)), isFalse);
         expect(
           (t.getCenter(frame) - t.getCenter(next)).distance,
-          closeTo(60, .01),
+          closeTo(
+            ((t.getSize(list).width - 64) / 12).clamp(60, double.infinity),
+            .01,
+          ),
         );
         final dockRect = bounds(dock),
             header = bounds(find.byType(CanvasHeader));
