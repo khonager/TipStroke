@@ -462,13 +462,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (_eraserSelected && (before.tool != DrawingTool.eraser ||
         before.action != null || before.colorAction != null)) {
       _beforeEraser = before;
+    } else if (drawingAction == DrawingAction.strokeEraser && before.action != drawingAction) {
+      _beforeEraser = before;
     }
     if (_toolChoice != before) previousTool = before;
     _clearTipName();
     _tipName.value = _drawingTipSelected || _eraserSelected
-        ? _eraserSelected && brushPrefs?.gestures.strokeEraser == true
-            ? 'Stroke eraser'
-            : doc.activeBrush?.name ?? doc.activePixelTip?.label ??
+        ? doc.activeBrush?.name ?? doc.activePixelTip?.label ??
             (_eraserSelected ? 'Round eraser' : doc.tool == DrawingTool.pencil
                 ? 'Sketch pencil' : penNibLabels[doc.nib])
         : null;
@@ -478,7 +478,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _afterErase({bool? changed}) {
-    if (!_eraserSelected) return;
+    if (!_eraserSelected && drawingAction != DrawingAction.strokeEraser) return;
     final g = brushPrefs?.gestures ?? initialGestures;
     // A navigation tap has no stroke, even when it lands on blank paper.
     if (!(changed != null && g.oneStrokeEraser) &&
@@ -989,8 +989,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (pin != null) {
       active = prefs.pinnedTips[pin];
     } else if (erasing) {
-      active = prefs.gestures.strokeEraser ? null : doc.activeBrush;
-      builtIn = prefs.gestures.strokeEraser ? EraserMode.stroke : active == null ? doc.activePixelTip ?? DrawingTool.eraser : null;
+      active = doc.activeBrush;
+      builtIn = active == null ? doc.activePixelTip ?? DrawingTool.eraser : null;
     } else if (pixel != null) {
       active = prefs.brushes.where((b) => prefs.pixelTool(b) == pixel).firstOrNull;
     } else {
@@ -1004,7 +1004,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         pixelSettings: doc.pixelPreviewSettings(erasing: erasing),
         position: position,
         builtIns: erasing
-            ? {DrawingTool.eraser: 'Round eraser', EraserMode.stroke: 'Stroke eraser', if (pixel != null) pixel: '${pixel.label} eraser'}
+            ? {DrawingTool.eraser: 'Round eraser', if (pixel != null) pixel: '${pixel.label} eraser'}
             : const {},
         selectedBuiltIn: builtIn,
         active: active,
@@ -1042,16 +1042,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     if (chosen is LibraryBrush) {
       await equip(chosen);
-    } else if (erasing && chosen == EraserMode.stroke) {
-      surface.currentState?.abort();
-      _changeTool(() => prefs.gestures.strokeEraser = true);
-      await _saveBrushPreferences();
     } else if (erasing && (chosen == DrawingTool.eraser || chosen is PixelTip)) {
       if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
       if (!mounted) return;
       _changeTool(() {
         drawingAction = null;
-        prefs.gestures.strokeEraser = false;
         doc.usePixelEraser = chosen is PixelTip;
         if (!doc.usePixelEraser) {
           doc.eraserBrush = null;
@@ -1090,7 +1085,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     surface.currentState?.abort();
     _changeTool(() {
       if (erasing) {
-        prefs.gestures.strokeEraser = false;
         doc.usePixelEraser = false;
         prefs.eraserId = brush.id;
         doc.eraserBrush = prefs.eraserTip;
@@ -1398,7 +1392,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (doc.changeLinkedColor(doc.activeLayer, color)) {
       _changed();
     }
-    if (_eraserSelected) {
+    if (_eraserSelected || drawingAction == DrawingAction.strokeEraser) {
       if (_lastInkTool case final tool?) {
         _chooseDrawingTool(tool.name);
       } else {
@@ -1477,7 +1471,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final erasing = doc.tool == DrawingTool.eraser;
     final Object? tip = switch (doc.tool) {
       DrawingTool.pen => doc.activeBrush ?? doc.activePixelTip ?? doc.nib,
-      DrawingTool.eraser => brushPrefs?.gestures.strokeEraser == true ? EraserMode.stroke : doc.activeBrush ?? doc.activePixelTip ?? DrawingTool.eraser,
+      DrawingTool.eraser => doc.activeBrush ?? doc.activePixelTip ?? DrawingTool.eraser,
       DrawingTool.pencil => DrawingTool.pencil,
       _ => null,
     };
@@ -2888,7 +2882,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       currentTool: doc.tool,
       vertical: landscapeRails || tabletRails,
       action: drawingAction,
-      eraserName: gestures.strokeEraser ? 'Stroke eraser' : (doc.usePixelEraser ? doc.pixelTip?.label : null) ?? doc.eraserBrush?.name ?? 'Round eraser',
+      eraserName: (doc.usePixelEraser ? doc.pixelTip?.label : null) ?? doc.eraserBrush?.name ?? 'Round eraser',
       eraserAdjustment: (
         onHold: () => _holdTip(
           DrawingTool.eraser,
@@ -4038,7 +4032,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   bool get _hand => widget.drawingAction == DrawingAction.hand;
   bool get _pointing => widget.drawingAction == DrawingAction.laser;
   bool get _showBrushHover => widget.vector == null && !_hand && !_pointing && widget.gestures.hover && !widget.navigationOnly &&
-      widget.doc.tool != DrawingTool.select && widget.drawingAction != DrawingAction.lassoFill;
+      widget.doc.tool != DrawingTool.select && widget.drawingAction != DrawingAction.lassoFill &&
+      widget.drawingAction != DrawingAction.strokeEraser;
   int? _hoverPointer;
   Timer? _hoverExpiry;
   PointerEvent? _canvasHover;
@@ -5892,20 +5887,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (!fromDesk) _lastTilt = _contactTilt(angles.tilt, start: true);
     _lastDirection = angles.direction - rotation;
     widget.doc.strokeSpeed = 0;
-    if (temporaryOriginal == null && widget.drawingAction != null) {
-      if (widget.drawingAction == DrawingAction.lassoFill) {
-        fillingLasso = widget.doc.beginLassoFill(p);
-      } else {
-        pushing = widget.doc.beginColorPush(p);
-      }
-      if (fillingLasso == null && !pushing) active = null;
-      return;
-    }
-    if (shadow != null) {
-      holdTimer?.cancel();
-      return;
-    }
-    if (widget.doc.tool == DrawingTool.eraser && widget.gestures.strokeEraser) {
+    if (temporaryOriginal == null && widget.drawingAction == DrawingAction.strokeEraser) {
       holdTimer?.cancel();
       final erase = _strokeErase = widget.doc.beginStrokeErase(p, canvasScale: base * zoom);
       if (erase == null) {
@@ -5919,6 +5901,19 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       } else if (erase.changed) {
         _previewErase(erase);
       }
+      return;
+    }
+    if (temporaryOriginal == null && widget.drawingAction != null) {
+      if (widget.drawingAction == DrawingAction.lassoFill) {
+        fillingLasso = widget.doc.beginLassoFill(p);
+      } else {
+        pushing = widget.doc.beginColorPush(p);
+      }
+      if (fillingLasso == null && !pushing) active = null;
+      return;
+    }
+    if (shadow != null) {
+      holdTimer?.cancel();
       return;
     }
     if (widget.doc.tool == DrawingTool.select) {

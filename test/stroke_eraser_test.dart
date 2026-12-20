@@ -155,7 +155,7 @@ void main() {
   );
 
   testWidgets(
-    'eraser chooser switches between stroke and regular erasing on the canvas',
+    'Stroke eraser is a tool independent of the regular eraser',
     (t) async {
       final view = CanvasSnapshot(t);
       await view.open(Sketch(width: 256, height: 256));
@@ -166,25 +166,28 @@ void main() {
       await t.tapAt(center, kind: PointerDeviceKind.stylus);
       await t.pump();
       expect(doc.editableStrokeCount, 1);
-      final button = find.byKey(const ValueKey('dock-eraser'));
-      await t.tap(button);
+      await t.tap(find.byKey(const ValueKey('dock-tools')));
       await t.pumpAndSettle();
-      await t.tap(button);
+      await t.tap(find.text('Stroke eraser'));
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(ListTile, 'Stroke eraser'));
-      await t.pumpAndSettle();
-      expect(find.byTooltip('Eraser · Stroke eraser'), findsOneWidget);
+      expect(find.byTooltip('Drawing tools · Stroke eraser'), findsOneWidget);
       final pen = await t.startGesture(center, kind: PointerDeviceKind.stylus);
       await t.pump();
       expect(doc.read(128, 128), 0);
       await pen.up();
       await t.pumpAndSettle();
       expect(doc.undoCount, 2);
+      final button = find.byKey(const ValueKey('dock-eraser'));
       await t.tap(button);
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(ListTile, 'Round eraser'));
+      expect(doc.tool, DrawingTool.eraser);
+      expect(view.paper.widget.drawingAction, isNull);
+      await t.tap(button);
       await t.pumpAndSettle();
-      expect(view.paper.widget.gestures.strokeEraser, false);
+      expect(find.text('Choose eraser tip'), findsOneWidget);
+      expect(find.text('Stroke eraser'), findsNothing);
+      await t.tap(find.byTooltip('Back to canvas'));
+      await t.pumpAndSettle();
       await view.close();
     },
   );

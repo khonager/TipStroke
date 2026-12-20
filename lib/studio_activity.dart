@@ -3,15 +3,12 @@ import 'dart:io';
 import 'brush_catalog.dart';
 import 'sketch.dart' show DrawingTool, InkNib, PixelTip;
 
-enum EraserMode { stroke }
-
 String tipKey(Object tip, bool erasing) {
   final id = switch (tip) {
     LibraryBrush b => 'brush:${b.id}',
     PixelTip p => 'brush:${p.id}',
     InkNib n => 'nib:${n.name}',
     DrawingTool t => t.name,
-    EraserMode.stroke => 'stroke',
     _ => throw ArgumentError.value(tip),
   };
   return '${erasing ? "erase" : "draw"}:$id';

@@ -826,7 +826,7 @@ Tap a dock preview to select its default. Tap the active preview again to open t
 
 Tap the same dock preview or tap outside with one finger to close the picker. A dismissal tap on the paper leaves no mark. Pen input, dragging, pinching and rotating keep the picker open.
 
-Screen readers announce the current tip as a Brushes button with the tip name and each pinned tip as a separate button. Tap Eraser to erase, then tap it again to choose an eraser tip. Stroke eraser removes whole recent marks on the active layer and frame. Sweep to remove several in one undo step. Choose a regular eraser for flattened pixels or photos. The same mode is available in Gestures, independently of Return after one erase. Tools opens the drawing tools tray, including Smudge. A configured stylus shortcut opens the same tray.
+Screen readers announce the current tip as a Brushes button with the tip name and each pinned tip as a separate button. Tap Eraser to erase, then tap it again to choose an eraser tip. **Tools → Stroke eraser** removes whole recent marks on the active layer and frame. Sweep to remove several in one undo step. Choose a regular eraser for flattened pixels or photos. Tools opens the drawing tools tray, including Smudge. A configured stylus shortcut opens the same tray.
 
 Tap any drawing tip to return to Draw, including the tip used before switching tools. Only Draw highlights a tip. Tap the highlighted tip again to open its group. Smudge, Color push, Blur and Pixelate keep their own settings. Bucket fill stays active for repeated taps until cancelled or another tool is chosen. Dragging a color still fills once.
 

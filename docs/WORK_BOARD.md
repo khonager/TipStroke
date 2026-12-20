@@ -1,6 +1,6 @@
 # TipStroke work board
 
-**Stroke eraser** · [Recent marks](EDITABLE_STROKES.md) can be removed by touch or sweep in drawings and animations. Verify accuracy and replay latency on a physical tablet. Longer disk-backed history remains open.
+**Tools → Stroke eraser** · [Recent marks](EDITABLE_STROKES.md) can be removed by touch or sweep in drawings and animations. Verify accuracy and replay latency on a physical tablet. Longer disk-backed history remains open.
 
 **In-place controls** · Clipping uses existing layer rows. Blend scrubbing isolates the selected mode. Layers, video clips, overlays, tip categories and drawing tips stage order changes in their existing panels. Verify clipping and arranging in a narrow split view on device.
 

@@ -243,13 +243,6 @@ Future<void> showGestureSettings(
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Stroke eraser'),
-                subtitle: const Text('Touch or sweep over recent editable strokes on this layer and frame to remove them.'),
-                value: g.strokeEraser,
-                onChanged: (v) => setState(() => g.strokeEraser = v),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
                 title: const Text('Return after one erase'),
                 subtitle: const Text('Return to the previous tool when you lift the pen or finger after one erase stroke.'),
                 value: g.oneStrokeEraser,
