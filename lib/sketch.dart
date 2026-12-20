@@ -3909,6 +3909,29 @@ class Sketch {
     return true;
   }
 
+  bool toggleLayerGroupSelection(int index) {
+    if (!_validLayer(index)) return false;
+    final group = _layers[index].group;
+    if (group == null) return false;
+    final members = _layers.where((layer) => layer.group == group);
+    final selected = _selectedLayers.toSet();
+    if (selected.containsAll(members)) {
+      selected.removeAll(members);
+      if (selected.isEmpty) return false;
+    } else {
+      selected.addAll(members);
+    }
+    cancel();
+    if (!selected.contains(_layers[_active])) {
+      _active = _layers.indexOf(selected.first);
+    }
+    selected.remove(_layers[_active]);
+    _additionalLayers
+      ..clear()
+      ..addAll(selected);
+    return true;
+  }
+
   bool selectLayerGroup(int index) {
     if (!_validLayer(index)) return false;
     final group = _layers[index].groupId;
@@ -4144,112 +4167,174 @@ class Sketch {
   /// Flatten the two layers into the lower layer's slot on a still drawing.
   bool mergeLayerDown(int index) {
     if (!canMergeLayerDown(index)) return false;
-    cancel();
-    final lower = _layers[index - 1], upper = _layers[index];
-    final sources = [lower, upper];
-    final keys = {for (final layer in sources) ...layer.tiles.keys};
-    final weight =
-        keys.length +
-        sources.fold<int>(
-          0,
-          (sum, layer) =>
-              sum +
-              layer.tiles.length +
-              ((layer.photo?.original.length ?? 0) / (tilePixels * 4)).ceil(),
-        );
-    if (weight > undoBudgetTiles) {
-      throw const FormatException('Merge exceeds the undo budget.');
-    }
+    return _mergeLayers([_layers[index - 1], _layers[index]]);
+  }
 
-    // When the group survives, its multiplier still applies to the merged layer.
-    final retainGroup = lower.group != null &&
-        _layers.any((l) => l != lower && l != upper && l.group == lower.group);
+  bool get canMergeSelectedLayers =>
+      _additionalLayers.isNotEmpty &&
+      _selectedLayers.every((layer) => !layer.locked);
+
+  bool mergeSelectedLayers() {
+    if (!canMergeSelectedLayers) return false;
+    return _mergeLayers(_selectedLayers);
+  }
+
+  // Sources are always in paint order. Keep the lowest ID for references,
+  // and prepare every output cel before changing the stack or its links.
+  bool _mergeLayers(List<_Layer> sources) {
+    cancel();
+    final lower = sources.first;
+    final original = List.of(_layers);
+    final remaining = original.where((l) => !sources.contains(l)).toList();
+    final group = lower.group;
+    final local = group != null && sources.every((l) => l.group == group) &&
+        remaining.any((l) => l.group == group);
     final flattened = _Layer(name: lower.name)
       ..id = lower.id
       ..frameId = lower.frameId
-      ..group = lower.group
-      ..visible = lower.visible || upper.visible
+      ..group = local ? group : null
+      ..visible = sources.any((l) => local ? l.visible : l.shown)
       ..alphaLocked = lower.alphaLocked
-      ..reference = lower.reference || upper.reference;
-    for (final key in keys) {
-      final output = Uint32List(tilePixels);
-      for (final layer in sources) {
-        final tile = layer.tiles[key];
-        final local = retainGroup && layer.group == lower.group;
-        final opacity = local ? layer.opacity : layer.strength;
-        if (tile == null ||
-            !(local ? layer.visible : layer.shown) ||
-            opacity <= 0 ||
-            layer.activePhoto?.coverageOnly == true) {
-          continue;
-        }
-        final masks = layer.clipSourceId == null
-            ? null
-            : _maskTiles(layer, key);
-        if (layer.clipSourceId != null && masks == null) continue;
-        for (var pixel = 0; pixel < tilePixels; pixel++) {
-          final source = layer.paintPixel(tile[pixel]);
-          if (source >>> 24 != 0) {
-            output[pixel] = _composite(
-              layer,
-              output[pixel],
-              source,
-              pixel,
-              masks,
-              opacityOverride: opacity,
-            );
+      ..reference = sources.any((l) => l.reference);
+    final removed = sources.skip(1).map((l) => l.id).toSet();
+    if (_videoEdit?.clips.any((clip) => removed.contains(clip.abovePaintLayer)) == true) {
+      throw const FormatException('Move video overlays off the selected layers before merging.');
+    }
+
+    // A shared background clipped to an animated cel also varies by frame.
+    bool constantAcrossFrames(_Layer layer) {
+      while (layer.backgroundTiles != null) {
+        final source = layer.clipSourceId;
+        if (source == null) return true;
+        layer = _layers.firstWhere((l) => l.id == source);
+      }
+      return false;
+    }
+    final shared = sources.every(constantAcrossFrames);
+    if (shared) flattened.backgroundTiles = {};
+    final frames = shared ? [lower.frameId] : _frames.map((f) => f.id);
+    final budget = undoBudgetTiles;
+    const bytes = tilePixels * 4;
+    final images = Set<Uint8List>.identity();
+    var weight = 0;
+    for (final layer in sources) {
+      for (final tiles in layer.paintStores) {
+        weight += tiles.length;
+      }
+      if (layer.photo case final photo?) images.add(photo.original);
+      for (final pose in layer.photoPoses.values) {
+        images.add(pose.original);
+      }
+    }
+    for (final image in images) {
+      weight += (image.length + bytes - 1) ~/ bytes;
+    }
+    // Check the whole animation before allocating any output tiles.
+    final keysByFrame = <String, Set<int>>{};
+    for (final frame in frames) {
+      final keys = <int>{
+        for (final layer in sources)
+          ...?(layer.backgroundTiles ?? layer.cels[frame])?.keys,
+      };
+      weight += keys.length;
+      if (weight > budget) {
+        throw const FormatException('Merge exceeds the undo budget.');
+      }
+      if (keys.isNotEmpty) keysByFrame[frame] = keys;
+    }
+    for (final entry in keysByFrame.entries) {
+      final frame = entry.key;
+      for (final key in entry.value) {
+        final output = Uint32List(tilePixels);
+        for (final layer in sources) {
+          final opacity = local ? layer.opacity : layer.strength;
+          // An entirely hidden selection stays hidden, with recoverable paint.
+          final visible = local ? layer.visible : layer.shown;
+          final photo = layer.backgroundTiles != null
+              ? layer.photo : layer.photoPoses[frame] ?? layer.photo;
+          if ((!visible && flattened.visible) || opacity <= 0 ||
+              photo?.coverageOnly == true) {
+            continue;
+          }
+          final tile = _framePreviewTile(layer, frame, key);
+          if (tile == null) continue;
+          final masks = layer.clipSourceId == null
+              ? null : _maskTiles(layer, key, frame: frame);
+          if (layer.clipSourceId != null && masks == null) continue;
+          for (var pixel = 0; pixel < tilePixels; pixel++) {
+            final source = layer.paintPixel(tile[pixel]);
+            if (source >>> 24 != 0) {
+              output[pixel] = _composite(
+                layer, output[pixel], source, pixel, masks,
+                opacityOverride: opacity,
+              );
+            }
           }
         }
-      }
-      if (output.any((pixel) => pixel >>> 24 != 0)) {
-        flattened.tiles[key] = output;
+        if (output.any((pixel) => pixel >>> 24 != 0)) {
+          final dest = flattened.backgroundTiles ??
+              flattened.cels.putIfAbsent(frame, () => {});
+          dest[key] = output;
+        }
       }
     }
 
+    var at = original.indexOf(lower);
+    // Keep an unrelated result outside a partially selected folder.
+    if (!local && group != null && at < remaining.length && remaining[at].group == group) {
+      while (at > 0 && remaining[at - 1].group == group) {
+        at--;
+      }
+    }
+    final merged = List.of(remaining)..insert(at, flattened);
     final prior = _layers[_active], previousSelection = _selectedLayers;
     final before = region;
-    final others = _layers.where((layer) => !sources.contains(layer)).toList();
-    final clips = others
-        .where((layer) => layer.clipSourceId == upper.id)
-        .toList();
-    final filters = others
-        .where((layer) => layer.filterSourceId == upper.id)
-        .toList();
-    final group = upper.groupId;
-    final remainingGroup = group == null
-        ? <_Layer>[]
-        : [
-            ...others,
-            flattened,
-          ].where((layer) => layer.groupId == group).toList();
-    final singleton = remainingGroup.length == 1 ? remainingGroup.single : null;
-    void toggle() {
-      _additionalLayers.clear();
-      if (identical(_layers[index - 1], lower)) {
-        _layers.replaceRange(index - 1, index + 1, [flattened]);
-        for (final layer in clips) {
-          layer.clipSourceId = flattened.id;
-        }
-        for (final layer in filters) {
-          layer.filterSourceId = flattened.id;
-        }
-        singleton?.group = null;
-        _active = index - 1;
-      } else {
-        _layers.replaceRange(index - 1, index, sources);
-        for (final layer in clips) {
-          layer.clipSourceId = upper.id;
-        }
-        for (final layer in filters) {
-          layer.filterSourceId = upper.id;
-        }
-        singleton?.group = upper.group;
-        _active = _layers.indexOf(prior);
-        _additionalLayers.addAll(
-          previousSelection.where((layer) => layer != prior),
-        );
+    final clips = {for (final l in remaining) if (removed.contains(l.clipSourceId)) l: l.clipSourceId};
+    final filters = {for (final l in remaining) if (removed.contains(l.filterSourceId)) l: l.filterSourceId};
+    final masks = <_Layer, ColorizeInputs>{};
+    final singletons = <_Layer, (_LayerGroup, bool, double)>{};
+    for (final layer in remaining) {
+      final mask = layer.colorize;
+      if (mask != null && (removed.contains(mask.lineArtId) || removed.contains(mask.hintsId))) {
+        masks[layer] = mask;
       }
-      keys.forEach(_touch);
+      final folder = layer.group;
+      if (folder != null && sources.any((l) => l.group == folder) &&
+          !merged.any((l) => l != layer && l.group == folder)) {
+        singletons[layer] = (folder, layer.visible, layer.opacity);
+      }
+    }
+    void toggle() {
+      _touchDisplay();
+      final undo = _layers.contains(flattened);
+      _layers
+        ..clear()
+        ..addAll(undo ? original : merged);
+      for (final layer in _layers) {
+        layer.frameId = frameId(_selectedFrame);
+      }
+      clips.forEach((l, id) => l.clipSourceId = undo ? id : flattened.id);
+      filters.forEach((l, id) => l.filterSourceId = undo ? id : flattened.id);
+      masks.forEach((l, mask) {
+        final line = removed.contains(mask.lineArtId) ? flattened.id : mask.lineArtId;
+        final hints = removed.contains(mask.hintsId) ? flattened.id : mask.hintsId;
+        l.colorize = undo ? mask : line == hints ? null : ColorizeInputs.fromMetadata({
+          ...mask.metadata, 'lineArtId': line, 'hintsId': hints,
+        });
+      });
+      singletons.forEach((l, state) {
+        final (folder, visible, opacity) = state;
+        l.group = undo ? folder : null;
+        l.visible = visible && (undo || folder.visible);
+        l.opacity = undo ? opacity : opacity * folder.opacity;
+      });
+      _additionalLayers.clear();
+      if (undo) {
+        _active = _layers.indexOf(prior);
+        _additionalLayers.addAll(previousSelection.where((l) => l != prior));
+      } else {
+        _active = at;
+      }
       _touchDisplay();
     }
 

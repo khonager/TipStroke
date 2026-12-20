@@ -727,7 +727,7 @@ class _LayerControlsState extends State<_LayerControls>
         start: (scrollable, down) =>
             _startDrag(doc.layerId(index), scrollable, down, wholeGroup: true),
         dragging: _wholeGroup && _dragging == doc.layerId(index),
-        select: () => update(doc.selectLayerGroup(index)),
+        select: () => update(doc.toggleLayerGroupSelection(index)),
         child: Row(
           children: [
             actionIcon(
@@ -1170,7 +1170,7 @@ class _LayerControlsState extends State<_LayerControls>
                     actionIcon(
                       'Merge down',
                       const TipIcon(Icons.merge_outlined),
-                      doc.canMergeLayerDown(i) ? () => _mergeDown(i) : null,
+                      doc.canMergeLayerDown(i) ? () => _merge(i) : null,
                     ),
                     actionIcon(
                       'Delete layer',
@@ -1217,9 +1217,10 @@ class _LayerControlsState extends State<_LayerControls>
     update(doc.convertPhotoToPaint(index));
   }
 
-  void _mergeDown(int index) {
+  void _merge([int? index]) {
     try {
-      if (!doc.mergeLayerDown(index)) return;
+      if (!(index == null ? doc.mergeSelectedLayers() : doc.mergeLayerDown(index))) return;
+      expandedGroup = null;
       expandedLayer = editableName = null;
       update(true);
       revealActive();
@@ -1227,7 +1228,7 @@ class _LayerControlsState extends State<_LayerControls>
       showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Merge down'),
+          title: Text(index == null ? 'Merge selected layers' : 'Merge down'),
           content: Text(error.message),
           actions: [
             TextButton(
@@ -1326,7 +1327,7 @@ class _LayerControlsState extends State<_LayerControls>
         case 'copy':
           update(doc.duplicateLayer(i));
         case 'merge':
-          _mergeDown(i);
+          _merge(i);
         case 'delete':
           update(doc.deleteLayer(i));
       }
@@ -1504,6 +1505,14 @@ class _LayerControlsState extends State<_LayerControls>
       update(doc.groupSelectedLayers());
       revealActive();
     }
+    final mergeSelection = Tooltip(
+      message: 'Merge selected layers',
+      child: TextButton(
+        onPressed: doc.canMergeSelectedLayers ? () => _merge() : null,
+        style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+        child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Merge')),
+      ),
+    );
     final picking = _clipping != null;
     final header = picking
         ? Row(
@@ -1627,61 +1636,72 @@ class _LayerControlsState extends State<_LayerControls>
       ),
     );
     final active = doc.activeLayer;
+    final compactHeight =
+        270 +
+        (doc.hasMemoryWarning ? 72 : 0) +
+        (availableLayers == 0 || selectedCount > availableLayers ? 54 : 0);
+    final cramped =
+        widget.height <
+        compactHeight * MediaQuery.textScalerOf(context).scale(1);
+    final pinActions = widget.height >= 160;
+    final footerActions = picking ? const SizedBox.shrink() : Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 7),
+      child: Row(
+        children: [
+          actionIcon(
+            'Arrange layers',
+            const TipIcon(Icons.reorder),
+            doc.layerCount > 1 ? _arrangeLayers : null,
+          ),
+          actionIcon(
+            'Layer previews',
+            const TipIcon(Icons.photo_library_outlined),
+            () => showDialog<void>(
+              context: context,
+              barrierColor: Colors.black87,
+              builder: (_) => LayerPreviewDialog(doc: doc, cache: thumbnails),
+            ),
+          ),
+          if (selectedCount > 1) ...[
+            if (doc.canGroupSelection)
+              Expanded(
+                child: Tooltip(
+                  message: 'Group selected layers',
+                  child: TextButton(
+                    onPressed: groupSelection,
+                    style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+                    child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Group')),
+                  ),
+                ),
+              ),
+            Expanded(child: mergeSelection),
+          ] else
+            const Spacer(),
+          actionIcon(
+            'Active layer settings',
+            const TipIcon(Icons.tune),
+            () => settings(active),
+          ),
+          actionIcon(
+            'Delete active layer',
+            const TipIcon(Icons.delete_outline),
+            doc.layerCount > 1
+                ? () {
+                    update(doc.deleteLayer(active));
+                    revealActive();
+                  }
+                : null,
+          ),
+        ],
+      ),
+    );
     final footer = picking ? const SizedBox.shrink() : Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         const Divider(height: 1, color: Color(0xff3d3c41)),
         if (expandedLayer != doc.layerId(active) && expandedGroup == null)
           _opacitySlider(active, label: 'Active layer opacity'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 7),
-          child: Row(
-            children: [
-              actionIcon(
-                'Arrange layers',
-                const TipIcon(Icons.reorder),
-                doc.layerCount > 1 ? _arrangeLayers : null,
-              ),
-              actionIcon(
-                'Layer previews',
-                const TipIcon(Icons.photo_library_outlined),
-                () => showDialog<void>(
-                  context: context,
-                  barrierColor: Colors.black87,
-                  builder: (_) => LayerPreviewDialog(doc: doc, cache: thumbnails),
-                ),
-              ),
-              if (doc.canGroupSelection)
-                Expanded(
-                  child: Tooltip(
-                    message: 'Group selected layers',
-                    child: TextButton.icon(
-                      onPressed: groupSelection,
-                      icon: const TipIcon(Icons.create_new_folder_outlined),
-                      label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Group')),
-                    ),
-                  ),
-                )
-              else
-                const Spacer(),
-              actionIcon(
-                'Active layer settings',
-                const TipIcon(Icons.tune),
-                () => settings(active),
-              ),
-              actionIcon(
-                'Delete active layer',
-                const TipIcon(Icons.delete_outline),
-                doc.layerCount > 1
-                    ? () {
-                        update(doc.deleteLayer(active));
-                        revealActive();
-                      }
-                    : null,
-              ),
-            ],
-          ),
-        ),
+        if (!cramped || !pinActions) footerActions,
       ],
     );
     final feedback = picking ? <Widget>[] : [
@@ -1735,6 +1755,8 @@ class _LayerControlsState extends State<_LayerControls>
       return SliverMainAxisGroup(
         slivers: [
           SliverToBoxAdapter(child: header),
+          if (!picking && selectedCount > 1)
+            SliverToBoxAdapter(child: mergeSelection),
           for (final message in feedback) SliverToBoxAdapter(child: message),
           SliverList.builder(
             itemCount: doc.layerCount,
@@ -1742,13 +1764,6 @@ class _LayerControlsState extends State<_LayerControls>
           ),
         ],
       );
-    final compactHeight =
-        270 +
-        (doc.hasMemoryWarning ? 72 : 0) +
-        (availableLayers == 0 || selectedCount > availableLayers ? 54 : 0);
-    final cramped =
-        widget.height <
-        compactHeight * MediaQuery.textScalerOf(context).scale(1);
     final edit = doc.videoEdit;
     Widget mediaRow(int index) {
       final clip = edit?.clips[index];
@@ -1891,36 +1906,32 @@ class _LayerControlsState extends State<_LayerControls>
         (index: edit?.indexAt(doc.videoPositionUs) ?? 0, media: true),
     ];
     Widget entry(int i) => entries[i].media ? (picking ? const SizedBox.shrink() : mediaRow(entries[i].index)) : paintRow(entries[i].index);
-    final contents = cramped
-        ? ListView(
-            shrinkWrap: true,
-            padding: EdgeInsets.zero,
-            children: [
-              header,
-              actions,
-              ...feedback,
-              for (int i = 0; i < entries.length; i++) entry(i),
-              footer,
-            ],
-          )
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              header,
-              actions,
-              ...feedback,
-              Flexible(
-                child: ListView.builder(
+    final contents = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!cramped) ...[header, actions, ...feedback],
+        Flexible(
+          child: cramped
+              ? ListView(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.zero,
+                  children: [
+                    header, actions, ...feedback,
+                    for (int i = 0; i < entries.length; i++) entry(i),
+                    footer,
+                  ],
+                )
+              : ListView.builder(
                   shrinkWrap: true,
                   controller: scroll,
                   padding: EdgeInsets.zero,
                   itemCount: entries.length,
                   itemBuilder: (_, index) => entry(index),
                 ),
-              ),
-              footer,
-            ],
-          );
+        ),
+        if (!cramped) footer else if (pinActions) footerActions,
+      ],
+    );
     final panel = Theme(
       data: Theme.of(context).copyWith(
         brightness: Brightness.dark,
