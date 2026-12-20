@@ -1173,11 +1173,9 @@ class _LayerControlsState extends State<_LayerControls>
                       doc.canMergeLayerDown(i) ? () => _merge(i) : null,
                     ),
                     actionIcon(
-                      'Delete layer',
+                      _deleteLabel(i),
                       const TipIcon(Icons.delete_outline),
-                      doc.layerCount > 1 && !doc.isLayerLocked(i)
-                          ? () => update(doc.deleteLayer(i))
-                          : null,
+                      doc.canDeleteLayer(i) ? () => _delete(i) : null,
                     ),
                     menu(i),
                   ],
@@ -1215,6 +1213,20 @@ class _LayerControlsState extends State<_LayerControls>
     if (!mounted || confirmed != true || index >= doc.layerCount ||
         doc.layerId(index) != id) return;
     update(doc.convertPhotoToPaint(index));
+  }
+
+  String _deleteLabel(int index, {bool footer = false}) {
+    if (doc.isLayerSelected(index) && doc.selectedLayerCount > 1) {
+      return 'Delete ${doc.selectedLayerCount} selected layers';
+    }
+    return footer ? 'Delete active layer' : 'Delete layer';
+  }
+
+  void _delete(int index) {
+    if (!doc.deleteLayer(index)) return;
+    expandedGroup = expandedLayer = editableName = null;
+    update(true);
+    revealActive();
   }
 
   void _merge([int? index]) {
@@ -1329,7 +1341,7 @@ class _LayerControlsState extends State<_LayerControls>
         case 'merge':
           _merge(i);
         case 'delete':
-          update(doc.deleteLayer(i));
+          _delete(i);
       }
     },
     itemBuilder: (_) => [
@@ -1386,8 +1398,8 @@ class _LayerControlsState extends State<_LayerControls>
       ),
       PopupMenuItem(
         value: 'delete',
-        enabled: doc.layerCount > 1 && !doc.isLayerLocked(i),
-        child: const Text('Delete layer'),
+        enabled: doc.canDeleteLayer(i),
+        child: Text(_deleteLabel(i)),
       ),
     ],
   );
@@ -1683,14 +1695,9 @@ class _LayerControlsState extends State<_LayerControls>
             () => settings(active),
           ),
           actionIcon(
-            'Delete active layer',
+            _deleteLabel(active, footer: true),
             const TipIcon(Icons.delete_outline),
-            doc.layerCount > 1
-                ? () {
-                    update(doc.deleteLayer(active));
-                    revealActive();
-                  }
-                : null,
+            doc.canDeleteLayer(active) ? () => _delete(active) : null,
           ),
         ],
       ),

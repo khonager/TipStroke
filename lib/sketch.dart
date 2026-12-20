@@ -4101,60 +4101,88 @@ class Sketch {
     return copy;
   }
 
+  bool canDeleteLayer(int index) =>
+      layerCount > 1 && _validLayer(index) &&
+      (isLayerSelected(index)
+          ? _selectedLayers.every((layer) => !layer.locked)
+          : !_layers[index].locked);
+
   bool deleteLayer(int index) {
-    if (layerCount <= 1 || !_validLayer(index) || _layers[index].locked)
-      return false;
+    if (!canDeleteLayer(index)) return false;
     cancel();
-    selection = null;
-    final deleted = _layers[index],
-        prior = _layers[_active],
-        previousSelection = _selectedLayers;
-    final clipped = _layers.where((l) => l.clipSourceId == deleted.id).toList();
-    final group = _layers
-        .where(
-          (l) =>
-              l != deleted && l.groupId != null && l.groupId == deleted.groupId,
-        )
-        .toList();
-    void toggle() {
-      _additionalLayers.clear();
-      if (_layers.remove(deleted)) {
-        for (final l in clipped) {
-          l.clipSourceId = null;
-        }
-        if (group.length == 1) group.single.group = null;
-        _active = deleted == prior
-            ? math.min(index, layerCount - 1)
-            : _layers.indexOf(prior);
-        _additionalLayers.addAll(
-          previousSelection.where((l) => l != deleted && l != _layers[_active]),
-        );
-      } else {
-        deleted.frameId = frameId(_selectedFrame);
-        _layers.insert(index, deleted);
-        for (final l in clipped) {
-          l.clipSourceId = deleted.id;
-        }
-        if (group.length == 1) group.single.group = deleted.group;
-        _active = _layers.indexOf(prior);
-        _additionalLayers.addAll(previousSelection.where((l) => l != prior));
+    final before = region;
+    final original = List.of(_layers);
+    final prior = _layers[_active], previousSelection = _selectedLayers;
+    final deleted = isLayerSelected(index) ? previousSelection : [_layers[index]];
+    final ids = deleted.map((l) => l.id).toSet();
+    final remaining = original.where((l) => !ids.contains(l.id)).toList();
+    // A selected folder may cover the entire drawing. Leave a fresh paint
+    // layer so the document stays drawable and undo owns all originals.
+    if (remaining.isEmpty) {
+      remaining.add(_Layer(name: 'Layer 1')..id = _unusedLayerId(original));
+    }
+    final next = remaining.contains(prior)
+        ? prior
+        : remaining[original.take(_active).where(remaining.contains).length
+            .clamp(0, remaining.length - 1)];
+    final clips = <_Layer, String>{}, filters = <_Layer, String>{};
+    final masks = <_Layer, ColorizeInputs>{};
+    final singletons = <_Layer, (_LayerGroup, bool, double)>{};
+    for (final layer in remaining) {
+      if (ids.contains(layer.clipSourceId)) clips[layer] = layer.clipSourceId!;
+      if (ids.contains(layer.filterSourceId)) filters[layer] = layer.filterSourceId!;
+      final mask = layer.colorize;
+      if (mask != null && (ids.contains(mask.lineArtId) || ids.contains(mask.hintsId))) {
+        masks[layer] = mask;
       }
-      _touchDisplay();
-      _touchLayerAppearance(deleted);
+      final group = layer.group;
+      if (group != null && deleted.any((l) => l.group == group) &&
+          !remaining.any((l) => l != layer && l.group == group)) {
+        singletons[layer] = (group, layer.visible, layer.opacity);
+      }
     }
 
-    toggle();
-    // Undo owns the removed layer, including cels outside the visible frame.
-    final buffers = Set<TypedData>.identity();
-    for (final cel in deleted.cels.values) {
-      buffers.addAll(cel is CelTiles ? cel.retainedData : cel.values);
+    var undo = false;
+    void toggle() {
+      _touchDisplay();
+      _layers
+        ..clear()
+        ..addAll(undo ? original : remaining);
+      for (final layer in _layers) {
+        layer.frameId = frameId(_selectedFrame);
+      }
+      clips.forEach((l, id) => l.clipSourceId = undo ? id : null);
+      filters.forEach((l, id) => l.filterSourceId = undo ? id : null);
+      masks.forEach((l, mask) => l.colorize = undo ? mask : null);
+      singletons.forEach((layer, state) {
+        final (group, visible, opacity) = state;
+        layer.group = undo ? group : null;
+        layer.visible = visible && (undo || group.visible);
+        layer.opacity = undo ? opacity : opacity * group.opacity;
+      });
+      final active = undo ? prior : next;
+      _active = _layers.indexOf(active);
+      _additionalLayers
+        ..clear()
+        ..addAll(previousSelection.where((l) => l != active && _layers.contains(l)));
+      undo = !undo;
+      _touchDisplay();
     }
-    if (deleted.backgroundTiles case final tiles?) buffers.addAll(tiles.values);
-    if (deleted.photo case final photo?) buffers.add(photo.original);
-    for (final pose in deleted.photoPoses.values) { buffers.add(pose.original); }
+
+    // Shared cel buffers and photo sources are only charged once.
+    final buffers = Set<TypedData>.identity();
+    for (final layer in deleted) {
+      for (final cel in layer.paintStores) {
+        buffers.addAll(cel is CelTiles ? cel.retainedData : cel.values);
+      }
+      if (layer.photo case final photo?) buffers.add(photo.original);
+      for (final pose in layer.photoPoses.values) { buffers.add(pose.original); }
+    }
     final bytes = buffers.fold<int>(0, (sum, buffer) => sum + buffer.lengthInBytes);
     const tileBytes = tilePixels * 4;
-    _remember((bytes + tileBytes - 1) ~/ tileBytes, toggle);
+    selection = null;
+    toggle();
+    _remember((bytes + tileBytes - 1) ~/ tileBytes, toggle, selectedBefore: before);
     return true;
   }
 
