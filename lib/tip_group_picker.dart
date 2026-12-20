@@ -87,7 +87,7 @@ class _TipTapObserverState extends State<TipTapObserver> {
 class TipGroupPicker extends StatefulWidget {
   const TipGroupPicker({
     super.key,
-    this.groupData,
+    required this.groupData,
     this.header,
     this.expanded = false,
     required this.anchor,
@@ -102,11 +102,10 @@ class TipGroupPicker extends StatefulWidget {
     required this.page,
     required this.onPage,
     required this.onSelect,
-    required this.onLibrary,
     required this.revision,
   });
   final GlobalKey? header;
-  final TipGroupData? groupData;
+  final TipGroupData groupData;
   final bool expanded;
   final GlobalKey anchor, panel, strip;
   final ScrollController scroll;
@@ -116,7 +115,6 @@ class TipGroupPicker extends StatefulWidget {
   final List<LibraryBrush> tips;
   final ValueChanged<int> onPage;
   final ValueChanged<LibraryBrush> onSelect;
-  final VoidCallback onLibrary;
 
   @override
   State<TipGroupPicker> createState() => _TipGroupPickerState();
@@ -188,8 +186,7 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
       if (widget.expanded && next == null) return;
       final header =
           widget.header?.currentContext?.findRenderObject() as RenderBox?;
-      final bottom =
-          header != null && header.hasSize && widget.groupData != null
+      final bottom = header != null && header.hasSize
           ? root
                 .globalToLocal(
                   header.localToGlobal(header.size.bottomLeft(Offset.zero)),
@@ -247,7 +244,7 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
                 available.height,
               );
         final top = inset + 4;
-        final gap = widget.groupData == null || rotated
+        final gap = rotated
             ? 0.0
             : math.min(
                 48.0,
@@ -296,11 +293,11 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
                                     const SizedBox(width: 14),
                                     Expanded(
                                       child: InkWell(
-                                        onTap: widget.groupData == null
+                                        onTap: !widget.groupData.named
                                             ? null
                                             : () => _renameGroup(
                                                 context,
-                                                widget.groupData!,
+                                                widget.groupData,
                                                 widget.name,
                                               ),
                                         child: Text(
@@ -319,9 +316,7 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
                                       tooltip: 'Open tip library',
                                       color: Colors.white,
                                       icon: const TipIcon(Icons.chevron_right),
-                                      onPressed:
-                                          widget.groupData?.toggle ??
-                                          widget.onLibrary,
+                                      onPressed: widget.groupData.toggle,
                                     ),
                                   ],
                                 ),

@@ -113,21 +113,21 @@ class LibraryBrush {
       if (value is! String ||
           value.length > length ||
           required && value.trim().isEmpty)
-        throw FormatException('Invalid brush $key.');
+        throw FormatException('Invalid tip $key.');
       return value;
     }
 
     void check(Map<String, dynamic> data, String key, double min, double max) {
       final value = data[key];
       if (value is! num || !value.isFinite || value < min || value > max)
-        throw FormatException('Invalid brush $key.');
+        throw FormatException('Invalid tip $key.');
     }
 
     if (source['format'] != 'tipstroke-brush' ||
         ![1, 2, 3].contains(source['version']) ||
         ![1, 2, 3, 4].contains(source['schemaVersion']) ||
         !['PENCIL', 'INK', 'AIRBRUSH'].contains(source['engine']))
-      throw const FormatException('Unsupported brush format.');
+      throw const FormatException('Unsupported tip format.');
     string('id', 100);
     string('name', 60);
     string('author', 80, required: false);
@@ -170,11 +170,11 @@ class LibraryBrush {
     }
     if (stamp != null && ink != null ||
         (ink != null) != (source['version'] == 3))
-      throw const FormatException('Conflicting brush engines.');
+      throw const FormatException('Conflicting tip engines.');
     for (final tip in [stamp, ink]) {
       if (tip == null) continue;
       if (tip is! Map<String, dynamic>)
-        throw const FormatException('Invalid brush source.');
+        throw const FormatException('Invalid tip source.');
       for (final (key, min, max) in <(String, double, double)>[
         ('aspectRatio', .1, 1),
         ('rotationDegrees', -180, 180),

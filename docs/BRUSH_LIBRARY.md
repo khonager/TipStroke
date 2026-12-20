@@ -19,9 +19,9 @@ Fire and Glass finishes use your current ink. Tap **Main ink** to open the picke
 
 In Tip Studio, tap a **Suggested ink colors** swatch to preview it on the test pad. Done applies it as your drawing color, and Cancel keeps the previous ink. Saved tints from older tips appear as suggestions. Swatches are hidden for erasers, pin assignment and linked-color layers.
 
-**Library → Experimental** has three Soft Spray experiments. Original runs the tiled painter, CPU coverage accumulates opacity in a separate plane, and Shader runs the fragment program. Each opens a separate practice pad inside Brush Lab. Switch versions to draw independently. Each keeps its last gesture until you leave. The editing canvas still uses the original renderer.
+**Library → Experimental** has three Soft Spray experiments. Original runs the tiled painter, CPU coverage accumulates opacity in a separate plane, and Shader runs the fragment program. Each opens a separate practice pad inside Tip Lab. Switch versions to draw independently. Each keeps its last gesture until you leave. The editing canvas still uses the original renderer.
 
-Open Brush Lab from Library actions or a tip's options. Select A/B for shared input. The menus below the results for library tips let you favorite, hide and organize them. Use custom groups to mark similar or unsuitable tips. Pick two tips and drag the A/B slider to inspect the same stroke. Soft · Original, Soft · CPU and Soft · Shader use factory Jetpack Soft. The regular Soft Spray entry uses your own tuning. The paper button switches ink and background together. Copy the report to keep results before changing the comparison.
+Open Tip Lab from Library actions or a tip's options. Select A/B for shared input. The menus below the results for library tips let you favorite, hide and organize them. Use custom groups to mark similar or unsuitable tips. Pick two tips and drag the A/B slider to inspect the same stroke. Soft · Original, Soft · CPU and Soft · Shader use factory Jetpack Soft. The regular Soft Spray entry uses your own tuning. The paper button switches ink and background together. Copy the report to keep results before changing the comparison.
 
 ## Tip Studio in the shared editor
 
@@ -55,7 +55,7 @@ Tap a dock preview to equip its tip. Tap the active preview again to open its gr
 
 Tap a named group’s chevron to expand the picker. Each visible group keeps its own row in dock order. Swipe vertically between groups and horizontally within a group. **Aa** shows names. A long selected name scrolls, and the footer shows its full name. Tap the selected tip again in the expanded view to adjust it. Tap a group title to rename it.
 
-Hold a tip and drag it to its new position. Within a group it takes the destination slot. Drop it on a tip in another group to insert it before that tip, or on the group heading or empty space to append it. Moving the selected tip makes it the destination group’s default. The folder opens the library manager for creating groups, importing and sharing. Individual pinned shortcuts keep their existing library and pin actions.
+Hold a tip and drag it to its new position. Within a group it takes the destination slot. Drop it on a tip in another group to insert it before that tip, or on the group heading or empty space to append it. Moving the selected tip makes it the destination group’s default. The folder opens the library manager for creating groups, importing and sharing. Pinned and current tips open the same grouped library at their matching group. Tips outside visible groups appear under Ungrouped. Use the folder to manage or replace a pin.
 
 Use the chevron to open the full library. Hold and drag tips within a category to put your six favorites on the first page. Choosing a default leaves the order intact. Pinned tips, favorites and categories keep separate orders. Factory pins show their existing family variants. A standalone pin shows a single tip.
 

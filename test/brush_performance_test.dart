@@ -216,7 +216,7 @@ void main() {
         home: Scaffold(
           body: BrushPerformanceDialog(
             probes,
-            'Visible brushes',
+            'Visible tips',
             measure: (probe) async => switch (probe.probe.name) {
               'Quick' => const BrushTiming(1, 1, 1),
               'Slow' => const BrushTiming(10, 2, 12),

@@ -2,7 +2,8 @@ part of 'tip_group_picker.dart';
 
 class TipGroupData {
   const TipGroupData({
-    required this.prefs,
+    required this.rows,
+    required this.activeRow,
     required this.visible,
     required this.names,
     required this.pages,
@@ -14,7 +15,10 @@ class TipGroupData {
     required this.manage,
     required this.toggle,
   });
-  final BrushPreferences prefs;
+  // An empty key denotes visible tips with no group in the dock.
+  final Map<String, Set<String>> rows;
+  final String activeRow;
+  bool get named => activeRow.isNotEmpty;
   final Map<String, LibraryBrush> visible;
   final bool names;
   final Map<String, int> pages;
@@ -87,19 +91,17 @@ class _ExpandedGroups extends StatefulWidget {
 }
 
 class _ExpandedGroupsState extends State<_ExpandedGroups> {
-  TipGroupData get data => widget.picker.groupData!;
-  List<String> get groups => data.prefs.categories.keys
-      .where((name) => !data.prefs.hiddenDockCategories.contains(name))
-      .toList();
+  TipGroupData get data => widget.picker.groupData;
+  List<String> get groups => data.rows.keys.toList();
   late final scroll = ScrollController(
     initialScrollOffset:
-        groups.indexOf(widget.picker.name) * widget.compact.height +
+        groups.indexOf(data.activeRow) * widget.compact.height +
         initialPadding -
         widget.rowTop,
     keepScrollOffset: false,
   );
   // Reserve only the space needed to keep the opening row anchored at the edges.
-  late final int opening = groups.indexOf(widget.picker.name);
+  late final int opening = groups.indexOf(data.activeRow);
   late final double initialPadding = math.max(
     0,
     widget.rowTop - opening * widget.compact.height,
@@ -169,8 +171,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
   }
 
   Widget tile(String name, LibraryBrush brush) {
-    final selected =
-        widget.picker.name == name && widget.picker.active == brush.id;
+    final selected = data.activeRow == name && widget.picker.active == brush.id;
     final labels = data.names || searching;
     final sample = BrushSpecimen(
       brush: brush,
@@ -193,9 +194,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
             data.adjust();
             return;
           }
-          final ids = data.prefs.categories[name]!
-              .where(data.visible.containsKey)
-              .toList();
+          final ids = data.rows[name]!.where(data.visible.containsKey).toList();
           data.pages[BrushPreferences.categorySection(name)] =
               ids.indexOf(brush.id) ~/ 6;
           data.select(name, brush);
@@ -222,19 +221,19 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
       button: true,
       child: Padding(padding: const EdgeInsets.all(3), child: content),
     );
-    if (searching) return child;
+    if (searching || name.isEmpty) return child;
     // In the same group the destination tile denotes its final index, so
     // adjacent tips can trade places in either direction.
     bool forward(_MoveTip move) {
       if (move.group != name) return false;
-      final ids = data.prefs.categories[name]!.toList();
+      final ids = data.rows[name]!.toList();
       return ids.indexOf(move.id) < ids.indexOf(brush.id);
     }
 
     return DragTarget<_MoveTip>(
       onAcceptWithDetails: (d) {
         final next = forward(d.data)
-            ? data.prefs.categories[name]!
+            ? data.rows[name]!
                   .skipWhile((id) => id != brush.id)
                   .skip(1)
                   .firstOrNull
@@ -284,7 +283,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
   }
 
   Widget row(int index, String name, double width) {
-    final ids = data.prefs.categories[name]!;
+    final ids = data.rows[name]!;
     final tips = ids.map((id) => data.visible[id]).nonNulls.toList();
     final cell = (widget.compact.width - 14) / 3;
     final int cols = tips.isEmpty
@@ -336,6 +335,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
     }
 
     return DragTarget<_MoveTip>(
+      onWillAcceptWithDetails: (_) => name.isNotEmpty,
       onAcceptWithDetails: (d) => drop(d.data, name, null),
       builder: (context, hover, _) => Container(
         padding: const EdgeInsets.fromLTRB(7, 0, 7, 7),
@@ -353,18 +353,20 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                 children: [
                   Expanded(
                     child: InkWell(
-                      onTap: () => _renameGroup(context, data, name),
+                      onTap: name.isEmpty
+                          ? null
+                          : () => _renameGroup(context, data, name),
                       child: Container(
                         alignment: Alignment.centerLeft,
                         padding: const EdgeInsets.only(left: 7),
                         child: Text(
-                          name,
+                          name.isEmpty ? 'Ungrouped' : name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
-                            color: widget.picker.name == name
+                            color: data.activeRow == name
                                 ? canvasAccent
                                 : Colors.white,
                           ),
@@ -465,7 +467,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                         builder: (_, c) => c.maxWidth < 60
                             ? const SizedBox.shrink()
                             : const Text(
-                                'Tip Library',
+                                'Tip library',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -531,7 +533,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                           mainAxisExtent: 62,
                           children: [
                             for (final name in names)
-                              for (final id in data.prefs.categories[name]!)
+                              for (final id in data.rows[name]!)
                                 if (data.visible[id] case final brush?
                                     when '$name ${brush.name} ${brush.style.label}'
                                         .toLowerCase()

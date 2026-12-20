@@ -374,7 +374,7 @@ class BrushPreferences {
     final title = name.trim();
     if (title.isEmpty || title.length > 60 || custom.length >= 200)
       throw const FormatException(
-        'Use a brush name of 1–60 characters. The library holds 200 custom tips.',
+        'Use a tip name of 1–60 characters. The library holds 200 custom tips.',
       );
     final b = LibraryBrush.fromPackage({
       ...base.package(),

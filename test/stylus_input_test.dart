@@ -571,6 +571,9 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Open tip library'));
       await t.pumpAndSettle();
+      expect(find.byTooltip('Collapse library'), findsOneWidget);
+      await t.tap(find.byTooltip('Manage library'));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('pencil-v1')));
       await t.pumpAndSettle();
       await t.pump();
@@ -598,6 +601,9 @@ void main() {
       await t.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Open tip library'));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Collapse library'), findsOneWidget);
+      await t.tap(find.byTooltip('Manage library'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('ink-v1')));
       await t.pumpAndSettle();

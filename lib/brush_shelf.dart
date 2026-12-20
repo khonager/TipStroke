@@ -485,7 +485,7 @@ class _BrushShelfState extends State<BrushShelf> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
-                  title: const Text('Brush categories'),
+                  title: const Text('Tip categories'),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -532,7 +532,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 if (names.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(16),
-                    child: Text('No brush categories.'),
+                    child: Text('No tip categories.'),
                   ),
                 if (names.isNotEmpty)
                   Flexible(
@@ -552,7 +552,7 @@ class _BrushShelfState extends State<BrushShelf> {
                               for (final (key, label, icon, enabled) in [
                                 (
                                   'members',
-                                  'Choose brushes in $category',
+                                  'Choose tips in $category',
                                   Icons.checklist,
                                   true,
                                 ),
@@ -623,7 +623,7 @@ class _BrushShelfState extends State<BrushShelf> {
           builder: (ctx) => AlertDialog(
             title: Text('Remove $category?'),
             content: const Text(
-              'The brushes in this category stay in your library.',
+              'The tips in this category stay in your library.',
             ),
             actions: [
               TextButton(
@@ -651,7 +651,7 @@ class _BrushShelfState extends State<BrushShelf> {
           context: context,
           builder: (ctx) => StatefulBuilder(
             builder: (ctx, update) => AlertDialog(
-              title: Text('Brushes in $category'),
+              title: Text('Tips in $category'),
               content: SizedBox(
                 width: 360,
                 height: 320,
@@ -659,7 +659,7 @@ class _BrushShelfState extends State<BrushShelf> {
                   children: [
                     TextField(
                       decoration: const InputDecoration(
-                        labelText: 'Search brushes',
+                        labelText: 'Search tips',
                         prefixIcon: TipIcon(Icons.search),
                       ),
                       onChanged: (value) =>
@@ -741,11 +741,11 @@ class _BrushShelfState extends State<BrushShelf> {
     final file = await FilePicker.pickFile(type: FileType.any);
     if (file == null) return;
     if ((await file.length() ?? 0) > maxBrushFileBytes)
-      throw const FormatException('Brush pack exceeds 32 MB.');
+      throw const FormatException('Tip pack exceeds 32 MB.');
     final buffer = BytesBuilder(copy: false);
     await for (final part in file.readAsByteStream()) {
       if (buffer.length + part.length > maxBrushFileBytes)
-        throw const FormatException('Brush pack exceeds 32 MB.');
+        throw const FormatException('Tip pack exceeds 32 MB.');
       buffer.add(part);
     }
     final pack = await compute(decodeBrushFile, buffer.takeBytes());
@@ -800,7 +800,7 @@ class _BrushShelfState extends State<BrushShelf> {
   }
 
   static const labItem = PopupMenuItem<String>(
-    value: 'lab', child: Text('Brush Lab'),
+    value: 'lab', child: Text('Tip Lab'),
   );
 
   Future<void> testDefaults() async {
@@ -818,7 +818,7 @@ class _BrushShelfState extends State<BrushShelf> {
 
   static const performanceItem = PopupMenuItem<String>(
     value: 'performance',
-    child: Text('Test brush performance'),
+    child: Text('Test tip performance'),
   );
 
   bool get _hidden => group == BrushPreferences.hiddenSection;
@@ -950,7 +950,7 @@ class _BrushShelfState extends State<BrushShelf> {
           child: Text(
             query.isEmpty
                 ? 'Complete a stroke to see your tips here.'
-                : 'No matching brushes.',
+                : 'No matching tips.',
           ),
         ),
       );
@@ -1054,7 +1054,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 controller: _search,
                 focusNode: _searchFocus,
                 decoration: const InputDecoration(
-                  labelText: 'Search brushes',
+                  labelText: 'Search tips',
                   prefixIcon: TipIcon(Icons.search),
                 ),
                 onChanged: _quickQuery,
@@ -1063,7 +1063,7 @@ class _BrushShelfState extends State<BrushShelf> {
               Expanded(
                 child: _ranked ? ListView(controller: _quickScroll, children: _rankedItems())
                     : visible.isEmpty && builtIns.isEmpty
-                    ? const Center(child: Text('No matching brushes.'))
+                    ? const Center(child: Text('No matching tips.'))
                     : LayoutBuilder(
                         builder: (context, bounds) {
                           final scale =
@@ -1192,7 +1192,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    widget.erasing ? 'Eraser tips' : 'Brush library',
+                    widget.erasing ? 'Eraser tips' : 'Tip library',
                     style: Theme.of(context).textTheme.titleMedium,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -1213,7 +1213,7 @@ class _BrushShelfState extends State<BrushShelf> {
                   }),
                 ),
                 IconButton(
-                  tooltip: 'Find a brush',
+                  tooltip: 'Find a tip',
                   icon: const TipIcon(Icons.search),
                   onPressed: () async {
                     await _scroll.animateTo(
@@ -1234,7 +1234,7 @@ class _BrushShelfState extends State<BrushShelf> {
                       ? showBrushPerformance(context, [
                           for (final b in visible)
                             BrushProbe.library(b, pixel: shelf.pixelTool(b)),
-                        ], scope: 'Visible brushes')
+                        ], scope: 'Visible tips')
                       : action(() async {
                         if (key == 'import') {
                           await load();
@@ -1245,7 +1245,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         } else if (key == 'export') {
                           await export(
                             visible,
-                            label: selectedCategory ?? 'Brush collection',
+                            label: selectedCategory ?? 'Tip collection',
                           );
                         }
                       }),
@@ -1253,16 +1253,16 @@ class _BrushShelfState extends State<BrushShelf> {
                     labItem,
                     const PopupMenuItem(
                       value: 'defaults',
-                      child: Text('Test default brushes'),
+                      child: Text('Test default tips'),
                     ),
                     PopupMenuItem(
                       enabled: visible.isNotEmpty,
                       value: 'visible',
-                      child: const Text('Test visible brushes'),
+                      child: const Text('Test visible tips'),
                     ),
                     const PopupMenuItem(
                       value: 'new',
-                      child: Text('Create from selected brush'),
+                      child: Text('Create from selected tip'),
                     ),
                     const PopupMenuItem(
                       value: 'groups',
@@ -1279,7 +1279,7 @@ class _BrushShelfState extends State<BrushShelf> {
                     PopupMenuItem(
                       value: 'export',
                       enabled: visible.isNotEmpty,
-                      child: const Text('Export visible brushes'),
+                      child: const Text('Export visible tips'),
                     ),
                   ],
                 ),
@@ -1321,13 +1321,13 @@ class _BrushShelfState extends State<BrushShelf> {
                                 value: 'dock',
                                 child: Text(
                                   shelf.hiddenDockCategories.contains(category)
-                                      ? 'Show in brush dock'
-                                      : 'Hide from brush dock',
+                                      ? 'Show in tip dock'
+                                      : 'Hide from tip dock',
                                 ),
                               ),
                               const PopupMenuItem(
                                 value: 'members',
-                                child: Text('Choose brushes'),
+                                child: Text('Choose tips'),
                               ),
                               const PopupMenuItem(
                                 value: 'rename',
@@ -1355,7 +1355,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                   onPressed: busy ? null : () => action(load),
                                 ),
                                 IconButton(
-                                  tooltip: 'Manage brush categories',
+                                  tooltip: 'Manage tip categories',
                                   icon: const TipIcon(Icons.folder_copy_outlined),
                                   onPressed: busy ? null : manageCategories,
                                 ),
@@ -1409,7 +1409,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         focusNode: _searchFocus,
                         decoration: const InputDecoration(
                           isDense: true,
-                          labelText: 'Search brushes',
+                          labelText: 'Search tips',
                           prefixIcon: TipIcon(Icons.search),
                         ),
                         onChanged: (value) =>
@@ -1425,7 +1425,7 @@ class _BrushShelfState extends State<BrushShelf> {
                           for (final mode in LabMode.values)
                             ActionChip(
                               label: Text('Soft Spray · ${mode.label}'),
-                              tooltip: 'Try independently in Brush Lab',
+                              tooltip: 'Try independently in Tip Lab',
                               onPressed: busy ? null : () => openLab(null, mode),
                             ),
                         ]),
@@ -1445,8 +1445,8 @@ class _BrushShelfState extends State<BrushShelf> {
                     ? Center(
                         child: Text(
                           query.isNotEmpty
-                              ? 'No matching brushes.'
-                              : 'No brushes in this section.',
+                              ? 'No matching tips.'
+                              : 'No tips in this section.',
                         ),
                       )
                     : null,
@@ -1503,7 +1503,7 @@ class _BrushShelfState extends State<BrushShelf> {
                           ? 'Remove favorite'
                           : favoritesFull(b)
                           ? 'Favorites full'
-                          : 'Favorite brush',
+                          : 'Favorite tip',
                       icon: TipIcon(
                         shelf.favorites.contains(b.id)
                             ? Icons.star

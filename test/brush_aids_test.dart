@@ -156,9 +156,9 @@ void main() {
       }
       await tester.tap(find.byKey(const ValueKey('dock-tools')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Brush aids'));
+      await tester.ensureVisible(find.text('Tip aids'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Brush aids'));
+      await tester.tap(find.text('Tip aids'));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(DropdownButton<int>));
       await tester.pumpAndSettle();

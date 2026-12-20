@@ -46,7 +46,7 @@ class DroppedFile {
 
   Future<int> install(BrushPreferences prefs) async {
     if (await file.length() > maxBrushFileBytes)
-      throw const FormatException('Brush pack exceeds 32 MB.');
+      throw const FormatException('Tip pack exceeds 32 MB.');
     final pack = await compute(decodeBrushFile, await file.readAsBytes());
     final count = prefs.installPack(pack).length;
     await prefs.save();

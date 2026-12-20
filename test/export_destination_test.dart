@@ -268,7 +268,7 @@ void main() {
       );
       await tester.enterText(find.byType(TextField), 'no matching tip');
       await tester.pump();
-      expect(find.text('No matching brushes.'), findsOneWidget);
+      expect(find.text('No matching tips.'), findsOneWidget);
       await tester.tap(find.byTooltip('Export Studio pack'));
       await tester.pump();
       final pack = decodeBrushFile(files.saved!);
@@ -310,7 +310,7 @@ void main() {
       );
       await tester.enterText(find.byType(TextField), 'no matching tip');
       await tester.pump();
-      expect(find.text('No matching brushes.'), findsOneWidget);
+      expect(find.text('No matching tips.'), findsOneWidget);
       await tester.tap(find.byTooltip('Import tip or pack'));
       for (var i = 0; i < 150; i++) {
         await tester.runAsync(

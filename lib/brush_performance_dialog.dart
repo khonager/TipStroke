@@ -56,7 +56,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
           result = await widget.measure((probe: probe, diameter: diameter));
         } catch (error) {
           debugPrint(
-            'Brush test failed for ${probe.id} at $diameter px — $error',
+            'Tip test failed for ${probe.id} at $diameter px — $error',
           );
         }
         if (!mounted) return;
@@ -231,7 +231,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
               children: [
                 Expanded(
                   child: Text(
-                    'Brush performance',
+                    'Tip performance',
                     style: theme.textTheme.titleLarge,
                   ),
                 ),
@@ -281,7 +281,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                   ],
                   const SizedBox(height: 12),
                   Text(
-                    'Limit shows how many frames finished in 750 ms. No mark means the brush changed no pixels. Timings show CPU paint p95 and observed peak. The curve varies pressure and tilt. The fast sweep uses full pressure. Orange starts at 8.3 ms and red at 16.7 ms at 60 Hz. GPU and display time are excluded.',
+                    'Limit shows how many frames finished in 750 ms. No mark means the tip changed no pixels. Timings show CPU paint p95 and observed peak. The curve varies pressure and tilt. The fast sweep uses full pressure. Orange starts at 8.3 ms and red at 16.7 ms at 60 Hz. GPU and display time are excluded.',
                     style: theme.textTheme.bodySmall,
                   ),
                 ],

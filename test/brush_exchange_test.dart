@@ -166,7 +166,7 @@ void main() {
     await t.tap(find.text('Favorites'));
     await t.pump();
     await choose('Remove from favorites');
-    expect(find.text('No matching brushes.'), findsOneWidget);
+    expect(find.text('No matching tips.'), findsOneWidget);
     expect(find.text('Choose drawing tip'), findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());
   });
@@ -460,7 +460,7 @@ void main() {
       for (final accept in [false, true]) {
         await tester.tap(find.byTooltip('Manage /share'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Choose brushes'));
+        await tester.tap(find.text('Choose tips'));
         await tester.pump(const Duration(milliseconds: 500));
         await tester.pump(const Duration(milliseconds: 500));
         final dialog = find.byType(AlertDialog);
@@ -608,7 +608,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.byTooltip('Manage brush categories'));
+      await tester.tap(find.byTooltip('Manage tip categories'));
       await tester.pumpAndSettle();
       Future<void> waitForSave() async {
         final done = find.byWidgetPredicate(
@@ -687,7 +687,7 @@ void main() {
     expect(find.text('TipStroke'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'no such author');
     await tester.pump();
-    expect(find.text('No matching brushes.'), findsOneWidget);
+    expect(find.text('No matching tips.'), findsOneWidget);
   });
   testWidgets(
     'compact landscape can scroll filters away to reach brush previews',
@@ -718,7 +718,7 @@ void main() {
       expect(search.hitTestable(), findsNothing);
       expect(find.byTooltip('Create tip').hitTestable(), findsOneWidget);
       expect(find.byType(ListTile).hitTestable(), findsWidgets);
-      await tester.tap(find.byTooltip('Find a brush'));
+      await tester.tap(find.byTooltip('Find a tip'));
       await tester.pumpAndSettle();
       expect(search.hitTestable(), findsOneWidget);
       expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);

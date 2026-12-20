@@ -234,7 +234,7 @@ Future<bool> tuneLibraryBrush(
                       if (templates != null)
                         OutlinedButton.icon(
                           icon: const TipIcon(Icons.content_copy),
-                          label: const Text('Start from brush'),
+                          label: const Text('Start from tip'),
                           onPressed: () async {
                             final source = await pickBrushTemplate(context, templates);
                             if (source == null || !context.mounted) return;
@@ -267,7 +267,7 @@ Future<bool> tuneLibraryBrush(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
                           icon: const TipIcon(Icons.speed, size: 16),
-                          label: const Text('Test brush performance'),
+                          label: const Text('Test tip performance'),
                           onPressed: () => showBrushPerformance(context, [
                             BrushProbe.library(
                               brush,
@@ -765,7 +765,7 @@ Future<bool> tuneLibraryBrush(
                           brush.reset();
                           replaceDefault = false;
                         }),
-                        child: const Text('Reset brush'),
+                        child: const Text('Reset tip'),
                       ),
                     ],
                   ),

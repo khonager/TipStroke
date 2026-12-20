@@ -73,6 +73,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
+      expect(find.byTooltip('Collapse library'), findsOneWidget);
+      await tester.tap(find.byTooltip('Manage library'));
+      await tester.pumpAndSettle();
       expect(tester.widget<BrushShelf>(find.byType(BrushShelf)).builtIns, isEmpty);
       for (final name in ['Sketch pencil', ...penNibLabels.values]) {
         expect(find.text(name), findsNothing);
@@ -84,7 +87,7 @@ void main() {
       expect(find.byKey(const ValueKey('tip-Size')), findsOneWidget);
       expect(find.byKey(const ValueKey('tip-Opacity')), findsOneWidget);
       expect(find.text('Touch pen to measure tilt'), findsOneWidget);
-      expect(find.byTooltip('Brushes · Pencil'), findsOneWidget);
+      expect(find.byTooltip('Tips · Pencil'), findsOneWidget);
       final p = tester.getCenter(find.byKey(const ValueKey('drawing-surface')));
       const kind = PointerDeviceKind.stylus;
       await tester.sendEventToBinding(

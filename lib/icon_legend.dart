@@ -9,7 +9,7 @@ import 'sketch.dart';
 import 'tool_dock.dart';
 
 const legendIcons = <(String, ReplaceableIcon, String)>[
-  ('Drawing', ToolGlyph(DrawingTool.pen), 'Brushes'),
+  ('Drawing', ToolGlyph(DrawingTool.pen), 'Tips'),
   ('Drawing', ToolGlyph(DrawingTool.eraser), 'Eraser'),
   ('Drawing', StudioIcon(StudioGlyph.tools), 'Open drawing tools'),
   (
@@ -46,7 +46,7 @@ const legendIcons = <(String, ReplaceableIcon, String)>[
   ('Drawing', TipIcon(Icons.flare), 'Blur and bloom filters'),
   ('Drawing', TipIcon(Icons.tune), 'Adjust tip or settings'),
   ('Drawing', StudioIcon(StudioGlyph.push), 'Color push'),
-  ('Drawing', TipIcon(Icons.architecture), 'Brush aids'),
+  ('Drawing', TipIcon(Icons.architecture), 'Tip aids'),
   ('Drawing', TipIcon(Icons.undo), 'Undo'),
   ('Drawing', TipIcon(Icons.redo), 'Redo'),
   ('Drawing', TipIcon(Icons.crop), 'Resize canvas'),
@@ -54,7 +54,7 @@ const legendIcons = <(String, ReplaceableIcon, String)>[
   (
     'Drawing',
     TipIcon(Icons.straighten),
-    'Brush size unit or transform dimensions',
+    'Tip size unit or transform dimensions',
   ),
   ('Drawing', TipIcon(Icons.horizontal_rule), 'Motion blur direction'),
   ('Tips and colors', TipIcon(Icons.edit_outlined), 'Pencil or edit name'),
@@ -62,25 +62,25 @@ const legendIcons = <(String, ReplaceableIcon, String)>[
   (
     'Tips and colors',
     TipIcon(Icons.draw_outlined),
-    'Draw a brush source or view artwork',
+    'Draw a tip source or view artwork',
   ),
   ('Tips and colors', TipIcon(Icons.gesture), 'Show sample stroke'),
-  ('Tips and colors', TipIcon(Icons.auto_fix_normal), 'Erase brush source'),
-  ('Tips and colors', TipIcon(Icons.clear_all), 'Clear brush source'),
+  ('Tips and colors', TipIcon(Icons.auto_fix_normal), 'Erase tip source'),
+  ('Tips and colors', TipIcon(Icons.clear_all), 'Clear tip source'),
   ('Tips and colors', TipIcon(Icons.clear), 'Clear test strokes'),
-  ('Tips and colors', TipIcon(Icons.invert_colors), 'Invert brush source'),
-  ('Tips and colors', TipIcon(Icons.checklist), 'Choose brushes in a category'),
+  ('Tips and colors', TipIcon(Icons.invert_colors), 'Invert tip source'),
+  ('Tips and colors', TipIcon(Icons.checklist), 'Choose tips in a category'),
   (
     'Tips and colors',
     TipIcon(Icons.folder_copy_outlined),
-    'Manage brush categories',
+    'Manage tip categories',
   ),
   (
     'Tips and colors',
     TipIcon(Icons.file_open_outlined),
-    'Import tip or brush pack',
+    'Import tip or tip pack',
   ),
-  ('Tips and colors', TipIcon(Icons.file_upload_outlined), 'Export brush pack'),
+  ('Tips and colors', TipIcon(Icons.file_upload_outlined), 'Export tip pack'),
   ('Tips and colors', TipIcon(Icons.star), 'Favorite'),
   ('Tips and colors', TipIcon(Icons.star_border), 'Favorite this preset'),
   ('Tips and colors', TipIcon(Icons.star_outline), 'Favorite this tip'),
@@ -162,7 +162,7 @@ const legendIcons = <(String, ReplaceableIcon, String)>[
   (
     'Pages and playback',
     TipIcon(Icons.speed),
-    'Animation timing or brush performance',
+    'Animation timing or tip performance',
   ),
   (
     'Pages and playback',

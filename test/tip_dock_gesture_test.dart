@@ -535,9 +535,17 @@ void main() {
     expect(find.byTooltip('Open tip library'), findsNothing);
     await t.tap(pencil);
     await t.pumpAndSettle();
+    final compact = t.getCenter(find.byKey(const ValueKey('group-tip-pencil-v1')));
     await t.tap(find.byTooltip('Open tip library'));
     await t.pumpAndSettle();
-    expect(find.text('Brush library'), findsOneWidget);
+    expect(find.byType(BrushShelf), findsNothing);
+    final expanded = find.byKey(const ValueKey('expanded-Pens & Pencils-pencil-v1'));
+    expect(expanded.hitTestable(), findsOneWidget);
+    expect((t.getCenter(expanded) - compact).distance, lessThan(1));
+    expect(find.byTooltip('Collapse library'), findsOneWidget);
+    await t.tap(find.byTooltip('Manage library'));
+    await t.pumpAndSettle();
+    expect(find.text('Tip library'), findsOneWidget);
     final library = t.widget<BrushShelf>(find.byType(BrushShelf));
     expect(library.forPin, isTrue);
     expect(library.active?.id, 'pencil-v1');
@@ -593,7 +601,7 @@ void main() {
     expect(ink.hitTestable(), findsOneWidget);
     final tip = find.bySemanticsIdentifier('editor-current-tip');
     final button = t.getSemantics(tip);
-    expect(button.label, startsWith('Brushes · '));
+    expect(button.label, startsWith('Tips · '));
     expect(
       button,
       containsSemantics(isButton: true, isImage: false, hasTapAction: true),

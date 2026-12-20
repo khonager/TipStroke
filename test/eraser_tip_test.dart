@@ -397,11 +397,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
+      expect(find.byTooltip('Collapse library'), findsOneWidget);
+      await tester.tap(find.byTooltip('Manage library'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Pixel pencil');
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('pixel-pencil-v1')));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Brushes · Pixel pencil'), findsOneWidget);
+      expect(find.byTooltip('Tips · Pixel pencil'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Eraser · Ink'), findsOneWidget);

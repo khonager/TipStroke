@@ -32,7 +32,7 @@ Future<bool?> chooseBrushSizeUnit(BuildContext context, bool current) =>
     showDialog<bool>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('Brush size unit'),
+        title: const Text('Tip size unit'),
         children: [
           for (final screen in [false, true])
             ListTile(
@@ -77,7 +77,7 @@ Future<void> showGestureSettings(
               ListTile(
                 leading: const TipIcon(Icons.straighten),
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Brush size unit'),
+                title: const Text('Tip size unit'),
                 subtitle: Text(_sizeUnitLabel(context, tips.useScreenSize)),
                 onTap: () async {
                   final screen = await chooseBrushSizeUnit(

@@ -19,7 +19,7 @@ void main() {
     'Tools',
     'Colors',
     'Export',
-    'Brush aids',
+    'Tip aids',
   ]) {
     testWidgets('exposed paper pans, rotates and zooms behind $name', (
       t,
@@ -27,24 +27,24 @@ void main() {
       final view = CanvasSnapshot(t);
       await view.open(Sketch(width: 512, height: 512));
       await t.tap(
-        name == 'Tools' || name == 'Brush aids'
+        name == 'Tools' || name == 'Tip aids'
             ? find.byKey(const ValueKey('dock-tools'))
             : find.byTooltip(name),
       );
       await t.pumpAndSettle();
-      if (name == 'Brush aids') {
-        await t.tap(find.text('Brush aids'));
+      if (name == 'Tip aids') {
+        await t.tap(find.text('Tip aids'));
         await t.pumpAndSettle();
       }
       final menu = find.text(switch (name) {
-        'Brush aids' => 'Paint inside',
+        'Tip aids' => 'Paint inside',
         'Tools' => 'Drawing tools',
         'Canvas actions' => 'Canvas and layers',
         'Colors' => 'Hex',
         _ => 'Export artwork',
       });
       expect(menu, findsOneWidget);
-      final start = name == 'Brush aids'
+      final start = name == 'Tip aids'
           ? const Offset(20, 30)
           : const Offset(20, 610);
       await t.dragFrom(start, const Offset(0, 55));

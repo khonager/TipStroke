@@ -439,7 +439,7 @@ void main() {
     final Sketch doc = view.paper.widget.doc;
     await t.tap(find.byTooltip('Canvas actions'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Brush size unit'));
+    await t.tap(find.text('Tip size unit'));
     await t.pumpAndSettle();
     await t.tap(find.text('Screen size (dp)'));
     await t.pumpAndSettle();
@@ -449,7 +449,7 @@ void main() {
     await t.tap(find.text('Gestures and pen'));
     await t.pumpAndSettle();
     expect(find.text('Screen size (dp)'), findsOneWidget);
-    await t.tap(find.text('Brush size unit'));
+    await t.tap(find.text('Tip size unit'));
     await t.pumpAndSettle();
     await t.tap(find.text('Canvas pixels (px)'));
     await t.pumpAndSettle();

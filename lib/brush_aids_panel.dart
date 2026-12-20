@@ -25,7 +25,7 @@ Future<void> showBrushAids(BuildContext context, BrushAids aids) =>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Brush aids',
+                      'Tip aids',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     SwitchListTile(

@@ -31,7 +31,7 @@ enum TrayTool {
   lassoFill('Lasso fill', LassoFillGlyph()),
   colorPush('Color push', StudioIcon(StudioGlyph.push)),
   transform('Transform', StudioIcon(StudioGlyph.transform)),
-  aids('Brush aids', TipIcon(Icons.architecture)),
+  aids('Tip aids', TipIcon(Icons.architecture)),
   replaceColor('Replace color', StudioIcon(StudioGlyph.replaceColor));
 
   const TrayTool(this.label, this.icon);
@@ -43,7 +43,7 @@ enum TrayTool {
 
 const _toolLabels = {
   DrawingTool.pencil: 'Pencil',
-  DrawingTool.pen: 'Brushes',
+  DrawingTool.pen: 'Tips',
   DrawingTool.eraser: 'Eraser',
   DrawingTool.smudge: 'Smudge',
   DrawingTool.blur: 'Blur',
@@ -114,7 +114,7 @@ class ToolDock extends StatelessWidget {
         compact: compact,
         glyph: ToolGlyph(tool),
         hint: tool == DrawingTool.pen && brushName != null
-            ? 'Brushes · $brushName'
+            ? 'Tips · $brushName'
             : tool == DrawingTool.eraser && eraserName != null
             ? 'Eraser · $eraserName'
             : null,

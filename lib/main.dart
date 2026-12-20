@@ -45,7 +45,6 @@ import 'shape_hold.dart';
 import 'brush_library_panel.dart';
 import 'brush_shelf.dart';
 import 'tip_group_picker.dart';
-import 'brush_configurations.dart' show tipFamilies;
 import 'gesture_options.dart';
 import 'stylus_input.dart';
 import 'tablet_buttons.dart';
@@ -882,7 +881,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       previews.addListener(savePreviews);
       stylusHost.setDrawingFocus(result.gestures.focusedDrawing);
     } catch (e) {
-      if (mounted) setState(() => error = 'Brush library could not be opened.');
+      if (mounted) setState(() => error = 'Tip library could not be opened.');
     }
   }
 
@@ -952,7 +951,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     try {
       await brushPrefs?.save();
     } catch (e) {
-      if (mounted) setState(() => error = 'Brush settings could not be saved.');
+      if (mounted) setState(() => error = 'Tip settings could not be saved.');
     }
   }
 
@@ -2637,7 +2636,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           (lastDrawingTip == DrawingTool.pencil
               ? 'Sketch pencil'
               : penNibLabels[doc.nib]!);
-      final label = current ? 'Brushes · $name' : category == null ? 'Pinned brush: $name' : '$category · $name';
+      final label = current ? 'Tips · $name' : category == null ? 'Pinned tip: $name' : '$category · $name';
 
       Future<void> select() async {
         if (brush == null) {
@@ -2654,36 +2653,45 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         _pickLibraryBrush(pin: index, category: category, anchor: anchor.currentContext);
       }
 
-      // Resolve members only for the open slot. Named groups keep their own
-      // order even when their preview also belongs to a factory family.
-      if (_openGroup == slot && prefs != null) {
-        final family = tipFamilies.entries.where((e) => e.key == id || e.value.contains(id)).firstOrNull;
-        final ids = category != null ? prefs.categories[category]! :
-            family != null ? [family.key, ...family.value] :
-            brush?.pixelMode != null || pixel != null
-                ? visible.values.where((b) => b.pixelMode != null).map((b) => b.id)
-                : [id];
-        final tips = [for (final key in ids) if (visible[key] case final b?) b];
-        final groupKey = category != null ? slot : family?.key ?? (pixel != null ? 'pixels' : id);
+      // Resolve once for both sizes. A pin can belong to several groups,
+      // so use the first visible one in the user's dock order.
+      if (_openGroup == slot && prefs != null && visible.containsKey(id)) {
+        final rows = <String, Set<String>>{
+          for (final entry in prefs.categories.entries)
+            if (!prefs.hiddenDockCategories.contains(entry.key)) entry.key: entry.value,
+        };
+        final ungrouped = visible.keys.toSet()..removeAll(rows.values.expand((ids) => ids));
+        if (ungrouped.isNotEmpty) rows[''] = ungrouped;
+        final activeRow = category ?? rows.keys.firstWhere((key) => rows[key]!.contains(id));
+        final groupKey = BrushPreferences.categorySection(activeRow);
+        final tips = rows[activeRow]!.map((key) => visible[key]).nonNulls.toList();
         if (tips.isNotEmpty) {
-          final expanded = category != null && _expandedTips;
+          final expanded = _expandedTips;
           void selectGroup(String name) {
             _activeCategory = name;
             _openGroup = BrushPreferences.categorySection(name);
+          }
+          void chooseTip(String name, LibraryBrush tip) {
+            if (name.isEmpty) {
+              final pinned = pins.indexWhere((b) => b.id == tip.id);
+              setState(() => _openGroup = pinned < 0 ? 'current' : 'pin:$pinned');
+              _equipBrush(tip, erasing: false);
+            } else {
+              setState(() => selectGroup(name));
+              _equipBrush(tip, erasing: false, category: name);
+            }
           }
           picker = TipGroupPicker(
             key: expanded ? ValueKey(_tipNavigation) : ValueKey(groupKey),
             anchor: anchor, panel: _groupPanel,
             header: tablet ? _canvasHeader : null,
             expanded: expanded,
-            groupData: category == null ? null : TipGroupData(
-              prefs: prefs, visible: visible, names: _showTipNames,
+            groupData: TipGroupData(
+              rows: rows, activeRow: activeRow,
+              visible: visible, names: _showTipNames,
               pages: _groupPages,
               toggleNames: () => setState(() => _showTipNames = !_showTipNames),
-              select: (name, tip) {
-                setState(() => selectGroup(name));
-                _equipBrush(tip, erasing: false, category: name);
-              },
+              select: chooseTip,
               adjust: () => _adjustTip(fromRail: true),
               rename: (name, next) {
                 prefs.renameCategory(name, next);
@@ -2695,13 +2703,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 _saveBrushPreferences();
               },
               move: (from, to, tip, before) {
-                final follow = category == from && id == tip;
+                final follow = activeRow == from && id == tip;
                 prefs.moveGroupTip(from, to, tip, before: before);
                 setState(() {
                   if (follow) {
                     prefs.categoryDefaults[to] = tip;
                     selectGroup(to);
-                  } else {
+                  } else if (category != null) {
                     prefs.categoryDefaults[category] = id;
                   }
                   for (final name in {from, to}) {
@@ -2723,12 +2731,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             ),
             strip: _folderAnchor, scroll: _shortcutScroll,
             vertical: landscapeRails || tabletRails, turns: turns,
-            name: category ?? visible[family?.key]?.name ?? (pixel != null ? 'Pixel' : name),
+            name: activeRow.isEmpty ? 'Ungrouped' : activeRow,
             tips: tips, active: id, revision: _brushPreviewRevision,
             page: _groupPages[groupKey] ?? 0,
             onPage: (page) => _groupPages[groupKey] = page,
-            onSelect: (b) => _equipBrush(b, erasing: false, pin: index, category: category),
-            onLibrary: library,
+            onSelect: (b) => chooseTip(activeRow, b),
           );
         }
       }
@@ -2760,7 +2767,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               if (prefs == null || !visible.containsKey(id)) return library();
               _clearTipPreview();
               setState(() {
-                if (_openGroup == null || category == null) _expandedTips = false;
+                if (_openGroup == null) _expandedTips = false;
                 _openGroup = slot;
                 _tipNavigation++;
               });
@@ -3502,7 +3509,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         PopupMenuItem(
                           value: 'brush-size-unit',
                           enabled: brushPrefs != null,
-                          child: const Text('Brush size unit'),
+                          child: const Text('Tip size unit'),
                         ),
                         const PopupMenuItem(
                           value: 'document',

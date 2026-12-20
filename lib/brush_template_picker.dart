@@ -33,7 +33,7 @@ Future<LibraryBrush?> pickBrushTemplate(
               itemBuilder: (_, i) {
                 if (i == 0)
                   return ListTile(
-                    title: const Text('Start from brush'),
+                    title: const Text('Start from tip'),
                     trailing: IconButton(
                       tooltip: 'Close',
                       onPressed: () => Navigator.pop(context),

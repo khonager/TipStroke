@@ -110,8 +110,13 @@ void main() {
         t.getCenter(find.bySemanticsIdentifier('editor-current-tip')),
       );
       await tap(ink);
-      expect(t.widget<TipGroupPicker>(picker).name, 'Ink');
-      expect(t.getCenter(pages).dy - 22, closeTo(t.getCenter(ink).dy, 1));
+      expect(t.widget<TipGroupPicker>(picker).name, 'Pens & Pencils');
+      // Near the header the panel leaves room for the expanded title bar.
+      // Its pointer still originates at the tapped slot.
+      final current = t.widget<TipGroupPicker>(picker);
+      expect(t.getCenter(find.byKey(current.anchor)), t.getCenter(ink));
+      final panel = t.getRect(find.byKey(current.panel));
+      expect(t.getCenter(ink).dy, inInclusiveRange(panel.top, panel.bottom));
       await tap(group);
       expect(cell(7).hitTestable(), findsOneWidget);
       await tap(group);
@@ -237,8 +242,8 @@ void main() {
       await t.drag(find.byType(PageView), const Offset(-230, 0));
       await t.pumpAndSettle();
       await tap(find.byTooltip('Open tip library'));
-      final prev = find.byTooltip('Previous tips'),
-          next = find.byTooltip('More tips');
+      final prev = find.byTooltip('Previous tips').first,
+          next = find.byTooltip('More tips').first;
       final left = t.getCenter(prev), right = t.getCenter(next);
       await tap(prev);
       expect(t.getCenter(prev), left);

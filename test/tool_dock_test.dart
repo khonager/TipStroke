@@ -57,7 +57,7 @@ void main() {
       expect(find.text('Lasso fill'), findsNothing);
       await tester.tap(find.text('Tools'));
       await tester.pumpAndSettle();
-      expect(find.text('Brush aids'), findsOneWidget);
+      expect(find.text('Tip aids'), findsOneWidget);
       for (final tip in PixelTip.values)
         expect(find.text(tip.label), findsNothing);
       expect(find.text('Smudge'), findsOneWidget);

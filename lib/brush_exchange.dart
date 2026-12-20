@@ -9,7 +9,7 @@ typedef BrushPack = ({String? group, List<LibraryBrush> brushes});
 
 BrushPack decodeBrushFile(Uint8List bytes) {
   if (bytes.length > maxBrushFileBytes)
-    throw const FormatException('Brush pack exceeds 32 MB.');
+    throw const FormatException('Tip pack exceeds 32 MB.');
   final root = jsonDecode(utf8.decode(bytes));
   String? group;
   final List entries;
@@ -23,16 +23,16 @@ BrushPack decodeBrushFile(Uint8List bytes) {
         group.trim().isEmpty ||
         group.length > 80 ||
         root['brushes'] is! List)
-      throw const FormatException('Invalid brush pack.');
+      throw const FormatException('Invalid tip pack.');
     entries = root['brushes'] as List;
   } else if (root is Map<String, dynamic> &&
       root['format'] == 'tipstroke-brush') {
     entries = [root];
   } else {
-    throw const FormatException('Expected a TipStroke tip or brush pack.');
+    throw const FormatException('Expected a TipStroke tip or tip pack.');
   }
   if (entries.isEmpty || entries.length > maxBrushPackMembers)
-    throw const FormatException('A pack needs 1–200 brushes.');
+    throw const FormatException('A pack needs 1–200 tips.');
   final seen = <String>{};
   final result = <LibraryBrush>[];
   for (final item in entries) {
@@ -41,7 +41,7 @@ BrushPack decodeBrushFile(Uint8List bytes) {
       throw const FormatException('Invalid or oversized brush.');
     final brush = LibraryBrush.fromPackage(item);
     if (!seen.add(brush.id))
-      throw const FormatException('Duplicate brush ID in pack.');
+      throw const FormatException('Duplicate tip ID in pack.');
     result.add(brush);
   }
   return (group: group, brushes: result);
@@ -51,7 +51,7 @@ Uint8List encodeBrushFile(List<LibraryBrush> brushes, {String? group}) {
   if (brushes.isEmpty ||
       brushes.length > maxBrushPackMembers ||
       brushes.length != brushes.map((b) => b.id).toSet().length)
-    throw const FormatException('Invalid brush collection.');
+    throw const FormatException('Invalid tip collection.');
   if (group != null && (group.trim().isEmpty || group.length > 80))
     throw const FormatException('Invalid collection name.');
   final entries = brushes.map((b) => b.package()).toList();
@@ -68,6 +68,6 @@ Uint8List encodeBrushFile(List<LibraryBrush> brushes, {String? group}) {
     ),
   );
   if (encoded.length > maxBrushFileBytes)
-    throw const FormatException('Brush pack exceeds 32 MB.');
+    throw const FormatException('Tip pack exceeds 32 MB.');
   return encoded;
 }

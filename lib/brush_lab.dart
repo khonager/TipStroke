@@ -265,10 +265,10 @@ class _BrushLabState extends State<BrushLab> {
     final pixel = solo == null && selected.any((v) => v.tip.isPixel);
     final paper = dark ? 'dark' : 'light';
     final header =
-        'Brush Lab · $path · $paper · 384×240 · $size px · $painted samples';
+        'Tip Lab · $path · $paper · 384×240 · $size px · $painted samples';
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Brush Lab'),
+        title: const Text('Tip Lab'),
         actions: [
           IconButton(
             tooltip: 'Clear',

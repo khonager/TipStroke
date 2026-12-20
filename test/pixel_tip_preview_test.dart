@@ -44,6 +44,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open tip library'));
     await tester.pumpAndSettle();
+    expect(find.byTooltip('Collapse library'), findsOneWidget);
+    await tester.tap(find.byTooltip('Manage library'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'dither');
     await tester.pump();
     final tile = find.byKey(const ValueKey('pixel-dither-v1'));

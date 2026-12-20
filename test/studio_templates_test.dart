@@ -167,7 +167,7 @@ void main() {
     }
 
     await tap(find.byTooltip('Create tip'));
-    await tap(find.text('Start from brush'));
+    await tap(find.text('Start from tip'));
     for (int i = 0; i < 100 && find.byType(Dialog).evaluate().isEmpty; i++) {
       await t.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
