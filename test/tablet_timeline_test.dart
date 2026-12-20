@@ -14,7 +14,7 @@ import 'support/canvas_snapshot.dart';
 
 void main() {
   testWidgets(
-    'portrait tablet timeline clears tips, sliders and selection through physical turns',
+    'tablet timeline clears tips, sliders and selection through all four turns',
     (t) async {
       final turns = StreamController<int>.broadcast();
       final active = ValueNotifier(true);
@@ -28,7 +28,7 @@ void main() {
       addTearDown(t.view.reset);
       final file = File('${directory.path}/sketch');
       final doc = Sketch(width: 128, height: 128);
-      for (var i = 1; i < 10; i++) {
+      for (var i = 1; i < 12; i++) {
         doc.addFrame();
       }
       await t.runAsync(() => SketchStore(file).save(doc));
@@ -100,7 +100,7 @@ void main() {
         of: timeline,
         matching: find.byType(ListView),
       );
-      final selected = find.widgetWithText(ChoiceChip, '10');
+      final selected = find.widgetWithText(ChoiceChip, '12');
       expect(
         bounds(list).bottom,
         greaterThanOrEqualTo(bounds(selected).bottom - .01),
@@ -114,7 +114,42 @@ void main() {
       expect(bounds(timeline).left, greaterThan(bounds(dock).right));
       await t.tap(find.byTooltip('Expand timeline'));
       await check();
-      await t.tap(find.widgetWithText(ChoiceChip, '4'));
+      final frame = find.widgetWithText(ChoiceChip, '4');
+      final next = find.widgetWithText(ChoiceChip, '5');
+      final slider = find.byKey(const ValueKey('animation-time-scrubber'));
+      for (final turn in [0, 2, 3, 1]) {
+        turns.add(turn);
+        await check();
+        expect(t.getSize(list).width, greaterThan(730));
+        expect(t.getSize(slider).width, greaterThan(turn.isOdd ? 220 : 730));
+        expect(find.byTooltip('Onion skins').hitTestable(), findsOneWidget);
+        expect(
+          find.byTooltip('Extend drawing hold').hitTestable(),
+          findsOneWidget,
+        );
+        expect(bounds(slider).overlaps(bounds(list)), isFalse);
+        expect(
+          (t.getCenter(frame) - t.getCenter(next)).distance,
+          closeTo(60, .01),
+        );
+        final dockRect = bounds(dock),
+            header = bounds(find.byType(CanvasHeader));
+        switch (turn) {
+          case 0:
+            expect(dockRect.right, lessThanOrEqualTo(header.left + .01));
+            expect(header.bottom, lessThan(bounds(timeline).top));
+          case 2:
+            expect(dockRect.left, greaterThanOrEqualTo(header.right - .01));
+            expect(header.top, greaterThan(bounds(timeline).bottom));
+          case 1:
+            expect(dockRect.right, lessThan(bounds(timeline).left));
+            expect(header.left, greaterThan(bounds(timeline).right));
+          case 3:
+            expect(dockRect.left, greaterThan(bounds(timeline).right));
+            expect(header.right, lessThan(bounds(timeline).left));
+        }
+      }
+      await t.tap(frame);
       await t.pumpAndSettle();
       expect(state.doc.selectedFrame, 3);
       await t.tap(find.byKey(const ValueKey('dock-select')));

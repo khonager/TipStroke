@@ -120,8 +120,6 @@ class CanvasHeader extends StatelessWidget {
     required bool rail,
   }) {
     final half = media.size.width / 2;
-    // The host window and header stay fixed when the artist turns the
-    // tablet. The caption stays centered in the same window coordinates.
     return media.padding.horizontal == 0 &&
         media.padding.top <= 32 && media.displayFeatures.isEmpty &&
         half >= 169 + 40 + (rail ? 124 : 0);
@@ -542,8 +540,7 @@ class CanvasFooter extends StatelessWidget {
   );
 }
 
-/// Keep the rails on their physical edges. In portrait, lay out the timeline
-/// inward from the measured dock, including any open sliders or selection.
+/// Landscape tablet tools share the full height beside the header.
 class TabletToolRail extends StatelessWidget {
   const TabletToolRail({
     super.key,
@@ -599,25 +596,21 @@ class TabletCanvasWorkspace extends StatelessWidget {
   const TabletCanvasWorkspace({
     super.key,
     required this.canvas,
-    required this.timeline,
     required this.showTools,
     this.selection,
     this.deselect,
   });
 
   final Widget canvas;
-  final Widget? timeline, selection, deselect;
+  final Widget? selection, deselect;
   final bool showTools;
 
   @override
   Widget build(BuildContext context) {
-    final turns = EditorDisplay.turnsOf(context);
     return Row(
       textDirection: TextDirection.ltr,
       children: [
-        if (turns == 1 && timeline != null) timeline!,
         Expanded(child: canvas),
-        if (turns == 3 && timeline != null) timeline!,
         if (showTools && (selection != null || deselect != null))
           Align(
             alignment: Alignment.bottomRight,

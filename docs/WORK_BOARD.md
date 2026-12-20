@@ -10,7 +10,7 @@
 
 **CI · Mobile builds** · Android CI runs shared and legacy tests independently of the debug build. Numbered stable releases require the test job. The rolling Android dev APK and unstable Linux channel publish independently of test results. Both still require lint and signature verification. The iPhone and iPad test jobs now build before booting the simulator. Check the [Android dev release](../.github/workflows/dev-release.yml), [simulator tests](../.github/workflows/flutter-lab-ios.yml) and [codec round trip](../.github/workflows/flutter-media-codecs.yml) on the next push for runner timings and results.
 
-**Animation · Portrait tablets** now reserve separate space for the timeline, tip dock and selection controls. [Tablet tests](../test/tablet_timeline_test.dart) cover both physical turns, portrait windows, safe insets, enlarged text, frame selection, scrubbing and Motion guides. Verify the layout with a pen on a landscape-locked Android tablet and an iPad.
+**Animation · Tablets** rotate the header and tool dock around stationary artwork. Expanded animation frames have a dedicated row. [Tablet tests](../test/tablet_timeline_test.dart) cover all four physical orientations, portrait windows, safe insets, enlarged text, frame selection, scrubbing and Motion guides. Verify the layout with a pen on a landscape-locked Android tablet and an iPad.
 
 **Layers · Preview preferences** adds five backgrounds and a choice of whole canvas or artwork bounds. [Thumbnail tests](../test/layer_thumbnail_test.dart) cover rendered colors, sparse ink, rotation, cache reuse and saved preferences. [Panel tests](../test/layers_panel_test.dart) cover narrow layout and undo history. Check thumbnail contrast and scrolling on Android and iPad with densely painted layers.
 

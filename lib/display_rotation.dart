@@ -61,6 +61,10 @@ class EditorDisplay extends StatelessWidget {
   final Stream<int>? rotation;
   final Widget child;
 
+  /// Insets and dimensions for controls inside an UprightPanel.
+  static MediaQueryData uprightMedia(BuildContext context) =>
+      _turnMedia(MediaQuery.of(context), turnsOf(context));
+
   static int turnsOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_DisplayRotation>()?.turns ??
       0;
@@ -133,7 +137,7 @@ class UprightPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final turns = EditorDisplay.turnsOf(context);
-    final media = _turnMedia(MediaQuery.of(context), turns);
+    final media = EditorDisplay.uprightMedia(context);
     return RotatedBox(
       quarterTurns: turns,
       child: _DisplayRotation(

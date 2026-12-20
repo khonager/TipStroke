@@ -2497,17 +2497,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     },
   );
 
-  Widget _buildEditor(BuildContext context, Size screen, [VectorToolsState? vector]) {
-    final turns = EditorDisplay.turnsOf(context);
-    final tablet = screen.shortestSide >= 600;
-    final displaySize = turns.isOdd ? screen.flipped : screen;
-    final portraitTablet = tablet && displaySize.height > displaySize.width;
-    // A compact tablet turned upright still has room for a horizontal dock.
-    final tabletRails = tablet && screen.width > screen.height &&
-        (screen.width >= 900 || portraitTablet);
+  Widget _buildEditor(BuildContext context, Size host, [VectorToolsState? vector]) {
+    final tablet = host.shortestSide >= 600;
+    // Rotate the tablet controls as one layout. Keep the paper and its
+    // pointer coordinates in the stationary host throughout a turn.
+    final followDevice = tablet && vector == null;
+    final physicalTurns = EditorDisplay.turnsOf(context);
+    final displaySize = physicalTurns.isOdd ? host.flipped : host;
+    final screen = followDevice ? displaySize : host;
+    final turns = followDevice ? 0 : physicalTurns;
+    final tabletRails = tablet && screen.width > screen.height && screen.width >= 900;
     final landscapeRails = !tablet && screen.width > screen.height;
-    // The dock stays on the glass. Its visible axis changes on a quarter turn.
-    final horizontalTabletDock = tablet && (tabletRails == turns.isOdd);
+    final horizontalTabletDock = tablet && !tabletRails;
     final gestures = brushPrefs?.gestures ?? initialGestures;
     Widget dropSource(Widget child, _TipDrop tip) => _photoSession != null ? child : Draggable<_TipDrop>(
       data: tip,
@@ -2776,10 +2777,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       },
       onTools: _openDrawingTools,
     );
-    final media = MediaQuery.of(context);
+    final media = followDevice ? EditorDisplay.uprightMedia(context) : MediaQuery.of(context);
     final showTabletTools = tabletRails && vector == null && !_controlsHidden &&
         !_hidePhotoChrome && (_photoSession == null || turns.isEven);
-    final spanHandle = _windowHandle && vector == null &&
+    final spanHandle = _windowHandle && physicalTurns == 0 && vector == null &&
         CanvasHeader.canSpanHandle(media, rail: tabletRails);
     final besideCamera = CanvasHeader.canSpanCamera(media) ||
         (spanHandle && screen.width < 1024);
@@ -2788,7 +2789,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       valueListenable: _drawingColors,
       builder: (_, drawn, _) => QuickColorShelf(
         pickerKey: _colorsButton,
-        compact: besideCamera || screen.width < 700 ||
+        compact: besideCamera || screen.width - media.padding.horizontal < 700 ||
             (tabletRails && screen.width < 824),
         colors: colors,
         drawn: drawn,
@@ -3007,16 +3008,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         });
       },
     );
-    // The host window stays fixed. On a turned tablet the physical bottom
-    // is a side of the host, shared with the tool dock or selection panel.
-    final aboveFooter = portraitTablet && turns == 0;
+    final aboveFooter = followDevice && !wideTimeline;
     final timelineDock = Offstage(
       offstage: _replacing || _controlsHidden || _strokeViewport != null || _photoSession != null,
       child: _drawingChrome(UprightPanel(
         child: Align(
           alignment: Alignment.bottomCenter,
           heightFactor: 1,
-          child: portraitTablet
+          child: followDevice
               ? Padding(padding: const EdgeInsets.all(6), child: timeline)
               : timeline,
         ),
@@ -3149,17 +3148,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         ],
       );
     }
-    Widget workspace(Widget controls) => TipTapObserver(
-      excluded: [_folderAnchor, _groupPanel],
-      dismiss: visiblePicker == null ? null : _dismissGroup,
-      child: Stack(
-        key: _deskKey,
+    Widget workspace(Widget controls) {
+      final chrome = Stack(
         fit: StackFit.expand,
         children: [
-          if (widget.book case final book?)
-            PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
-          else if (vector == null) paper,
-          if (_photoSession case final session?) session.child,
           SafeArea(
             top: !besideCamera && !spanHandle,
             minimum: EdgeInsets.only(top: topInset),
@@ -3167,8 +3159,23 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           ),
           if (visiblePicker != null) visiblePicker,
         ],
-      ),
-    );
+      );
+      return TipTapObserver(
+        excluded: [_folderAnchor, _groupPanel],
+        dismiss: visiblePicker == null ? null : _dismissGroup,
+        child: Stack(
+          key: _deskKey,
+          fit: StackFit.expand,
+          children: [
+            if (widget.book case final book?)
+              PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
+            else if (vector == null) paper,
+            if (_photoSession case final session?) session.child,
+            if (followDevice) UprightPanel(child: chrome) else chrome,
+          ],
+        ),
+      );
+    }
     final editor = PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -3515,7 +3522,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   Expanded(
                     child: TabletCanvasWorkspace(
                       canvas: canvasOverlays,
-                      timeline: timelineVisible && turns.isOdd ? timelineDock : null,
                       showTools: showTabletTools,
                       selection: selection,
                       deselect: deselect,

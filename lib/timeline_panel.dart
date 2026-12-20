@@ -102,14 +102,17 @@ class TimelinePanelState extends State<TimelinePanel>
     }
     return doc.tickAtFrame(doc.selectedFrame);
   }
-  static const _chipWidth = 48.0, _chipGap = 4.0, _stripPadding = 8.0;
+  static const _stripPadding = 8.0;
+  bool get _roomy => expanded && MediaQuery.sizeOf(context).shortestSide >= 600;
+  double get _chipWidth => _roomy ? 54 : 48;
+  double get _chipGap => _roomy ? 6 : 4;
   final _frameStrip = ScrollController();
-  (double, int)? _stripLayout;
+  (double, int, double)? _stripLayout;
 
   // Rotation and expanding the timeline can both change the width available
   // for frames. Follow the active frame after layout, never during a free scroll.
   bool _onStripMetrics(ScrollMetricsNotification event) {
-    final layout = (event.metrics.viewportDimension, doc.frameCount);
+    final layout = (event.metrics.viewportDimension, doc.frameCount, _chipWidth);
     if (_stripLayout != layout) {
       _stripLayout = layout;
       if (draggedFrame == null && doc.mediaDrawingActive) {
@@ -490,14 +493,15 @@ class TimelinePanelState extends State<TimelinePanel>
     final coverage = doc.videoEdit == null ? null : doc.drawingCoverage;
     final nextUndrawn = coverage?.nextUndrawn(doc.videoPositionUs, doc.fps);
     final marked = _marked;
+    final chipWidth = _chipWidth, chipGap = _chipGap;
     final frameList = SizedBox(
-      height: 52,
+      height: chipWidth + 4,
       child: ListView.separated(
         controller: _frameStrip,
         padding: const EdgeInsets.symmetric(horizontal: _stripPadding),
         scrollDirection: Axis.horizontal,
         itemCount: doc.frameCount,
-        separatorBuilder: (_, __) => const SizedBox(width: _chipGap),
+        separatorBuilder: (_, __) => SizedBox(width: chipGap),
         itemBuilder: (context, i) {
           final id = doc.frameId(i);
           final hold = doc.frameHoldTicks(i);
@@ -505,10 +509,10 @@ class TimelinePanelState extends State<TimelinePanel>
               (doc.mediaDrawingActive && doc.selectedFrame == i);
           final painted = coverage?.painted.contains(id);
           Widget preview() =>
-              FrameThumbnail(doc: doc, index: i, cache: thumbnails, size: 38);
+              FrameThumbnail(doc: doc, index: i, cache: thumbnails, size: chipWidth - 10);
           Widget label() => SizedBox(
-            width: 44,
-            height: 44,
+            width: chipWidth - 4,
+            height: chipWidth - 4,
             child: Stack(
               children: [
                 Center(child: preview()),
@@ -557,7 +561,7 @@ class TimelinePanelState extends State<TimelinePanel>
               ],
             ),
           );
-          final content = SizedBox(width: _chipWidth, child: ChoiceChip(
+          final content = SizedBox(width: chipWidth, child: ChoiceChip(
             showCheckmark: false,
             padding: EdgeInsets.zero,
             labelPadding: EdgeInsets.zero,
@@ -803,9 +807,65 @@ class TimelinePanelState extends State<TimelinePanel>
           ],
         );
 
+    final separateTiming = _roomy && coverage == null &&
+        MediaQuery.sizeOf(context).width < 960;
+    List<Widget> timing() => [
+      holdStep(-1),
+      Builder(builder: (anchor) => TextButton(
+        onPressed: running
+            ? null
+            : () async {
+                final result =
+                    await showEditorPanel<(int, int?, PlaybackMode)>(
+                      context,
+                      anchor: anchor,
+                      size: const Size(380, 420),
+                      builder: (context) => _Timing(doc),
+                    );
+                if (result != null && mounted) {
+                  doc.setFps(result.$1);
+                  final hold = result.$2;
+                  if (hold != null) {
+                    if (doc.videoEdit == null) {
+                      doc.setExposure(hold);
+                    } else {
+                      doc.setMediaDurationTicks(hold);
+                    }
+                  }
+                  doc.setPlaybackMode(result.$3);
+                  widget.change();
+                }
+              },
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Opacity(
+              opacity: EditorDisplay.turnsOf(context).isOdd ? 0 : 1,
+              child: UprightControl(child: Text(
+                doc.mediaDrawingActive
+                    ? '${doc.fps} fps · Hold $holdTicks'
+                    : '${doc.fps} fps · No drawing here',
+              )),
+            ),
+            if (EditorDisplay.turnsOf(context).isOdd)
+              const UprightControl(child: TipIcon(Icons.speed, semanticLabel: 'Animation timing')),
+          ],
+        ),
+      )),
+      holdStep(1),
+      Builder(
+        builder: (anchor) => IconButton(
+          tooltip: 'Onion skins',
+          icon: const UprightControl(child: StudioIcon(StudioGlyph.onion)),
+          onPressed: running ? null : () => _onionSettings(anchor),
+        ),
+      ),
+    ];
+
     Widget controls() => SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
+            spacing: _roomy ? 4 : 0,
             children: [
               expandButton,
               playButton,
@@ -1010,56 +1070,7 @@ class TimelinePanelState extends State<TimelinePanel>
                     ),
                 ],
               ),
-              holdStep(-1),
-              Builder(builder: (anchor) => TextButton(
-                onPressed: running
-                    ? null
-                    : () async {
-                        final result =
-                            await showEditorPanel<(int, int?, PlaybackMode)>(
-                              context,
-                              anchor: anchor,
-                              size: const Size(380, 420),
-                              builder: (context) => _Timing(doc),
-                            );
-                        if (result != null && mounted) {
-                          doc.setFps(result.$1);
-                          final hold = result.$2;
-                          if (hold != null) {
-                            if (doc.videoEdit == null) {
-                              doc.setExposure(hold);
-                            } else {
-                              doc.setMediaDurationTicks(hold);
-                            }
-                          }
-                          doc.setPlaybackMode(result.$3);
-                          widget.change();
-                        }
-                      },
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Opacity(
-                      opacity: EditorDisplay.turnsOf(context).isOdd ? 0 : 1,
-                      child: UprightControl(child: Text(
-                        doc.mediaDrawingActive
-                            ? '${doc.fps} fps · Hold $holdTicks'
-                            : '${doc.fps} fps · No drawing here',
-                      )),
-                    ),
-                    if (EditorDisplay.turnsOf(context).isOdd)
-                      const UprightControl(child: TipIcon(Icons.speed, semanticLabel: 'Animation timing')),
-                  ],
-                ),
-              )),
-              holdStep(1),
-              Builder(
-                builder: (anchor) => IconButton(
-                  tooltip: 'Onion skins',
-                  icon: const UprightControl(child: StudioIcon(StudioGlyph.onion)),
-                  onPressed: running ? null : () => _onionSettings(anchor),
-                ),
-              ),
+              if (!separateTiming) ...timing(),
             ],
           ),
         );
@@ -1220,41 +1231,66 @@ class TimelinePanelState extends State<TimelinePanel>
       color: canvasControlSurface,
       borderRadius: BorderRadius.circular(15),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (expanded)
-            if (wide && coverage != null)
-              split(controls(), mediaScrubber(coverage))
-            else
-              controls(),
-          if (doc.revealArmed)
-            const Text('Draw one stroke to record its reveal.'),
-          if (coverage != null) ...[
-            if (!expanded || !wide) mediaScrubber(coverage),
+      child: Padding(
+        padding: _roomy ? const EdgeInsets.all(8) : EdgeInsets.zero,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: _roomy ? 6 : 0,
+          children: [
             if (expanded)
-              if (wide)
-                split(clipTrack(), frames)
-              else ...[
-                clipTrack(),
-                frames,
-              ],
-          ] else if (wide && showTime)
-            LayoutBuilder(builder: (_, bounds) {
-              if (expanded) return split(frames, timeSlider());
-              if (bounds.maxWidth < 430) {
-                return Column(mainAxisSize: MainAxisSize.min, children: [compact(), timeSlider()]);
-              }
-              return Row(children: [
-                Expanded(flex: 3, child: compact()),
-                Expanded(child: timeSlider()),
-              ]);
-            })
-          else ...[
-            if (expanded) frames else compact(),
-            if (showTime) timeSlider(),
+              if (wide && coverage != null)
+                split(controls(), mediaScrubber(coverage))
+              else
+                controls(),
+            if (doc.revealArmed)
+              const Text('Draw one stroke to record its reveal.'),
+            if (coverage != null) ...[
+              if (!expanded || !wide) mediaScrubber(coverage),
+              if (expanded)
+                if (wide)
+                  split(clipTrack(), frames)
+                else ...[
+                  clipTrack(),
+                  frames,
+                ],
+            ] else if (wide && showTime && !_roomy)
+              LayoutBuilder(builder: (_, bounds) {
+                if (expanded) return split(frames, timeSlider());
+                if (bounds.maxWidth < 430) {
+                  return Column(mainAxisSize: MainAxisSize.min, children: [compact(), timeSlider()]);
+                }
+                return Row(children: [
+                  Expanded(flex: 3, child: compact()),
+                  Expanded(child: timeSlider()),
+                ]);
+              })
+            else ...[
+              if (expanded) frames else compact(),
+              if (separateTiming)
+                LayoutBuilder(builder: (_, bounds) {
+                  // Give the scrubber all remaining space while keeping it
+                  // usable even when large text makes timing scroll.
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (showTime) Expanded(child: timeSlider()),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: bounds.maxWidth * (showTime ? 2 / 3 : 1),
+                        ),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(spacing: 4, children: timing()),
+                        ),
+                      ),
+                    ],
+                  );
+                })
+              else if (showTime)
+                timeSlider(),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

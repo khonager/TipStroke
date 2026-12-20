@@ -702,6 +702,8 @@ void main() {
       Future<void> toggle(File file) async {
         await tester.tap(find.byTooltip('Canvas actions'));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Animation timeline'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Animation timeline'));
         await tester.pumpAndSettle();
         final pref = File('${file.path}.timeline-visible');

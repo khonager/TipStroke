@@ -84,7 +84,7 @@ void main() {
         );
       }
 
-      Future<void> check() async {
+      Future<void> check([int turn = 0]) async {
         await t.pumpAndSettle();
         final dock = bounds(find.byType(CanvasDock));
         final header = bounds(find.byType(CanvasHeader));
@@ -94,7 +94,13 @@ void main() {
           80,
           24,
         );
-        expect(header.top, closeTo(0, .01));
+        final topGap = switch (turn) {
+          1 => t.view.physicalSize.width - header.right,
+          2 => t.view.physicalSize.height - header.bottom,
+          3 => header.left,
+          _ => header.top,
+        };
+        expect(topGap, closeTo(0, .01));
         final islands = <Rect>[];
         for (final element in find.byType(ChromeIsland).evaluate()) {
           final island = bounds(find.byWidget(element.widget));
@@ -150,7 +156,7 @@ void main() {
             : 1;
         for (final turn in [1, 3, 2, 0]) {
           turns.add(turn);
-          await check();
+          await check(turn);
         }
       }
       await t.pumpWidget(const SizedBox());
