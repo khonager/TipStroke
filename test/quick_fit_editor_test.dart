@@ -60,6 +60,17 @@ void main() {
       expect(view.paper.rotation.abs(), greaterThan(.1));
       expect(view.paper.widget.doc.undoCount, 0);
       expect(menu, findsOneWidget);
+      final fixed = await t.startGesture(start);
+      final moving = await t.startGesture(start + const Offset(0, 180));
+      await moving.moveBy(const Offset(0, -110),
+          timeStamp: const Duration(milliseconds: 80));
+      await moving.up(timeStamp: const Duration(milliseconds: 100));
+      await fixed.up(timeStamp: const Duration(milliseconds: 110));
+      await t.pumpAndSettle();
+      expect(view.paper.zoom, 1);
+      expect(view.paper.pan, Offset.zero);
+      expect(view.paper.rotation, 0);
+      expect(menu, findsOneWidget);
       await t.tapAt(start);
       await t.pumpAndSettle();
       expect(menu, findsNothing);

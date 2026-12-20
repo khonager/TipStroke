@@ -4842,6 +4842,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         end,
         timing,
         showInline: (session) async {
+          session.panCanvas = (delta) {
+            if (!mounted || _inlinePhoto != session) return;
+            _interruptFit();
+            _navigate(Offset.zero, delta, 1, 0);
+          };
+          session.fitCanvas = () {
+            if (mounted && _inlinePhoto == session) fit();
+          };
           _inlinePhoto = session;
           _refreshPhotoTiles = !retained;
           try {
@@ -5404,8 +5412,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     });
   }
 
-  // Panels let one finger pan the backdrop or tap to dismiss. In the inline
-  // photo editor that finger belongs to the image until a second one lands.
+  void _quickFitCanvas() {
+    saveOrientation();
+    fit();
+  }
+
+  // Panel backdrops have their own contacts, independent of paper strokes.
   Widget panelNavigation(BuildContext dialog, {
     bool review = false,
     PhotoTransformSession? photo,
@@ -5416,10 +5428,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final contacts = photo?.contacts ?? <int, Offset>{};
     Offset? tap;
     void finish(PointerEvent event) {
-      if (contacts.remove(event.pointer) == null || contacts.isNotEmpty || review) return;
+      if (contacts.remove(event.pointer) == null) return;
+      photo?.touches.remove(event.pointer);
+      if (contacts.length == 2 && photo?.pinchingImage == true) photo!.rebasePinch();
+      if (contacts.isNotEmpty || review) return;
       if (photo != null) {
-        if (mounted && photo.navigating) saveOrientation();
-        photo.navigating = false;
+        if (mounted && photo.navigating && !photo.pinchingImage) saveOrientation();
+        photo.resetContacts();
         return;
       }
       if (tap != null && event is PointerUpEvent && dialog.mounted) {
@@ -5429,36 +5444,42 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       tap = null;
     }
-    return Listener(
+    final navigation = Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: (e) {
         if (!mounted) return;
         if (review) _gapMotion.stop();
-        _interruptFit();
-        final p = box.globalToLocal(e.position);
-        tap = contacts.isEmpty ? p : null;
-        contacts[e.pointer] = p;
-        // A two-finger gesture owns the camera until both fingers lift.
-        if (photo != null && contacts.length >= 2) photo.navigating = true;
+        tap = contacts.isEmpty ? e.position : null;
+        contacts[e.pointer] = e.position;
+        if (e.kind == PointerDeviceKind.touch) photo?.touches.add(e.pointer);
+        photo?.startContact();
       },
       onPointerMove: (e) {
         if (!mounted || !contacts.containsKey(e.pointer)) return;
         final p = box.globalToLocal(e.position);
-        final old = contacts[e.pointer]!;
+        final old = box.globalToLocal(contacts[e.pointer]!);
         if (contacts.length == 1) {
-          if (photo != null) return;
-          if (tap != null && (tap! - p).distance < kTouchSlop) return;
+          if (photo != null && !photo.panningOutside) {
+            contacts[e.pointer] = e.position;
+            return;
+          }
+          if (tap != null && (tap! - e.position).distance < kTouchSlop) return;
           tap = null;
           _navigate(old, p, 1, 0);
         } else if (contacts.length == 2) {
-          final other = contacts.entries.firstWhere((v) => v.key != e.pointer).value;
+          final other = box.globalToLocal(contacts.entries.firstWhere((v) => v.key != e.pointer).value);
           final a = old - other, b = p - other;
+          if (photo?.pinchingImage == true) {
+            contacts[e.pointer] = e.position;
+            photo!.updatePinch();
+            return;
+          }
           if (a.distance > 1 && b.distance > 1) {
             _navigate((old + other) / 2, (p + other) / 2, b.distance / a.distance,
               review ? 0 : b.direction - a.direction);
           }
         }
-        contacts[e.pointer] = p;
+        contacts[e.pointer] = e.position;
       },
       onPointerUp: finish,
       onPointerCancel: finish,
@@ -5473,6 +5494,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       onPointerPanZoomUpdate: (e) => _trackpadUpdate(e.transformed(transform)),
       onPointerPanZoomEnd: _trackpadEnd,
       child: child,
+    );
+    return QuickFitSurface(
+      interrupt: _interruptFit,
+      fit: () {
+        if (mounted && photo?.pinchingImage != true) _quickFitCanvas();
+      },
+      child: navigation,
     );
   }
 
@@ -5954,8 +5982,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         quickFit.finish(e.timeStamp);
     if (didFit) {
       chord.moved = true;
-      saveOrientation();
-      fit();
+      _quickFitCanvas();
     }
     final shortcut = fingerDragShortcut;
     if (shortcut != null && shortcut.pointer == e.pointer) {
@@ -6153,6 +6180,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           origin: origin,
           paper: Size(widget.doc.width * base * zoom, widget.doc.height * base * zoom),
           rotation: rotation, navigate: _navigate, finishNavigation: saveOrientation,
+          interrupt: _interruptFit, fit: _quickFitCanvas,
         ), finishClipPlacement);
       }
       if (widget.replacement case final replacement?) {

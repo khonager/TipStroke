@@ -81,6 +81,75 @@ Future<void> extra(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets('photo pinch stays on the image and the stick moves only the camera', (t) async {
+    final view = CanvasSnapshot(t);
+    final seed = (await t.runAsync(() async {
+      final doc = await scene(foreground: false);
+      await doc.placePhoto(1, doc.layerPhoto(1)!.resetShape().withCrop(null).positioned(48, 48, 1, 0));
+      return doc;
+    }))!;
+    await view.open(seed);
+    final result = view.paper.transformPhoto() as Future<bool>;
+    for (var i = 0; i < 80 && view.paper.motionOverlay == null; i++) {
+      await view.cycle();
+    }
+    final stick = find.byKey(const ValueKey('canvas-thumbstick'));
+    expect(stick, findsNothing);
+    final center = view.screen(48, 48);
+    final outside = center + const Offset(0, 200);
+    await t.dragFrom(outside, const Offset(40, 0));
+    await t.pump();
+    expect(view.paper.pan, const Offset(40, 0));
+    final left = await t.startGesture(outside);
+    final right = await t.startGesture(outside + const Offset(160, 0));
+    await right.moveBy(const Offset(-100, 0), timeStamp: const Duration(milliseconds: 60));
+    await right.up(timeStamp: const Duration(milliseconds: 90));
+    await left.up(timeStamp: const Duration(milliseconds: 100));
+    await t.pumpAndSettle();
+    expect(view.paper.pan, Offset.zero);
+    expect(view.paper.zoom, 1);
+    final a = await t.startGesture(center - const Offset(30, 0));
+    final b = await t.startGesture(center + const Offset(30, 0));
+    await a.moveTo(center - const Offset(240, 0));
+    await t.pump();
+    await b.moveTo(center + const Offset(240, 0));
+    await b.up();
+    await a.moveBy(const Offset(0, 40));
+    await a.up();
+    await t.pumpAndSettle();
+    final pose = view.paper.motionOverlay.pose as PhotoLayer;
+    expect(pose.scale, closeTo(8, .001));
+    expect(pose.x, closeTo(48, .001));
+    expect(pose.y, closeTo(48, .001));
+    expect(view.paper.zoom, 1);
+    expect(stick.hitTestable(), findsOneWidget);
+    final thumb = await t.startGesture(t.getCenter(stick));
+    await thumb.moveBy(const Offset(-32, 0));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 50));
+    await thumb.up();
+    await t.pumpAndSettle();
+    expect(view.paper.pan.dx, lessThan(0));
+    expect(view.paper.motionOverlay.pose, same(pose));
+    await t.tap(stick);
+    await t.pumpAndSettle();
+    expect(view.paper.pan, Offset.zero);
+    final c = await t.startGesture(center - const Offset(120, 0));
+    final d = await t.startGesture(center + const Offset(120, 0));
+    await c.moveBy(const Offset(90, 0), timeStamp: const Duration(milliseconds: 60));
+    await d.moveBy(const Offset(-90, 0), timeStamp: const Duration(milliseconds: 70));
+    await c.up(timeStamp: const Duration(milliseconds: 90));
+    await d.up(timeStamp: const Duration(milliseconds: 100));
+    await t.pumpAndSettle();
+    expect(view.paper.motionOverlay.pose.scale, closeTo(2, .001));
+    expect(stick, findsNothing);
+    expect(view.paper.zoom, 1);
+    await t.binding.handlePopRoute();
+    await view.cycle();
+    expect(await result, isFalse);
+    await view.close();
+  });
+
   testWidgets('bottom rotation and two-finger camera are independent on a tablet', (t) async {
     final view = CanvasSnapshot(t);
     final seed = (await t.runAsync(() async {
@@ -121,10 +190,10 @@ void main() {
       final before = view.screen(28, 56);
       final zoom = view.paper.zoom as double;
       final rotation = view.paper.rotation as double;
-      final a = await t.startGesture(before - const Offset(40, 0));
-      final b = await t.startGesture(before + const Offset(40, 0));
-      await a.moveTo(before + const Offset(-35, -8));
-      await b.moveTo(before + const Offset(55, 8));
+      final a = await t.startGesture(before - const Offset(110, 0));
+      final b = await t.startGesture(before + const Offset(110, 0));
+      await a.moveTo(before + const Offset(-105, -8));
+      await b.moveTo(before + const Offset(125, 8));
       await t.pump();
       await a.up();
       await b.moveBy(const Offset(35, 40));

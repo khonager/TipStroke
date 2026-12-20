@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'quick_fit_pinch.dart';
 import 'color_pick_loupe.dart';
 import 'color_tools.dart';
 import 'fine_slider.dart';
@@ -531,7 +532,6 @@ class ReplaceColorState extends State<ReplaceColorPanel> {
     return Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: (e) {
-        camera.interrupt();
         contacts[e.pointer] = e.localPosition;
         final p = camera.logical(e.localPosition);
         if (contacts.length > 1 || pinching) {
@@ -968,7 +968,17 @@ class ReplaceColorState extends State<ReplaceColorPanel> {
       return Stack(
         fit: StackFit.expand,
         children: [
-          AbsorbPointer(absorbing: applying, child: preview(c.biggest)),
+          AbsorbPointer(
+            absorbing: applying,
+            child: QuickFitSurface(
+              interrupt: widget.camera.interrupt,
+              fit: () {
+                widget.camera.finish();
+                widget.camera.fit();
+              },
+              child: preview(c.biggest),
+            ),
+          ),
           if (widget.panelSpace == null || _available != null)
             Positioned.fromRect(
               rect: widget.panelSpace == null

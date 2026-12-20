@@ -990,6 +990,14 @@ void main() {
       await t.pump();
       expect(view.paper.zoom as double, greaterThan(1.3));
       expect(live.videoEdit, same(old));
+      final fixed = await t.startGesture(center - const Offset(90, 0));
+      final moving = await t.startGesture(center + const Offset(90, 0));
+      await moving.moveBy(const Offset(-110, 0), timeStamp: const Duration(milliseconds: 60));
+      await moving.up(timeStamp: const Duration(milliseconds: 80));
+      await fixed.up(timeStamp: const Duration(milliseconds: 90));
+      await t.pumpAndSettle();
+      expect(view.paper.zoom, 1);
+      expect(view.paper.pan, Offset.zero);
       await t.tap(find.byTooltip('Move clip'));
       await t.pump();
       await t.tap(find.text('Set key'));

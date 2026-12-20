@@ -1,3 +1,7 @@
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter/widgets.dart';
+
 /// Reserve Fit for a decisive inward flick. Ordinary zoom takes priority.
 class QuickFitPinch {
   double _startSpan = 0, _minimum = 0, _span = 0;
@@ -40,4 +44,64 @@ class QuickFitPinch {
     cancel();
     return fit;
   }
+}
+
+/// Observes touch spans without competing with an overlay's navigation
+/// recognizer. Keep the span across rebuilds as the camera moves.
+class QuickFitSurface extends StatefulWidget {
+  const QuickFitSurface({
+    super.key,
+    required this.child,
+    required this.fit,
+    required this.interrupt,
+  });
+
+  final Widget child;
+  final VoidCallback fit, interrupt;
+
+  @override
+  State<QuickFitSurface> createState() => _QuickFitSurfaceState();
+}
+
+class _QuickFitSurfaceState extends State<QuickFitSurface> {
+  final pinch = QuickFitPinch();
+  final contacts = <int, Offset>{};
+  bool touchOnly = true;
+  double get span => (contacts.values.first - contacts.values.last).distance;
+
+  void finish(PointerEvent e) {
+    if (contacts.remove(e.pointer) == null) return;
+    if (e is PointerUpEvent &&
+        contacts.length == 1 &&
+        pinch.finish(e.timeStamp)) {
+      widget.fit();
+    }
+    pinch.cancel();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (e) {
+      widget.interrupt();
+      if (contacts.isEmpty) touchOnly = true;
+      contacts[e.pointer] = e.position;
+      touchOnly =
+          touchOnly &&
+          e.kind == PointerDeviceKind.touch &&
+          contacts.length <= 2;
+      if (touchOnly && contacts.length == 2) {
+        pinch.begin(span, e.timeStamp);
+      } else {
+        pinch.cancel();
+      }
+    },
+    onPointerMove: (e) {
+      if (!contacts.containsKey(e.pointer)) return;
+      contacts[e.pointer] = e.position;
+      if (contacts.length == 2) pinch.update(span, e.timeStamp);
+    },
+    onPointerCancel: finish,
+    onPointerUp: finish,
+    child: widget.child,
+  );
 }

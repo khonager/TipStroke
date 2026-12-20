@@ -1,3 +1,4 @@
+import 'quick_fit_pinch.dart';
 import 'clip_strip.dart';
 import 'arrange.dart';
 import 'dart:async';
@@ -57,6 +58,8 @@ typedef ClipCanvasViewport = ({
   double rotation,
   void Function(Offset from, Offset to, double scale, double angle) navigate,
   VoidCallback finishNavigation,
+  VoidCallback fit,
+  VoidCallback interrupt,
 });
 typedef ClipCanvasEditor =
     Widget Function(ClipCanvasViewport viewport, ValueChanged<ClipKey?> finish);
@@ -1466,26 +1469,30 @@ class _PoseState extends State<_PoseDialog> {
             ),
             if (navigating)
               Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onScaleStart: (d) {
-                    lastFocus = d.localFocalPoint;
-                    lastScale = 1;
-                    lastAngle = 0;
-                  },
-                  onScaleUpdate: (d) {
-                    if (d.scale <= 0) return;
-                    viewport.navigate(
-                      lastFocus,
-                      d.localFocalPoint,
-                      d.scale / lastScale,
-                      d.rotation - lastAngle,
-                    );
-                    lastFocus = d.localFocalPoint;
-                    lastScale = d.scale;
-                    lastAngle = d.rotation;
-                  },
-                  onScaleEnd: (_) => viewport.finishNavigation(),
+                child: QuickFitSurface(
+                  fit: viewport.fit,
+                  interrupt: viewport.interrupt,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onScaleStart: (d) {
+                      lastFocus = d.localFocalPoint;
+                      lastScale = 1;
+                      lastAngle = 0;
+                    },
+                    onScaleUpdate: (d) {
+                      if (d.scale <= 0) return;
+                      viewport.navigate(
+                        lastFocus,
+                        d.localFocalPoint,
+                        d.scale / lastScale,
+                        d.rotation - lastAngle,
+                      );
+                      lastFocus = d.localFocalPoint;
+                      lastScale = d.scale;
+                      lastAngle = d.rotation;
+                    },
+                    onScaleEnd: (_) => viewport.finishNavigation(),
+                  ),
                 ),
               ),
             Align(

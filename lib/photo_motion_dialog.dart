@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 
 import 'display_rotation.dart';
 import 'editor_chrome.dart';
@@ -39,7 +41,71 @@ class PhotoTransformSession {
   Future<bool> get result => _result.future;
   late final Widget child;
   final contacts = <int, Offset>{};
-  bool navigating = false;
+  final touches = <int>{};
+  late final ValueChanged<Offset> panCanvas;
+  late final VoidCallback fitCanvas;
+  bool navigating = false, panningOutside = false;
+  Offset? _span;
+  bool get pinchingImage => _span != null;
+
+  void startContact() {
+    final state = _key.currentState;
+    if (state == null || state.applying) return;
+    if (contacts.length == 1) {
+      final point = contacts.values.single;
+      final frame = state.frame(state.widget.toGlobal);
+      panningOutside =
+          state.tool == _PhotoTool.move &&
+          !frame.contains(point) &&
+          (point - frame.rotate).distance > 22 &&
+          frame.points.every((p) => (point - p).distance >= frame.handleRadius);
+      navigating = panningOutside;
+      return;
+    }
+    navigating = true;
+    final outside = panningOutside;
+    panningOutside = false;
+    if (contacts.length != 2) return;
+    _span = null;
+    if (outside || touches.length != 2) return;
+    final a = contacts.values.first, b = contacts.values.last;
+    final frame = state.frame(state.widget.toGlobal);
+    if (!frame.contains(a) || !frame.contains(b) || (b - a).distance <= 1)
+      return;
+    rebasePinch();
+  }
+
+  // A third finger may lift leaving a different pair. Preserve the target
+  // but measure from the current pose and span to avoid a jump.
+  void rebasePinch() {
+    final state = _key.currentState!;
+    final a = contacts.values.first, b = contacts.values.last;
+    state.initial = state.pose;
+    state.down = state.widget.toDocument((a + b) / 2, starting: false);
+    _span = b - a;
+  }
+
+  void updatePinch() {
+    final state = _key.currentState;
+    if (state == null || state.applying) return;
+    final a = contacts.values.first, b = contacts.values.last;
+    final span = b - a;
+    if (_span!.distance <= 1) return rebasePinch();
+    if (span.distance <= 1) return;
+    final focal = state.widget.toDocument((a + b) / 2, starting: false);
+    if (focal == null || state.down == null) return;
+    state.transformImage(
+      state.down!,
+      focal,
+      span.distance / _span!.distance,
+      span.direction - _span!.direction,
+    );
+  }
+
+  void resetContacts() {
+    _span = null;
+    navigating = panningOutside = false;
+  }
 
   void cancel() {
     if (_key.currentState?.applying != true && !_result.isCompleted) {
@@ -373,10 +439,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
             Offset(initial.x, initial.y);
       }
       // Leave the center of small images available for dragging.
-      final hit = math.min(
-        22.0,
-        (box.points.first - box.center).distance * .55,
-      );
+      final hit = box.handleRadius;
       scaling = !rotating && box.points.any((p) => (start - p).distance < hit);
     }
     if (tool.grid) {
@@ -484,13 +547,22 @@ class _PhotoMotionState extends State<_PhotoMotion>
       }
       return;
     }
-    final scale = (initial.scale * details.scale).clamp(.001, 1000.0);
+    transformImage(anchor, focal, details.scale, details.rotation);
+  }
+
+  void transformImage(
+    Offset anchor,
+    Offset focal,
+    double factor,
+    double rotation,
+  ) {
+    final scale = (initial.scale * factor).clamp(.001, 1000.0);
     final arm =
         (Offset(initial.x, initial.y) - anchor) * (scale / initial.scale);
-    final c = math.cos(details.rotation), s = math.sin(details.rotation);
+    final c = math.cos(rotation), s = math.sin(rotation);
     final center =
         focal + Offset(c * arm.dx - s * arm.dy, s * arm.dx + c * arm.dy);
-    final rawAngle = initial.angle + details.rotation * 180 / math.pi;
+    final rawAngle = initial.angle + rotation * 180 / math.pi;
     final angle = rawAngle + ((pose.angle - rawAngle) / 360).round() * 360;
     final previouslyChanged = changed;
     pose = initial.positioned(center.dx, center.dy, scale, angle);
@@ -683,7 +755,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
             ? null
             : (_) {
                 clock.stop();
-                down = null;
+                if (!navigating) down = null;
                 if (tool.brush) setState(() => lastPoint = null);
               },
       ),
@@ -752,6 +824,12 @@ class _PhotoMotionState extends State<_PhotoMotion>
                   ),
                 ),
               ),
+            ),
+          if (session != null && !applying)
+            _CanvasStick(
+              session: session,
+              changes: guideRevision,
+              frame: () => frame(overlayPoint),
             ),
           if (session != null)
             dock(context)
@@ -1105,11 +1183,148 @@ class _PhotoMotionState extends State<_PhotoMotion>
   );
 }
 
+class _CanvasStick extends StatefulWidget {
+  const _CanvasStick({
+    required this.session,
+    required this.changes,
+    required this.frame,
+  });
+  final PhotoTransformSession session;
+  final Listenable changes;
+  final _MoveFrame Function() frame;
+
+  @override
+  State<_CanvasStick> createState() => _CanvasStickState();
+}
+
+class _CanvasStickState extends State<_CanvasStick>
+    with SingleTickerProviderStateMixin {
+  late final Ticker ticker = createTicker(tick);
+  Duration previous = Duration.zero;
+  Offset offset = Offset.zero;
+  bool visible = false, pending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.changes.addListener(checkVisibility);
+  }
+
+  @override
+  void dispose() {
+    widget.changes.removeListener(checkVisibility);
+    ticker.dispose();
+    super.dispose();
+  }
+
+  // Measure after both the paper and the overlay have laid out. Sample the
+  // rotated frame itself so a thin diagonal image won't cover the screen.
+  void checkVisibility() {
+    if (pending) return;
+    pending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      pending = false;
+      if (!mounted || ticker.isActive) return;
+      final size = context.size!;
+      final image = widget.frame();
+      var inside = 0;
+      for (var x = 1; x < 10; x += 2) {
+        for (var y = 1; y < 10; y += 2) {
+          if (image.contains(Offset(size.width * x / 10, size.height * y / 10)))
+            inside++;
+        }
+      }
+      final show = inside >= (visible ? 15 : 18);
+      if (show != visible) setState(() => visible = show);
+    });
+  }
+
+  void tick(Duration elapsed) {
+    final seconds = ((elapsed - previous).inMicroseconds / 1e6).clamp(0.0, .05);
+    previous = elapsed;
+    if (offset.distance > 1) widget.session.panCanvas(offset * (40 * seconds));
+  }
+
+  void stop() {
+    ticker.stop();
+    setState(() => offset = Offset.zero);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    checkVisibility();
+    if (!visible) return const SizedBox.expand();
+    return SafeArea(
+      minimum: const EdgeInsets.all(16),
+      child: Align(
+        alignment: const Alignment(1, .24),
+        child: Semantics(
+          label: 'Pan canvas',
+          hint: 'Drag to move the canvas or tap to fit',
+          button: true,
+          child: GestureDetector(
+            key: const ValueKey('canvas-thumbstick'),
+            behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
+            onTap: widget.session.fitCanvas,
+            onPanDown: (_) {
+              previous = Duration.zero;
+              ticker.start();
+            },
+            onPanUpdate: (details) {
+              final delta = details.localPosition - const Offset(34, 34);
+              setState(
+                () => offset = delta * (16 / math.max(16, delta.distance)),
+              );
+            },
+            onPanCancel: stop,
+            onPanEnd: (_) => stop(),
+            child: ChromeIsland(
+              corners: BorderRadius.circular(34),
+              child: SizedBox.square(
+                dimension: 68,
+                child: Center(
+                  child: Transform.translate(
+                    offset: offset,
+                    child: const DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white24,
+                      ),
+                      child: SizedBox.square(
+                        dimension: 36,
+                        child: Center(child: TipIcon(Icons.open_with)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MoveFrame {
   _MoveFrame(this.points);
   // Top left, top right, bottom left, bottom right in image space.
   final List<Offset> points;
   Offset get center => (points.first + points.last) / 2;
+  double get handleRadius =>
+      math.min(22.0, (points.first - center).distance * .55);
+
+  bool contains(Offset point) {
+    final delta = point - points.first;
+    for (final end in [points[1], points[2]]) {
+      final axis = end - points.first;
+      final dot = delta.dx * axis.dx + delta.dy * axis.dy;
+      if (dot < 0 || dot > axis.distanceSquared) return false;
+    }
+    return true;
+  }
+
   Offset get bottom => (points[2] + points[3]) / 2;
   Offset get rotate {
     final arm = bottom - center;

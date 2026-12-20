@@ -366,6 +366,14 @@ void main() {
       await b.up();
       await t.pump();
       expect(canvas.paper.zoom, greaterThan(1));
+      final fixed = await t.startGesture(center - const Offset(90, 0));
+      final moving = await t.startGesture(center + const Offset(90, 0));
+      await moving.moveBy(const Offset(-110, 0), timeStamp: const Duration(milliseconds: 60));
+      await moving.up(timeStamp: const Duration(milliseconds: 80));
+      await fixed.up(timeStamp: const Duration(milliseconds: 90));
+      await t.pumpAndSettle();
+      expect(canvas.paper.zoom, 1);
+      expect(canvas.paper.pan, Offset.zero);
       await t.tap(find.byTooltip('Replacement settings'));
       await t.pumpAndSettle();
       await t.ensureVisible(find.text('Fit'));
