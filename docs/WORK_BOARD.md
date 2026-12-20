@@ -4,6 +4,8 @@
 
 **Animation and recovery** · Expanded drawing timelines support exposure widths, temporary loops and manual frame rates with presets. Export includes a scaled preview. Save failures offer retry and editable copy. [Regression coverage](../test/animation_review_test.dart) includes a blocked write, newer manifest, unavailable tiles, GIF repeat and mixed book export. [Store checks](STORE_CHECKS.md) track outstanding physical device, native exchange, signed distribution and policy verification.
 
+**Tablet split view** · The editor recognizes the HyperOS three-dot handle in split and full-screen windows. [Resize tests](../test/split_window_header_test.dart) cover compact groups, side insets, mode changes and late responses. Confirm on a Xiaomi Pad while dragging the split divider.
+
 **Tablet controls** · The header now sits beside the full-height brush rail. [Layout tests](../test/editor_chrome_test.dart) cover a 1152 × 720 window at 1.6× text scale. Verified Back, Export, the top window handle, the bottom tool margin, opening both sliders and the placement of Drawing tools, Colors and Layers on a Xiaomi Pad 6 with ADB.
 
 **Tip groups** · The [dock picker](BRUSH_LIBRARY.md#sort-and-hide-tips-on-this-device) remembers pages during editing and saves each category’s selected tip. [Tests](../test/tip_group_picker_test.dart) cover selection, paging, input and persistence. Check pen and finger interaction on a physical tablet.

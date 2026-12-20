@@ -101,15 +101,7 @@ public class StylusActivity extends FlutterActivity {
                     result.success(null);
                     break;
                 case "hasWindowHandle":
-                    // Keep standard title bars and split-screen windows inset.
-                    boolean handle = false;
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-                            && !isInMultiWindowMode()) {
-                        WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
-                        handle = insets != null && insets.getDisplayCutout() == null
-                                && insets.getInsets(WindowInsets.Type.captionBar()).top > 0;
-                    }
-                    result.success(handle);
+                    result.success(hasWindowHandle());
                     break;
                 case "setDrawingFocus":
                     setDrawingFocus((Boolean) call.arguments);
@@ -132,6 +124,37 @@ public class StylusActivity extends FlutterActivity {
                     break;
                 default: result.notImplemented();
             }
+        });
+    }
+
+    private boolean hasWindowHandle() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false;
+        View decor = getWindow().getDecorView();
+        WindowInsets insets = decor.getRootWindowInsets();
+        if (insets == null) return false;
+        int caption = WindowInsets.Type.captionBar();
+        float density = getResources().getDisplayMetrics().density;
+        int bars = WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars();
+        boolean obstructed = insets.getDisplayCutout() != null || insets.getInsets(bars).top > 0;
+        boolean centered = false;
+        if (Build.VERSION.SDK_INT >= 35) {
+            List<Rect> bounds = insets.getBoundingRects(caption);
+            if (bounds.size() == 1) {
+                Rect area = bounds.get(0);
+                float center = decor.getWidth() / 2f;
+                centered = !area.isEmpty() && area.left >= center - 40 * density
+                        && area.right <= center + 40 * density;
+            }
+        }
+        return WindowHandlePolicy.canSpan(isInMultiWindowMode(), Build.MANUFACTURER, Build.BRAND,
+                insets.getInsets(caption).top / density, obstructed, centered);
+    }
+
+    @Override public void onMultiWindowModeChanged(boolean active, android.content.res.Configuration config) {
+        super.onMultiWindowModeChanged(active, config);
+        // Mode changes can precede the new insets or leave the window size unchanged.
+        getWindow().getDecorView().postOnAnimation(() -> {
+            if (editorActive && stylus != null) stylus.invokeMethod("windowModeChanged", null);
         });
     }
 

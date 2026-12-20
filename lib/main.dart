@@ -404,6 +404,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   late final stylusHost = StylusHost(
     _hostShortcut,
+    onWindowModeChanged: _refreshWindowHandle,
     onHoverExit: () {
       if (_penOverRail) _clearTipPreview();
       surface.currentState?._clearStylusHover();
@@ -1172,14 +1173,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   bool _windowHandle = false;
+  int _handleRequest = 0;
 
   @override
   void didChangeMetrics() => _refreshWindowHandle();
 
   Future<void> _refreshWindowHandle() async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
+    final request = ++_handleRequest;
     final handle = await StylusHost.hasWindowHandle();
-    if (mounted && handle != _windowHandle) setState(() => _windowHandle = handle);
+    if (mounted && request == _handleRequest && handle != _windowHandle) {
+      setState(() => _windowHandle = handle);
+    }
   }
 
   bool get _canDrop => mounted && ready && store != null && !exiting && !turningPage &&
@@ -2838,10 +2843,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final media = followDevice ? EditorDisplay.uprightMedia(context) : MediaQuery.of(context);
     final showTabletTools = tabletRails && vector == null && !_controlsHidden &&
         !_hidePhotoChrome && (_photoSession == null || turns.isEven);
-    final spanHandle = _windowHandle && physicalTurns == 0 && vector == null &&
-        CanvasHeader.canSpanHandle(media, rail: tabletRails);
+    // The Android caption stays on the host's top edge. In compact split
+    // windows only the icons rotate, so the header still shares that edge.
+    final spanHandle = _windowHandle && (!followDevice || physicalTurns == 0) &&
+        CanvasHeader.canSpanHandle(media, rail: showTabletTools);
+    final narrowHandle = spanHandle && CanvasHeader.needsNarrowGroups(media);
     final besideCamera = CanvasHeader.canSpanCamera(media) ||
-        (spanHandle && screen.width < 1024);
+        (spanHandle && (screen.width < 1024 || media.padding.horizontal > 0 || vector != null));
+    final exportInMenu = narrowHandle || screen.width - media.padding.horizontal < 360;
     final topInset = spanHandle ? 0.0 : CanvasHeader.topInset(media);
     final inkControls = ValueListenableBuilder<List<int>>(
       valueListenable: _drawingColors,
@@ -3286,11 +3295,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 if (vector != null) ...[
                   _drawingChrome(CanvasHeader(
                     edges: edges, besideCamera: besideCamera, title: widget.title,
+                    narrowHandle: narrowHandle,
                     exit: vector.close, zoomPercent: zoomPercent, layerName: '',
                     layerControl: Padding(padding: const EdgeInsets.all(3), child: vector.colorButton()),
                     undo: vector.undoAction, redo: vector.redoAction,
                     exportMenu: (_) => vector.files(),
-                    more: screen.width < 360 ? vector.files() : IconButton(
+                    more: exportInMenu ? vector.files() : IconButton(
                       tooltip: 'Fit canvas', icon: const TipIcon(Icons.fit_screen),
                       onPressed: () => surface.currentState?.fit(),
                     ),
@@ -3321,6 +3331,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     besideCamera: besideCamera,
                     title: widget.title,
                     spanHandle: spanHandle,
+                    narrowHandle: narrowHandle,
                     colors: inkControls,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
                     layerName: doc.layerName(doc.activeLayer),
@@ -3364,7 +3375,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                             horizontal: withLabel ? 8 : 4,
                           ),
                           child: SizedBox(
-                            height: screen.width < 390 ? 40 : 46,
+                            height: besideCamera || screen.width < 390 ? 40 : 46,
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -3417,7 +3428,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           const PopupMenuItem(value: 'character', child: Text('Character creator')),
                         if (!widget.iconDraft)
                           const PopupMenuItem(value: 'legend', child: Text('Icon legend')),
-                        if (screen.width < 360) ...[
+                        if (exportInMenu) ...[
                           const PopupMenuItem(value: 'export', child: Text('Export artwork')),
                           const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
                           const PopupMenuItem(value: 'export-animation', child: Text('Export animation')),

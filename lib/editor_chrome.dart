@@ -109,21 +109,26 @@ class CanvasHeader extends StatelessWidget {
     this.edges,
     this.colors,
     this.spanHandle = false,
+    this.narrowHandle = false,
     required this.zoomPercent,
   }) : assert(openLayers != null || layerControl != null);
-  final bool besideCamera, spanHandle;
+  final bool besideCamera, spanHandle, narrowHandle;
   final DisplayEdges? edges;
 
-  // Reserve the center for the window handle. The compact groups each
-  // need 169 dp, plus room at the left for an expanded tablet dock.
-  static bool canSpanHandle(MediaQueryData media, {
-    required bool rail,
-  }) {
-    final half = media.size.width / 2;
-    return media.padding.horizontal == 0 &&
-        media.padding.top <= 32 && media.displayFeatures.isEmpty &&
-        half >= 169 + 40 + (rail ? 124 : 0);
-  }
+  // Measure from the physical center, even with an asymmetric side inset.
+  // Normal compact groups use 169 dp. Moving Export to the menu and the
+  // color swatch beside Layers brings the larger group down to 130 dp
+  // (120 dp with 36 dp buttons in the smallest windows).
+  static double _room(MediaQueryData media, {bool rail = false}) =>
+      media.size.width / 2 - math.max(
+        media.padding.left + (rail ? 124 : 0), media.padding.right,
+      );
+
+  static bool needsNarrowGroups(MediaQueryData media) => _room(media) < 169 + 40;
+
+  static bool canSpanHandle(MediaQueryData media, {required bool rail}) =>
+      media.padding.top <= 32 && media.displayFeatures.isEmpty &&
+      _room(media, rail: rail) >= (rail ? 169 : 120) + 40;
 
   static double topInset(MediaQueryData media) {
     if (canSpanCamera(media)) return 0;
@@ -178,7 +183,12 @@ class CanvasHeader extends StatelessWidget {
       final viewport = MediaQuery.sizeOf(context);
       final compact = viewport.width > viewport.height && viewport.height < 500;
       final turns = EditorDisplay.turnsOf(context);
-      final side = besideCamera || width < 440 ? 40.0 : 46.0;
+      final safe = edges?.safe ?? EdgeInsets.zero;
+      final small = narrowHandle && width - (safe.left - safe.right).abs() < 340;
+      final side = small ? 36.0 : besideCamera || width < 440 ? 40.0 : 46.0;
+      final iconLayers = compact || turns.isOdd || narrowHandle;
+      final labelExport = (!besideCamera || spanHandle) && width >= 550 &&
+          !compact && turns.isEven;
       final scaler = MediaQuery.textScalerOf(context);
       final layerHeight = math.max(
         side,
@@ -211,13 +221,13 @@ class CanvasHeader extends StatelessWidget {
                   children: [
                     if (exit != null)
                       UprightControl(child: BackButton(onPressed: exit)),
-                    if (width >= 360)
+                    if (width >= 360 && !narrowHandle)
                       AnimatedContainer(
                         key: ValueKey(width),
                         duration: const Duration(milliseconds: 180),
                         curve: Curves.easeOut,
-                        width: besideCamera || width < 550 || compact || turns.isOdd ? side : 78,
-                        child: exportMenu(!besideCamera && width >= 550 && !compact && turns.isEven),
+                        width: labelExport ? 78 : side,
+                        child: exportMenu(labelExport),
                       ),
                   ],
                 ),
@@ -274,7 +284,7 @@ class CanvasHeader extends StatelessWidget {
                             duration: const Duration(milliseconds: 180),
                             curve: Curves.easeOut,
                             height: layerHeight,
-                            width: compact || turns.isOdd
+                            width: iconLayers
                                 ? side
                                 : besideCamera
                                 ? 78
@@ -285,7 +295,7 @@ class CanvasHeader extends StatelessWidget {
                                 : width >= 390
                                 ? 92
                                 : 78,
-                            child: compact || turns.isOdd
+                            child: iconLayers
                                 ? const Center(
                                     child: UprightControl(
                                       child: TipIcon(
@@ -349,10 +359,10 @@ class CanvasHeader extends StatelessWidget {
                   },
                 ),
               ),
-              if (besideCamera)
+              if (besideCamera && !narrowHandle)
                 const Spacer()
-              else
-                SizedBox(width: width < 360 ? 4 : 7),
+              else if (!narrowHandle || colors != null)
+                SizedBox(width: small ? 2 : narrowHandle || width < 360 ? 4 : 7),
               if (colors != null) ...[
                 ChromeIsland(
                   child: besideCamera || width < 700
@@ -365,8 +375,9 @@ class CanvasHeader extends StatelessWidget {
                           child: colors,
                         ),
                 ),
-                const SizedBox(width: 4),
+                if (!narrowHandle) const SizedBox(width: 4),
               ],
+              if (narrowHandle) const Spacer(),
               ChromeIsland(
                 corners: ChromeIsland.normal.copyWith(topRight: Radius.circular(fit.right)),
                 child: Row(

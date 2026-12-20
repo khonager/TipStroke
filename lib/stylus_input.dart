@@ -9,8 +9,9 @@ class StylusHost {
     this.useSystemPencilActions,
     this.onHoverExit,
     this.onHoverAlive,
+    this.onWindowModeChanged,
   });
-  final void Function()? onHoverExit, onHoverAlive;
+  final void Function()? onHoverExit, onHoverAlive, onWindowModeChanged;
   final bool Function()? useSystemPencilActions;
   final void Function(String, int?) onShortcut;
 
@@ -61,6 +62,10 @@ class StylusHost {
   static Future<void> _shortcut(MethodCall call) async {
     final owner = _owner;
     if (owner == null) return;
+    if (call.method == 'windowModeChanged') {
+      owner.onWindowModeChanged?.call();
+      return;
+    }
     if (call.method == 'hoverAlive') {
       owner.onHoverAlive?.call();
       return;

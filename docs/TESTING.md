@@ -46,6 +46,12 @@ Before distributing, test on an actual iPhone and an iPad with compatible Pencil
 
 ## Xiaomi Pad 6 + Smart Pen manual checklist
 
+Open a drawing full screen, enter split view in either pane, drag the divider
+through half and one-third widths, turn the tablet and return to full screen.
+Check the three-dot handle stays clear, the canvas toolbar uses the top edge
+and tapping Layers, Colors and Canvas actions still works. In a narrow pane
+check Export artwork inside Canvas actions. Repeat after switching apps.
+
 1. Open a drawing. Before bringing the pen near the screen, press the primary button twice and check eraser then tip. Draw a mark and undo with the secondary button.
 2. Repeat while hovering and in contact. Hold a button and check that one press fires once. Check again after switching apps and after dismissing a dialog.
 3. Check that external keyboard Page Up and Page Down keep working. If an unrecognized pen sends keyboard keys, use **Gestures and pen → Assign tablet button**, bind each and reopen the editor.
