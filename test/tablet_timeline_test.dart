@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -100,6 +101,9 @@ void main() {
         of: timeline,
         matching: find.byType(ListView),
       );
+      expect(list, findsNothing);
+      await t.tap(find.byTooltip('Expand timeline'));
+      await check();
       final selected = find.widgetWithText(ChoiceChip, '12');
       expect(
         bounds(list).bottom,
@@ -112,8 +116,6 @@ void main() {
         findsOneWidget,
       );
       expect(bounds(timeline).left, greaterThan(bounds(dock).right));
-      await t.tap(find.byTooltip('Expand timeline'));
-      await check();
       final frame = find.widgetWithText(ChoiceChip, '4');
       final next = find.widgetWithText(ChoiceChip, '5');
       final slider = find.byKey(const ValueKey('animation-time-scrubber'));
@@ -124,7 +126,7 @@ void main() {
         expect(t.getSize(slider).width, greaterThan(turn.isOdd ? 220 : 730));
         expect(find.byTooltip('Onion skins').hitTestable(), findsOneWidget);
         expect(
-          find.byTooltip('Extend drawing hold').hitTestable(),
+          find.byKey(const ValueKey('timeline-fps')).hitTestable(),
           findsOneWidget,
         );
         expect(bounds(slider).overlaps(bounds(list)), isFalse);
@@ -149,9 +151,9 @@ void main() {
             expect(header.right, lessThan(bounds(timeline).left));
         }
       }
-      await t.tap(find.byTooltip('Show hold lengths'));
+      await t.tap(find.byTooltip('Frame actions'));
       await t.pumpAndSettle();
-      await t.tap(find.byTooltip('Loop a frame range'));
+      await t.tap(find.text('Loop a frame range'));
       await t.pumpAndSettle();
       final loop = find.byKey(const ValueKey('preview-loop'));
       t.widget<RangeSlider>(loop).onChanged!(const RangeValues(3, 8));
@@ -162,11 +164,21 @@ void main() {
         expect(t.widget<RangeSlider>(loop).values, const RangeValues(3, 8));
         expect(bounds(loop).overlaps(bounds(list)), isFalse);
       }
-      await t.tap(find.byTooltip('Clear preview loop'));
+      await t.tap(find.byTooltip('Frame actions'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Clear preview loop'));
       await t.pumpAndSettle();
       await t.tap(frame);
       await t.pumpAndSettle();
       expect(state.doc.selectedFrame, 3);
+      final delete = find.byTooltip('Delete frame');
+      expect(delete.hitTestable(), findsOneWidget);
+      await t.tapAt(t.getCenter(view.canvas), kind: PointerDeviceKind.stylus);
+      await t.pumpAndSettle();
+      expect(delete, findsOneWidget);
+      await t.tapAt(t.getCenter(view.canvas));
+      await t.pumpAndSettle();
+      expect(delete, findsNothing);
       await t.tap(find.byKey(const ValueKey('dock-select')));
       await check(selecting: true);
       turns.add(3);

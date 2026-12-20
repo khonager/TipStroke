@@ -3322,8 +3322,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         ],
       );
       return TipTapObserver(
-        excluded: [_folderAnchor, _groupPanel],
-        dismiss: visiblePicker == null ? null : _dismissGroup,
+        excluded: [_folderAnchor, _groupPanel, if (visiblePicker == null) _timelineKey],
+        canDismiss: () => visiblePicker != null || _timelineKey.currentState?.hasFrameMenu == true,
+        dismiss: () {
+          if (visiblePicker != null) {
+            _dismissGroup();
+          } else {
+            _timelineKey.currentState?.dismissFrameMenu();
+          }
+        },
         child: Stack(
           key: _deskKey,
           fit: StackFit.expand,

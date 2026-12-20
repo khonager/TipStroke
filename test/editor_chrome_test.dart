@@ -389,7 +389,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Animation timeline'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Expand timeline'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Add blank frame'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Collapse timeline'));
     await tester.pumpAndSettle();
     final timeline = find.byType(TimelinePanel);
     final state = tester.state(timeline);

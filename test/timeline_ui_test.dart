@@ -272,6 +272,8 @@ void main() {
         playing: (playing) { playback.add(playing); refresh(() {}); },
       ),
     ))));
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('Play animation'));
     await t.pump();
     final bounds = t.getRect(find.byKey(const ValueKey('animation-time-scrubber')));
@@ -302,6 +304,8 @@ void main() {
         playing: (_) => refresh(() {}),
       ),
     ))));
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('Play animation'));
     await t.pump();
     await t.pump(Duration(microseconds: (48000000 / doc.fps).ceil()));
@@ -381,7 +385,7 @@ void main() {
     await t.pumpAndSettle();
     final settings = find.byTooltip('Onion skins');
     await t.ensureVisible(settings);
-    await t.tap(settings);
+    await t.longPress(settings);
     await t.pumpAndSettle();
     final initialSaves = saves;
     final toggle = find.bySemanticsLabel('Show onion skins');
@@ -500,6 +504,8 @@ void main() {
         ),
       ),
     );
+    await tester.tap(find.byTooltip('Expand timeline'));
+    await tester.pumpAndSettle();
     final first = find.descendant(
       of: find.widgetWithText(ChoiceChip, '1'),
       matching: find.byType(RawImage),
@@ -537,6 +543,8 @@ void main() {
     open = true;
     refresh();
     await tester.pump();
+    await tester.tap(find.byTooltip('Expand timeline'));
+    await tester.pumpAndSettle();
     expect(tester.widget<RawImage>(first).image, same(a));
     expect(tester.widget<RawImage>(second).image, same(b));
     expect(await channel(a, 0), 255);
@@ -558,6 +566,8 @@ void main() {
     open = true;
     refresh();
     await tester.pump();
+    await tester.tap(find.byTooltip('Expand timeline'));
+    await tester.pumpAndSettle();
     final rebuilt = await waitForImage(second, updated);
     expect(await channel(rebuilt, 1), 255);
   });
@@ -584,6 +594,8 @@ void main() {
           ),
         ),
       );
+      await t.tap(find.byTooltip('Expand timeline'));
+      await t.pumpAndSettle();
       final list = find.byType(ListView);
       final scroll = t.state<ScrollableState>(
         find.descendant(of: list, matching: find.byType(Scrollable)),
@@ -634,6 +646,8 @@ void main() {
         ),
       ),
     );
+    await tester.tap(find.byTooltip('Expand timeline'));
+    await tester.pumpAndSettle();
     final source = find.widgetWithText(ChoiceChip, '1');
     final destination = find.widgetWithText(ChoiceChip, '3');
     final drag = await tester.startGesture(tester.getCenter(source));
@@ -772,6 +786,8 @@ void main() {
     await tester.tap(find.text('Animation timeline'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.byTooltip('Expand timeline'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Duplicate frame'));
     await tester.pump();
     expect(find.widgetWithText(ChoiceChip, '2'), findsOneWidget);

@@ -17,6 +17,7 @@ import 'media_import.dart';
 import 'sketch.dart';
 
 part 'motion_panel.dart';
+part 'timeline_controls.dart';
 
 class _FrameChipId extends ValueKey<String> {
   const _FrameChipId(super.value);
@@ -55,15 +56,324 @@ class TimelinePanelState extends State<TimelinePanel>
   Set<String>? _marked;
   int? _rangeAnchor;
 
-  bool _exposures = false;
+  // A stationary long press marks an endpoint. Dragging still moves the block.
+  (int, int)? _selection;
+  int? _endpoint;
+  int? _durationPreview, _fpsPreview, _liveFps;
+  int _initialRate = 0;
+  (int, int) _savedOnion = (1, 1);
+  bool get _onionEnabled => doc.onionBefore > 0 || doc.onionAfter > 0;
+  final _rateOverlay = OverlayPortalController();
+  final _rateAnchor = LayerLink();
+  (Duration, double)? _sample;
+
+  bool get hasFrameMenu => _selection != null && !motion && !running;
+
+  void dismissFrameMenu() {
+    if (_selection == null) return;
+    setState(_clearSelection);
+  }
+
+  void _clearSelection() {
+    _selection = null;
+    _endpoint = null;
+    _durationPreview = null;
+  }
+
+  void _markEndpoint(int index) {
+    final anchor = _endpoint;
+    setState(() {
+      _loop = null;
+      _endpoint = anchor == null ? index : null;
+      _selection = anchor == null
+          ? (index, index)
+          : (math.min(anchor, index), math.max(anchor, index));
+    });
+  }
+
+  void _commit(bool changed) {
+    if (!changed) return;
+    _playhead.value = null;
+    setState(() {
+      _clearSelection();
+      _loop = null;
+    });
+    widget.change();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _revealFrame(doc.selectedFrame);
+    });
+  }
+
+  void _duplicate() {
+    final range = _selection;
+    _commit(
+      range == null
+          ? doc.addFrame(duplicate: true)
+          : doc.duplicateFrames(range.$1, range.$2),
+    );
+  }
+
+  void _sampleSpeed(double tick) {
+    final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+    final previous = _sample;
+    if (previous != null) {
+      final micros = (now - previous.$1).inMicroseconds;
+      if (micros < 40000) return;
+      _liveFps = ((tick - previous.$2).abs() * 1000000 / micros).round();
+    }
+    _sample = (now, tick);
+  }
+
+  Future<void> _editRate() async {
+    final rate = await showDialog<int>(
+      context: context,
+      builder: (_) => _TimelineNumber('Frames per second', doc.fps, 60),
+    );
+    if (mounted && rate != null && doc.setFps(rate)) {
+      setState(() {});
+      widget.change();
+    }
+  }
+
+  Widget _rateButton() {
+    final rate = _liveFps ?? doc.fps;
+    return CompositedTransformTarget(
+      link: _rateAnchor,
+      child: OverlayPortal(
+        controller: _rateOverlay,
+        overlayChildBuilder: (_) => IgnorePointer(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: CompositedTransformFollower(
+              link: _rateAnchor,
+              showWhenUnlinked: false,
+              targetAnchor: Alignment.topCenter,
+              followerAnchor: Alignment.bottomCenter,
+              offset: const Offset(0, -4),
+              child: ChromeIsland(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    '${_fpsPreview ?? doc.fps} FPS',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        child: GestureDetector(
+          key: const ValueKey('timeline-fps'),
+          behavior: HitTestBehavior.opaque,
+          onTap: running ? null : _editRate,
+          onLongPressStart: running
+              ? null
+              : (_) => setState(() {
+                  _rateOverlay.show();
+                  _initialRate = doc.fps;
+                  _fpsPreview = doc.fps;
+                }),
+          onLongPressMoveUpdate: running
+              ? null
+              : (d) => setState(() {
+                  _fpsPreview =
+                      (_initialRate - (d.localOffsetFromOrigin.dy / 6).round())
+                          .clamp(1, 60);
+                }),
+          onLongPressCancel: () {
+            _rateOverlay.hide();
+            setState(() => _fpsPreview = null);
+          },
+          onLongPressEnd: running
+              ? null
+              : (_) {
+                  _rateOverlay.hide();
+                  final value = _fpsPreview;
+                  setState(() => _fpsPreview = null);
+                  if (value != null && doc.setFps(value)) widget.change();
+                },
+          child: SizedBox(
+            width: 76,
+            height: 42,
+            child: Center(
+              child: FittedBox(
+                child: Text(
+                  '$rate FPS',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: _fpsPreview != null || _liveFps != null
+                        ? canvasAccent
+                        : Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _playMode(BuildContext anchor) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final box = anchor.findRenderObject()! as RenderBox;
+    final mode = await showMenu<PlaybackMode>(
+      context: context,
+      position: RelativeRect.fromRect(
+        MatrixUtils.transformRect(
+          box.getTransformTo(overlay),
+          Offset.zero & box.size,
+        ),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        for (final m in PlaybackMode.values)
+          CheckedPopupMenuItem(
+            value: m,
+            checked: m == doc.playbackMode,
+            child: Text(switch (m) {
+              PlaybackMode.loop => 'Loop',
+              PlaybackMode.once => 'Once',
+              PlaybackMode.pingPong => 'Ping-pong',
+            }),
+          ),
+      ],
+    );
+    if (mounted && mode != null && doc.setPlaybackMode(mode)) {
+      _playhead.value = null;
+      widget.change();
+    }
+  }
+
+  Widget _frameMenu(int first, int last) {
+    final count = last - first + 1;
+    final hold = doc.frameHoldTicks(first);
+    final busy = loadingDrawing || draggedFrame != null;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          const SizedBox(width: 8),
+          Text(
+            _endpoint != null
+                ? 'Hold last frame'
+                : count == 1
+                ? 'Frame ${first + 1}'
+                : '$count frames',
+          ),
+          if (count == 1)
+            IconButton(
+              tooltip: 'Insert blank after frame',
+              icon: const TipIcon(Icons.add_box_outlined),
+              onPressed: busy
+                  ? null
+                  : () => _commit(doc.addFrame(after: first)),
+            ),
+          GestureDetector(
+            key: const ValueKey('frame-duration'),
+            behavior: HitTestBehavior.opaque,
+            onTap: busy
+                ? null
+                : () async {
+                    final ticks = await showDialog<int>(
+                      context: context,
+                      builder: (_) =>
+                          _TimelineNumber('Duration in ticks', hold, 600),
+                    );
+                    if (mounted && ticks != null)
+                      _commit(doc.setFrameDurations(first, last, ticks));
+                  },
+            onHorizontalDragStart: busy
+                ? null
+                : (d) {
+                    _holdDrag = d.localPosition.dx;
+                    setState(() => _durationPreview = hold);
+                  },
+            onHorizontalDragUpdate: busy
+                ? null
+                : (d) => setState(() {
+                    _durationPreview =
+                        (hold + ((d.localPosition.dx - _holdDrag) / 12).round())
+                            .clamp(1, 600);
+                  }),
+            onHorizontalDragCancel: () =>
+                setState(() => _durationPreview = null),
+            onHorizontalDragEnd: busy
+                ? null
+                : (_) {
+                    final value = _durationPreview;
+                    setState(() => _durationPreview = null);
+                    if (value != null &&
+                        doc.setFrameDurations(first, last, value))
+                      widget.change();
+                  },
+            child: SizedBox(
+              width: 86,
+              height: 44,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const TipIcon(Icons.swap_horiz),
+                  Flexible(
+                    child: FittedBox(
+                      child: Text(
+                        ' ×${_durationPreview ?? hold}',
+                        style: const TextStyle(color: canvasAccent),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: count == 1 ? 'Delete frame' : 'Delete $count frames',
+            icon: const TipIcon(Icons.delete_outline, color: canvasAccent),
+            onPressed: busy || count == doc.frameCount
+                ? null
+                : () => _commit(
+                    doc.deleteFrames({
+                      for (var i = first; i <= last; i++) doc.frameId(i),
+                    }),
+                  ),
+          ),
+          IconButton(
+            tooltip: 'Clear frame selection',
+            onPressed: dismissFrameMenu,
+            icon: const TipIcon(Icons.close),
+          ),
+        ],
+      ),
+    );
+  }
+
+  double _holdDrag = 0;
+
+  bool _exposures = true;
   RangeValues? _loop;
 
   // Preview bounds are inclusive frame numbers. Convert to ticks at playback
   // so editing a hold never leaves an endpoint in the middle of a drawing.
   (int, int)? get _loopTicks {
+    final selection = _selection;
+    if (selection != null &&
+        selection.$1 != selection.$2 &&
+        doc.videoEdit == null) {
+      return (doc.tickAtFrame(selection.$1), doc.tickAtFrame(selection.$2 + 1));
+    }
     final range = _loop;
     if (range == null || doc.videoEdit != null) return null;
-    return (doc.tickAtFrame(range.start.round()), doc.tickAtFrame(range.end.round() + 1));
+    return (
+      doc.tickAtFrame(range.start.round()),
+      doc.tickAtFrame(range.end.round() + 1),
+    );
   }
 
   double _frameWidth(int i) => _exposures && expanded && doc.videoEdit == null
@@ -75,6 +385,7 @@ class TimelinePanelState extends State<TimelinePanel>
     _loadingFrame = null;
     _nextDecode = null;
     setState(() {
+      _clearSelection();
       _marked = {};
       _rangeAnchor = null;
     });
@@ -97,6 +408,9 @@ class TimelinePanelState extends State<TimelinePanel>
   void didUpdateWidget(TimelinePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.doc != doc) _marked = null;
+    if (oldWidget.doc != doc || doc.videoEdit != null || (_selection?.$2 ?? -1) >= doc.frameCount) {
+      _clearSelection();
+    }
     if (oldWidget.doc != doc || doc.videoEdit != null || doc.frameCount < 2 ||
         (_loop?.end ?? -1) >= doc.frameCount) {
       _loop = null;
@@ -534,17 +848,40 @@ class TimelinePanelState extends State<TimelinePanel>
         controller: _frameStrip,
         padding: const EdgeInsets.symmetric(horizontal: _stripPadding),
         scrollDirection: Axis.horizontal,
-        itemCount: doc.frameCount,
+        itemCount:
+            doc.frameCount + (coverage == null && marked == null ? 1 : 0),
         separatorBuilder: (_, __) => SizedBox(width: chipGap),
         itemBuilder: (context, i) {
+          if (i == doc.frameCount) {
+            // A drop on the append button moves the block to the end.
+            return MetaData(
+              metaData: _FrameChipId(doc.frameId(i - 1)),
+              behavior: HitTestBehavior.opaque,
+              child: IconButton(
+                tooltip: 'Add blank frame',
+                icon: const TipIcon(Icons.add),
+                onPressed: running || loadingDrawing
+                    ? null
+                    : () => _commit(doc.addFrame(after: doc.frameCount - 1)),
+              ),
+            );
+          }
           final id = doc.frameId(i);
           final hold = doc.frameHoldTicks(i);
           final width = _frameWidth(i);
-          final selected = marked?.contains(id) ??
-              (doc.mediaDrawingActive && doc.selectedFrame == i);
+          final selection = _selection;
+          final selected =
+              marked?.contains(id) ??
+              (selection != null
+                  ? i >= selection.$1 && i <= selection.$2
+                  : doc.mediaDrawingActive && doc.selectedFrame == i);
           final painted = coverage?.painted.contains(id);
-          Widget preview() =>
-              FrameThumbnail(doc: doc, index: i, cache: thumbnails, size: chipWidth - 10);
+          Widget preview() => FrameThumbnail(
+            doc: doc,
+            index: i,
+            cache: thumbnails,
+            size: chipWidth - 10,
+          );
           Widget label() => SizedBox(
             width: width - 4,
             height: chipWidth - 4,
@@ -645,6 +982,11 @@ class TimelinePanelState extends State<TimelinePanel>
                       doc.seekVideo(doc.frameSourceTimeUs(i) ?? 0);
                       widget.change();
                     } else {
+                      setState(() {
+                        _endpoint = null;
+                        _selection = (i, i);
+                        _loop = null;
+                      });
                       _playhead.value = doc.tickAtFrame(i);
                       showFrame(i, widget.change);
                     }
@@ -699,7 +1041,7 @@ class TimelinePanelState extends State<TimelinePanel>
                     child: label(),
                   ),
                   child: Semantics(
-                    hint: 'Hold to reorder',
+                    hint: 'Hold and release to select a range. Hold and drag to reorder.',
                     label: 'Frame ${i + 1}, hold $hold',
                     child: Opacity(
                       opacity: source == id ? .3 : 1,
@@ -780,14 +1122,24 @@ class TimelinePanelState extends State<TimelinePanel>
         onAcceptWithDetails: (d) {
           final destination = frameAt(d.offset);
           endDrop();
-          if (destination == null || destination == d.data.value) return;
+          if (destination == null) return;
           var from = -1, to = -1;
           for (var i = 0; i < doc.frameCount; i++) {
             final id = doc.frameId(i);
             if (id == d.data.value) from = i;
             if (id == destination) to = i;
           }
-          if (from >= 0 && to >= 0 && doc.moveFrame(from, to)) widget.change();
+          if (from < 0 || to < 0) return;
+          if (from == to) {
+            _markEndpoint(from);
+            return;
+          }
+          final range = _selection;
+          if (range != null && from >= range.$1 && from <= range.$2) {
+            _commit(doc.moveFrames(range.$1, range.$2, to));
+          } else {
+            _commit(doc.moveFrame(from,to));
+          }
         },
         builder: (_, _, _) => NotificationListener<ScrollMetricsNotification>(
           onNotification: _onStripMetrics,
@@ -795,78 +1147,74 @@ class TimelinePanelState extends State<TimelinePanel>
         ),
       ),
     );
-    final playButton = IconButton(
-      tooltip: running ? 'Pause animation' : 'Play animation',
-      onPressed: play,
-      icon: UprightControl(child: TipIcon(running ? Icons.pause : Icons.play_arrow)),
-    );
-    final expandButton = IconButton(
-      tooltip: expanded ? 'Collapse timeline' : 'Expand timeline',
-      icon: UprightControl(child: TipIcon(expanded ? Icons.expand_more : Icons.expand_less)),
-      onPressed: () => setState(() {
-        expanded = !expanded;
-        if (!expanded) _loop = null;
-      }),
-    );
-    final menu = Builder(builder: (anchor) => PopupMenuButton<String>(
-      tooltip: 'Timeline options',
-      icon: const UprightControl(child: TipIcon(Icons.more_vert)),
-      onSelected: (choice) {
-        if (choice == 'select') _beginSelection();
-        if (choice == 'motion') openMotion();
-        if (choice == 'scrub') setState(() => scrubber = !scrubber);
-        if (choice == 'edit') widget.editClips?.call(anchor);
-        if (choice == 'expand') setState(() => expanded = true);
-        if (choice == 'close') widget.close?.call();
-      },
-      itemBuilder: (_) => [
-        if (!running && doc.frameCount > 1)
-          const PopupMenuItem(value: 'select', child: Text('Select frames')),
-        if (!running) const PopupMenuItem(value: 'motion', child: Text('Motion guides')),
-        if (coverage == null && doc.totalTicks > 1) PopupMenuItem(
-          value: 'scrub',
-          child: Text(scrubber ? 'Hide scrubber' : 'Show scrubber'),
-        ),
-        if (widget.editClips != null)
-          const PopupMenuItem(
-            value: 'edit',
-            child: Text('Import photo or video'),
+    final playButton = Builder(
+      builder: (anchor) => Tooltip(
+        message: running ? 'Pause animation' : 'Play animation',
+        triggerMode: TooltipTriggerMode.manual,
+        child: GestureDetector(
+          onLongPress: running ? null : () => _playMode(anchor),
+          child: IconButton(
+            onPressed: play,
+            icon: UprightControl(
+              child: TipIcon(running ? Icons.pause : Icons.play_arrow),
+            ),
           ),
-        const PopupMenuItem(value: 'expand', child: Text('Expand timeline')),
-        if (widget.close != null)
-          const PopupMenuItem(value: 'close', child: Text('Close timeline')),
-      ],
-    ));
-    Widget compact() => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            playButton,
-            action(
-              'Add blank frame',
-              const TipIcon(Icons.add_box_outlined),
-              () => doc.addFrame(),
-            ),
-            action(
-              'Duplicate frame',
-              const StudioIcon(StudioGlyph.duplicate),
-              () => doc.addFrame(duplicate: true),
-            ),
-            Flexible(
-              child: SizedBox(
-                width:
-                    _stripPadding * 2 +
-                    doc.frameCount * (_chipWidth + _chipGap) -
-                    _chipGap,
-                child: frames,
-              ),
-            ),
-            if (MediaQuery.sizeOf(context).width >= 360) expandButton,
-            menu,
-          ],
-        );
+        ),
+      ),
+    );
+    void toggleSize() => setState(() {
+      expanded = !expanded;
+      if (!expanded) {
+        _loop = null;
+        _clearSelection();
+      }
+    });
+    final expandButton = GestureDetector(
+      onVerticalDragEnd: (d) {
+        final speed = d.primaryVelocity ?? 0;
+        if (speed.abs() > 160 && expanded == (speed > 0)) toggleSize();
+      },
+      child: IconButton(
+        tooltip: expanded ? 'Collapse timeline' : 'Expand timeline',
+        icon: UprightControl(
+          child: TipIcon(expanded ? Icons.expand_more : Icons.expand_less),
+        ),
+        onPressed: toggleSize,
+      ),
+    );
+    final menu = Builder(
+      builder: (anchor) => PopupMenuButton<String>(
+        tooltip: 'Timeline options',
+        icon: const UprightControl(child: TipIcon(Icons.more_vert)),
+        onSelected: (choice) {
+          if (choice == 'select') _beginSelection();
+          if (choice == 'motion') openMotion();
+          if (choice == 'scrub') setState(() => scrubber = !scrubber);
+          if (choice == 'edit') widget.editClips?.call(anchor);
 
-    final separateTiming = _roomy && coverage == null &&
-        MediaQuery.sizeOf(context).width < 960;
+          if (choice == 'close') widget.close?.call();
+        },
+        itemBuilder: (_) => [
+          if (!running && doc.frameCount > 1)
+            const PopupMenuItem(value: 'select', child: Text('Select frames')),
+          if (!running)
+            const PopupMenuItem(value: 'motion', child: Text('Motion guides')),
+          if (coverage == null && doc.totalTicks > 1)
+            PopupMenuItem(
+              value: 'scrub',
+              child: Text(scrubber ? 'Hide scrubber' : 'Show scrubber'),
+            ),
+          if (widget.editClips != null)
+            const PopupMenuItem(
+              value: 'edit',
+              child: Text('Import photo or video'),
+            ),
+
+          if (widget.close != null)
+            const PopupMenuItem(value: 'close', child: Text('Close timeline')),
+        ],
+      ),
+    );
     List<Widget> timing() => [
       holdStep(-1),
       Builder(builder: (anchor) => TextButton(
@@ -920,6 +1268,180 @@ class TimelinePanelState extends State<TimelinePanel>
       ),
     ];
 
+    final frameActions = PopupMenuButton<String>(
+      tooltip: 'Frame actions',
+      icon: const UprightControl(child: TipIcon(Icons.more_vert)),
+      enabled: !running,
+      onSelected: (action) async {
+        if (action == 'guides') return openMotion();
+        if (action == 'close') {
+          widget.close?.call();
+          return;
+        }
+        if (action == 'import') {
+          widget.editClips?.call(context);
+          return;
+        }
+        if (action == 'mute') {
+          setState(() => doc.guides.mute(!doc.guides.muted));
+          return;
+        }
+        if (action == 'width') {
+          setState(() => _exposures = !_exposures);
+          return;
+        }
+        if (action == 'loop') {
+          setState(() {
+            _clearSelection();
+            _loop = _loop == null ? RangeValues(0, doc.frameCount - 1.0) : null;
+          });
+          return;
+        }
+        if (action == 'select') return _beginSelection();
+        if (action == 'liveInk') {
+          if (doc.startLiveRecording()) {
+            widget.playing(true);
+            ticker.start();
+            widget.change();
+          }
+          return;
+        }
+        if (action == 'copyCel' || action == 'moveCel') {
+          if (doc.copyCelToLayer(move: action == 'moveCel')) widget.change();
+          return;
+        }
+        if (action == 'copySelection' || action == 'moveSelection') {
+          if (doc.copySelectionToLayer(cut: action == 'moveSelection')) {
+            widget.change();
+          }
+          return;
+        }
+        if (action == 'background') {
+          doc.setTimelineBackground(
+            doc.activeLayer,
+            !doc.isTimelineBackground(doc.activeLayer),
+          );
+          widget.change();
+          return;
+        }
+        if (action == 'cancel') {
+          doc.cancelReveal();
+          widget.preview();
+          return;
+        }
+        final range = await showDialog<(int, RecordingTiming)>(
+          context: context,
+          builder: (_) => _RecordRange(doc, motion: action == 'motion'),
+        );
+        if (!mounted || range == null) return;
+        if (action == 'reveal') {
+          doc.armStrokeReveal(range.$1, range.$2);
+          widget.preview();
+        } else if (action == 'motion') {
+          final changed = await widget.recordMotion?.call(range.$1, range.$2);
+          if (mounted && changed == true) widget.change();
+        }
+      },
+      itemBuilder: (_) => [
+        if (coverage == null) ...[
+          const PopupMenuItem(value: 'guides', child: Text('Motion guides')),
+          if (doc.guides.takes.any((take) => take.visible))
+            PopupMenuItem(
+              value: 'mute',
+              child: Text(
+                doc.guides.muted ? 'Show motion guides' : 'Hide motion guides',
+              ),
+            ),
+          if (widget.editClips != null)
+            const PopupMenuItem(
+              value: 'import',
+              child: Text('Import photo or video'),
+            ),
+          PopupMenuItem(
+            value: 'width',
+            child: Text(
+              _exposures ? 'Equal frame widths' : 'Show hold lengths',
+            ),
+          ),
+          if (doc.frameCount > 1)
+            PopupMenuItem(
+              value: 'loop',
+              child: Text(
+                _loop == null ? 'Loop a frame range' : 'Clear preview loop',
+              ),
+            ),
+          if (widget.close != null)
+            const PopupMenuItem(value: 'close', child: Text('Close timeline')),
+        ],
+        if (doc.frameCount > 1)
+          const PopupMenuItem(value: 'select', child: Text('Select frames')),
+        if (doc.layerPhoto(doc.activeLayer) == null) ...[
+          PopupMenuItem(
+            enabled:
+                doc.layerCount < Sketch.maxLayers && doc.mediaDrawingActive,
+            value: 'copyCel',
+            child: Text('Copy cel to new layer'),
+          ),
+          PopupMenuItem(
+            enabled:
+                doc.layerCount < Sketch.maxLayers &&
+                doc.mediaDrawingActive &&
+                !doc.isLayerLocked(doc.activeLayer),
+            value: 'moveCel',
+            child: const Text('Move cel to new layer'),
+          ),
+          if (doc.region != null) ...[
+            PopupMenuItem(
+              value: 'copySelection',
+              enabled: !doc.hasFloatingMove && doc.canCopySelection,
+              child: const Text('Copy selection to new layer'),
+            ),
+            PopupMenuItem(
+              value: 'moveSelection',
+              enabled:
+                  !doc.hasFloatingMove &&
+                  doc.canCopySelection &&
+                  doc.canTransformSelection(),
+              child: const Text('Move selection to new layer'),
+            ),
+          ],
+        ],
+        CheckedPopupMenuItem(
+          value: 'background',
+          checked: doc.isTimelineBackground(doc.activeLayer),
+          child: const Text('Show layer on all frames'),
+        ),
+        if (doc.videoEdit == null && doc.layerPhoto(doc.activeLayer) == null)
+          PopupMenuItem(
+            value: 'liveInk',
+            enabled:
+                doc.layerCount < Sketch.maxLayers &&
+                (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil),
+            child: const Text('Record permanent ink at project FPS'),
+          ),
+        if (doc.revealArmed)
+          const PopupMenuItem(
+            value: 'cancel',
+            child: Text('Cancel stroke recording'),
+          )
+        else if (doc.canRecordStrokeReveal)
+          const PopupMenuItem(
+            value: 'reveal',
+            child: Text('Record stroke reveal'),
+          ),
+        if (widget.recordMotion != null &&
+            doc.mediaDrawingActive &&
+            doc.activeLayerVisible &&
+            !doc.isLayerLocked(doc.activeLayer) &&
+            doc.selectedFrame + 1 < doc.frameCount &&
+            doc.layerPhoto(doc.activeLayer) != null)
+          const PopupMenuItem(
+            value: 'motion',
+            child: Text('Record image motion'),
+          ),
+      ],
+    );
+
     Widget controls() => SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -947,31 +1469,6 @@ class TimelinePanelState extends State<TimelinePanel>
                   icon: UprightControl(child: TipIcon(doc.guides.muted
                       ? Icons.visibility_off_outlined : Icons.visibility_outlined)),
                 ),
-              if (coverage == null) ...[
-                IconButton(
-                  tooltip: _exposures ? 'Equal frame widths' : 'Show hold lengths',
-                  icon: UprightControl(child: TipIcon(Icons.view_week_outlined,
-                    color: _exposures ? canvasAccent : null)),
-                  onPressed: running ? null : () {
-                    setState(() => _exposures = !_exposures);
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) _revealFrame(doc.selectedFrame);
-                    });
-                  },
-                ),
-                IconButton(
-                  tooltip: _loop == null ? 'Loop a frame range' : 'Clear preview loop',
-                  icon: UprightControl(child: TipIcon(Icons.repeat,
-                    color: _loop == null ? null : const Color(0xffffce72))),
-                  onPressed: running || doc.frameCount < 2 ? null : () {
-                    setState(() {
-                      _loop = _loop == null
-                          ? RangeValues(0, doc.frameCount - 1.0)
-                          : null;
-                    });
-                  },
-                ),
-              ],
               if (coverage != null)
                 for (final forward in [false, true])
                   IconButton(
@@ -1025,135 +1522,8 @@ class TimelinePanelState extends State<TimelinePanel>
                       },
                 icon: const UprightControl(child: TipIcon(Icons.delete_outline)),
               ),
-              PopupMenuButton<String>(
-                tooltip: 'Frame actions',
-                icon: const UprightControl(child: TipIcon(Icons.more_vert)),
-                enabled: !running,
-                onSelected: (action) async {
-                  if (action == 'select') return _beginSelection();
-                  if (action == 'liveInk') {
-                    if (doc.startLiveRecording()) {
-                      widget.playing(true);
-                      ticker.start();
-                      widget.change();
-                    }
-                    return;
-                  }
-                  if (action == 'copyCel' || action == 'moveCel') {
-                    if (doc.copyCelToLayer(move: action == 'moveCel'))
-                      widget.change();
-                    return;
-                  }
-                  if (action == 'copySelection' ||
-                      action == 'moveSelection') {
-                    if (doc.copySelectionToLayer(
-                      cut: action == 'moveSelection',
-                    )) {
-                      widget.change();
-                    }
-                    return;
-                  }
-                  if (action == 'background') {
-                    doc.setTimelineBackground(
-                      doc.activeLayer,
-                      !doc.isTimelineBackground(doc.activeLayer),
-                    );
-                    widget.change();
-                    return;
-                  }
-                  if (action == 'cancel') {
-                    doc.cancelReveal();
-                    widget.preview();
-                    return;
-                  }
-                  final range = await showDialog<(int, RecordingTiming)>(
-                    context: context,
-                    builder: (_) =>
-                        _RecordRange(doc, motion: action == 'motion'),
-                  );
-                  if (!mounted || range == null) return;
-                  if (action == 'reveal') {
-                    doc.armStrokeReveal(range.$1, range.$2);
-                    widget.preview();
-                  } else if (action == 'motion') {
-                    final changed = await widget.recordMotion?.call(
-                      range.$1,
-                      range.$2,
-                    );
-                    if (mounted && changed == true) widget.change();
-                  }
-                },
-                itemBuilder: (_) => [
-                  if (doc.frameCount > 1)
-                    const PopupMenuItem(value: 'select', child: Text('Select frames')),
-                  if (doc.layerPhoto(doc.activeLayer) == null) ...[
-                    PopupMenuItem(
-                      enabled:
-                          doc.layerCount < Sketch.maxLayers &&
-                          doc.mediaDrawingActive,
-                      value: 'copyCel',
-                      child: Text('Copy cel to new layer'),
-                    ),
-                    PopupMenuItem(
-                      enabled:
-                          doc.layerCount < Sketch.maxLayers &&
-                          doc.mediaDrawingActive &&
-                          !doc.isLayerLocked(doc.activeLayer),
-                      value: 'moveCel',
-                      child: const Text('Move cel to new layer'),
-                    ),
-                    if (doc.region != null) ...[
-                      PopupMenuItem(
-                        value: 'copySelection',
-                        enabled:
-                            !doc.hasFloatingMove && doc.canCopySelection,
-                        child: const Text('Copy selection to new layer'),
-                      ),
-                      PopupMenuItem(
-                        value: 'moveSelection',
-                        enabled:
-                            !doc.hasFloatingMove &&
-                            doc.canCopySelection &&
-                            doc.canTransformSelection(),
-                        child: const Text('Move selection to new layer'),
-                      ),
-                    ],
-                  ],
-                  CheckedPopupMenuItem(
-                    value: 'background',
-                    checked: doc.isTimelineBackground(doc.activeLayer),
-                    child: const Text('Show layer on all frames'),
-                  ),
-                  if (doc.videoEdit == null && doc.layerPhoto(doc.activeLayer) == null)
-                    PopupMenuItem(
-                      value: 'liveInk',
-                      enabled: doc.layerCount < Sketch.maxLayers &&
-                          (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil),
-                      child: const Text('Record permanent ink at project FPS'),
-                    ),
-                  if (doc.revealArmed)
-                    const PopupMenuItem(
-                      value: 'cancel',
-                      child: Text('Cancel stroke recording'),
-                    )
-                  else if (doc.canRecordStrokeReveal)
-                    const PopupMenuItem(
-                      value: 'reveal',
-                      child: Text('Record stroke reveal'),
-                    ),
-                  if (widget.recordMotion != null &&
-                      doc.mediaDrawingActive &&
-                      doc.activeLayerVisible &&
-                      !doc.isLayerLocked(doc.activeLayer) &&
-                      doc.selectedFrame + 1 < doc.frameCount &&
-                      doc.layerPhoto(doc.activeLayer) != null)
-                    const PopupMenuItem(
-                      value: 'motion',
-                      child: Text('Record image motion'),
-                    ),
-                ],
-              ),
-              if (!separateTiming) ...timing(),
+              frameActions,
+              ...timing(),
             ],
           ),
         );
@@ -1272,35 +1642,52 @@ class TimelinePanelState extends State<TimelinePanel>
 
     Widget timeSlider() {
       if (_loop case final range?) {
-        return Row(children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 112),
-            child: Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: Text('Loop ${range.start.round() + 1}–${range.end.round() + 1}',
-                maxLines: 1, overflow: TextOverflow.ellipsis),
+        return Row(
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 112),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Text(
+                  'Loop ${range.start.round() + 1}–${range.end.round() + 1}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ),
-          ),
-          Expanded(flex: 2, child: RangeSlider(
-            key: const ValueKey('preview-loop'),
-            activeColor: const Color(0xffffce72),
-            values: range,
-            max: doc.frameCount - 1.0,
-            divisions: doc.frameCount - 1,
-            semanticFormatterCallback: (v) => 'Frame ${v.round() + 1}',
-            onChanged: running ? null : (next) {
-              final frame = (next.start != range.start ? next.start : next.end).round();
-              setState(() => _loop = next);
-              _playhead.value = doc.tickAtFrame(frame);
-              _revealFrame(frame);
-              showFrame(frame, widget.preview);
-            },
-          )),
-        ]);
+            Expanded(
+              flex: 2,
+              child: RangeSlider(
+                key: const ValueKey('preview-loop'),
+                activeColor: const Color(0xffffce72),
+                values: range,
+                max: doc.frameCount - 1.0,
+                divisions: doc.frameCount - 1,
+                semanticFormatterCallback: (v) => 'Frame ${v.round() + 1}',
+                onChanged: running
+                    ? null
+                    : (next) {
+                        final frame =
+                            (next.start != range.start ? next.start : next.end)
+                                .round();
+                        setState(() => _loop = next);
+                        _playhead.value = doc.tickAtFrame(frame);
+                        _revealFrame(frame);
+                        showFrame(frame, widget.preview);
+                      },
+              ),
+            ),
+          ],
+        );
       }
       return ValueListenableBuilder<int?>(
-          valueListenable: _playhead,
-          builder: (_, __, ___) => FineSlider(
+        valueListenable: _playhead,
+        builder: (_, __, ___) => _TickRail(
+          doc: doc,
+          compact: !expanded,
+          tick: _currentTick,
+          position: _scrubberPosition,
+          child: FineSlider(
             sliderKey: const ValueKey('animation-time-scrubber'),
             value: _scrubberPosition.clamp(0, doc.totalTicks - 1).toDouble(),
             max: (doc.totalTicks - 1).toDouble(),
@@ -1309,29 +1696,40 @@ class TimelinePanelState extends State<TimelinePanel>
                 'Frame ${doc.frameAtPlaybackTick(v.round()) + 1} of ${doc.frameCount}',
             onChangeStart: (v) {
               pausePlayback();
+              _sample = null;
+              _sampleSpeed(v);
               setState(() => scrubTick = v);
             },
-            onChanged: doc.liveRecording ? null : (v) {
-              setState(() => scrubTick = v);
-              final frame = doc.frameAtPlaybackTick(v.round());
-              _revealFrame(frame);
-              showFrame(frame, widget.preview);
-            },
+            onChanged: doc.liveRecording
+                ? null
+                : (v) {
+                    _sampleSpeed(v);
+                    setState(() => scrubTick = v);
+                    final frame = doc.frameAtPlaybackTick(v.round());
+                    _revealFrame(frame);
+                    showFrame(frame, widget.preview);
+                  },
             onChangeEnd: (v) {
               _playhead.value = v.round();
-              setState(() => scrubTick = null);
-              if (_loadingFrame == doc.frameId(doc.frameAtPlaybackTick(v.round()))) {
+              setState(() {
+                scrubTick = null;
+                _liveFps = null;
+                _sample = null;
+              });
+              if (_loadingFrame ==
+                  doc.frameId(doc.frameAtPlaybackTick(v.round()))) {
                 _afterFrame = widget.change;
               } else {
                 widget.change();
               }
             },
           ),
-        );
-
+        ),
+      );
     }
 
-    final showTime = coverage == null && (expanded || scrubber) && doc.totalTicks > 1;
+    final showTime =
+        coverage == null && (expanded || scrubber) && doc.totalTicks > 1;
     final wide = widget.landscape;
     Widget split(Widget left, Widget right) => Row(
       children: [
@@ -1340,24 +1738,18 @@ class TimelinePanelState extends State<TimelinePanel>
       ],
     );
 
-    return Material(
-      color: canvasControlSurface,
-      borderRadius: BorderRadius.circular(15),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: _roomy ? const EdgeInsets.all(8) : EdgeInsets.zero,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: _roomy ? 6 : 0,
-          children: [
-            if (expanded)
-              if (wide && coverage != null)
-                split(controls(), mediaScrubber(coverage))
-              else
-                controls(),
-            if (doc.revealArmed)
-              const Text('Draw one stroke to record its reveal.'),
-            if (coverage != null) ...[
+    if (coverage != null) {
+      return ChromeIsland(
+        child: Padding(
+          padding: _roomy ? const EdgeInsets.all(8) : EdgeInsets.zero,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: _roomy ? 6 : 0,
+            children: [
+              if (expanded)
+                wide ? split(controls(), mediaScrubber(coverage)) : controls(),
+              if (doc.revealArmed)
+                const Text('Draw one stroke to record its reveal.'),
               if (!expanded || !wide) mediaScrubber(coverage),
               if (expanded)
                 if (wide)
@@ -1366,44 +1758,125 @@ class TimelinePanelState extends State<TimelinePanel>
                   clipTrack(),
                   frames,
                 ],
-            ] else if (wide && showTime && !_roomy)
-              LayoutBuilder(builder: (_, bounds) {
-                if (expanded) return split(frames, timeSlider());
-                if (bounds.maxWidth < 430) {
-                  return Column(mainAxisSize: MainAxisSize.min, children: [compact(), timeSlider()]);
-                }
-                return Row(children: [
-                  Expanded(flex: 3, child: compact()),
-                  Expanded(child: timeSlider()),
-                ]);
-              })
-            else ...[
-              if (expanded) frames else compact(),
-              if (separateTiming)
-                LayoutBuilder(builder: (_, bounds) {
-                  // Give the scrubber all remaining space while keeping it
-                  // usable even when large text makes timing scroll.
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (showTime) Expanded(child: timeSlider()),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: bounds.maxWidth * (showTime ? 2 / 3 : 1),
-                        ),
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(spacing: 4, children: timing()),
+            ],
+          ),
+        ),
+      );
+    }
+    final onion = Builder(
+      builder: (anchor) => Tooltip(
+        message: 'Onion skins',
+        triggerMode: TooltipTriggerMode.manual,
+        child: GestureDetector(
+          onLongPress: running ? null : () => _onionSettings(anchor),
+          child: IconButton(
+            onPressed: running
+                ? null
+                : () {
+                    if (_onionEnabled) {
+                      _savedOnion = (doc.onionBefore, doc.onionAfter);
+                      doc.setOnionSettings(0, 0, doc.onionOpacity);
+                    } else {
+                      doc.setOnionSettings(
+                        _savedOnion.$1,
+                        _savedOnion.$2,
+                        doc.onionOpacity,
+                      );
+                    }
+                    setState(() {});
+                    widget.change();
+                  },
+            icon: IconTheme.merge(
+              data: IconThemeData(
+                color: _onionEnabled ? canvasAccent : Colors.white54,
+              ),
+              child: const StudioIcon(StudioGlyph.onion),
+            ),
+          ),
+        ),
+      ),
+    );
+    final selection = _selection;
+    return ChromeIsland(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (doc.revealArmed)
+            const Text('Draw one stroke to record its reveal.'),
+          if (!expanded)
+            SizedBox(
+              height: 44,
+              child: Row(
+                children: [
+                  playButton,
+                  Expanded(
+                    child: showTime
+                        ? timeSlider()
+                        : doc.totalTicks == 1
+                        ? const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 12),
+                            child: Divider(thickness: 5),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  if (scrubTick != null)
+                    SizedBox(
+                      width: 96,
+                      child: Center(
+                        child: FittedBox(
+                          child: Text('${_liveFps ?? doc.fps} FPS'),
                         ),
                       ),
-                    ],
-                  );
-                })
-              else if (showTime)
-                timeSlider(),
+                    )
+                  else ...[
+                    expandButton,
+                    menu,
+                  ],
+                ],
+              ),
+            )
+          else ...[
+            Row(
+              children: [
+                playButton,
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        onion,
+                        IconButton(
+                          tooltip:
+                              selection != null && selection.$1 != selection.$2
+                              ? 'Duplicate selected frames'
+                              : 'Duplicate frame',
+                          onPressed: running || loadingDrawing
+                              ? null
+                              : _duplicate,
+                          icon: const StudioIcon(StudioGlyph.duplicate),
+                        ),
+                        _rateButton(),
+                      ],
+                    ),
+                  ),
+                ),
+                expandButton,
+                frameActions,
+              ],
+            ),
+            if (hasFrameMenu && selection != null)
+              _frameMenu(selection.$1, selection.$2),
+            if (wide && !_roomy && showTime)
+              split(frames, timeSlider())
+            else ...[
+              frames,
+              if (showTime) ...[
+                const SizedBox(height: 4),
+                SizedBox(height: 32, child: timeSlider()),
+              ],
             ],
           ],
-        ),
+        ],
       ),
     );
   }

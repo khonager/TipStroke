@@ -190,8 +190,12 @@ extension SketchTimeline on Sketch {
     return timeUs - (frame.sourceTimeUs ?? 0) < span ? index : -1;
   }
 
-  bool moveFrame(int index, int target) {
-    if (index == target ||
+  bool moveFrame(int index, int target) => moveFrames(index, index, target);
+
+  bool moveFrames(int index, int last, int target) {
+    if ((target >= index && target <= last) ||
+        last < index ||
+        last >= frameCount ||
         index < 0 ||
         index >= frameCount ||
         target < 0 ||
@@ -199,13 +203,15 @@ extension SketchTimeline on Sketch {
         _frames.any((f) => f.sourceTimeUs != null))
       return false;
     cancel();
-    var from = index, to = target;
+    final count = last - index + 1;
+    var from = index, to = target < index ? target : target - count + 1;
     void swap() {
       final active = frameId(_selectedFrame);
       if (_onionPreview) _invalidateNeighbors();
       _frameEndTicks = null;
-      final frame = _frames.removeAt(from);
-      _frames.insert(to, frame);
+      final block = _frames.sublist(from, from + count);
+      _frames.removeRange(from, from + count);
+      _frames.insertAll(to, block);
       _selectedFrame = _frames.indexWhere((f) => f.id == active);
       if (_onionPreview) _invalidateNeighbors();
       (from, to) = (to, from);
@@ -301,44 +307,65 @@ extension SketchTimeline on Sketch {
     return true;
   }
 
-  bool addFrame({bool duplicate = false}) {
-    if (frameCount >= 10000) return false;
+  bool addFrame({bool duplicate = false, int? after}) => _insertFrames(
+    (after ?? _selectedFrame) + 1,
+    duplicate ? _selectedFrame : null,
+    1,
+  );
+
+  bool duplicateFrames(int first, int last) {
+    if (videoEdit != null || first < 0 || last < first || last >= frameCount)
+      return false;
+    return _insertFrames(last + 1, first, last - first + 1);
+  }
+
+  bool _insertFrames(int index, int? source, int count) {
+    if (index < 1 || index > frameCount || frameCount + count > 10000)
+      return false;
     cancel();
-    final index = _selectedFrame + 1;
-    String id;
-    do {
-      id = 'frame-${++_frameSerial}';
-    } while (_frames.any((f) => f.id == id));
-    final frame = _Frame(id, duplicate ? _frames[_selectedFrame].exposure : 1);
-    final cels = <_Layer, Map<int, Uint32List>>{};
-    final poses = <_Layer, PhotoLayer>{};
-    if (duplicate) {
-      for (final layer in _layers) {
-        final pose = photoAtFrame(_layers.indexOf(layer), _selectedFrame);
-        if (pose != null) poses[layer] = pose;
-        if (!isTimelineBackground(_layers.indexOf(layer)) &&
-            layer.existingTiles.isNotEmpty)
-          cels[layer] = CelTiles.snapshotOf(layer.existingTiles);
+    final original = _selectedFrame;
+    final ids = _frames.map((f) => f.id).toSet();
+    final added = <_Frame>[];
+    final cels = <(_Layer, String), Map<int, Uint32List>>{};
+    final poses = <(_Layer, String), PhotoLayer>{};
+    for (var n = 0; n < count; n++) {
+      String id;
+      do {
+        id = 'frame-${++_frameSerial}';
+      } while (!ids.add(id));
+      if (source == null) {
+        added.add(_Frame(id));
+        continue;
+      }
+      final i = source + n;
+      added.add(_Frame(id, _frames[i].exposure));
+      for (final (j, layer) in _layers.indexed) {
+        final pose = photoAtFrame(j, i);
+        if (pose != null) poses[(layer, id)] = pose;
+        final tiles = layer.cels[frameId(i)];
+        if (!isTimelineBackground(j) && tiles != null && tiles.isNotEmpty) {
+          cels[(layer, id)] = CelTiles.snapshotOf(tiles);
+        }
       }
     }
     bool present = false;
     void swap() {
       _frameEndTicks = null;
       if (present) {
-        selectFrame(index - 1);
-        _frames.removeAt(index);
-        for (final l in _layers) {
-          l.photoPoses.remove(frame.id);
-          l.cels.remove(frame.id);
+        selectFrame(original >= index ? original + count : original);
+        _frames.removeRange(index, index + count);
+        _selectedFrame = original;
+        for (final (layer, id) in poses.keys) {
+          layer.photoPoses.remove(id);
+        }
+        for (final (layer, id) in cels.keys) {
+          layer.cels.remove(id);
         }
       } else {
-        _frames.insert(index, frame);
-        for (final e in poses.entries) {
-          e.key.photoPoses[id] = e.value;
-        }
-        for (final e in cels.entries) {
-          e.key.cels[id] = e.value;
-        }
+        _frames.insertAll(index, added);
+        if (_selectedFrame >= index) _selectedFrame += count;
+        poses.forEach((key, pose) => key.$1.photoPoses[key.$2] = pose);
+        cels.forEach((key, tiles) => key.$1.cels[key.$2] = tiles);
         selectFrame(index);
       }
       present = !present;
@@ -466,15 +493,29 @@ extension SketchTimeline on Sketch {
     );
   }
 
-  bool setExposure(int ticks) {
-    final frame = _frames[_selectedFrame];
-    if (ticks < 1 || ticks > 600 || frame.exposure == ticks) return false;
-    var next = ticks;
+  bool setExposure(int ticks) =>
+      setFrameDurations(_selectedFrame, _selectedFrame, ticks);
+
+  bool setFrameDurations(int first, int last, int ticks) {
+    if (ticks < 1 ||
+        ticks > 600 ||
+        first < 0 ||
+        last >= frameCount ||
+        last < first)
+      return false;
+    final changed = _frames
+        .sublist(first, last + 1)
+        .where((f) => f.exposure != ticks)
+        .toList();
+    if (changed.isEmpty) return false;
+    final next = List.filled(changed.length, ticks);
     void swap() {
       _frameEndTicks = null;
-      final old = frame.exposure;
-      frame.exposure = next;
-      next = old;
+      for (final (i, frame) in changed.indexed) {
+        final old = frame.exposure;
+        frame.exposure = next[i];
+        next[i] = old;
+      }
     }
 
     swap();

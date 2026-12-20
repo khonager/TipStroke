@@ -19,9 +19,11 @@ class TipTapObserver extends StatefulWidget {
     required this.child,
     required this.dismiss,
     required this.excluded,
+    this.canDismiss,
   });
   final Widget child;
   final VoidCallback? dismiss;
+  final bool Function()? canDismiss;
   final List<GlobalKey> excluded;
 
   // The drawing surface receives up before this ancestor. Let it discard the
@@ -61,6 +63,7 @@ class _TipTapObserverState extends State<TipTapObserver> {
       tap =
           touches.length == 1 &&
               widget.dismiss != null &&
+              (widget.canDismiss?.call() ?? true) &&
               !widget.excluded.any((key) => inside(key, e.position))
           ? e
           : null;

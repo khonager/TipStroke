@@ -172,14 +172,21 @@ void main() {
         ),
       );
       Future<void> tap(String tip) async {
-        final f = find.byTooltip(tip);
+        final f = find.text(tip);
+        if (tip == 'Expand timeline') {
+          await t.tap(find.byTooltip(tip));
+          await t.pumpAndSettle();
+          return;
+        }
+        await t.tap(find.byTooltip('Frame actions'));
+        await t.pumpAndSettle();
         await t.ensureVisible(f);
         await t.tap(f);
         await t.pumpAndSettle();
       }
 
       await tap('Expand timeline');
-      await tap('Show hold lengths');
+
       expect(
         t.getSize(find.widgetWithText(ChoiceChip, '2 ×3')).width,
         3 * t.getSize(find.widgetWithText(ChoiceChip, '1')).width,
@@ -203,13 +210,14 @@ void main() {
       expect(timelineSource(doc).count, 4);
       expect(doc.totalTicks, 6);
       await tap('Equal frame widths');
-      final timing = find.textContaining('fps · Hold');
+      final timing = find.byKey(const ValueKey('timeline-fps'));
       await t.ensureVisible(timing);
       await t.tap(timing);
       await t.pumpAndSettle();
-      await t.tap(find.text('24 fps'));
-      await t.pump();
-      expect(find.text('24'), findsOneWidget);
+      expect(
+        t.widget<TextFormField>(find.byType(TextFormField)).controller!.text,
+        doc.fps.toString(),
+      );
       await t.enterText(find.byType(TextFormField).first, '61');
       await t.tap(find.text('Apply'));
       await t.pumpAndSettle();
