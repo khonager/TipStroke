@@ -3113,6 +3113,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final wideTimeline = displaySize.width > displaySize.height;
     final timeline = TimelinePanel(
       landscape: wideTimeline,
+      bottomDocked: followDevice ? !wideTimeline : turns.isOdd,
       key: _timelineKey,
       doc: doc,
       thumbnails: frameThumbnails,

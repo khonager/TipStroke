@@ -1,7 +1,7 @@
 import 'clip_strip.dart';
 import 'dart:io';
 import 'dart:math' as math;
-import 'package:flutter/gestures.dart' show HitTestResult;
+import 'package:flutter/gestures.dart' show DragStartBehavior, HitTestResult;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:flutter/material.dart';
 import 'fine_slider.dart';
@@ -20,7 +20,8 @@ part 'motion_panel.dart';
 part 'timeline_controls.dart';
 
 class _FrameChipId extends ValueKey<String> {
-  const _FrameChipId(super.value);
+  const _FrameChipId(super.value, this.index);
+  final int index;
 }
 
 class TimelinePanel extends StatefulWidget {
@@ -31,12 +32,13 @@ class TimelinePanel extends StatefulWidget {
     required this.preview,
     required this.playing,
     this.landscape = false,
+    this.bottomDocked = false,
     this.thumbnails,
     this.editClips,
     this.recordMotion,
     this.close,
   });
-  final bool landscape;
+  final bool landscape, bottomDocked;
   final Sketch doc;
   final FrameThumbnailCache? thumbnails;
   final VoidCallback change, preview;
@@ -57,7 +59,11 @@ class TimelinePanelState extends State<TimelinePanel>
   int? _rangeAnchor;
 
   // A stationary long press marks an endpoint. Dragging still moves the block.
-  (int, int)? _selection;
+  // A tapped frame follows the canvas. Only explicit range holds pin edit bounds.
+  bool _singleOpen = false;
+  (int, int)? _range;
+  (int, int)? get _selection =>
+      _singleOpen ? (doc.selectedFrame, doc.selectedFrame) : _range;
   int? _endpoint;
   int? _durationPreview, _fpsPreview, _liveFps;
   int _initialRate = 0;
@@ -75,7 +81,8 @@ class TimelinePanelState extends State<TimelinePanel>
   }
 
   void _clearSelection() {
-    _selection = null;
+    _singleOpen = false;
+    _range = null;
     _endpoint = null;
     _durationPreview = null;
   }
@@ -85,7 +92,8 @@ class TimelinePanelState extends State<TimelinePanel>
     setState(() {
       _loop = null;
       _endpoint = anchor == null ? index : null;
-      _selection = anchor == null
+      _singleOpen = false;
+      _range = anchor == null
           ? (index, index)
           : (math.min(anchor, index), math.max(anchor, index));
     });
@@ -276,63 +284,14 @@ class TimelinePanelState extends State<TimelinePanel>
                   ? null
                   : () => _commit(doc.addFrame(after: first)),
             ),
-          GestureDetector(
-            key: const ValueKey('frame-duration'),
-            behavior: HitTestBehavior.opaque,
-            onTap: busy
-                ? null
-                : () async {
-                    final ticks = await showDialog<int>(
-                      context: context,
-                      builder: (_) =>
-                          _TimelineNumber('Duration in ticks', hold, 600),
-                    );
-                    if (mounted && ticks != null)
-                      _commit(doc.setFrameDurations(first, last, ticks));
-                  },
-            onHorizontalDragStart: busy
-                ? null
-                : (d) {
-                    _holdDrag = d.localPosition.dx;
-                    setState(() => _durationPreview = hold);
-                  },
-            onHorizontalDragUpdate: busy
-                ? null
-                : (d) => setState(() {
-                    _durationPreview =
-                        (hold + ((d.localPosition.dx - _holdDrag) / 12).round())
-                            .clamp(1, 600);
-                  }),
-            onHorizontalDragCancel: () =>
-                setState(() => _durationPreview = null),
-            onHorizontalDragEnd: busy
-                ? null
-                : (_) {
-                    final value = _durationPreview;
-                    setState(() => _durationPreview = null);
-                    if (value != null &&
-                        doc.setFrameDurations(first, last, value))
-                      widget.change();
-                  },
-            child: SizedBox(
-              width: 86,
-              height: 44,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const TipIcon(Icons.swap_horiz),
-                  Flexible(
-                    child: FittedBox(
-                      child: Text(
-                        ' ×${_durationPreview ?? hold}',
-                        style: const TextStyle(color: canvasAccent),
-                      ),
-                    ),
-                  ),
-                ],
+          if (_endpoint == null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Text(
+                '×${_durationPreview ?? hold}',
+                style: const TextStyle(color: canvasAccent),
               ),
             ),
-          ),
           IconButton(
             tooltip: count == 1 ? 'Delete frame' : 'Delete $count frames',
             icon: const TipIcon(Icons.delete_outline, color: canvasAccent),
@@ -355,6 +314,78 @@ class TimelinePanelState extends State<TimelinePanel>
   }
 
   double _holdDrag = 0;
+  double _sizeDrag = 0;
+  Offset? _railOrigin;
+
+  int _displayHold(int i) {
+    final range = _selection;
+    if (_durationPreview != null &&
+        range != null &&
+        i >= range.$1 &&
+        i <= range.$2) {
+      return _durationPreview!;
+    }
+    return doc.frameHoldTicks(i);
+  }
+
+  Widget _durationHandle(int first, int last) {
+    final hold = doc.frameHoldTicks(first);
+    void finish(int? value) {
+      setState(() => _durationPreview = null);
+      if (value != null && doc.setFrameDurations(first, last, value)) {
+        widget.change();
+      }
+    }
+
+    return PositionedDirectional(
+      end: 0,
+      top: 0,
+      bottom: 0,
+      width: 21,
+      child: Semantics(
+        label: 'Frame duration',
+        value: '${_durationPreview ?? hold} ticks',
+        increasedValue: hold < 600 ? '${hold + 1} ticks' : null,
+        decreasedValue: hold > 1 ? '${hold - 1} ticks' : null,
+        onIncrease: hold < 600 ? () => finish(hold + 1) : null,
+        onDecrease: hold > 1 ? () => finish(hold - 1) : null,
+        child: GestureDetector(
+          key: const ValueKey('frame-duration'),
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onHorizontalDragStart: (_) {
+            _holdDrag = 0;
+            setState(() => _durationPreview = hold);
+          },
+          onHorizontalDragUpdate: (d) {
+            _holdDrag += d.primaryDelta!;
+            final step = _exposures && hold <= 5 ? _chipWidth : 12.0;
+            final next = (hold + (_holdDrag / step).round()).clamp(1, 600);
+            if (next != _durationPreview)
+              setState(() => _durationPreview = next);
+          },
+          onHorizontalDragEnd: (_) => finish(_durationPreview),
+          onHorizontalDragCancel: () => finish(null),
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Container(
+              width: 13,
+              height: 32,
+              decoration: BoxDecoration(
+                color: canvasAccent,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Icon(
+                Icons.drag_indicator,
+                color: Colors.white,
+                size: 13,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   bool _exposures = true;
   RangeValues? _loop;
@@ -377,7 +408,7 @@ class TimelinePanelState extends State<TimelinePanel>
   }
 
   double _frameWidth(int i) => _exposures && expanded && doc.videoEdit == null
-      ? _chipWidth * doc.frameHoldTicks(i).clamp(1, 5)
+      ? _chipWidth * _displayHold(i).clamp(1, 5)
       : _chipWidth;
 
   void _beginSelection() {
@@ -484,12 +515,12 @@ class TimelinePanelState extends State<TimelinePanel>
   Offset? dragPoint;
   EdgeDraggingAutoScroller? dragScroll;
 
-  String? frameAt(Offset global) {
+  _FrameChipId? frameAt(Offset global) {
     final hit = HitTestResult();
     WidgetsBinding.instance.hitTestInView(hit, global, View.of(context).viewId);
     for (final entry in hit.path.whereType<BoxHitTestEntry>()) {
       if (entry.target case final RenderMetaData box) {
-        if (box.metaData case final _FrameChipId id) return id.value;
+        if (box.metaData case final _FrameChipId id) return id;
       }
     }
     return null;
@@ -498,7 +529,7 @@ class TimelinePanelState extends State<TimelinePanel>
   void updateDrop() {
     final point = dragPoint, scroller = dragScroll;
     if (!mounted || point == null || scroller == null) return;
-    final id = frameAt(point);
+    final id = frameAt(point)?.value;
     final next = id == draggedFrame ? null : id;
     if (dropFrame != next) setState(() => dropFrame = next);
     final box = scroller.scrollable.context.findRenderObject()! as RenderBox;
@@ -855,7 +886,7 @@ class TimelinePanelState extends State<TimelinePanel>
           if (i == doc.frameCount) {
             // A drop on the append button moves the block to the end.
             return MetaData(
-              metaData: _FrameChipId(doc.frameId(i - 1)),
+              metaData: _FrameChipId(doc.frameId(i - 1), i - 1),
               behavior: HitTestBehavior.opaque,
               child: IconButton(
                 tooltip: 'Add blank frame',
@@ -867,14 +898,12 @@ class TimelinePanelState extends State<TimelinePanel>
             );
           }
           final id = doc.frameId(i);
-          final hold = doc.frameHoldTicks(i);
+          final hold = _displayHold(i);
           final width = _frameWidth(i);
           final selection = _selection;
-          final selected =
-              marked?.contains(id) ??
-              (selection != null
-                  ? i >= selection.$1 && i <= selection.$2
-                  : doc.mediaDrawingActive && doc.selectedFrame == i);
+          final inRange = _range != null && i >= _range!.$1 && i <= _range!.$2;
+          final selected = marked?.contains(id) ??
+              (doc.mediaDrawingActive && doc.selectedFrame == i);
           final painted = coverage?.painted.contains(id);
           Widget preview() => FrameThumbnail(
             doc: doc,
@@ -962,9 +991,9 @@ class TimelinePanelState extends State<TimelinePanel>
               borderRadius: BorderRadius.circular(7),
             ),
             side: BorderSide(
-              color: selected
-                  ? const Color(0xffed6a5a)
-                  : const Color(0xff555760),
+              width: selected ? 2 : 1,
+              color: selected ? canvasAccent
+                  : inRange ? const Color(0xffffb3a5) : const Color(0xff555760),
             ),
             label: label(),
             selected: selected,
@@ -984,7 +1013,8 @@ class TimelinePanelState extends State<TimelinePanel>
                     } else {
                       setState(() {
                         _endpoint = null;
-                        _selection = (i, i);
+                        _range = null;
+                        _singleOpen = true;
                         _loop = null;
                       });
                       _playhead.value = doc.tickAtFrame(i);
@@ -1009,21 +1039,21 @@ class TimelinePanelState extends State<TimelinePanel>
               ),
             );
           }
-          if (doc.videoEdit != null || doc.frameCount < 2 || running) {
+          if (doc.videoEdit != null || running) {
             return content;
           }
           final source = draggedFrame;
           final target = dropFrame == id ? _frameBefore(source, id) : null;
           return MetaData(
             key: ValueKey(id),
-            metaData: _FrameChipId(id),
+            metaData: _FrameChipId(id, i),
             behavior: HitTestBehavior.opaque,
             child: Stack(
               fit: StackFit.passthrough,
               children: [
                 LongPressDraggable<_FrameChipId>(
-                  data: _FrameChipId(id),
-                  maxSimultaneousDrags: source == null || source == id ? 1 : 0,
+                  data: _FrameChipId(id, i),
+                  maxSimultaneousDrags: doc.frameCount > 1 && (source == null || source == id) ? 1 : 0,
                   dragAnchorStrategy: pointerDragAnchorStrategy,
                   onDragStarted: () {
                     dragScroll = EdgeDraggingAutoScroller(
@@ -1049,6 +1079,9 @@ class TimelinePanelState extends State<TimelinePanel>
                     ),
                   ),
                 ),
+                if (selection != null && selection.$2 == i && _endpoint == null &&
+                    !loadingDrawing && source == null)
+                  _durationHandle(selection.$1, selection.$2),
                 if (target != null)
                   PositionedDirectional(
                     key: const ValueKey('frame-drop-indicator'),
@@ -1120,7 +1153,7 @@ class TimelinePanelState extends State<TimelinePanel>
         },
         onLeave: (_) => leaveDrop(),
         onAcceptWithDetails: (d) {
-          final destination = frameAt(d.offset);
+          final destination = frameAt(d.offset)?.value;
           endDrop();
           if (destination == null) return;
           var from = -1, to = -1;
@@ -1169,18 +1202,28 @@ class TimelinePanelState extends State<TimelinePanel>
         _clearSelection();
       }
     });
-    final expandButton = GestureDetector(
-      onVerticalDragEnd: (d) {
-        final speed = d.primaryVelocity ?? 0;
-        if (speed.abs() > 160 && expanded == (speed > 0)) toggleSize();
-      },
-      child: IconButton(
-        tooltip: expanded ? 'Collapse timeline' : 'Expand timeline',
-        icon: UprightControl(
-          child: TipIcon(expanded ? Icons.expand_more : Icons.expand_less),
+    final expandButton = IconButton(
+      tooltip: expanded ? 'Collapse timeline' : 'Expand timeline',
+      icon: UprightControl(
+        child: TipIcon(
+          expanded == widget.bottomDocked
+              ? Icons.expand_more
+              : Icons.expand_less,
         ),
-        onPressed: toggleSize,
       ),
+      onPressed: toggleSize,
+    );
+
+    Widget resizable(Widget child) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      dragStartBehavior: DragStartBehavior.down,
+      onVerticalDragStart: (_) => _sizeDrag = 0,
+      onVerticalDragUpdate: (event) => _sizeDrag += event.primaryDelta!,
+      onVerticalDragEnd: (_) {
+        final down = expanded == widget.bottomDocked;
+        if ((down ? _sizeDrag : -_sizeDrag) >= 24) toggleSize();
+      },
+      child: child,
     );
     final menu = Builder(
       builder: (anchor) => PopupMenuButton<String>(
@@ -1680,49 +1723,76 @@ class TimelinePanelState extends State<TimelinePanel>
           ],
         );
       }
-      return ValueListenableBuilder<int?>(
-        valueListenable: _playhead,
-        builder: (_, __, ___) => _TickRail(
-          doc: doc,
-          compact: !expanded,
-          tick: _currentTick,
-          position: _scrubberPosition,
-          child: FineSlider(
-            sliderKey: const ValueKey('animation-time-scrubber'),
-            value: _scrubberPosition.clamp(0, doc.totalTicks - 1).toDouble(),
-            max: (doc.totalTicks - 1).toDouble(),
-            divisions: running || scrubTick != null ? null : doc.totalTicks - 1,
-            semanticFormatterCallback: (v) =>
-                'Frame ${doc.frameAtPlaybackTick(v.round()) + 1} of ${doc.frameCount}',
-            onChangeStart: (v) {
-              pausePlayback();
-              _sample = null;
-              _sampleSpeed(v);
-              setState(() => scrubTick = v);
-            },
-            onChanged: doc.liveRecording
-                ? null
-                : (v) {
-                    _sampleSpeed(v);
-                    setState(() => scrubTick = v);
-                    final frame = doc.frameAtPlaybackTick(v.round());
-                    _revealFrame(frame);
-                    showFrame(frame, widget.preview);
-                  },
-            onChangeEnd: (v) {
-              _playhead.value = v.round();
-              setState(() {
-                scrubTick = null;
-                _liveFps = null;
+      return Listener(
+        // Material starts a seek on tap-down, even before a slow vertical
+        // swipe has won. Wait for horizontal movement or a completed tap.
+        onPointerDown: (event) {
+          _railOrigin = event.localPosition;
+          pausePlayback();
+        },
+        onPointerMove: (event) {
+          if (_railOrigin case final origin?) {
+            final offset = event.localPosition - origin;
+            if (offset.dx.abs() > 8 && offset.dx.abs() > offset.dy.abs()) {
+              _railOrigin = null;
+            }
+          }
+        },
+        onPointerCancel: (_) => _railOrigin = null,
+        onPointerUp: (_) => _railOrigin = null,
+        child: ValueListenableBuilder<int?>(
+          valueListenable: _playhead,
+          builder: (_, __, ___) => _TickRail(
+            doc: doc,
+            compact: !expanded,
+            tick: _currentTick,
+            position: _scrubberPosition,
+            child: FineSlider(
+              sliderKey: const ValueKey('animation-time-scrubber'),
+              value: _scrubberPosition.clamp(0, doc.totalTicks - 1).toDouble(),
+              max: (doc.totalTicks - 1).toDouble(),
+              divisions: running || scrubTick != null
+                  ? null
+                  : doc.totalTicks - 1,
+              semanticFormatterCallback: (v) =>
+                  'Frame ${doc.frameAtPlaybackTick(v.round()) + 1} of ${doc.frameCount}',
+              onChangeStart: (v) {
+                pausePlayback();
                 _sample = null;
-              });
-              if (_loadingFrame ==
-                  doc.frameId(doc.frameAtPlaybackTick(v.round()))) {
-                _afterFrame = widget.change;
-              } else {
-                widget.change();
-              }
-            },
+                _sampleSpeed(v);
+                if (_railOrigin == null) setState(() => scrubTick = v);
+              },
+              onChanged: doc.liveRecording
+                  ? null
+                  : (v) {
+                      if (_railOrigin != null) return;
+                      _sampleSpeed(v);
+                      setState(() => scrubTick = v);
+                      final frame = doc.frameAtPlaybackTick(v.round());
+                      _revealFrame(frame);
+                      showFrame(frame, widget.preview);
+                    },
+              onChangeEnd: (v) {
+                if (_railOrigin != null) return;
+                if (scrubTick == null) {
+                  final frame = doc.frameAtPlaybackTick(v.round());
+                  _revealFrame(frame);
+                  showFrame(frame, widget.preview);
+                }
+                _playhead.value = v.round();
+                setState(() {
+                  scrubTick = null;
+                  _liveFps = null;
+                  _sample = null;
+                });
+                if (_loadingFrame ==
+                    doc.frameId(doc.frameAtPlaybackTick(v.round()))) {
+                  _afterFrame = widget.change;
+                } else {
+                  widget.change();
+                }
+              },
+            ),
           ),
         ),
       );
@@ -1739,26 +1809,30 @@ class TimelinePanelState extends State<TimelinePanel>
     );
 
     if (coverage != null) {
-      return ChromeIsland(
-        child: Padding(
-          padding: _roomy ? const EdgeInsets.all(8) : EdgeInsets.zero,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: _roomy ? 6 : 0,
-            children: [
-              if (expanded)
-                wide ? split(controls(), mediaScrubber(coverage)) : controls(),
-              if (doc.revealArmed)
-                const Text('Draw one stroke to record its reveal.'),
-              if (!expanded || !wide) mediaScrubber(coverage),
-              if (expanded)
-                if (wide)
-                  split(clipTrack(), frames)
-                else ...[
-                  clipTrack(),
-                  frames,
-                ],
-            ],
+      return resizable(
+        ChromeIsland(
+          child: Padding(
+            padding: _roomy ? const EdgeInsets.all(8) : EdgeInsets.zero,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: _roomy ? 6 : 0,
+              children: [
+                if (expanded)
+                  wide
+                      ? split(controls(), mediaScrubber(coverage))
+                      : controls(),
+                if (doc.revealArmed)
+                  const Text('Draw one stroke to record its reveal.'),
+                if (!expanded || !wide) mediaScrubber(coverage),
+                if (expanded)
+                  if (wide)
+                    split(clipTrack(), frames)
+                  else ...[
+                    clipTrack(),
+                    frames,
+                  ],
+              ],
+            ),
           ),
         ),
       );
@@ -1797,86 +1871,131 @@ class TimelinePanelState extends State<TimelinePanel>
       ),
     );
     final selection = _selection;
-    return ChromeIsland(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (doc.revealArmed)
-            const Text('Draw one stroke to record its reveal.'),
-          if (!expanded)
-            SizedBox(
-              height: 44,
-              child: Row(
-                children: [
-                  playButton,
-                  Expanded(
-                    child: showTime
-                        ? timeSlider()
-                        : doc.totalTicks == 1
-                        ? const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 12),
-                            child: Divider(thickness: 5),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                  if (scrubTick != null)
-                    SizedBox(
-                      width: 96,
-                      child: Center(
-                        child: FittedBox(
-                          child: Text('${_liveFps ?? doc.fps} FPS'),
-                        ),
-                      ),
-                    )
-                  else ...[
-                    expandButton,
-                    menu,
-                  ],
-                ],
-              ),
-            )
-          else ...[
-            Row(
+    final actions = hasFrameMenu && selection != null
+        ? _frameMenu(selection.$1, selection.$2)
+        : null;
+    final quick = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        onion,
+        IconButton(
+          tooltip: selection != null && selection.$1 != selection.$2
+              ? 'Duplicate selected frames'
+              : 'Duplicate frame',
+          onPressed: running || loadingDrawing ? null : _duplicate,
+          icon: const StudioIcon(StudioGlyph.duplicate),
+        ),
+        _rateButton(),
+      ],
+    );
+    // Short strips have no scrolling gesture of their own. Let a swipe across
+    // the thumbnails seek directly. An overflowing ListView keeps its pan.
+    final strip = GestureDetector(
+      dragStartBehavior: DragStartBehavior.down,
+      onHorizontalDragUpdate: (event) {
+        final index = frameAt(event.globalPosition)?.index;
+        if (index == null || index == doc.selectedFrame && !loadingDrawing)
+          return;
+        _playhead.value = doc.tickAtFrame(index);
+        showFrame(index, widget.change);
+      },
+      child: frames,
+    );
+    return resizable(
+      ChromeIsland(
+        child: LayoutBuilder(
+          builder: (_, bounds) {
+            final inline = bounds.maxWidth >= 600;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                playButton,
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
+                if (doc.revealArmed)
+                  const Text('Draw one stroke to record its reveal.'),
+                if (!expanded)
+                  SizedBox(
+                    height: 44,
                     child: Row(
                       children: [
-                        onion,
-                        IconButton(
-                          tooltip:
-                              selection != null && selection.$1 != selection.$2
-                              ? 'Duplicate selected frames'
-                              : 'Duplicate frame',
-                          onPressed: running || loadingDrawing
-                              ? null
-                              : _duplicate,
-                          icon: const StudioIcon(StudioGlyph.duplicate),
+                        playButton,
+                        Expanded(
+                          child: showTime
+                              ? timeSlider()
+                              : doc.totalTicks == 1
+                              ? const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 12),
+                                  child: Divider(thickness: 5),
+                                )
+                              : const SizedBox.shrink(),
                         ),
-                        _rateButton(),
+                        if (scrubTick != null)
+                          SizedBox(
+                            width: 96,
+                            child: Center(
+                              child: FittedBox(
+                                child: Text('${_liveFps ?? doc.fps} FPS'),
+                              ),
+                            ),
+                          )
+                        else ...[
+                          expandButton,
+                          menu,
+                        ],
                       ],
                     ),
+                  )
+                else ...[
+                  Row(
+                    children: [
+                      playButton,
+                      if (inline) ...[
+                        quick,
+                        Expanded(
+                          child: showTime
+                              ? timeSlider()
+                              : const SizedBox.shrink(),
+                        ),
+                      ] else
+                        Expanded(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: quick,
+                          ),
+                        ),
+                      expandButton,
+                      frameActions,
+                    ],
                   ),
-                ),
-                expandButton,
-                frameActions,
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Expanded(child: strip),
+                      if (inline && actions != null)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: bounds.maxWidth * .5,
+                          ),
+                          child: actions,
+                        ),
+                    ],
+                  ),
+                  if (!inline && (actions != null || showTime))
+                    Row(
+                      children: [
+                        if (showTime) Expanded(child: timeSlider()),
+                        if (actions != null)
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: bounds.maxWidth * (showTime ? .68 : 1),
+                            ),
+                            child: actions,
+                          ),
+                      ],
+                    ),
+                ],
               ],
-            ),
-            if (hasFrameMenu && selection != null)
-              _frameMenu(selection.$1, selection.$2),
-            if (wide && !_roomy && showTime)
-              split(frames, timeSlider())
-            else ...[
-              frames,
-              if (showTime) ...[
-                const SizedBox(height: 4),
-                SizedBox(height: 32, child: timeSlider()),
-              ],
-            ],
-          ],
-        ],
+            );
+          },
+        ),
       ),
     );
   }

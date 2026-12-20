@@ -62,6 +62,83 @@ void main() {
     return s;
   }
 
+  testWidgets(
+    'a slow vertical swipe works across the rail and leaves the current drawing alone',
+    (t) async {
+      final s = await mount(t);
+      final rail = find.byKey(const ValueKey('animation-time-scrubber'));
+      await t.drag(rail, const Offset(0, -72));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Expand timeline'), findsOneWidget);
+      expect(s.selectedFrame, 0);
+      await t.timedDrag(
+        rail,
+        const Offset(0, 60),
+        const Duration(milliseconds: 600),
+      );
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Collapse timeline'), findsOneWidget);
+      expect(s.selectedFrame, 0);
+    },
+  );
+
+  testWidgets(
+    'the outline and actions follow the stopped frame, including after scrubbing',
+    (t) async {
+      final s = await mount(t);
+      Finder frame(int i) => find.widgetWithText(ChoiceChip, '$i');
+      final panel = find.byType(TimelinePanel);
+      final initial = t.getSize(panel).height;
+      await t.tap(frame(2));
+      await t.pumpAndSettle();
+      expect(t.getSize(panel).height, initial);
+      expect(initial, lessThanOrEqualTo(108));
+      await t.tap(find.byTooltip('Play animation'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 175));
+      await t.tap(find.byTooltip('Pause animation'));
+      await t.pumpAndSettle();
+      expect(s.selectedFrame, 3);
+      expect(t.widget<ChoiceChip>(frame(4)).selected, isTrue);
+      expect(t.widget<ChoiceChip>(frame(2)).selected, isFalse);
+      expect(find.text('Frame 4'), findsOneWidget);
+      final slider = find.byKey(const ValueKey('animation-time-scrubber'));
+      await t.tapAt(t.getRect(slider).centerLeft + const Offset(5, 0));
+      await t.pumpAndSettle();
+      expect(s.selectedFrame, 0);
+      expect(t.widget<ChoiceChip>(frame(1)).selected, isTrue);
+      expect(find.text('Frame 1'), findsOneWidget);
+    },
+  );
+
+  testWidgets('swiping previews seeks and only the active right edge resizes', (
+    t,
+  ) async {
+    final s = await mount(t);
+    Finder frame(int i) => find.widgetWithText(ChoiceChip, '$i');
+    final grip = find.byKey(const ValueKey('frame-duration'));
+    expect(grip, findsNothing);
+    await t.tap(frame(2));
+    await t.pumpAndSettle();
+    final rect = t.getRect(frame(2));
+    expect(t.getRect(grip).right, closeTo(rect.right, 1));
+    await t.drag(frame(2), t.getCenter(frame(4)) - t.getCenter(frame(2)));
+    await t.pumpAndSettle();
+    expect(s.selectedFrame, 3);
+    expect(s.totalTicks, 6);
+    final drag = await t.startGesture(t.getCenter(grip));
+    await drag.moveBy(Offset(rect.width, 0));
+    await t.pump();
+    expect(t.getRect(grip).right, closeTo(t.getRect(frame(5)).left - 6, 1));
+    expect(s.totalTicks, 6);
+    await drag.up();
+    await t.pumpAndSettle();
+    expect(s.frameHoldTicks(3), 2);
+    await t.drag(grip, Offset(-rect.width, 0));
+    await t.pumpAndSettle();
+    expect(s.frameHoldTicks(3), 1);
+  });
+
   testWidgets('a pair of holds sets playback and batch edit bounds', (t) async {
     final s = await mount(t);
     for (final n in ['4', '2']) {
