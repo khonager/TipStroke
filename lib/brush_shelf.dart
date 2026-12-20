@@ -897,8 +897,8 @@ class _BrushShelfState extends State<BrushShelf> {
     final tips = <String, (Object, String)>{
       for (final entry in widget.builtIns.entries)
         if (!shelf.isHidden(entry.key)) tipKey(entry.key, widget.erasing): (entry.key, entry.value),
-      for (final b in [...shelf.brushes, if (widget.erasing) ...shelf.erasers])
-        if (!shelf.isHidden(b) && (!widget.erasing || shelf.pixelTool(b) == null))
+      for (final b in shelf.brushes)
+        if (!shelf.isHidden(b))
           tipKey(b, widget.erasing): (b, b.name),
     };
     final keys = counts.keys.toList().reversed.where(tips.containsKey).toList();
@@ -962,7 +962,6 @@ class _BrushShelfState extends State<BrushShelf> {
 
   Widget _tipChooser(List<LibraryBrush> visible) {
     final sections = <String?, String>{
-      if (widget.erasing) BrushPreferences.eraserSection: 'Erasers',
       null: 'All',
       '/stars': 'Favorites',
       '/pins': 'Pinned',
@@ -974,7 +973,7 @@ class _BrushShelfState extends State<BrushShelf> {
       for (final name in shelf.categories.keys)
         BrushPreferences.categorySection(name): name,
     };
-    final builtIns = _hidden || group == null || group == BrushPreferences.eraserSection
+    final builtIns = _hidden || group == null
         ? widget.builtIns.entries.where((e) => shelf.isHidden(e.key) == _hidden && e.value.toLowerCase().contains(query)).toList()
         : <MapEntry<Object, String>>[];
     final mixed = group == null && !widget.erasing;
@@ -1021,7 +1020,6 @@ class _BrushShelfState extends State<BrushShelf> {
                     ),
                   TextButton(
                     onPressed: () => setState(() {
-                      if (group == BrushPreferences.eraserSection) group = null;
                       _arranging = false;
                       quick = false;
                       _revealSection();
@@ -1137,8 +1135,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 trailing: _arranging ? const TipIcon(Icons.drag_handle)
-                                    : widget.erasing && shelf.erasers.contains(brush)
-                                    ? null : _quickTipActions(brush),
+                                    : _quickTipActions(brush),
                                 selected: brush.id == widget.active?.id,
                                 selectedTileColor: Theme.of(
                                   context,
@@ -1160,17 +1157,11 @@ class _BrushShelfState extends State<BrushShelf> {
 
   @override
   Widget build(BuildContext context) {
-    final erasers = widget.erasing && quick && group == BrushPreferences.eraserSection;
-    final all = _ranked ? <LibraryBrush>[] : erasers || widget.erasing && quick && group == null
-        ? [...shelf.erasers, if (!erasers || query.isNotEmpty) ...shelf.brushesIn(null)]
-        : shelf.brushesIn(group);
-    final members = widget.erasing
-        ? all.where((brush) => shelf.pixelTool(brush) == null).toList()
-        : all;
+    final all = _ranked ? <LibraryBrush>[] : shelf.brushesIn(group);
     final visible = query.isEmpty
         ? (group == null || group == BrushPreferences.experimentalSection
-            ? familyShelf(members, shelf.custom) : members)
-        : members.where((brush) => matches(brush, query)).toList();
+            ? familyShelf(all, shelf.custom, activeId: widget.erasing ? widget.active?.id : null) : all)
+        : all.where((brush) => matches(brush, query)).toList();
     final content = ArrangeHost(key: _arrange, child: quick ? _tipChooser(visible) : _fullShelf(all, visible));
     if (widget.expanded && !quick) {
       return Material(color: const Color(0xf52c2d32), child: content);

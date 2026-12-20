@@ -43,6 +43,40 @@ void stroke(Sketch s) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('retired erasers use editable library tips with independent tuning', () async {
+    final dir = await Directory.systemTemp.createTemp('retired-eraser');
+    addTearDown(() => dir.delete(recursive: true));
+    for (final (old, next) in const [
+      ('eraser-clean-v1', 'jetpack-round-v1'),
+      ('eraser-fine-v1', 'ink-v1'),
+      ('eraser-soft-v1', 'airbrush-v1'),
+    ]) {
+      await File('${dir.path}/brushes.json').writeAsString(
+        '{"eraserId":"$old","eraserTips":{"$old":{"size":43,"opacity":0.6}}}',
+      );
+      final prefs = await BrushPreferences.load(dir);
+      expect(prefs.eraserId, next);
+      expect(prefs.eraserTip!.size, 43);
+      expect(prefs.eraserTip!.opacity, .6);
+      expect(prefs.brushes.singleWhere((b) => b.id == next).size, isNot(43));
+      await prefs.save();
+      expect((await BrushPreferences.load(dir)).eraserTip!.id, next);
+    }
+  });
+
+  test('a chosen pixel eraser keeps its own size across reloads', () async {
+    final dir = await Directory.systemTemp.createTemp('pixel-eraser');
+    addTearDown(() => dir.delete(recursive: true));
+    final prefs = await BrushPreferences.load(dir);
+    prefs.eraserId = PixelTip.dither.id;
+    prefs.eraserTip!.size = 7;
+    await prefs.save();
+    final restored = await BrushPreferences.load(dir);
+    expect(restored.editorEraser!.size, 7);
+    expect(PixelTip.forBrush(restored.editorEraser), PixelTip.dither);
+    expect(restored.brushes.singleWhere((b) => b.id == PixelTip.dither.id).size, 1);
+  });
+
   for (final id in ['round', 'ink-v1', 'pixel']) {
     test(
       '$id eraser opacity applies once per contact independently of paint alpha',
@@ -353,21 +387,13 @@ void main() {
       expect(find.byTooltip('Eraser · Pixel pencil'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Erasers'))
-            .selected,
-        isTrue,
-      );
-      for (final name in ['Clean edge', 'Fine point', 'Soft fade']) {
-        expect(find.text(name), findsOneWidget);
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'All')).selected, isTrue);
+      for (final name in ['Erasers', 'Clean edge', 'Fine point', 'Soft fade', 'Round eraser', 'Stroke eraser']) {
+        expect(find.text(name), findsNothing);
       }
-      await tester.tap(find.widgetWithText(ListTile, 'Round eraser'));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Eraser · Round eraser'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, 'Pixel pencil eraser'));
+      await tester.enterText(find.byType(TextField), 'Pixel pencil');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('pixel-pencil-v1')));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Eraser · Pixel pencil'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('dock-eraser')));

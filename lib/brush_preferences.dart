@@ -205,33 +205,12 @@ class BrushPreferences {
         brushes.where((b) => b.id == id).firstOrNull;
   }
 
-  // These are eraser-only. They never occupy a drawing pin or brush category.
-  static const eraserSection = '/erasers';
-  late final List<LibraryBrush> erasers = [
-    for (final (id, name, size, minWidth, hardness) in const [
-      ('eraser-clean-v1', 'Clean edge', 100.0, 1.0, 1.0),
-      ('eraser-fine-v1', 'Fine point', 12.0, .08, 1.0),
-      ('eraser-soft-v1', 'Soft fade', 64.0, 1.0, .25),
-    ])
-      if (!brushes.any((tip) => tip.id == id))
-        LibraryBrush.fromPackage({
-          ...brushes.firstWhere((b) => b.id == 'ink-v1').source,
-          'id': id,
-          'name': name,
-          'engine': hardness == 1 ? 'INK' : 'AIRBRUSH',
-          'size': size,
-          'hardness': hardness,
-          'opacity': 1.0,
-          'spacing': .12,
-          'stabilization': 0.0,
-          'pressureSizeStart': minWidth,
-          'pressureOpacityStart': 1.0,
-          'speedTaper': 0.0,
-        }),
-  ];
+  LibraryBrush? get eraserTip => _eraserFor(eraserId);
 
-  LibraryBrush? get eraserTip {
-    final base = brushes.followedBy(erasers).where((b) => b.id == eraserId).firstOrNull;
+  LibraryBrush? get editorEraser => eraserTip ?? _eraserFor('jetpack-round-v1');
+
+  LibraryBrush? _eraserFor(String? id) {
+    final base = brushes.where((b) => b.id == id).firstOrNull;
     return base == null
         ? null
         : _eraserTips.putIfAbsent(
@@ -826,9 +805,8 @@ class BrushPreferences {
       result.penNib = prefs['penNib'] as String? ?? 'direct';
       final erasers = prefs['eraserTips'] as Map<String, dynamic>? ?? {};
       final saved = prefs['presets'] as Map<String, dynamic>? ?? {};
-      for (final brush in result.brushes.followedBy(result.erasers)) {
-        if (result.pixelTool(brush) != null) continue;
-        final values = saved[brush.id];
+      for (final brush in result.brushes) {
+        final values = result.pixelTool(brush) == null ? saved[brush.id] : null;
         if (values is Map<String, dynamic>) {
           // Upgrade only retired factory variants. A custom outline or a
           // deliberately edited stamp retains its own behavior.
@@ -844,6 +822,25 @@ class BrushPreferences {
           result._eraserTips[brush.id] = LibraryBrush.fromPackage(
             brush.package(),
           )..restore(values);
+        }
+      }
+      // Prefer existing adjustments on the destination. Never reinterpret
+      // an imported tip that owns an old preset ID as a retired preset.
+      final old = result.eraserId;
+      if (!result.custom.contains(old)) {
+        result.eraserId = switch (old) {
+          'eraser-clean-v1' => 'jetpack-round-v1',
+          'eraser-fine-v1' => 'ink-v1',
+          'eraser-soft-v1' => 'airbrush-v1',
+          _ => old,
+        };
+        if ((old == null || old != result.eraserId) &&
+            !result._eraserTips.containsKey(result.eraserId ?? 'jetpack-round-v1')) {
+          final prior = erasers[old];
+          result.editorEraser?.restore({
+            'size': prior is Map ? prior['size'] : result.tips.sizes['eraser'],
+            'opacity': prior is Map ? prior['opacity'] : result.tips.opacities['eraser'],
+          });
         }
       }
     } else {

@@ -507,7 +507,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       doc.size = doc.preferredSize;
       brushPrefs?.penNib = doc.nib.name;
       brushPrefs?.penId = doc.libraryBrush?.id;
-      brushPrefs?.eraserId = doc.eraserBrush?.id;
+      brushPrefs?.eraserId = doc.usePixelEraser ? null : doc.eraserBrush?.id;
     });
     if (returning == null) _saveBrushPreferences();
   }
@@ -633,7 +633,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   late final Future<void> _brushesLoaded;
   final _drawingChooser = TipChooserPosition(null);
   final _pinChooser = TipChooserPosition(null);
-  final _eraserChooser = TipChooserPosition(BrushPreferences.eraserSection);
+  final _eraserChooser = TipChooserPosition(null);
   bool finger = true;
   bool _selectionPanelOpen = true;
   SelectionTransform? _transform;
@@ -860,7 +860,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       setState(() {
         brushPrefs = result;
         doc.tips = result.tips;
-        doc.eraserBrush = result.eraserTip;
+        doc.eraserBrush = result.editorEraser;
+        doc.usePixelEraser = result.eraserId == null;
         doc.libraryBrush = result.editorPen;
         doc.nib =
             InkNib.values.where((n) => n.name == result.penNib).firstOrNull ??
@@ -985,12 +986,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     final pixel = doc.pixelTip;
     final LibraryBrush? active;
-    Object? builtIn;
     if (pin != null) {
       active = prefs.pinnedTips[pin];
     } else if (erasing) {
-      active = doc.activeBrush;
-      builtIn = active == null ? doc.activePixelTip ?? DrawingTool.eraser : null;
+      active = doc.activeBrush ?? prefs.brushes
+          .where((b) => b.id == doc.activePixelTip?.id).firstOrNull;
     } else if (pixel != null) {
       active = prefs.brushes.where((b) => prefs.pixelTool(b) == pixel).firstOrNull;
     } else {
@@ -1003,10 +1003,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         library: prefs,
         pixelSettings: doc.pixelPreviewSettings(erasing: erasing),
         position: position,
-        builtIns: erasing
-            ? {DrawingTool.eraser: 'Round eraser', if (pixel != null) pixel: '${pixel.label} eraser'}
-            : const {},
-        selectedBuiltIn: builtIn,
         active: active,
         erasing: erasing,
         forPin: pin != null,
@@ -1032,30 +1028,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       doc.libraryBrush = prefs.editorPen;
       if (doc.tool == DrawingTool.pen) doc.size = doc.preferredSize;
     }
-    if (eraser != null && !prefs.brushes.followedBy(prefs.erasers).any((b) => b.id == eraser.id)) {
-      doc.eraserBrush = prefs.eraserTip;
+    if (eraser != null && !prefs.brushes.any((b) => b.id == eraser.id)) {
+      doc.eraserBrush = prefs.editorEraser;
       if (doc.tool == DrawingTool.eraser) doc.size = doc.preferredSize;
     }
     if (chosen == null) {
       setState(() {});
       return;
     }
-    if (chosen is LibraryBrush) {
-      await equip(chosen);
-    } else if (erasing && (chosen == DrawingTool.eraser || chosen is PixelTip)) {
-      if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
-      if (!mounted) return;
-      _changeTool(() {
-        drawingAction = null;
-        doc.usePixelEraser = chosen is PixelTip;
-        if (!doc.usePixelEraser) {
-          doc.eraserBrush = null;
-          prefs.eraserId = null;
-        }
-        doc.size = doc.preferredSize;
-      });
-      await _saveBrushPreferences();
-    }
+    if (chosen is LibraryBrush) await equip(chosen);
   }
 
   Future<void> _equipBrush(LibraryBrush brush, {required bool erasing, int? pin, String? category}) async {
@@ -1077,7 +1058,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }
     }
     if (pin != null) prefs.assignPin(pin, brush.id);
-    if (prefs.pixelTool(brush) case final pixel?) {
+    if (prefs.pixelTool(brush) case final pixel? when !erasing) {
       await _selectPixelTip(pixel);
       if (pin != null || category != null) await _saveBrushPreferences();
       return;
@@ -1265,8 +1246,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       if (widget.book != null && !found) throw const FormatException('Missing page artwork.');
       widget.book?.resolveColors(doc);
       doc.layerMemoryAllowance = await CanvasPresets.layerMemoryAllowance();
-      if (parked == null && doc.width <= 128 && doc.height <= 128)
+      if (parked == null && doc.width <= 128 && doc.height <= 128) {
         doc.choosePixelTip(PixelTip.pencil);
+        doc.usePixelEraser = brushPrefs?.eraserId == null;
+      }
       store = opened;
       timelinePreference = await opened.readTimelinePreference();
       doc.setOnionPreview(timelineVisible);
@@ -1917,6 +1900,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         doc.size = doc.preferredSize;
       } else {
         doc.choosePixelTip(tip);
+        doc.usePixelEraser = brushPrefs?.eraserId == null;
       }
     });
   }

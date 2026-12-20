@@ -143,7 +143,7 @@ const tipFamilies = {
   'experimental-fire-v2': ['experimental-fire-v1', 'experimental-embers-v1'],
 };
 
-List<LibraryBrush> familyShelf(List<LibraryBrush> tips, Set<String> custom) {
+List<LibraryBrush> familyShelf(List<LibraryBrush> tips, Set<String> custom, {String? activeId}) {
   final ids = tips.map((b) => b.id).toSet();
   final grouped = {
     for (final family in tipFamilies.entries)
@@ -152,6 +152,6 @@ List<LibraryBrush> familyShelf(List<LibraryBrush> tips, Set<String> custom) {
   };
   return [
     for (final b in tips)
-      if (!grouped.contains(b.id) || custom.contains(b.id)) b,
+      if (b.id == activeId || !grouped.contains(b.id) || custom.contains(b.id)) b,
   ];
 }

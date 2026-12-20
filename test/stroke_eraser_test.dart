@@ -186,6 +186,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Choose eraser tip'), findsOneWidget);
       expect(find.text('Stroke eraser'), findsNothing);
+      expect(t.widget<ListTile>(find.widgetWithText(ListTile, 'Round')).selected, isTrue);
       await t.tap(find.byTooltip('Back to canvas'));
       await t.pumpAndSettle();
       await view.close();

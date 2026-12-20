@@ -386,6 +386,8 @@ The estimate excludes compositing, presentation, undo finalization and other
 project work. Zoom, layer complexity, device load and heat can change drawing
 performance. Try reducing size or increasing stamp spacing and running again.
 
-The eraser chooser starts in **Erasers**. Round eraser is the initial pressure-sensitive tip. Clean edge keeps a constant diameter, Fine point follows pressure for detail, and Soft fade feathers the edge. The new tips have independent size and opacity settings. Search also finds drawing tips that can be used as erasers. Switching groups preserves the current eraser.
+The eraser chooser uses the drawing library, including pixel and custom tips. Select a tip to erase with its shape and texture. Eraser size and opacity are saved separately. The default is Round, or the matching pixel tip when drawing with a pixel tool. Existing Clean edge, Fine point and Soft fade selections migrate to Round, Ink and Airbrush respectively. Existing adjustments on the replacement take precedence.
+
+**Library rule** · Each tip must be reproducible with Tip Studio controls. Extend Studio when introducing a new brush behavior. Put operations that act on document content in Tools. For example, **Tools → Stroke eraser** removes whole editable marks independently of the selected erasing tip.
 
 In **Pinned**, hold and drag a tip onto another slot. For repeated moves, choose **Arrange pinned tips** and drag the tiles directly. Each drop saves the order and updates the canvas dock while the chooser stays open. The checkmark ends arranging. Pin replacement history follows each tip. **Arrange categories** still uses a separate list with confirmation and cancellation.

@@ -37,7 +37,7 @@ Future<void> showYearReview(
             tipKey(entry.key, false): entry.value,
           tipKey(DrawingTool.eraser, true): 'Round eraser',
           for (final b in prefs.brushes) tipKey(b, false): b.name,
-          for (final b in [...prefs.brushes, ...prefs.erasers])
+          for (final b in prefs.brushes)
             tipKey(b, true): b.name,
         },
       ),
