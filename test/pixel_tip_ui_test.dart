@@ -69,6 +69,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Manage library'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'All'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, 'All'));

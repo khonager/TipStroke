@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/display_rotation.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/tip_group_picker.dart';
 import 'package:ink_lab/replace_color_panel.dart';
 import 'package:ink_lab/stylus_input.dart';
 
@@ -60,6 +61,53 @@ void main() {
         await view.cycle();
       }
       await t.pumpAndSettle();
+      // Compare painted bounds in the fixed host, including rotated panels.
+      final host = t.renderObject<RenderBox>(view.canvas);
+      Rect bounds(Finder finder) {
+        final box = t.renderObject<RenderBox>(finder);
+        return MatrixUtils.transformRect(
+          box.getTransformTo(host),
+          Offset.zero & box.size,
+        );
+      }
+
+      final slot = find.byKey(
+        const ValueKey('tip-button-category:Pens & Pencils'),
+      );
+      for (var i = 0; i < 120 && slot.evaluate().isEmpty; i++) {
+        await view.cycle();
+      }
+      await t.ensureVisible(slot);
+      await t.pumpAndSettle();
+      await t.tap(slot);
+      await t.pumpAndSettle();
+      if (find.byType(TipGroupPicker).evaluate().isEmpty) {
+        await t.tap(slot);
+        await t.pumpAndSettle();
+      }
+      await t.tap(find.byTooltip('Open tip library'));
+      await t.pumpAndSettle();
+      for (final size in [const Size(1152, 720), const Size(720, 1152)]) {
+        t.view.physicalSize = size;
+        for (final turn in [1, 3, 2, 0]) {
+          turns.add(turn);
+          await t.pumpAndSettle();
+          final picker = t.widget<TipGroupPicker>(find.byType(TipGroupPicker));
+          final panel = bounds(find.byKey(picker.panel));
+          expect(panel.overlaps(bounds(find.byType(CanvasHeader))), isFalse);
+          expect(panel.overlaps(bounds(find.byType(CanvasDock))), isFalse);
+          expect(
+            find.byTooltip('Collapse library').hitTestable(),
+            findsOneWidget,
+          );
+        }
+      }
+      t.view.physicalSize = const Size(1152, 720);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Collapse library'));
+      await t.pumpAndSettle();
+      await t.tap(slot);
+      await t.pumpAndSettle();
       await t.tap(tools);
       await t.pumpAndSettle();
       await t.ensureVisible(find.text('Replace color'));
@@ -73,16 +121,6 @@ void main() {
         await view.cycle();
       }
       expect(preview, findsOneWidget);
-
-      // Compare painted bounds in the fixed host, including rotated panels.
-      final host = t.renderObject<RenderBox>(view.canvas);
-      Rect bounds(Finder finder) {
-        final box = t.renderObject<RenderBox>(finder);
-        return MatrixUtils.transformRect(
-          box.getTransformTo(host),
-          Offset.zero & box.size,
-        );
-      }
 
       Future<void> check([int turn = 0]) async {
         await t.pumpAndSettle();

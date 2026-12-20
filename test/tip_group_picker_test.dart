@@ -123,10 +123,7 @@ void main() {
       await t.pump();
       expect(picker, findsOneWidget);
       final hold = await t.createGesture();
-      await hold.down(
-        center,
-        timeStamp: const Duration(seconds: 2),
-      );
+      await hold.down(center, timeStamp: const Duration(seconds: 2));
       await hold.up(timeStamp: const Duration(milliseconds: 2370));
       await t.pump();
       expect(picker, findsOneWidget);
@@ -147,6 +144,108 @@ void main() {
       await t.pump();
       expect(picker, findsNothing);
       expect(editor.doc.undoToken, same(beforeDismissal));
+      await view.close();
+    },
+  );
+  test('moves preserve hidden order and defaults after reopening', () async {
+    final dir = Directory.systemTemp.createTempSync('tip-moves');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final prefs = await BrushPreferences.load(dir);
+    final ids = prefs.brushesIn(null).take(4).map((b) => b.id).toList();
+    prefs.categories['A'] = ids.toSet();
+    prefs.categories['B'] = {ids.first};
+    prefs.categoryDefaults['A'] = ids.first;
+    prefs.moveGroupTip('A', 'A', ids.last, before: ids[1]);
+    prefs.moveGroupTip('A', 'B', ids.first);
+    prefs.moveGroupTip('A', 'B', ids[2], before: ids.first);
+    prefs.renameCategory('B', 'Ink set');
+    await prefs.save();
+    final saved = await BrushPreferences.load(dir);
+    expect(saved.categories['A'], orderedEquals([ids.last, ids[1]]));
+    expect(saved.categories['Ink set'], orderedEquals([ids[2], ids.first]));
+    expect(saved.categoryDefaults['A'], isNull);
+  });
+
+  testWidgets(
+    'expanded groups stay in place when selecting, moving and renaming tips',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 256, height: 256));
+      final dynamic editor = t.state(find.byType(DrawingPage));
+      for (var i = 0; i < 120 && editor.brushPrefs == null; i++) {
+        await view.cycle();
+      }
+      final prefs = editor.brushPrefs as BrushPreferences;
+      final members = prefs.brushesIn(null).take(9).toList();
+      prefs.categories
+        ..clear()
+        ..['Study'] = members.take(6).map((b) => b.id).toSet()
+        ..['Other'] = members.skip(6).map((b) => b.id).toSet();
+      prefs.showDockPins = false;
+      await t.binding.setSurfaceSize(const Size(1280, 1000));
+      await t.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      final group = find.byKey(const ValueKey('tip-button-category:Study'));
+      await tap(group);
+      if (find.byType(TipGroupPicker).evaluate().isEmpty) await tap(group);
+      final old = t.getCenter(
+        find.byKey(ValueKey('group-tip-${members[0].id}')),
+      );
+      await tap(find.byTooltip('Open tip library'));
+      Finder tile(String name, int i) =>
+          find.byKey(ValueKey('expanded-$name-${members[i].id}'));
+      expect((t.getCenter(tile('Study', 0)) - old).distance, lessThan(1));
+      await tap(find.byTooltip('Show tip names'));
+      await tap(tile('Other', 6));
+      expect((t.getCenter(tile('Study', 0)) - old).distance, lessThan(1));
+      await tap(tile('Other', 6));
+      expect(find.text('Tip Studio'), findsOneWidget);
+      await tap(find.text('Cancel').first);
+      await tap(find.text('Other').first);
+      await t.enterText(find.byType(TextFormField), 'Tools');
+      await tap(find.text('Save'));
+      expect(prefs.categories.keys, orderedEquals(['Study', 'Tools']));
+      Future<void> drag(Finder from, Finder to) async {
+        final dest = t.getCenter(to);
+        final pointer = await t.startGesture(t.getCenter(from));
+        await t.pump(const Duration(milliseconds: 450));
+        await pointer.moveTo(dest);
+        await t.pump();
+        await pointer.up();
+        await t.pumpAndSettle();
+      }
+
+      await drag(tile('Study', 0), tile('Study', 1));
+      expect(prefs.categories['Study']!.first, members[1].id);
+      await drag(tile('Study', 2), tile('Study', 0));
+      expect(prefs.categories['Study']!.elementAt(1), members[2].id);
+      await drag(tile('Study', 2), tile('Study', 1));
+      expect(prefs.categories['Study']!.first, members[2].id);
+      await drag(tile('Tools', 6), tile('Study', 2));
+      expect(prefs.categories['Study']!.first, members[6].id);
+      expect(prefs.categoryDefaults['Study'], members[6].id);
+      expect(prefs.categories['Tools'], isNot(contains(members[6].id)));
+      await tap(find.byTooltip('Collapse library'));
+      expect(
+        find.byKey(ValueKey('group-tip-${members[6].id}')),
+        findsOneWidget,
+      );
+      await t.drag(find.byType(PageView), const Offset(-230, 0));
+      await t.pumpAndSettle();
+      await tap(find.byTooltip('Open tip library'));
+      final prev = find.byTooltip('Previous tips'),
+          next = find.byTooltip('More tips');
+      final left = t.getCenter(prev), right = t.getCenter(next);
+      await tap(prev);
+      expect(t.getCenter(prev), left);
+      expect(t.getCenter(next), right);
+      await tap(next);
+      expect(t.getCenter(prev), left);
+      expect(t.getCenter(next), right);
       await view.close();
     },
   );

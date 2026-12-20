@@ -475,6 +475,24 @@ class BrushPreferences {
       ..addAll(entries);
   }
 
+  /// Insert relative to an ID so hidden members keep their order as well.
+  void moveGroupTip(String from, String to, String id, {String? before}) {
+    final source = categories[from], target = categories[to];
+    if (source == null || target == null || !source.contains(id)) return;
+    if (before == id && from == to) return;
+    if (!target.contains(id) && target.length >= maxBrushPackMembers) {
+      throw const FormatException('This group already has 200 tips.');
+    }
+    final ids = target.where((key) => key != id).toList();
+    final index = before == null ? -1 : ids.indexOf(before);
+    ids.insert(index < 0 ? ids.length : index, id);
+    if (from != to) {
+      source.remove(id);
+      if (categoryDefaults[from] == id) categoryDefaults.remove(from);
+    }
+    target..clear()..addAll(ids);
+  }
+
   void moveCategory(String name, int delta) {
     final keys = categories.keys.toList(), from = keys.indexOf(name);
     final to = from + delta;

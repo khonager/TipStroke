@@ -392,10 +392,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
   final _folderAnchor = GlobalKey();
   final _groupPanel = GlobalKey();
+  final _canvasHeader = GlobalKey();
   final _groupPages = <String, int>{};
   final _shortcutScroll = ScrollController();
   String? _openGroup, _activeCategory;
-  void _dismissGroup() => setState(() => _openGroup = null);
+  bool _expandedTips = false, _showTipNames = false;
+  int _tipNavigation = 0;
+  void _dismissGroup() => setState(() {
+    _openGroup = null;
+    _expandedTips = false;
+  });
   final _eraserButton = GlobalKey();
   final _toolsButton = GlobalKey();
   final _canvasActionsButton = GlobalKey();
@@ -1809,6 +1815,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (!mounted || _transformingPhoto) return false;
     setState(() {
       _openGroup = null;
+      _expandedTips = false;
       _photoSession = session;
     });
     try {
@@ -2003,6 +2010,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }
       setState(() {
         _openGroup = null;
+        _expandedTips = false;
         _tipControlsOpen = false;
         _replacementColors = _sampleDrawingPalette(colors.drawingCount);
       });
@@ -2658,8 +2666,61 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         final tips = [for (final key in ids) if (visible[key] case final b?) b];
         final groupKey = category != null ? slot : family?.key ?? (pixel != null ? 'pixels' : id);
         if (tips.isNotEmpty) {
+          final expanded = category != null && _expandedTips;
+          void selectGroup(String name) {
+            _activeCategory = name;
+            _openGroup = BrushPreferences.categorySection(name);
+          }
           picker = TipGroupPicker(
-            key: ValueKey(groupKey), anchor: anchor, panel: _groupPanel,
+            key: expanded ? ValueKey(_tipNavigation) : ValueKey(groupKey),
+            anchor: anchor, panel: _groupPanel,
+            header: tablet ? _canvasHeader : null,
+            expanded: expanded,
+            groupData: category == null ? null : TipGroupData(
+              prefs: prefs, visible: visible, names: _showTipNames,
+              pages: _groupPages,
+              toggleNames: () => setState(() => _showTipNames = !_showTipNames),
+              select: (name, tip) {
+                setState(() => selectGroup(name));
+                _equipBrush(tip, erasing: false, category: name);
+              },
+              adjust: () => _adjustTip(fromRail: true),
+              rename: (name, next) {
+                prefs.renameCategory(name, next);
+                setState(() {
+                  final old = BrushPreferences.categorySection(name);
+                  _groupPages[BrushPreferences.categorySection(next)] = _groupPages.remove(old) ?? 0;
+                  if (category == name) selectGroup(next);
+                });
+                _saveBrushPreferences();
+              },
+              move: (from, to, tip, before) {
+                final follow = category == from && id == tip;
+                prefs.moveGroupTip(from, to, tip, before: before);
+                setState(() {
+                  if (follow) {
+                    prefs.categoryDefaults[to] = tip;
+                    selectGroup(to);
+                  } else {
+                    prefs.categoryDefaults[category] = id;
+                  }
+                  for (final name in {from, to}) {
+                    final list = prefs.categories[name]!.where(visible.containsKey).toList();
+                    final preview = prefs.categoryPreview(name, visible);
+                    _groupPages[BrushPreferences.categorySection(name)] =
+                        preview == null ? 0 : list.indexOf(preview.id) ~/ 6;
+                  }
+                });
+                _saveBrushPreferences();
+              },
+              manage: library,
+              toggle: () {
+                if (expanded && anchor.currentContext != null) {
+                  Scrollable.ensureVisible(anchor.currentContext!);
+                }
+                setState(() => _expandedTips = !expanded);
+              },
+            ),
             strip: _folderAnchor, scroll: _shortcutScroll,
             vertical: landscapeRails || tabletRails, turns: turns,
             name: category ?? visible[family?.key]?.name ?? (pixel != null ? 'Pixel' : name),
@@ -2698,7 +2759,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               }
               if (prefs == null || !visible.containsKey(id)) return library();
               _clearTipPreview();
-              setState(() => _openGroup = slot);
+              setState(() {
+                if (_openGroup == null || category == null) _expandedTips = false;
+                _openGroup = slot;
+                _tipNavigation++;
+              });
               if (!selected) select();
             },
             onLongPressStart: (_) => _holdTip(
@@ -3327,6 +3392,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 ] else ...[
                 if (!_controlsHidden && _strokeViewport == null)
                   _drawingChrome(CanvasHeader(
+                    key: _canvasHeader,
                     edges: edges,
                     besideCamera: besideCamera,
                     title: widget.title,
