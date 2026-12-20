@@ -3650,8 +3650,7 @@ class Sketch {
     );
     if (gesture != null && before.length <= historyTileBudget) {
       final last = previous.lastOrNull;
-      if (last != null && last.layer == layer && last.frame == layer.frameId &&
-          last.revision == artworkRevision - 1) {
+      if (last != null && last.revision == artworkRevision - 1) {
         _strokes = previous;
       }
       _strokes.add(gesture..commit(this, before));

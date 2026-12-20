@@ -371,8 +371,14 @@ extension SketchTimeline on Sketch {
       present = !present;
     }
 
+    // Adding frames leaves every existing cel intact. Duplicates start flat.
+    final previous = _strokes;
     swap();
     _remember(Sketch._sharedCelHistoryWeight(cels.values), swap);
+    if (previous.lastOrNull?.revision == artworkRevision - 1) {
+      _strokes = previous;
+      previous.last.revision = artworkRevision;
+    }
     return true;
   }
 

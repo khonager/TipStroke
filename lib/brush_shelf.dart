@@ -1094,6 +1094,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                     child: switch (entry.key) {
                                       final InkNib nib => PenNibSample(nib),
                                       final PixelTip tip => _pixelPreview(tip),
+                                      EraserMode.stroke => const TipIcon(Icons.gesture),
                                       DrawingTool.pencil => const TipIcon(Icons.edit_outlined),
                                       _ => const TipIcon(Icons.circle_outlined),
                                     },

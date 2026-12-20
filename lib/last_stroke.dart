@@ -7,11 +7,13 @@ class _Gesture {
     : frame = layer.frameId,
       tool = doc.tool,
       nib = doc.nib,
+      pixel = doc.tool == DrawingTool.pen ? doc.pixelTip : null,
       brush = doc.activeBrush?.package(),
       textureBytes =
           (doc.activeBrush?.mask?.length ?? 0) +
           (doc.activeBrush?.shapePixels?.length ?? 0),
       name =
+          doc.activePixelTip?.label ??
           doc.activeBrush?.name ??
           (doc.tool == DrawingTool.pencil ? 'Sketch pencil' : doc.nib.name),
       glass = doc.activeBrush?.glassStroke == true,
@@ -27,6 +29,7 @@ class _Gesture {
   final String frame;
   final DrawingTool tool;
   final InkNib nib;
+  final PixelTip? pixel;
   final Map<String, dynamic>? brush;
   final String name;
   final int textureBytes;
@@ -136,27 +139,36 @@ extension EditableStroke on Sketch {
 
   bool get _canCaptureStroke =>
       (tool == DrawingTool.pen || tool == DrawingTool.pencil) &&
-      activePixelTip == null &&
       region == null &&
       !aids.paintInside &&
       aids.mirrorCopies == 1 &&
       _eligibleLayer;
 
-  int get editableStrokeCount => canEditLastStroke ? _strokes.length : 0;
+  bool _onActiveCel(_Gesture mark) =>
+      mark.layer == _layers[_active] &&
+      (mark.layer.backgroundTiles != null || mark.frame == mark.layer.frameId);
 
-  bool get canEditLastStroke {
-    final gesture = _strokes.lastOrNull;
-    return gesture != null &&
-        _eligibleLayer &&
-        gesture.revision == artworkRevision &&
-        gesture.layer == _layers[_active] &&
-        gesture.frame == gesture.layer.frameId &&
-        (_before == null || _previewOwner != null);
-  }
+  int get editableStrokeCount =>
+      canEditLastStroke ? _strokes.where(_onActiveCel).length : 0;
+
+  bool get canEditLastStroke =>
+      _strokes.lastOrNull?.revision == artworkRevision &&
+      _eligibleLayer &&
+      _strokes.any(_onActiveCel) &&
+      (_before == null || _previewOwner != null);
 
   LastStrokeEdit? editLastStroke() => canEditLastStroke && _before == null
-      ? LastStrokeEdit._(this, _strokes)
+      ? LastStrokeEdit._(this, _strokes.where(_onActiveCel).toList())
       : null;
+
+  StrokeErase? beginStrokeErase(Offset point, {double canvasScale = 1}) {
+    if (region != null || selectedLayerCount != 1 || _capture != null)
+      return null;
+    final edit = editLastStroke();
+    if (edit == null) return null;
+    return StrokeErase._(edit, (3 / canvasScale).clamp(1.0, 8.0))
+      ..extend(point);
+  }
 }
 
 // Read through to the pre-gesture image. The normal stroke writer copies a tile
@@ -207,12 +219,13 @@ class _ReplayTiles extends MapBase<int, Uint32List> {
 
 class LastStrokeEdit {
   LastStrokeEdit._(this._doc, this._history)
-    : _revision = _doc.artworkRevision,
+    : _session = _doc._strokes,
+      _revision = _doc.artworkRevision,
       _index = _history.length - 1 {
     reset();
   }
   final Sketch _doc;
-  final List<_Gesture> _history;
+  final List<_Gesture> _history, _session;
   int _index;
   _Gesture get _source => _history[_index];
   int get count => _history.length;
@@ -257,7 +270,8 @@ class LastStrokeEdit {
       !_closed &&
       _doc.canEditLastStroke &&
       _doc.artworkRevision == _revision &&
-      identical(_history, _doc._strokes) &&
+      identical(_session, _doc._strokes) &&
+      _doc._onActiveCel(_source) &&
       (_doc._previewOwner == null || identical(_doc._previewOwner, this));
 
   void restore() {
@@ -267,7 +281,11 @@ class LastStrokeEdit {
     _nextBases = null;
   }
 
-  Future<bool> preview({bool hide = false}) async {
+  Future<bool> preview({bool hide = false}) =>
+      _replay(hide ? {index} : const {});
+
+  Future<bool> _replay(Set<int> omitted) async {
+    final hide = omitted.isNotEmpty;
     final request = ++_request;
     final values = _values;
     if (!_valid ||
@@ -290,12 +308,14 @@ class LastStrokeEdit {
     final slice = Stopwatch()..start();
     var tileCount = 0;
     try {
-      for (var i = hide ? index + 1 : index; i < count; i++) {
+      for (var i = index; i < count; i++) {
+        if (omitted.contains(i)) continue;
         final gesture = _history[i];
         final settings = i == index ? values : gesture.appearance;
         final painter = Sketch(width: _doc.width, height: _doc.height)
           ..tool = gesture.tool
           ..nib = gesture.nib
+          ..pixelTip = gesture.pixel
           ..size = settings.width
           ..color = settings.color
           .._lightRotation = settings.light;
@@ -350,7 +370,7 @@ class LastStrokeEdit {
     _doc._swapTiles(layer, replacement);
     _doc._before = replacement;
     _doc._previewOwner = this;
-    _nextBases = hide ? null : nextBases;
+    _nextBases = nextBases;
     _shown = hide ? null : values;
     return true;
   }
@@ -364,16 +384,26 @@ class LastStrokeEdit {
   bool apply() {
     if (!_valid || _doc._previewOwner != this || _shown != _values || !changed)
       return false;
+    return _commit(const {});
+  }
+
+  bool _commit(Set<int> omitted) {
+    if (!_valid || _doc._previewOwner != this) return false;
     _request++;
     if (!_doc.finish(selectedBefore: _doc.region, selectedAfter: _doc.region))
       return false;
-    _source.appearance = _shown!;
+    if (omitted.isEmpty) _source.appearance = _shown!;
+    var baseIndex = 0;
     for (var i = index; i < count; i++) {
-      _history[i].commit(_doc, _nextBases![i - index]);
+      if (omitted.contains(i)) continue;
+      _history[i].commit(_doc, _nextBases![baseIndex++]);
       // This edit can replace several strokes and is not one pen gesture.
       _history[i].undoToken = null;
     }
-    _doc._strokes = _history;
+    final removed = {for (final i in omitted) _history[i]};
+    _session.removeWhere(removed.contains);
+    _session.lastOrNull?.revision = _doc.artworkRevision;
+    _doc._strokes = _session;
     _doc._trimStrokes();
     _closed = true;
     return true;
@@ -427,4 +457,137 @@ extension UndoTrails on Sketch {
     }
     return result;
   }
+}
+
+/// One contact. Hit-test the original paint even while previews reveal older
+/// strokes, so holding still at a crossing never drills through the stack.
+class StrokeErase {
+  StrokeErase._(this._edit, this._radius) {
+    for (final (i, mark) in _edit._history.indexed) {
+      for (final key in mark.base.keys) {
+        (_indices[key] ??= []).add(i);
+      }
+    }
+  }
+
+  final LastStrokeEdit _edit;
+  final double _radius;
+  final _indices = <int, List<int>>{};
+  final _hits = <int>{};
+  Offset? _last;
+  int _shown = 0;
+  bool get changed => _hits.isNotEmpty;
+
+  // Opaque ink over the same color can leave no pixel difference at a
+  // crossing. Use the saved pen path to break that tie at the contact point.
+  bool _crosses(_Gesture mark, int x, int y) {
+    final p = Offset(x + .5, y + .5);
+    Offset? previous;
+    for (final sample in mark.points) {
+      final a = previous ?? sample.point;
+      final v = sample.point - a;
+      final w = p - a;
+      final t = v.distanceSquared == 0
+          ? 0.0
+          : ((v.dx * w.dx + v.dy * w.dy) / v.distanceSquared).clamp(0.0, 1.0);
+      if ((w - v * t).distanceSquared <= 1) return true;
+      previous = sample.point;
+    }
+    return false;
+  }
+
+  int? _hit(int x, int y, {bool direct = false}) {
+    final doc = _edit._doc;
+    if (x < 0 || y < 0 || x >= doc.width || y >= doc.height) return null;
+    const side = Sketch.tileSize;
+    final key = y ~/ side * Sketch._stride + x ~/ side;
+    final indices = _indices[key];
+    if (indices == null) return null;
+    final offset = y % side * side + x % side;
+    final saved = doc._before;
+    final tile = saved != null && saved.containsKey(key)
+        ? saved[key]
+        : _edit._source.layer.existingTiles[key];
+    final pixel = tile?[offset] ?? 0;
+    for (var j = indices.length - 1; j >= 0; j--) {
+      final i = indices[j];
+      final mark = _edit._history[i];
+      if ((mark.base[key]?[offset] ?? 0) != pixel) {
+        if (direct && pixel >>> 24 == 255) {
+          for (var k = indices.length - 1; k > j; k--) {
+            final newer = _edit._history[indices[k]];
+            if (newer.appearance.color == pixel &&
+                newer.pixel == null &&
+                newer.tool == DrawingTool.pen &&
+                _crosses(newer, x, y)) {
+              return indices[k];
+            }
+          }
+        }
+        return i;
+      }
+    }
+    return null;
+  }
+
+  bool extend(Offset point) {
+    if (!_edit._valid || point == _last) return false;
+    final count = _hits.length;
+    final start = _last ?? point;
+    _last = point;
+    final delta = point - start;
+    final steps = (delta.distance / _radius).ceil().clamp(1, 8192);
+    for (var i = 1; i <= steps; i++) {
+      final p = start + delta * (i / steps);
+      final x = p.dx.floor(), y = p.dy.floor();
+      int? hit = _hit(x, y, direct: true);
+      if (hit == null) {
+        var best = _radius * _radius + .01;
+        final r = _radius.floor();
+        for (var dy = -r; dy <= r; dy++) {
+          for (var dx = -r; dx <= r; dx++) {
+            final distance = dx * dx + dy * dy;
+            if (distance == 0 || distance >= best) continue;
+            final nearby = _hit(x + dx, y + dy);
+            if (nearby != null) {
+              hit = nearby;
+              best = distance.toDouble();
+            }
+          }
+        }
+      }
+      if (hit != null) _hits.add(hit);
+    }
+    return _hits.length != count;
+  }
+
+  Future<bool>? _pending;
+  Future<bool> preview() =>
+      _pending ??= _refresh().whenComplete(() => _pending = null);
+
+  Future<bool> _refresh() async {
+    while (_shown != _hits.length) {
+      if (!_edit._valid) return false;
+      final omitted = _hits.toSet();
+      _edit._index = omitted.reduce(math.min);
+      _edit.reset();
+      if (!await _edit._replay(omitted)) return false;
+      _shown = omitted.length;
+    }
+    return changed;
+  }
+
+  Future<bool> finish() async {
+    while (_shown != _hits.length || _pending != null) {
+      if (!await preview()) {
+        cancel();
+        return false;
+      }
+    }
+    if (changed && _edit._commit(_hits)) return true;
+    cancel();
+    return false;
+  }
+
+  void cancel() => _edit.cancel();
 }
