@@ -575,6 +575,10 @@ void main() {
       await t.pump();
       await carry.up();
       await ready();
+      expect(find.text('1 drawing'), findsOneWidget);
+      expect(find.byKey(const ValueKey('stack-sheet-0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('stack-sheet-1')), findsNothing);
+      expect(find.byKey(const ValueKey('stack-sheet-2')), findsNothing);
       expect(t.getTopLeft(find.text('Page 0')).dx, lessThan(t.getTopLeft(find.text('Page 2')).dx));
       await t.tap(find.text('Stack'));
       await t.pumpAndSettle();

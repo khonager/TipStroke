@@ -5,6 +5,8 @@ class _GalleryCardId extends ValueKey<String> {
   final bool end;
 }
 
+String _drawingCount(int count) => count == 1 ? '1 drawing' : '$count drawings';
+
 extension _GalleryGrid on _GalleryPageState {
   Future<void> _moveCard(List<String> ids, int from, int to) async {
     if (from == to || from < 0 || to < 0 || to >= ids.length) return;
@@ -329,11 +331,11 @@ extension _GalleryGrid on _GalleryPageState {
                                 ),
                                 Text(
                                   sampleStack
-                                      ? '${samples.entries.length} drawings'
+                                      ? _drawingCount(samples.entries.length)
                                       : sample != null
                                       ? sample.description
                                       : project == null
-                                      ? '${members.length} drawings'
+                                      ? _drawingCount(members.length)
                                       : MaterialLocalizations.of(
                                           context,
                                         ).formatCompactDate(
@@ -675,17 +677,18 @@ class _StackCover extends StatelessWidget {
         fit: StackFit.expand,
         clipBehavior: Clip.none,
         children: [
-          ClipPath(
-            clipper: _BehindDrawings(grid, index),
-            clipBehavior: Clip.hardEdge,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                for (int i = count.clamp(2, 3) - 1; i >= 1; i--)
-                  back(i),
-              ],
+          if (count > 1)
+            ClipPath(
+              clipper: _BehindDrawings(grid, index),
+              clipBehavior: Clip.hardEdge,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  for (int i = math.min(count, 3) - 1; i >= 1; i--)
+                    back(i),
+                ],
+              ),
             ),
-          ),
           FractionallySizedBox(
             widthFactor: .84,
             heightFactor: .84,
