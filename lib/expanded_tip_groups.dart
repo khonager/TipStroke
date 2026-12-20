@@ -13,6 +13,7 @@ class TipGroupData {
     required this.rename,
     required this.move,
     required this.manage,
+    required this.pins,
     required this.toggle,
   });
   // An empty key denotes visible tips with no group in the dock.
@@ -22,10 +23,88 @@ class TipGroupData {
   final Map<String, LibraryBrush> visible;
   final bool names;
   final Map<String, int> pages;
-  final VoidCallback toggleNames, adjust, manage, toggle;
+  final VoidCallback toggleNames, adjust, manage, pins, toggle;
   final void Function(String, LibraryBrush) select;
   final void Function(String, String) rename;
   final void Function(String, String, String, String?) move;
+}
+
+/// Stage changes so cancelling also undoes a bulk clear.
+Future<bool> editToolbarPins(
+  BuildContext context,
+  BrushPreferences prefs,
+) async {
+  final hidden = {...prefs.hiddenDockCategories};
+  var shortcuts = prefs.showDockPins;
+  final names = prefs.categories.keys.toList();
+  final apply = await showDialog<bool>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, update) => AlertDialog(
+        title: const Text('Toolbar pins'),
+        contentPadding: const EdgeInsets.only(top: 12),
+        content: SizedBox(
+          width: 380,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  'Each pinned group shows its last selected tip. The current tip is always available.',
+                ),
+              ),
+              SwitchListTile(
+                title: const Text('Individual shortcuts'),
+                subtitle: Text(
+                  'Show ${prefs.pinnedTips.length} shortcuts from earlier versions',
+                ),
+                value: shortcuts,
+                onChanged: (value) => update(() => shortcuts = value),
+              ),
+              const Divider(),
+              for (final name in names)
+                CheckboxListTile(
+                  key: ValueKey('toolbar-pin-$name'),
+                  title: Text(name),
+                  value: !hidden.contains(name),
+                  onChanged: (value) => update(() {
+                    if (value == true) {
+                      hidden.remove(name);
+                    } else {
+                      hidden.add(name);
+                    }
+                  }),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => update(() {
+              shortcuts = false;
+              hidden.addAll(names);
+            }),
+            child: const Text('Unpin all'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (apply != true) return false;
+  prefs.showDockPins = shortcuts;
+  prefs.hiddenDockCategories
+    ..clear()
+    ..addAll(hidden);
+  return true;
 }
 
 Future<void> _renameGroup(
@@ -502,72 +581,86 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
           children: [
             SizedBox(
               height: 48,
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Collapse library',
-                    icon: const TipIcon(Icons.chevron_left),
-                    onPressed: data.toggle,
-                  ),
-                  if (searching) ...[
-                    Expanded(
-                      child: TextField(
-                        controller: query,
-                        autofocus: true,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: const InputDecoration(
-                          hintText: 'Search tips',
-                          hintStyle: TextStyle(color: Colors.white60),
+              child: LayoutBuilder(
+                builder: (_, constraints) => FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SizedBox(
+                    width: math.max(240, constraints.maxWidth),
+                    height: 48,
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Collapse library',
+                          icon: const TipIcon(Icons.chevron_left),
+                          onPressed: data.toggle,
                         ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Close search',
-                      onPressed: () => setState(() {
-                        searching = false;
-                        query.clear();
-                      }),
-                      icon: const TipIcon(Icons.close),
-                    ),
-                  ] else ...[
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (_, c) => c.maxWidth < 60
-                            ? const SizedBox.shrink()
-                            : const Text(
-                                'Tip library',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                        if (searching) ...[
+                          Expanded(
+                            child: TextField(
+                              controller: query,
+                              autofocus: true,
+                              style: const TextStyle(color: Colors.white),
+                              decoration: const InputDecoration(
+                                hintText: 'Search tips',
+                                hintStyle: TextStyle(color: Colors.white60),
                               ),
-                      ),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Close search',
+                            onPressed: () => setState(() {
+                              searching = false;
+                              query.clear();
+                            }),
+                            icon: const TipIcon(Icons.close),
+                          ),
+                        ] else ...[
+                          Expanded(
+                            child: LayoutBuilder(
+                              builder: (_, c) => c.maxWidth < 60
+                                  ? const SizedBox.shrink()
+                                  : const Text(
+                                      'Tip library',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Show tip names',
+                            onPressed: data.toggleNames,
+                            icon: Text(
+                              'Aa',
+                              style: TextStyle(
+                                color: data.names ? canvasAccent : Colors.white,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Search tips',
+                            onPressed: () => setState(() => searching = true),
+                            icon: const TipIcon(Icons.search),
+                          ),
+                          IconButton(
+                            tooltip: 'Toolbar pins',
+                            onPressed: data.pins,
+                            icon: const TipIcon(Icons.push_pin_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Manage library',
+                            onPressed: data.manage,
+                            icon: const TipIcon(Icons.folder_open),
+                          ),
+                        ],
+                      ],
                     ),
-                    IconButton(
-                      tooltip: 'Show tip names',
-                      onPressed: data.toggleNames,
-                      icon: Text(
-                        'Aa',
-                        style: TextStyle(
-                          color: data.names ? canvasAccent : Colors.white,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Search tips',
-                      onPressed: () => setState(() => searching = true),
-                      icon: const TipIcon(Icons.search),
-                    ),
-                    IconButton(
-                      tooltip: 'Manage library',
-                      onPressed: data.manage,
-                      icon: const TipIcon(Icons.folder_open),
-                    ),
-                  ],
-                ],
+                  ),
+                ),
               ),
             ),
             // Leave the opening six tips against the bottom dock.

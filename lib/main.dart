@@ -2606,7 +2606,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     };
     final activeCategory = _drawingTipId != null && groups[_activeCategory]?.id == _drawingTipId
         ? _activeCategory
-        : pins.isEmpty ? groups.entries.where((e) => e.value.id == _drawingTipId).firstOrNull?.key : null;
+        : pins.isEmpty && prefs?.hiddenDockCategories.contains(_activeCategory) != true
+            ? groups.entries.where((e) => e.value.id == _drawingTipId).firstOrNull?.key
+            : null;
     Widget pinnedButton(int? index, LibraryBrush? brush, {String? category}) {
       final id = brush?.id ?? _drawingTipId ?? 'current-tip';
       final slot = category == null ? (index == null ? 'current' : 'pin:$index')
@@ -2639,23 +2641,24 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         _pickLibraryBrush(pin: index, category: category, anchor: anchor.currentContext);
       }
 
-      // Resolve once for both sizes. A pin can belong to several groups,
-      // so use the first visible one in the user's dock order.
+      // Keep unpinned groups in the library. Prefer the group that supplied
+      // the active tip when several groups contain it.
       if (_openGroup == slot && prefs != null && visible.containsKey(id)) {
-        final rows = <String, Set<String>>{
-          for (final entry in prefs.categories.entries)
-            if (!prefs.hiddenDockCategories.contains(entry.key)) entry.key: entry.value,
-        };
+        final rows = {...prefs.categories};
         final ungrouped = visible.keys.toSet()..removeAll(rows.values.expand((ids) => ids));
         if (ungrouped.isNotEmpty) rows[''] = ungrouped;
-        final activeRow = category ?? rows.keys.firstWhere((key) => rows[key]!.contains(id));
+        final activeRow = category ?? (rows[_activeCategory]?.contains(id) == true
+            ? _activeCategory! : rows.keys.firstWhere((key) => rows[key]!.contains(id)));
         final groupKey = BrushPreferences.categorySection(activeRow);
         final tips = rows[activeRow]!.map((key) => visible[key]).nonNulls.toList();
         if (tips.isNotEmpty) {
           final expanded = _expandedTips;
-          void selectGroup(String name) {
+          void selectGroup(String name, String tipId) {
             _activeCategory = name;
-            _openGroup = BrushPreferences.categorySection(name);
+            final pinned = pins.indexWhere((b) => b.id == tipId);
+            _openGroup = prefs.hiddenDockCategories.contains(name)
+                ? (pinned < 0 ? 'current' : 'pin:$pinned')
+                : BrushPreferences.categorySection(name);
           }
           void chooseTip(String name, LibraryBrush tip) {
             if (name.isEmpty) {
@@ -2663,7 +2666,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               setState(() => _openGroup = pinned < 0 ? 'current' : 'pin:$pinned');
               _equipBrush(tip, erasing: false);
             } else {
-              setState(() => selectGroup(name));
+              setState(() => selectGroup(name, tip.id));
               _equipBrush(tip, erasing: false, category: name);
             }
           }
@@ -2686,7 +2689,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 setState(() {
                   final old = BrushPreferences.categorySection(name);
                   _groupPages[BrushPreferences.categorySection(next)] = _groupPages.remove(old) ?? 0;
-                  if (category == name) selectGroup(next);
+                  if (_activeCategory == name) selectGroup(next, id);
                 });
                 _saveBrushPreferences();
               },
@@ -2696,7 +2699,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 setState(() {
                   if (follow) {
                     prefs.categoryDefaults[to] = tip;
-                    selectGroup(to);
+                    selectGroup(to, tip);
                   } else if (category != null) {
                     prefs.categoryDefaults[category] = id;
                   }
@@ -2710,6 +2713,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 _saveBrushPreferences();
               },
               manage: library,
+              pins: () async {
+                if (await editToolbarPins(context, prefs) && mounted) {
+                  _dismissGroup();
+                  await _saveBrushPreferences();
+                }
+              },
               toggle: () {
                 if (expanded && anchor.currentContext != null) {
                   Scrollable.ensureVisible(anchor.currentContext!);

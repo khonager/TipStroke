@@ -831,6 +831,8 @@ out of 255 at the strongest sampled radius.
 
 Tap a dock preview to select its default. Tap the active preview again to open the group. Swipe horizontally through six slots per page. Each group remembers its page for the current drawing session. Switching groups moves the picker to the new slot. Selecting a tip updates that group’s default and dock preview without closing the picker. The chevron opens the searchable library.
 
+In the expanded Tip library, tap the pin icon for **Toolbar pins**. Turn off **Individual shortcuts** to hide the extra slots from older builds. Check the groups you want, or start with **Unpin all** and pick a few. Tap **Apply** to save or **Cancel** to discard changes. Unpinned groups remain in the library. With no pins the current tip still opens the picker.
+
 Tap the same dock preview or tap outside with one finger to close the picker. A dismissal tap on the paper leaves no mark. Pen input, dragging, pinching and rotating keep the picker open.
 
 Screen readers announce the current tip as a Brushes button with the tip name and each pinned tip as a separate button. Tap Eraser to erase, then tap it again to choose an eraser tip. **Tools → Stroke eraser** removes whole recent marks on the active layer and frame. Sweep to remove several in one undo step. Choose a regular eraser for flattened pixels or photos. Tools opens the drawing tools tray, including Smudge. A configured stylus shortcut opens the same tray.

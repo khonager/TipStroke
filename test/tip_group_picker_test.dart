@@ -29,6 +29,7 @@ void main() {
       prefs.categories['Soft']!.remove('airbrush-v1');
       prefs.addStarterGroup('Manga');
       prefs.showDockPins = false;
+      prefs.hiddenDockCategories.add('Soft');
       await prefs.save();
       final restored = await BrushPreferences.load(dir);
       expect(restored.categories.keys, isNot(contains('Airbrushes')));
@@ -36,6 +37,7 @@ void main() {
       expect(restored.categories['Soft'], isNot(contains('airbrush-v1')));
       expect(restored.categories['Manga 2'], restored.categories['Manga']);
       expect(restored.showDockPins, isFalse);
+      expect(restored.dockCategories, isNot(contains('Soft')));
     },
   );
 
@@ -56,6 +58,61 @@ void main() {
       expect(restored.categories['Sketch'], orderedEquals(members));
       visible.remove(members.last);
       expect(restored.categoryPreview('Sketch', visible)?.id, members.first);
+    },
+  );
+
+  testWidgets(
+    'toolbar pin edits are reversible and unpinned groups remain usable',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 256, height: 256));
+      final dynamic editor = t.state(find.byType(DrawingPage));
+      for (var i = 0; i < 120 && editor.brushPrefs == null; i++) {
+        await view.cycle();
+      }
+      final prefs = editor.brushPrefs as BrushPreferences;
+      final oldPins = prefs.pinnedTips.map((b) => b.id).toList();
+      await t.binding.setSurfaceSize(const Size(1280, 1000));
+      await t.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
+      final picker = find.byType(TipGroupPicker);
+      final pins = find.byTooltip('Toolbar pins');
+      final expand = find.byTooltip('Open tip library');
+      await tap(ink);
+      if (picker.evaluate().isEmpty) await tap(ink);
+      await tap(expand);
+      await tap(pins);
+      await tap(find.text('Unpin all'));
+      await tap(find.text('Cancel'));
+      expect(prefs.showDockPins, isTrue);
+      expect(prefs.hiddenDockCategories, isEmpty);
+      await tap(pins);
+      await tap(find.text('Unpin all'));
+      await tap(find.text('Apply'));
+      expect(prefs.showDockPins, isFalse);
+      expect(prefs.dockCategories, isEmpty);
+      expect(prefs.pinnedTips.map((b) => b.id), orderedEquals(oldPins));
+      await tap(ink);
+      await tap(expand);
+      await tap(
+        find.byKey(const ValueKey('expanded-Pens & Pencils-pencil-v1')),
+      );
+      expect(picker, findsOneWidget);
+      expect(prefs.categoryDefaults['Pens & Pencils'], 'pencil-v1');
+      await tap(pins);
+      await tap(find.byKey(const ValueKey('toolbar-pin-Pens & Pencils')));
+      await tap(find.text('Apply'));
+      expect(prefs.dockCategories, ['Pens & Pencils']);
+      expect(
+        find.byKey(const ValueKey('tip-button-category:Pens & Pencils')),
+        findsOneWidget,
+      );
+      await view.close();
     },
   );
 
