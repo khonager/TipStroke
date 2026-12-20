@@ -37,9 +37,9 @@ void main() {
     expect(s.read(20, 20), 0xff110001);
   });
 
-  Future<Sketch> mount(WidgetTester t) async {
+  Future<Sketch> mount(WidgetTester t, {int count = 6}) async {
     final s = Sketch(width: 32, height: 32)..setFps(12);
-    for (var i = 1; i < 6; i++) {
+    for (var i = 1; i < count; i++) {
       s.addFrame();
     }
     s.selectFrame(0);
@@ -61,6 +61,72 @@ void main() {
     await t.pumpAndSettle();
     return s;
   }
+
+  Future<void> pinch(WidgetTester t, Offset center, double scale) async {
+    const radius = Offset(60, 0);
+    final left = await t.startGesture(center - radius);
+    final right = await t.startGesture(center + radius);
+    await t.pump(const Duration(milliseconds: 550));
+    await left.moveTo(center - radius * scale);
+    await right.moveTo(center + radius * scale);
+    await t.pump();
+    await right.up();
+    await left.up();
+    await t.pumpAndSettle();
+  }
+
+  testWidgets(
+    'pinch anchors a held frame in a scrollable strip without editing or selecting',
+    (t) async {
+      final s = await mount(t, count: 32);
+      s.selectFrame(4);
+      s.setExposure(2);
+      s.selectFrame(0);
+      await t.tap(find.byTooltip('Collapse timeline'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Expand timeline'));
+      await t.pumpAndSettle();
+      final held = find.widgetWithText(ChoiceChip, '5 ×2');
+      final anchor = t.getCenter(held);
+      final width = t.getSize(held).width;
+      final height = t.getSize(find.byType(TimelinePanel)).height;
+      await pinch(t, anchor, 2);
+      expect(t.getSize(held).width, closeTo(width * 2, .1));
+      expect(t.getCenter(held).dx, closeTo(anchor.dx, .5));
+      expect(t.getSize(find.byType(TimelinePanel)).height, height);
+      expect(find.text('Hold last frame'), findsNothing);
+      expect(find.byTooltip('Delete frame'), findsNothing);
+      expect(s.selectedFrame, 0);
+      expect(s.totalTicks, 33);
+      await pinch(t, anchor, .5);
+      expect(t.getCenter(held).dx, closeTo(anchor.dx, .5));
+      expect(t.getSize(held).width, closeTo(width, .1));
+      await t.tap(held);
+      await t.pumpAndSettle();
+      expect(s.selectedFrame, 4);
+    },
+  );
+
+  testWidgets('zoom survives collapse and duration drag uses scaled ticks', (
+    t,
+  ) async {
+    final s = await mount(t);
+    final frame = find.widgetWithText(ChoiceChip, '3');
+    final width = t.getSize(frame).width;
+    await pinch(t, t.getCenter(frame), .5);
+    expect(t.getSize(frame).width, closeTo(width * 2 / 3, .1));
+    await t.tap(find.byTooltip('Collapse timeline'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    expect(t.getSize(frame).width, closeTo(width * 2 / 3, .1));
+    await t.tap(frame);
+    await t.pumpAndSettle();
+    final grip = find.byKey(const ValueKey('frame-duration'));
+    await t.drag(grip, Offset(t.getSize(frame).width, 0));
+    await t.pumpAndSettle();
+    expect(s.frameHoldTicks(2), 2);
+  });
 
   testWidgets(
     'a slow vertical swipe works across the rail and leaves the current drawing alone',

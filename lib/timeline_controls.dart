@@ -138,3 +138,55 @@ class _Pills extends CustomPainter {
   @override
   bool shouldRepaint(_Pills old) => true;
 }
+
+/// Enter the gesture arena with the first finger, but claim it only when a
+/// second finger arrives before a tap, drag or long press has won.
+class _TimelinePinch extends OneSequenceGestureRecognizer {
+  _TimelinePinch() : super(supportedDevices: {PointerDeviceKind.touch});
+
+  final _points = <int, Offset>{};
+  late ValueChanged<double> start;
+  late void Function(double center, double scale) update;
+  double _span = 0;
+
+  @override
+  String get debugDescription => 'timeline pinch';
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    _points[event.pointer] = event.localPosition;
+    if (_points.length < 2) return;
+    resolve(GestureDisposition.accepted);
+    if (_points.length == 2) {
+      final a = _points.values.first, b = _points.values.last;
+      _span = math.max(1.0, (a - b).distance);
+      start((a.dx + b.dx) / 2);
+    }
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _points.remove(event.pointer);
+      stopTrackingPointer(event.pointer);
+      _span = 0;
+    } else if (event is PointerMoveEvent) {
+      _points[event.pointer] = event.localPosition;
+      if (_points.length != 2 || _span == 0) return;
+      final a = _points.values.first, b = _points.values.last;
+      update((a.dx + b.dx) / 2, (a - b).distance / _span);
+    }
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    _points.remove(pointer);
+    stopTrackingPointer(pointer);
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    resolve(GestureDisposition.rejected);
+  }
+}

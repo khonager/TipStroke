@@ -1,7 +1,13 @@
 import 'clip_strip.dart';
 import 'dart:io';
 import 'dart:math' as math;
-import 'package:flutter/gestures.dart' show DragStartBehavior, HitTestResult;
+import 'package:flutter/gestures.dart'
+    show
+        DragStartBehavior,
+        GestureDisposition,
+        HitTestResult,
+        OneSequenceGestureRecognizer,
+        PointerDeviceKind;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:flutter/material.dart';
 import 'fine_slider.dart';
@@ -341,7 +347,7 @@ class TimelinePanelState extends State<TimelinePanel>
       end: 0,
       top: 0,
       bottom: 0,
-      width: 21,
+      width: math.min(21.0, _chipWidth * .42),
       child: Semantics(
         label: 'Frame duration',
         value: '${_durationPreview ?? hold} ticks',
@@ -469,15 +475,40 @@ class TimelinePanelState extends State<TimelinePanel>
   }
   static const _stripPadding = 8.0;
   bool get _roomy => expanded && MediaQuery.sizeOf(context).shortestSide >= 600;
-  double get _chipWidth => _roomy ? 54 : 48;
-  double get _chipGap => _roomy ? 6 : 4;
+  double get _chipHeight => _roomy ? 54 : 48;
+  double _zoom = 1, _startZoom = 1, _zoomAnchor = 0;
+  double get _scale => expanded && doc.videoEdit == null ? _zoom : 1;
+  double get _chipWidth => _chipHeight * _scale;
+  double get _chipGap => (_roomy ? 6 : 4) * _scale;
+
+  void _startPinch(double center) {
+    _startZoom = _zoom;
+    _zoomAnchor = (_frameStrip.offset + center - _stripPadding) / _zoom;
+  }
+
+  void _updatePinch(double center, double scale) {
+    final zoom = (_startZoom * scale).clamp(2 / 3, 3.0);
+    if (_zoom != zoom) setState(() => _zoom = zoom);
+    final target = _stripPadding + _zoomAnchor * zoom - center;
+    // The resized list has its new scroll limits only after layout.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_frameStrip.hasClients || !expanded || _zoom != zoom) {
+        return;
+      }
+      final position = _frameStrip.position;
+      final offset = target.clamp(0.0, position.maxScrollExtent);
+      if (position.pixels != offset) _frameStrip.jumpTo(offset);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   final _frameStrip = ScrollController();
   (double, int, double)? _stripLayout;
 
   // Rotation and expanding the timeline can both change the width available
   // for frames. Follow the active frame after layout, never during a free scroll.
   bool _onStripMetrics(ScrollMetricsNotification event) {
-    final layout = (event.metrics.viewportDimension, doc.frameCount, _chipWidth);
+    final layout = (event.metrics.viewportDimension, doc.frameCount, _chipHeight);
     if (_stripLayout != layout) {
       _stripLayout = layout;
       if (draggedFrame == null && doc.mediaDrawingActive) {
@@ -872,9 +903,9 @@ class TimelinePanelState extends State<TimelinePanel>
     final coverage = doc.videoEdit == null ? null : doc.drawingCoverage;
     final nextUndrawn = coverage?.nextUndrawn(doc.videoPositionUs, doc.fps);
     final marked = _marked;
-    final chipWidth = _chipWidth, chipGap = _chipGap;
+    final chipWidth = _chipWidth, chipHeight = _chipHeight, chipGap = _chipGap;
     final frameList = SizedBox(
-      height: chipWidth + 4,
+      height: chipHeight + 4,
       child: ListView.separated(
         controller: _frameStrip,
         padding: const EdgeInsets.symmetric(horizontal: _stripPadding),
@@ -909,11 +940,12 @@ class TimelinePanelState extends State<TimelinePanel>
             doc: doc,
             index: i,
             cache: thumbnails,
-            size: chipWidth - 10,
+            // Keep the cache resolution stable. BoxFit.contain handles narrow cells.
+            size: chipHeight - 10,
           );
           Widget label() => SizedBox(
             width: width - 4,
-            height: chipWidth - 4,
+            height: chipHeight - 4,
             child: Stack(
               children: [
                 Center(child: preview()),
@@ -1899,7 +1931,18 @@ class TimelinePanelState extends State<TimelinePanel>
         _playhead.value = doc.tickAtFrame(index);
         showFrame(index, widget.change);
       },
-      child: frames,
+      child: RawGestureDetector(
+        behavior: HitTestBehavior.opaque,
+        gestures: {
+          _TimelinePinch: GestureRecognizerFactoryWithHandlers<_TimelinePinch>(
+            _TimelinePinch.new,
+            (pinch) => pinch
+              ..start = _startPinch
+              ..update = _updatePinch,
+          ),
+        },
+        child: frames,
+      ),
     );
     return resizable(
       ChromeIsland(
