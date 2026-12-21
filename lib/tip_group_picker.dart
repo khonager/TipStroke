@@ -392,6 +392,10 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
 
   Widget compactGroup(BuildContext context, bool reduceMotion) {
     final picker = outgoing ?? widget;
+    final pages = _CompactTipPages(
+      key: ValueKey(picker.groupData.activeRow),
+      picker: picker,
+    );
     return Column(
       children: [
         SizedBox(
@@ -431,43 +435,44 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
         ),
         Expanded(
           child: ClipRect(
-            child: AnimatedSwitcher(
-              duration: reduceMotion ? Duration.zero : _switchDuration,
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              layoutBuilder: (current, previous) => Stack(
-                fit: StackFit.expand,
-                children: [
-                  for (final child in [...previous, ?current])
-                    IgnorePointer(
-                      key: child.key,
-                      ignoring: child != current,
-                      child: ExcludeSemantics(
-                        excluding: child != current,
+            child: reduceMotion
+                ? pages
+                : AnimatedSwitcher(
+                    duration: _switchDuration,
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    layoutBuilder: (current, previous) => Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        for (final child in [...previous, ?current])
+                          IgnorePointer(
+                            key: child.key,
+                            ignoring: child != current,
+                            child: ExcludeSemantics(
+                              excluding: child != current,
+                              child: child,
+                            ),
+                          ),
+                      ],
+                    ),
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: AnimatedBuilder(
+                        animation: animation,
                         child: child,
+                        builder: (context, child) => Transform.translate(
+                          offset:
+                              contentSlide *
+                              (1 - animation.value) *
+                              (animation.status == AnimationStatus.reverse
+                                  ? -1
+                                  : 1),
+                          child: child,
+                        ),
                       ),
                     ),
-                ],
-              ),
-              transitionBuilder: (child, animation) => FadeTransition(
-                opacity: animation,
-                child: AnimatedBuilder(
-                  animation: animation,
-                  child: child,
-                  builder: (context, child) => Transform.translate(
-                    offset:
-                        (reduceMotion ? Offset.zero : contentSlide) *
-                        (1 - animation.value) *
-                        (animation.status == AnimationStatus.reverse ? -1 : 1),
-                    child: child,
+                    child: pages,
                   ),
-                ),
-              ),
-              child: _CompactTipPages(
-                key: ValueKey(picker.groupData.activeRow),
-                picker: picker,
-              ),
-            ),
           ),
         ),
       ],
