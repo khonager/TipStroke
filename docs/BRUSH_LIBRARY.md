@@ -25,6 +25,10 @@ Open Tip Lab from Library actions or a tip's options. Select A/B for shared inpu
 
 ## Tip Studio in the shared editor
 
+Creating, duplicating and editing a tip opens a full-screen workspace. Tap the selected tip again in the expanded library to edit its settings. On a wide screen the drawing pad sits beside the settings. On a phone the pad stays above them. Draw on the pad to replace the example. Your trial strokes replay as you change values or rotate the device. They never enter your artwork or Undo history.
+
+Tap the adjustment icon between Size and Opacity for presets and a few controls specific to the current tip. Changes here apply immediately. The undo arrow restores the settings from when the panel opened. **Open Tip Studio** continues from those values. **Cancel** in Studio restores the settings you entered with.
+
 Open **Library → Create tip** to start with a blank **Shape & grain** tip.
 Tap **Start from brush** to search factory defaults and custom brushes by name. This replaces the draft settings while keeping the new tip’s name and description. Use **Duplicate and edit** in the library to start from a tuned preset. **Stroke style**
 switches between Pixel, Solid line, Ink, Shape & grain, Pencil, Airbrush, Fur, Fire, Soap bubble, Bubble outline and Liquid glass.
@@ -123,7 +127,7 @@ The import icon beside the library filters opens a tip or pack. Importing a name
 
 Pixel pencil, Pixel line and Dither are available in the drawing brush library. They use the pixel renderer and can be favorited, categorized, reordered and assigned to dock slots. Previously saved native slot and category references resolve by their original tip IDs.
 
-Hold the tip to show Size and Opacity. Tap **Adjust tip** between them to open Tip Studio or the controls sheet for basic and pixel tips.
+Hold the tip to show Size and Opacity. Tap **Adjust tip** between them for quick adjustments. Basic and pixel tools use the controls sheet.
 
 The dock and chooser show pixel-rendered samples that reflect shared pixel size and opacity. The library uses the current ink color. The small swatches compress 1–32 px into six thicknesses so each path stays legible. Dither shows three adjoining strokes to reveal its checkerboard. Use the center stamp for actual size at the current zoom.
 

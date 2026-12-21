@@ -64,7 +64,8 @@ class TipDockReadout extends StatelessWidget {
 class TipPanelDrag {
   TipPanelDrag({this.onAdjust, this.beforeResize, this.onPenHover});
   final VoidCallback? onPenHover;
-  final VoidCallback? onAdjust, beforeResize;
+  final ValueChanged<BuildContext>? onAdjust;
+  final VoidCallback? beforeResize;
 
   void stepSize(bool larger) {
     final slider = sizeKey.currentContext?.widget as _PrecisionSlider?;
@@ -354,13 +355,13 @@ class _PrecisionControls extends StatelessWidget {
     final adjust = drag?.onAdjust;
     final separator = adjust == null ? null : SizedBox.square(
       dimension: 44,
-      child: IconButton(
+      child: Builder(builder: (anchor) => IconButton(
         key: const ValueKey('tip-adjust'),
         tooltip: 'Adjust tip',
         color: _foreground,
-        onPressed: adjust,
+        onPressed: () => adjust(anchor),
         icon: const UprightControl(child: TipIcon(Icons.tune, size: 20)),
-      ),
+      )),
     );
     if (dockAxis == Axis.horizontal) {
       return Row(

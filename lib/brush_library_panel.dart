@@ -3,7 +3,6 @@ import 'sketch.dart' show Sketch;
 import 'brush_preferences.dart';
 import 'brush_template_picker.dart';
 import 'brush_configurations.dart';
-import 'editor_panel.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'fine_slider.dart';
@@ -80,9 +79,12 @@ Future<bool> tuneLibraryBrush(
   var title = brush.name;
   var author = brush.source['author'] as String? ?? '';
   var description = brush.source['description'] as String? ?? '';
-  final done = await showEditorSheet<bool>(
-    context: context,
-    builder: (context) => StatefulBuilder(
+  final done = await Navigator.of(context).push(PageRouteBuilder<bool>(
+    fullscreenDialog: true,
+    transitionDuration: const Duration(milliseconds: 180),
+    reverseTransitionDuration: const Duration(milliseconds: 150),
+    transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
+    pageBuilder: (context, _, _) => StatefulBuilder(
       builder: (context, setState) {
         final pixel = brush.style == TipStyle.pixel;
         final inks = suggestedInks(brush);
@@ -133,7 +135,7 @@ Future<bool> tuneLibraryBrush(
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(name),
+                  Expanded(child: Text(name)),
                   Text(
                     pixels
                         ? '${value.round()} px'
@@ -197,40 +199,11 @@ Future<bool> tuneLibraryBrush(
           );
         }
 
-        return FractionallySizedBox(
-          heightFactor: .78,
-          child: SafeArea(
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                  child: Row(
-                    children: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('Cancel'),
-                      ),
-                      Expanded(
-                        child: BrushTestPad(
-                          brush: brush,
-                          revision: revision,
-                          color: previewInk,
-                        ),
-                      ),
-                      FilledButton(
-                        onPressed: editMetadata && title.trim().isEmpty
-                            ? null
-                            : () => Navigator.pop(context, true),
-                        child: const Text('Done'),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                    children: [
-                      Text('Tip Studio', style: Theme.of(context).textTheme.titleLarge),
+        final settings = ListView(
+          key: const PageStorageKey('studio-settings'),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
+          children: [
                       if (templates != null)
                         OutlinedButton.icon(
                           icon: const TipIcon(Icons.content_copy),
@@ -767,16 +740,62 @@ Future<bool> tuneLibraryBrush(
                         }),
                         child: const Text('Reset tip'),
                       ),
-                    ],
+          ],
+        );
+        return Scaffold(
+          key: const ValueKey('tip-studio'),
+          body: SafeArea(
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+                child: Row(children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Cancel'),
                   ),
-                ),
-              ],
-            ),
+                  Expanded(child: Text('Tip Studio',
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge)),
+                  FilledButton(
+                    onPressed: editMetadata && title.trim().isEmpty
+                        ? null : () => Navigator.pop(context, true),
+                    child: const Text('Done'),
+                  ),
+                ]),
+              ),
+              const Divider(height: 1),
+              Expanded(child: LayoutBuilder(builder: (context, bounds) {
+                final wide = bounds.maxWidth >= 740 ||
+                    (bounds.maxWidth >= 570 && bounds.maxHeight < 400);
+                final padHeight = bounds.maxHeight < 220 ? 0.0 :
+                    (bounds.maxHeight * .36).clamp(110.0, 420.0);
+                return Flex(
+                  direction: wide ? Axis.horizontal : Axis.vertical,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: wide ? bounds.maxWidth - (bounds.maxWidth * .42).clamp(330.0, 510.0) : null,
+                      height: wide ? null : padHeight,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: BrushTestPad(
+                          brush: brush, revision: revision, color: previewInk,
+                        ),
+                      ),
+                    ),
+                    if (wide) const VerticalDivider(width: 1)
+                    else const Divider(height: 1),
+                    Expanded(child: settings),
+                  ],
+                );
+              })),
+            ]),
           ),
         );
       },
     ),
-  );
+  ));
   if (done == true && previewInk != color) onInkSelected?.call(previewInk);
   if (variation != null && done == true) {
     library!.create(variation!, brush);

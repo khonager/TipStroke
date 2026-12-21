@@ -14,7 +14,7 @@ import 'support/canvas_snapshot.dart';
 
 void main() {
   setUp(() => rootBundle.evict('assets/brushes/android_presets.json'));
-  testWidgets('Adjust tip separates sliders and opens Studio outside Tools', (t) async {
+  testWidgets('Adjust tip opens presets first and can continue into Studio', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 256, height: 256));
     await t.tap(find.byKey(const ValueKey('dock-tools')));
@@ -27,6 +27,14 @@ void main() {
     final adjust = find.byKey(const ValueKey('tip-adjust'));
     expect(find.ancestor(of: adjust, matching: find.byType(CanvasDock)), findsOneWidget);
     await t.tap(adjust);
+    await t.pumpAndSettle();
+    expect(find.text('Tip Studio'), findsNothing);
+    expect(find.byKey(const ValueKey('quick-tip-adjustments')), findsOneWidget);
+    await t.tap(find.text('Flex'));
+    await t.pumpAndSettle();
+    expect((view.paper.widget.doc as Sketch).activeBrush!.size, 26);
+    await t.ensureVisible(find.text('Open Tip Studio'));
+    await t.tap(find.text('Open Tip Studio'));
     await t.pumpAndSettle();
     expect(find.text('Tip Studio'), findsOneWidget);
     await t.tap(find.text('Cancel'));

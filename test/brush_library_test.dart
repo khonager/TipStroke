@@ -80,13 +80,12 @@ void main() {
           ),
         ),
       );
-      final specimen = find.byType(BrushSpecimen);
+      final specimen = find.byType(StudioSurface);
       Future<int> painted() async {
-        final view = tester.widget<BrushSpecimen>(specimen);
-        final rgba = await view.sample!(brush);
-        int count = 0;
-        for (int i = 3; i < rgba.length; i += 4) {
-          if (rgba[i] > 0) count++;
+        final pad = tester.widget<StudioSurface>(specimen).doc;
+        var count = 0;
+        for (var i = 0; i < pad.revisions.length; i++) {
+          count += pad.compositeTile(i)?.where((v) => v != 0).length ?? 0;
         }
         return count;
       }
@@ -104,7 +103,7 @@ void main() {
       expect(await painted(), 0);
       await tester.tap(find.byTooltip('Show sample stroke'));
       await tester.pump();
-      expect(tester.widget<BrushSpecimen>(specimen).sample, isNull);
+      expect(await painted(), greaterThan(0));
     },
   );
   test('sample strokes use the selected canvas color', () async {

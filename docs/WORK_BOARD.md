@@ -1,6 +1,6 @@
 # TipStroke work board
 
-**Before release** · [Cleanup plan and route audit](LEGACY_PURGE.md) covers the editor, gallery, settings and both hosts. Next design review covers full-screen Tip Studio and a separate quick adjuster. Then finish the grouped eraser picker and remove individual shortcuts, consolidate the timeline, and isolate recovery before removing legacy dependencies. Preserve original drawings.
+**Before release** · [Cleanup plan and route audit](LEGACY_PURGE.md) covers the editor, gallery, settings and both hosts. Full-screen Tip Studio and quick adjustments now have [rotation and stroke replay tests](../test/studio_workspace_test.dart). Next, finish the grouped eraser picker and remove individual shortcuts, consolidate the timeline, and isolate recovery before removing legacy dependencies. Preserve original drawings.
 
 **Video and audio** · The bottom [timeline](../README.md#video-and-audio-in-the-timeline) edits one strip at a time. [Regression tests](../test/media_lane_test.dart) cover selection, gestures, time alignment, storage, editable transfer and actual FFmpeg mixing and export on Linux. [Two-frame audio checks](../test/short_audio_test.dart) compare decoded loop samples at 12 and 60 FPS. Imported video exposes Motion guides in Frame actions. Verify short-loop sync on device. Check microphone denial and interruption, scrubbing, overlapping sounds, long clips, video keyframes and MP4 sync on Android and iOS. Check device memory for long reversed clips and latency of the first preview after an edit.
 

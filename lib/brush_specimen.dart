@@ -4,7 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+
 import 'tip_icon.dart';
+
 import 'package:image/image.dart' as img;
 
 import 'brush_catalog.dart';
@@ -12,6 +14,7 @@ import 'gallery_resample.dart';
 import 'sketch.dart';
 import 'pixel_tip_preview.dart';
 import 'stroke_filter.dart';
+import 'tile_overview.dart';
 
 const defaultSpecimenColor = 0xfff0eeea;
 const _sampleWidth = 216, _sampleHeight = 60;
@@ -33,10 +36,15 @@ Uint8List _sampleBrushPixels((Map<String, dynamic>, int) input) {
     doc.size = math.min(doc.size, 36 / brush.plume!.length);
   }
   Offset sample(double t) => brush.style == TipStyle.bubble
-      ? Offset(108 + 86 * math.cos(2 * math.pi * t),
-          30 + 22 * math.sin(2 * math.pi * t) + 5 * math.sin(4 * math.pi * t))
-      : Offset(17 + (brush.style == TipStyle.fur ? 162 : 182) * t,
-          (brush.style == TipStyle.fire ? 44 : 30) + 7 * math.sin(t * math.pi * 2));
+      ? Offset(
+          108 + 86 * math.cos(2 * math.pi * t),
+          30 + 22 * math.sin(2 * math.pi * t) + 5 * math.sin(4 * math.pi * t),
+        )
+      : Offset(
+          17 + (brush.style == TipStyle.fur ? 162 : 182) * t,
+          (brush.style == TipStyle.fire ? 44 : 30) +
+              7 * math.sin(t * math.pi * 2),
+        );
   doc.start(sample(0), .20, 0, 0);
   final steps = brush.style == TipStyle.bubble ? 64 : 18;
   for (var index = 1; index <= steps; index++) {
@@ -218,7 +226,9 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
       child: SpecimenFrame(
         height: widget.height,
         color: widget.color,
-        child: Center(child: RawImage(image: image, fit: BoxFit.contain)),
+        child: Center(
+          child: RawImage(image: image, fit: BoxFit.contain),
+        ),
       ),
     );
   }
@@ -279,34 +289,31 @@ class BrushTestPad extends StatefulWidget {
 class _BrushTestPadState extends State<BrushTestPad> {
   final strokes = <List<_PadPoint>>[];
   late Sketch doc;
+  int width = 0, height = 0;
   final filter = StrokeFilter();
   int? pointer;
   bool sample = true;
   int version = 0;
 
   @override
-  void initState() {
-    super.initState();
-    _replay();
-  }
-
-  @override
   void didUpdateWidget(BrushTestPad old) {
     super.didUpdateWidget(old);
-    if (widget.revision != old.revision ||
-        widget.brush != old.brush ||
-        widget.color != old.color)
+    if (width != 0 &&
+        (widget.revision != old.revision ||
+            widget.brush != old.brush ||
+            widget.color != old.color))
       _replay();
   }
 
   void _paintPoint(_PadPoint point, {required bool first}) {
+    final pointPx = _position(point);
     if (first) {
-      filter.start(point.position, point.time);
+      filter.start(pointPx, point.time);
       doc.strokeSpeed = 0;
-      doc.start(point.position, point.pressure, point.tilt, point.angle);
+      doc.start(pointPx, point.pressure, point.tilt, point.angle);
     } else {
       final position = filter.sample(
-        point.position,
+        pointPx,
         point.time,
         milliseconds: widget.brush.stabilizationMs,
       );
@@ -317,17 +324,44 @@ class _BrushTestPadState extends State<BrushTestPad> {
 
   void _finish(_PadPoint last) {
     if (widget.brush.stabilizationMs > 0) {
-      doc.extend(last.position, last.pressure, last.tilt, last.angle);
+      doc.extend(_position(last), last.pressure, last.tilt, last.angle);
     }
     doc.finish();
   }
 
+  Offset _position(_PadPoint point) =>
+      Offset(point.position.dx * width, point.position.dy * height);
+
   void _replay() {
-    doc = Sketch(width: _sampleWidth, height: _sampleHeight)
+    doc = Sketch(width: width, height: height)
       ..tool = DrawingTool.pen
       ..libraryBrush = widget.brush
       ..size = widget.brush.size
       ..color = widget.color;
+    if (sample) {
+      // A pressure ramp runs through the actual working tip at the pad scale.
+      doc.size = math.min(widget.brush.size, height * .32);
+      for (var i = 0; i <= 56; i++) {
+        final t = i / 56;
+        final at = Offset(
+          width * (.1 + .8 * t),
+          height *
+              ((widget.brush.plume?.fire == true ? .63 : .5) +
+                  .13 * math.sin(t * math.pi * 2)),
+        );
+        if (i == 0) {
+          doc.start(at, .1, 0, 0);
+        } else {
+          doc.extend(
+            at,
+            .1 + .9 * math.sin(t * math.pi),
+            widget.brush.pencil ? 1.2 * t : 0,
+            0,
+          );
+        }
+      }
+      doc.finish();
+    }
     for (final stroke in strokes) {
       for (int i = 0; i < stroke.length; i++) {
         _paintPoint(stroke[i], first: i == 0);
@@ -341,7 +375,10 @@ class _BrushTestPadState extends State<BrushTestPad> {
   void _point(PointerEvent e, Size surface, {bool start = false}) {
     if (start ? pointer != null : pointer != e.pointer) return;
     if (start) {
-      sample = false;
+      if (sample) {
+        sample = false;
+        _replay();
+      }
       if (strokes.length == 16) {
         strokes.removeAt(0);
         _replay();
@@ -359,8 +396,8 @@ class _BrushTestPadState extends State<BrushTestPad> {
         : 1.0;
     final point = (
       position: Offset(
-        e.localPosition.dx * _sampleWidth / surface.width,
-        e.localPosition.dy * _sampleHeight / surface.height,
+        e.localPosition.dx / surface.width,
+        e.localPosition.dy / surface.height,
       ),
       pressure: pressure,
       tilt: pen ? e.tilt : 0.0,
@@ -380,61 +417,169 @@ class _BrushTestPadState extends State<BrushTestPad> {
   });
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      SizedBox(
-        height: 68,
-        child: Center(
-          child: AspectRatio(
-            aspectRatio: _sampleWidth / _sampleHeight,
-            child: LayoutBuilder(
-              builder: (context, bounds) => Semantics(
-                label: 'Tip drawing pad',
-                child: Listener(
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: (e) => _point(e, bounds.biggest, start: true),
-                  onPointerMove: (e) => _point(e, bounds.biggest),
-                  onPointerUp: (e) {
-                    if (e.pointer != pointer) return;
-                    pointer = null;
-                    _finish(strokes.last.last);
-                    setState(() => version++);
-                  },
-                  onPointerCancel: (e) {
-                    if (e.pointer != pointer) return;
-                    pointer = null;
-                    strokes.removeLast();
-                    doc.cancel();
-                    setState(() => version++);
-                  },
-                  child: BrushSpecimen(
-                    brush: widget.brush,
-                    revision: version,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final toolbar = bounds.maxHeight > 136;
+      final size = Size(bounds.maxWidth, bounds.maxHeight - (toolbar ? 48 : 0));
+      if (size.isEmpty) return const SizedBox.shrink();
+      final scale = math.min(
+        1024 / size.longestSide,
+        MediaQuery.devicePixelRatioOf(context),
+      );
+      final w = math.max(16, (size.width * scale).round());
+      final h = math.max(16, (size.height * scale).round());
+      if (width != w || height != h) {
+        width = w;
+        height = h;
+        _replay();
+      }
+      return Column(
+        children: [
+          Expanded(
+            child: Semantics(
+              label: 'Tip drawing pad',
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (e) => _point(e, size, start: true),
+                onPointerMove: (e) => _point(e, size),
+                onPointerUp: (e) {
+                  if (e.pointer != pointer) return;
+                  pointer = null;
+                  _finish(strokes.last.last);
+                  setState(() => version++);
+                },
+                onPointerCancel: (e) {
+                  if (e.pointer != pointer) return;
+                  pointer = null;
+                  strokes.removeLast();
+                  doc.cancel();
+                  setState(() => version++);
+                },
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SpecimenFrame(
+                    height: size.height,
                     color: widget.color,
-                    sample: sample ? null : (_) async => _pixels(doc),
+                    child: StudioSurface(doc, version),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          IconButton(
-            tooltip: 'Show sample stroke',
-            onPressed: () => _reset(true),
-            icon: const TipIcon(Icons.gesture),
-          ),
-          IconButton(
-            tooltip: 'Clear drawing pad',
-            onPressed: () => _reset(false),
-            icon: const TipIcon(Icons.clear),
-          ),
+          if (toolbar)
+            SizedBox(
+              height: 48,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: 'Show sample stroke',
+                    onPressed: () => _reset(true),
+                    icon: const TipIcon(Icons.gesture),
+                  ),
+                  IconButton(
+                    tooltip: 'Clear drawing pad',
+                    onPressed: () => _reset(false),
+                    icon: const TipIcon(Icons.clear),
+                  ),
+                ],
+              ),
+            ),
         ],
-      ),
-    ],
+      );
+    },
   );
+}
+
+/// Upload only tiles changed since the last paint. The document is local to
+/// Studio and can be replaced while a previous texture is still decoding.
+class StudioSurface extends StatefulWidget {
+  const StudioSurface(this.doc, this.version, {super.key});
+  final Sketch doc;
+  final int version;
+  @override
+  State<StudioSurface> createState() => _StudioSurfaceState();
+}
+
+class _StudioSurfaceState extends State<StudioSurface> {
+  final images = <int, ui.Image>{};
+  final versions = <int, int>{};
+  void _clear() {
+    for (final image in images.values) {
+      image.dispose();
+    }
+    images.clear();
+    versions.clear();
+  }
+
+  @override
+  void didUpdateWidget(StudioSurface old) {
+    super.didUpdateWidget(old);
+    if (old.doc != widget.doc) _clear();
+  }
+
+  @override
+  void dispose() {
+    _clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = widget.doc;
+    const edge = Sketch.tileSize;
+    for (var i = 0; i < doc.revisions.length; i++) {
+      final revision = doc.revisions[i];
+      if (revision == (versions[i] ?? 0)) continue;
+      versions[i] = revision;
+      final tile = doc.compositeTile(i);
+      if (tile == null) {
+        images.remove(i)?.dispose();
+        continue;
+      }
+      ui.decodeImageFromPixels(
+        tileBgra(tile, edge, 1),
+        edge,
+        edge,
+        ui.PixelFormat.bgra8888,
+        (image) {
+          if (!mounted || doc != widget.doc || versions[i] != revision) {
+            image.dispose();
+            return;
+          }
+          setState(() {
+            images[i]?.dispose();
+            images[i] = image;
+          });
+        },
+      );
+    }
+    return RepaintBoundary(
+      child: CustomPaint(painter: _StudioPaint(doc, images)),
+    );
+  }
+}
+
+class _StudioPaint extends CustomPainter {
+  const _StudioPaint(this.doc, this.images);
+  final Sketch doc;
+  final Map<int, ui.Image> images;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / doc.width, size.height / doc.height);
+    final ink = Paint();
+    for (final e in images.entries) {
+      final x = e.key % doc.columns, y = e.key ~/ doc.columns;
+      canvas.drawImage(
+        e.value,
+        Offset(x.toDouble(), y.toDouble()) * Sketch.tileSize.toDouble(),
+        ink,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_StudioPaint old) => true;
 }

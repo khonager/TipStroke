@@ -57,6 +57,7 @@ import 'gesture_panel.dart';
 import 'brush_catalog.dart';
 import 'brush_preferences.dart';
 import 'tip_controls.dart';
+import 'quick_tip_adjustments.dart';
 import 'branch_picker.dart';
 import 'tip_adjustment_stamp.dart';
 import 'tool_dock.dart';
@@ -264,11 +265,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     return tray != null && tray.adjustsTip ? tray : null;
   }
   late final _tipDrag = TipPanelDrag(
-    onAdjust: () {
+    onAdjust: (anchor) {
       final paper = surface.currentState;
       if (paper?.active != null) return;
       _clearTipPreview();
-      _adjustTip(fromRail: true);
+      _adjustTip(fromRail: true, anchor: anchor);
     },
     beforeResize: () => surface.currentState?.prepareResize(),
     onPenHover: () {
@@ -1944,7 +1945,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (mounted && choice != null) await _chooseDrawingTool(choice);
   }
 
-  Future<void> _adjustTip({bool fromRail = false}) async {
+  Future<void> _adjustTip({bool fromRail = false, BuildContext? anchor, bool studio = false}) async {
     _finishTransform();
     final active = _activeTrayTool;
     // Built-in pixel tips and the default eraser use shared settings. Reuse
@@ -1954,7 +1955,24 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (!fromRail && (inlineTip || active?.adjustsTip == true)) {
       _clearTipPreview();
       setState(() => _tipControlsOpen = true);
-    } else if (doc.activeBrush != null) {
+    } else if (doc.activeBrush case final brush?) {
+      if (!studio) {
+        surface.currentState?.abort();
+        final open = await showQuickTipAdjustments(
+          context,
+          anchor: anchor ?? (_eraserSelected ? _eraserButton.currentContext : _currentTipAnchor),
+          brush: brush,
+          color: _eraserSelected ? 0xffffffff : doc.color,
+          selectInk: _eraserSelected ? null : _tipInkSelection,
+          changed: () => setState(() {
+            doc.size = brush.size;
+            _tunedTipRevisions[brush.id] = ++_brushPreviewRevision;
+          }),
+        );
+        if (!mounted) return;
+        _finishTipAdjustment();
+        if (!open || doc.activeBrush != brush) return;
+      }
       await _tuneBrush();
     } else if (doc.tool != DrawingTool.select) {
       await TipControls.showSheet(context, doc: doc,
@@ -2721,7 +2739,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               pages: _groupPages,
               toggleNames: () => setState(() => _showTipNames = !_showTipNames),
               select: chooseTip,
-              adjust: () => _adjustTip(fromRail: true),
+              adjust: () => _adjustTip(fromRail: true, studio: true),
               rename: (name, next) {
                 prefs.renameCategory(name, next);
                 setState(() {

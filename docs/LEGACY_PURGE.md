@@ -1,21 +1,23 @@
 # TipStroke cleanup before release
 
-The first design task is separating quick tip adjustments from full-screen Tip Studio. The first removal is the old tip shelf. The last removal is native replay, once users can recover older work independently. This is a plan. The old routes and data readers still exist.
+Quick adjustments and full-screen Tip Studio are now separate. The first removal is the old tip shelf. The last removal is native replay, once users can recover older work independently. Sections below record the audit baseline and status of each change.
 
 I traced the Flutter routes at `35223a1`, checked the Android and Apple build inputs, and inspected the signed universal Android dev APK from `5185190`. All 189 Dart files in `lib/` are reachable through imports, exports or parts from `main.dart`. That tells us where to look for duplicate behavior inside live files. It does not show which code survives compilation.
 
 ## 1. Separate making a tip from using it
 
-| Entry | What happens now | Proposed destination |
+**Implemented** · Full-screen Studio, independent drawing pad resolution, replay across window changes and anchored quick adjustments. Tip Lab comparison and performance testing retain their existing entry points for now.
+
+| Entry | Previous behavior | Destination |
 | --- | --- | --- |
 | Button between size and opacity | [TipControls](../lib/tip_controls.dart) → [rail callback](../lib/main.dart) → `_adjustTip(fromRail: true)` opens Studio for a library tip | Anchored quick adjustments with relevant presets, one or two controls and an Open Tip Studio shortcut |
 | Tap the selected tip in the [expanded group](../lib/expanded_tip_groups.dart) again | Calls the same rail callback | Full-screen Studio for that tip, returning to the same group and scroll position |
 | New, edit, duplicate or start from a template | [Library actions](../lib/tip_library_actions.dart) call the same sheet with different save rules | The same full-screen Studio with the correct save rules |
 | Pen shortcut, pixel tip, eraser and retouch tools | Separate inline, sheet or Studio branches in `_adjustTip` | Make the shortcut open quick adjustments. Keep strength for tools that use it and keep eraser values independent |
 
-**Why the test area feels small.** [Studio](../lib/brush_library_panel.dart) uses a 78% sheet. [BrushTestPad](../lib/brush_specimen.dart) has a 68 logical pixel height and replays into a 216 × 60 surface shared in size with the thumbnail renderer. Merely enlarging the sheet would still leave a narrow, low-resolution pad.
+**Original constraints.** [Studio](../lib/brush_library_panel.dart) uses a 78% sheet. [BrushTestPad](../lib/brush_specimen.dart) has a 68 logical pixel height and replays into a 216 × 60 surface shared in size with the thumbnail renderer. Merely enlarging the sheet would still leave a narrow, low-resolution pad.
 
-**First design preview.** Show the same tip on a tablet and phone. Try a large pad next to scrollable settings on wide screens and a pad pinned above settings on narrow screens. Size the pad's backing surface independently. Replay pressure, tilt and ink changes without touching the actual drawing or Undo. Keep Cancel, Done, Save copy and Replace default distinct. Preserve a draft across rotation, keyboard and split view.
+**Layout checks.** Show the same tip on a tablet and phone. Try a large pad next to scrollable settings on wide screens and a pad pinned above settings on narrow screens. Size the pad's backing surface independently. Replay pressure, tilt and ink changes without touching the actual drawing or Undo. Keep Cancel, Done, Save copy and Replace default distinct. Preserve a draft across rotation, keyboard and split view.
 
 **Quick adjustments.** Reuse [configurations](../lib/brush_configurations.dart). For Fire, try a preset, flame height and sparks. For a pencil, try pressure response. Avoid duplicating the two rail sliders. Keep long comparative tests in Studio. Decide whether quick adjustments also need a one-tap performance check after seeing the layout. [Tip Lab](../lib/brush_lab.dart) has a real two-tip comparison with replayable gestures. Preserve comparison inside Studio before retiring its separate route.
 
