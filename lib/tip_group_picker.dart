@@ -140,12 +140,11 @@ class TipGroupPicker extends StatefulWidget {
 }
 
 class _TipGroupPickerState extends State<TipGroupPicker> {
-  int get count => (widget.tips.length + 5) ~/ 6;
-  late final pages = PageController(
-    initialPage: math.min(count - 1, widget.page),
-    keepPage: false,
-  );
+  static const _switchDuration = Duration(milliseconds: 150);
   Offset? target;
+  Offset contentSlide = Offset.zero;
+  TipGroupPicker? outgoing;
+  bool animateTarget = false;
   double headerBottom = 0;
   double? openingX;
   double? timelineTop;
@@ -158,9 +157,19 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
   }
 
   @override
+  void didUpdateWidget(covariant TipGroupPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.expanded &&
+        widget.groupData.activeRow != oldWidget.groupData.activeRow) {
+      // Keep the existing group until the target slot has been measured, so
+      // the position and its new contents can start moving in the same frame.
+      outgoing ??= oldWidget;
+    }
+  }
+
+  @override
   void dispose() {
     widget.scroll.removeListener(measure);
-    pages.dispose();
     super.dispose();
   }
 
@@ -229,8 +238,29 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
           headerBottom != top ||
           timelineTop != bottom ||
           measuredSize != root.size ||
-          navigation != widget.navigation) {
+          navigation != widget.navigation ||
+          outgoing != null) {
         setState(() {
+          if (outgoing != null || next != target) {
+            animateTarget = outgoing != null && next != null && target != null;
+            if (animateTarget) {
+              final delta = next! - target!;
+              final direction = widget.vertical ? delta.dy : delta.dx;
+              final distance = direction.sign * 10;
+              final slide = widget.vertical
+                  ? Offset(0, distance)
+                  : Offset(distance, 0);
+              contentSlide = switch (widget.turns % 4) {
+                1 => Offset(slide.dy, -slide.dx),
+                2 => -slide,
+                3 => Offset(-slide.dy, slide.dx),
+                _ => slide,
+              };
+            } else {
+              contentSlide = Offset.zero;
+            }
+          }
+          outgoing = null;
           if (measuredSize != root.size) openingX = null;
           measuredSize = root.size;
           navigation = widget.navigation;
@@ -246,194 +276,260 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
   @override
   Widget build(BuildContext context) {
     measure();
-    final p = target;
-    if (p == null) return const SizedBox.expand();
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        final safe = MediaQuery.paddingOf(context);
-        final vertical = widget.vertical;
-        final inset = math.max(safe.top, headerBottom);
-        final limit = math.min(
-          vertical ? bounds.maxHeight - safe.bottom : p.dy - 5,
-          (timelineTop ?? double.infinity) - (vertical ? 0 : 10),
-        );
-        final available = Size(
-          bounds.maxWidth - safe.right - (vertical ? p.dx + 10 : safe.left) - 8,
-          limit - inset - 8,
-        );
-        final rotated = widget.turns.isOdd;
-        final space = rotated ? available.flipped : available;
-        if (space.height < 100 || space.width < 144)
-          return const SizedBox.shrink();
-        final panel = Size(
-          math.min(262, space.width),
-          math.min(164, space.height),
-        );
-        final compact = rotated ? panel.flipped : panel;
-        final wide = widget.expanded;
-        final x = vertical
-            ? p.dx + 9
-            : ((openingX ?? p.dx) - compact.width / 2)
-                  .clamp(
-                    safe.left + 4,
-                    bounds.maxWidth - safe.right - compact.width - 4,
-                  )
-                  .toDouble();
-        final size = !wide
-            ? compact
-            : Size(
-                math.min(
-                  bounds.maxWidth - safe.right - 4 - x,
-                  rotated ? available.width : panel.width * 2 - 14,
-                ),
-                available.height,
-              );
-        final top = inset + 4;
-        final gap = rotated
-            ? 0.0
-            : math.min(
-                48.0,
-                math.max(0.0, (available.height - compact.height) / 2),
-              );
-        final compactY = vertical
-            ? (p.dy - compact.height / 2)
-                  .clamp(
-                    top + gap,
-                    top + available.height - compact.height - gap,
-                  )
-                  .toDouble()
-            : limit - 4 - compact.height;
-        final y = wide ? top : compactY;
-        final infoAbove = !vertical && !rotated;
-        final rowTop = rotated
-            ? 0.0
-            : math.max(0.0, compactY - y - (infoAbove ? 96 : 48));
-        return Stack(
-          children: [
-            Positioned(
-              left: x,
-              top: y,
-              width: size.width,
-              height: size.height,
-              child: CustomPaint(
-                foregroundPainter: _Pointer(p - Offset(x, y), vertical),
-                child: RotatedBox(
-                  quarterTurns: widget.turns,
-                  child: Material(
-                    key: widget.panel,
-                    color: const Color(0xff303136),
-                    elevation: 4,
-                    shadowColor: const Color(0x55000000),
-                    borderRadius: BorderRadius.circular(15),
-                    clipBehavior: Clip.antiAlias,
-                    child: wide
-                        ? _ExpandedGroups(
-                            picker: widget,
-                            navigation: navigation,
-                            infoAbove: infoAbove,
-                            viewport: size,
-                            rowTop: rowTop,
-                            compact: panel,
-                          )
-                        : Column(
-                            children: [
-                              SizedBox(
-                                height: 44,
-                                child: Row(
-                                  children: [
-                                    const SizedBox(width: 14),
-                                    Expanded(
-                                      child: InkWell(
-                                        onTap: !widget.groupData.named
-                                            ? null
-                                            : () => _renameGroup(
-                                                context,
-                                                widget.groupData,
-                                                widget.name,
-                                              ),
-                                        child: Text(
-                                          widget.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w600,
-                                            fontSize: 16,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Open tip library',
-                                      color: Colors.white,
-                                      icon: const TipIcon(Icons.chevron_right),
-                                      onPressed: widget.groupData.toggle,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Expanded(
-                                child: ScrollConfiguration(
-                                  behavior: ScrollConfiguration.of(context)
-                                      .copyWith(
-                                        dragDevices: PointerDeviceKind.values
-                                            .toSet(),
-                                        scrollbars: false,
-                                      ),
-                                  child: PageView.builder(
-                                    controller: pages,
-                                    itemCount: count,
-                                    onPageChanged: widget.onPage,
-                                    itemBuilder: (_, page) => Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        7,
-                                        0,
-                                        7,
-                                        7,
-                                      ),
-                                      child: Column(
-                                        children: [
-                                          for (int row = 0; row < 2; row++)
-                                            Expanded(
-                                              child: Row(
-                                                children: [
-                                                  for (
-                                                    int col = 0;
-                                                    col < 3;
-                                                    col++
-                                                  )
-                                                    Expanded(
-                                                      child: cell(
-                                                        page * 6 +
-                                                            row * 3 +
-                                                            col,
-                                                      ),
-                                                    ),
-                                                ],
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+    final destination = target;
+    if (destination == null) return const SizedBox.expand();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<Offset>(
+      tween: Tween(begin: destination, end: destination),
+      duration: !reduceMotion && animateTarget
+          ? _switchDuration
+          : Duration.zero,
+      curve: Curves.easeOutCubic,
+      builder: (context, p, _) => LayoutBuilder(
+        builder: (context, bounds) {
+          final safe = MediaQuery.paddingOf(context);
+          final vertical = widget.vertical;
+          final inset = math.max(safe.top, headerBottom);
+          final limit = math.min(
+            vertical ? bounds.maxHeight - safe.bottom : p.dy - 5,
+            (timelineTop ?? double.infinity) - (vertical ? 0 : 10),
+          );
+          final available = Size(
+            bounds.maxWidth -
+                safe.right -
+                (vertical ? p.dx + 10 : safe.left) -
+                8,
+            limit - inset - 8,
+          );
+          final rotated = widget.turns.isOdd;
+          final space = rotated ? available.flipped : available;
+          if (space.height < 100 || space.width < 144)
+            return const SizedBox.shrink();
+          final panel = Size(
+            math.min(262, space.width),
+            math.min(164, space.height),
+          );
+          final compact = rotated ? panel.flipped : panel;
+          final wide = widget.expanded;
+          final x = vertical
+              ? p.dx + 9
+              : ((openingX ?? p.dx) - compact.width / 2)
+                    .clamp(
+                      safe.left + 4,
+                      bounds.maxWidth - safe.right - compact.width - 4,
+                    )
+                    .toDouble();
+          final size = !wide
+              ? compact
+              : Size(
+                  math.min(
+                    bounds.maxWidth - safe.right - 4 - x,
+                    rotated ? available.width : panel.width * 2 - 14,
+                  ),
+                  available.height,
+                );
+          final top = inset + 4;
+          final gap = rotated
+              ? 0.0
+              : math.min(
+                  48.0,
+                  math.max(0.0, (available.height - compact.height) / 2),
+                );
+          final compactY = vertical
+              ? (p.dy - compact.height / 2)
+                    .clamp(
+                      top + gap,
+                      top + available.height - compact.height - gap,
+                    )
+                    .toDouble()
+              : limit - 4 - compact.height;
+          final y = wide ? top : compactY;
+          final infoAbove = !vertical && !rotated;
+          final rowTop = rotated
+              ? 0.0
+              : math.max(0.0, compactY - y - (infoAbove ? 96 : 48));
+          return Stack(
+            children: [
+              Positioned(
+                left: x,
+                top: y,
+                width: size.width,
+                height: size.height,
+                child: CustomPaint(
+                  foregroundPainter: _Pointer(p - Offset(x, y), vertical),
+                  child: RotatedBox(
+                    quarterTurns: widget.turns,
+                    child: Material(
+                      key: widget.panel,
+                      color: const Color(0xff303136),
+                      elevation: 4,
+                      shadowColor: const Color(0x55000000),
+                      borderRadius: BorderRadius.circular(15),
+                      clipBehavior: Clip.antiAlias,
+                      child: wide
+                          ? _ExpandedGroups(
+                              picker: widget,
+                              navigation: navigation,
+                              infoAbove: infoAbove,
+                              viewport: size,
+                              rowTop: rowTop,
+                              compact: panel,
+                            )
+                          : IgnorePointer(
+                              ignoring: outgoing != null,
+                              child: compactGroup(context, reduceMotion),
+                            ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
-        );
-      },
+            ],
+          );
+        },
+      ),
     );
   }
 
+  Widget compactGroup(BuildContext context, bool reduceMotion) {
+    final picker = outgoing ?? widget;
+    return Column(
+      children: [
+        SizedBox(
+          height: 44,
+          child: Row(
+            children: [
+              const SizedBox(width: 14),
+              Expanded(
+                child: InkWell(
+                  onTap: !picker.groupData.named
+                      ? null
+                      : () => _renameGroup(
+                          context,
+                          picker.groupData,
+                          picker.name,
+                        ),
+                  child: Text(
+                    picker.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Open tip library',
+                color: Colors.white,
+                icon: const TipIcon(Icons.chevron_right),
+                onPressed: picker.groupData.toggle,
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ClipRect(
+            child: AnimatedSwitcher(
+              duration: reduceMotion ? Duration.zero : _switchDuration,
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              layoutBuilder: (current, previous) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  for (final child in [...previous, ?current])
+                    IgnorePointer(
+                      key: child.key,
+                      ignoring: child != current,
+                      child: ExcludeSemantics(
+                        excluding: child != current,
+                        child: child,
+                      ),
+                    ),
+                ],
+              ),
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: AnimatedBuilder(
+                  animation: animation,
+                  child: child,
+                  builder: (context, child) => Transform.translate(
+                    offset:
+                        (reduceMotion ? Offset.zero : contentSlide) *
+                        (1 - animation.value) *
+                        (animation.status == AnimationStatus.reverse ? -1 : 1),
+                    child: child,
+                  ),
+                ),
+              ),
+              child: _CompactTipPages(
+                key: ValueKey(picker.groupData.activeRow),
+                picker: picker,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CompactTipPages extends StatefulWidget {
+  const _CompactTipPages({required super.key, required this.picker});
+  final TipGroupPicker picker;
+
+  @override
+  State<_CompactTipPages> createState() => _CompactTipPagesState();
+}
+
+class _CompactTipPagesState extends State<_CompactTipPages> {
+  TipGroupPicker get picker => widget.picker;
+  int get count => (picker.tips.length + 5) ~/ 6;
+  late final pages = PageController(
+    initialPage: math.min(count - 1, picker.page),
+    keepPage: false,
+  );
+
+  @override
+  void dispose() {
+    pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScrollConfiguration(
+    behavior: ScrollConfiguration.of(context).copyWith(
+      dragDevices: PointerDeviceKind.values.toSet(),
+      scrollbars: false,
+    ),
+    child: PageView.builder(
+      controller: pages,
+      itemCount: count,
+      onPageChanged: picker.onPage,
+      itemBuilder: (_, page) => Padding(
+        padding: const EdgeInsets.fromLTRB(7, 0, 7, 7),
+        child: Column(
+          children: [
+            for (int row = 0; row < 2; row++)
+              Expanded(
+                child: Row(
+                  children: [
+                    for (int col = 0; col < 3; col++)
+                      Expanded(child: cell(page * 6 + row * 3 + col)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget cell(int i) {
-    if (i >= widget.tips.length) return const SizedBox.shrink();
-    final brush = widget.tips[i];
-    final selected = brush.id == widget.active;
+    if (i >= picker.tips.length) return const SizedBox.shrink();
+    final brush = picker.tips[i];
+    final selected = brush.id == picker.active;
     return Semantics(
       label: brush.name,
       button: true,
@@ -451,11 +547,11 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
           ),
           child: InkWell(
             key: ValueKey('group-tip-${brush.id}'),
-            onTap: () => widget.onSelect(brush),
+            onTap: () => picker.onSelect(brush),
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 5),
-                child: widget.preview(brush, 28),
+                child: picker.preview(brush, 28),
               ),
             ),
           ),

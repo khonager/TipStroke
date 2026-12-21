@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -269,7 +270,35 @@ void main() {
         t.getCenter(group),
         t.getCenter(find.bySemanticsIdentifier('editor-current-tip')),
       );
-      await tap(ink);
+      final pickerState = t.state(picker);
+      final panelFinder = find.byKey(t.widget<TipGroupPicker>(picker).panel);
+      final originalPanel = t.getCenter(panelFinder);
+      await t.tap(ink);
+      await t.pump();
+      expect(t.state(picker), same(pickerState));
+      expect(panelFinder, findsOneWidget);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 35));
+      final movingPanel = t.getCenter(panelFinder);
+      // Graphite belongs to both groups. Only the incoming copy can respond.
+      final oldTip = find.descendant(
+        of: find.byKey(const ValueKey('Study')),
+        matching: cell(7),
+      );
+      expect(oldTip, findsOneWidget);
+      expect(oldTip.hitTestable(), findsNothing);
+      expect(cell(7).hitTestable(), findsOneWidget);
+      await t.pumpAndSettle();
+      final finalPanel = t.getCenter(panelFinder);
+      expect(
+        movingPanel.dy,
+        inInclusiveRange(
+          math.min(originalPanel.dy, finalPanel.dy),
+          math.max(originalPanel.dy, finalPanel.dy),
+        ),
+      );
+      expect(movingPanel, isNot(originalPanel));
+      expect(movingPanel, isNot(finalPanel));
       expect(t.widget<TipGroupPicker>(picker).name, 'Pens & Pencils');
       // Near the header the panel leaves room for the expanded title bar.
       // Its pointer still originates at the tapped slot.
@@ -277,6 +306,27 @@ void main() {
       expect(t.getCenter(find.byKey(current.anchor)), t.getCenter(ink));
       final panel = t.getRect(find.byKey(current.panel));
       expect(t.getCenter(ink).dy, inInclusiveRange(panel.top, panel.bottom));
+      // Reverse twice before either transition finishes.
+      for (final slot in [group, ink, group]) {
+        await t.tap(slot);
+        await t.pump();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 45));
+        expect(t.state(picker), same(pickerState));
+        expect(panelFinder, findsOneWidget);
+      }
+      await t.pumpAndSettle();
+      expect(pages, findsOneWidget);
+      expect(cell(7).hitTestable(), findsOneWidget);
+      t.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await t.tap(ink);
+      await t.pump();
+      await t.pump();
+      await t.pump();
+      expect(t.getCenter(panelFinder), finalPanel);
+      expect(pages, findsOneWidget);
       await tap(group);
       expect(cell(7).hitTestable(), findsOneWidget);
       await tap(group);
