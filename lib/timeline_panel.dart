@@ -62,22 +62,59 @@ class TimelinePanelState extends State<TimelinePanel>
   int startTick = 0, videoStart = 0;
   bool expanded = false, scrubber = true, motion = false;
   final _stripKey = PageStorageKey(Object());
-  late final _fold = AnimationController(
+  late final _extent = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 210),
   )..addStatusListener((status) {
       if (status == AnimationStatus.dismissed) setState(() {});
     });
-  late final _extent = _fold.drive(CurveTween(curve: Curves.easeInOutCubic));
+  final _bodyKey = GlobalKey();
+  bool _draggingSize = false;
+
+  // Keep the controller linear so a drag can take over a tap animation
+  // without remapping its current on-screen position.
+  void _settleSize(bool open) {
+    setState(() {
+      _draggingSize = false;
+      expanded = open;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _extent.value = open ? 1 : 0;
+      } else if (open) {
+        _extent.animateTo(1, curve: Curves.easeInOutCubic);
+      } else {
+        _extent.animateBack(0, curve: Curves.easeInOutCubic);
+      }
+    });
+  }
+
+  double get _openingSign => widget.bottomDocked ? -1 : 1;
+
+  double get _travel {
+    final body = _bodyKey.currentContext?.size;
+    final video = doc.videoEdit != null;
+    final roomy = MediaQuery.sizeOf(context).shortestSide >= 600;
+    // The clip lays its child out at full height, even midway through a drag.
+    // Only the first movement out of compact mode needs an estimate.
+    if (body != null) return body.height + (video ? (roomy ? 16 : 0) : 4);
+    if (video) return widget.landscape ? 78 : 160;
+    final inline = context.size!.width >= (widget.landscape ? 500 : 600);
+    return (roomy ? 64.0 : 58.0) + (!inline && doc.totalTicks > 1 ? 32 : 0);
+  }
+
+  void _dragSize(DragUpdateDetails event) {
+    final hadDetails = _details;
+    _extent.value += _openingSign * event.primaryDelta! / _travel;
+    if (!hadDetails && _details) setState(() {});
+  }
 
   // Keep one full-size strip mounted until the closing clip reaches zero.
-  bool get _details => expanded || !_fold.isDismissed;
+  bool get _details => !_extent.isDismissed || (expanded && !_draggingSize);
 
   Widget _reveal(Widget child) => AnimatedBuilder(
     animation: _extent,
-    child: child,
+    child: KeyedSubtree(key: _bodyKey, child: child),
     builder: (_, content) {
-      final hidden = !_fold.isCompleted;
+      final hidden = !_extent.isCompleted;
       return ClipRect(
         child: Align(
           alignment: Alignment.topCenter,
@@ -353,7 +390,6 @@ class TimelinePanelState extends State<TimelinePanel>
   }
 
   double _holdDrag = 0;
-  double _sizeDrag = 0;
   Offset? _railOrigin;
 
   int _displayHold(int i) {
@@ -946,7 +982,7 @@ class TimelinePanelState extends State<TimelinePanel>
   @override
   void dispose() {
     dragScroll?.stopAutoScroll();
-    _fold.dispose();
+    _extent.dispose();
     _frameStrip.dispose();
     ticker.dispose();
     _playhead.dispose();
@@ -1384,16 +1420,6 @@ class TimelinePanelState extends State<TimelinePanel>
         ),
       ),
     );
-    void toggleSize() => setState(() {
-      expanded = !expanded;
-      if (MediaQuery.disableAnimationsOf(context)) {
-        _fold.value = expanded ? 1 : 0;
-      } else if (expanded) {
-        _fold.forward();
-      } else {
-        _fold.reverse();
-      }
-    });
     final expandButton = IconButton(
       tooltip: expanded ? 'Collapse timeline' : 'Expand timeline',
       icon: UprightControl(
@@ -1403,19 +1429,30 @@ class TimelinePanelState extends State<TimelinePanel>
               : Icons.expand_less,
         ),
       ),
-      onPressed: toggleSize,
+      onPressed: () => _settleSize(!expanded),
     );
+
+    void cancelSizeDrag() {
+      if (_draggingSize) _settleSize(expanded);
+    }
 
     Widget resizable(Widget child) => GestureDetector(
       behavior: HitTestBehavior.opaque,
       dragStartBehavior: DragStartBehavior.down,
-      onVerticalDragStart: (_) => _sizeDrag = 0,
-      onVerticalDragUpdate: (event) => _sizeDrag += event.primaryDelta!,
-      onVerticalDragEnd: (_) {
-        final down = expanded == widget.bottomDocked;
-        if ((down ? _sizeDrag : -_sizeDrag) >= 24) toggleSize();
+      onVerticalDragStart: (_) {
+        _extent.stop();
+        _draggingSize = true;
       },
-      child: child,
+      onVerticalDragUpdate: _dragSize,
+      onVerticalDragEnd: (event) {
+        if (!_draggingSize) return;
+        final speed = _openingSign * event.primaryVelocity!;
+        _settleSize(speed.abs() >= 450 ? speed > 0 : _extent.value >= .5);
+      },
+      onVerticalDragCancel: cancelSizeDrag,
+      // After the drag wins, Flutter can report a cancelled pointer as an
+      // ordinary drag end. Restore the original target before that happens.
+      child: Listener(onPointerCancel: (_) => cancelSizeDrag(), child: child),
     );
     final menu = Builder(
       builder: (anchor) => PopupMenuButton<String>(
@@ -2103,11 +2140,11 @@ class TimelinePanelState extends State<TimelinePanel>
       animation: _extent,
       child: quick,
       builder: (_, child) => ExcludeFocus(
-        excluding: !_fold.isCompleted,
+        excluding: !_extent.isCompleted,
         child: ExcludeSemantics(
-          excluding: !_fold.isCompleted,
+          excluding: !_extent.isCompleted,
           child: IgnorePointer(
-            ignoring: !_fold.isCompleted,
+            ignoring: !_extent.isCompleted,
             child: Opacity(opacity: _extent.value, child: child),
           ),
         ),

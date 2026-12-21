@@ -118,6 +118,56 @@ void main() {
     expect(t.getRect(panel), full);
   });
 
+  testWidgets('drag takes over a moving panel and cancellation restores its target', (t) async {
+    await mount(t);
+    final panel = find.byType(TimelinePanel);
+    double height() => t.getSize(panel).height;
+    final full = height();
+    await t.tap(find.byTooltip('Collapse timeline'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 95));
+    final moving = height();
+    final drag = await t.startGesture(t.getCenter(find.byTooltip('Expand timeline')));
+    // This standalone panel is top docked, so downward opens.
+    await drag.moveBy(const Offset(0, 21));
+    await t.pump();
+    expect(height(), closeTo(moving + 21, 1));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(height(), closeTo(moving + 21, 1));
+    await drag.cancel();
+    await t.pumpAndSettle();
+    expect(height(), lessThan(moving));
+    final compact = height();
+
+    t.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await t.pumpAndSettle();
+    final open = await t.startGesture(t.getCenter(find.byTooltip('Expand timeline')));
+    await open.moveBy(Offset(0, (full - compact) * .7));
+    await t.pump();
+    expect(height(), closeTo(compact + (full - compact) * .7, 1));
+    await open.up();
+    await t.pump();
+    expect(height(), full);
+  });
+
+  testWidgets('a short fast flick wins over the nearest endpoint', (t) async {
+    await mount(t);
+    Future<void> flick(String action, double delta) async {
+      final finger = await t.startGesture(t.getCenter(find.byTooltip('$action timeline')));
+      for (var i = 1; i <= 4; i++) {
+        await finger.moveBy(Offset(0, delta), timeStamp: Duration(milliseconds: 8 * i));
+      }
+      await finger.up(timeStamp: const Duration(milliseconds: 34));
+      await t.pumpAndSettle();
+    }
+    await flick('Collapse', -7);
+    expect(find.byTooltip('Expand timeline'), findsOneWidget);
+    await flick('Expand', 7);
+    expect(find.byTooltip('Collapse timeline'), findsOneWidget);
+  });
+
   testWidgets('folding during playback keeps the same running transport', (t) async {
     final doc = await mount(t, count: 24);
     final panel = find.byType(TimelinePanel);

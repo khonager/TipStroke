@@ -770,7 +770,7 @@ void main() {
         final rect = tester.getRect(timeline);
         expect(rect.bottom, closeTo(compact.bottom, .01));
         expect(bottom - rect.bottom, inInclusiveRange(0, 10));
-        expect(tester.getRect(find.byType(CanvasDock)), originalDock);
+        expect(tester.getRect(find.byType(CanvasDock)), rectMoreOrLessEquals(originalDock));
         expect(rect.overlaps(originalDock), isFalse);
         expect(rect.overlaps(tester.getRect(find.byType(CanvasHeader))), isFalse);
         expect(dockPen.hitTestable(), findsOneWidget);
@@ -792,10 +792,34 @@ void main() {
       expect(find.text('Show layer on all frames').hitTestable(), findsOneWidget);
       await tester.tapAt(const Offset(2, 2));
       await tester.pumpAndSettle();
-      await tester.drag(find.byTooltip('Collapse timeline'), const Offset(0, 60));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      checkBottom();
+      final full = tester.getRect(timeline);
+      final travel = full.height - compact.height;
+      Future<void> move(TestGesture finger, double fraction) async {
+        await finger.moveBy(Offset(0, fraction * travel));
+        await tester.pump();
+        checkBottom();
+      }
+
+      final down = await tester.startGesture(
+        tester.getCenter(find.byTooltip('Collapse timeline')),
+      );
+      await move(down, .65);
+      expect(tester.getSize(timeline).height, closeTo(full.height - .65 * travel, 1));
+      await move(down, -.25);
+      expect(tester.getSize(timeline).height, closeTo(full.height - .40 * travel, 1));
+      await move(down, .32);
+      await down.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(timeline), compact);
+      final up = await tester.startGesture(
+        tester.getCenter(find.byTooltip('Expand timeline')),
+      );
+      await move(up, -.60);
+      expect(tester.getSize(timeline).height, closeTo(compact.height + .60 * travel, 1));
+      await up.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(timeline), full);
+      await tester.tap(find.byTooltip('Collapse timeline'));
       await tester.pumpAndSettle();
       expect(tester.getRect(timeline), compact);
       expect(dockPen.hitTestable(), findsOneWidget);
