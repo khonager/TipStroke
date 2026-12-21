@@ -1814,12 +1814,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       await _photoSession!.finish() && mounted;
 
   Widget _drawingChrome(Widget child) =>
-      AbsorbPointer(
-        absorbing: _replacing,
-        child: IgnorePointer(
-          ignoring: _hidePhotoChrome,
-          child: Opacity(opacity: _hidePhotoChrome ? 0 : 1, child: child),
-        ),
+      IgnorePointer(
+        ignoring: _hidePhotoChrome,
+        child: Opacity(opacity: _hidePhotoChrome ? 0 : 1, child: child),
       );
 
   Future<void> _transformPhotoLayer(String id) async {
@@ -3070,7 +3067,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               doc: doc,
               colors: colors,
               drawn: _replacementColors!,
-              colorAnchor: _colorsButton,
               camera: camera,
               panelSpace: tablet ? _panelSpace : null,
               onFinish: _endReplacement,
@@ -3321,8 +3317,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         children: [
           if (showTabletTools)
             TabletToolRail(
-              brush: AbsorbPointer(absorbing: _replacing, child: brushShortcuts),
-              tools: AbsorbPointer(absorbing: _replacing, child: tools),
+              brush: brushShortcuts,
+              tools: tools,
               adjustments: tipControls,
               adjustmentStatus: tiltStatus,
             ),
@@ -3337,7 +3333,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           SafeArea(
             top: !besideCamera && !spanHandle,
             minimum: EdgeInsets.only(top: topInset),
-            child: Offstage(offstage: _reviewingGaps, child: layoutControls(controls)),
+            // Keep the tablet panel space measured without exposing inactive
+            // editor controls to paint, hit testing, focus or accessibility.
+            child: Offstage(
+              offstage: _reviewingGaps || _replacing,
+              child: ExcludeFocus(
+                excluding: _replacing,
+                child: layoutControls(controls),
+              ),
+            ),
           ),
           if (visiblePicker != null) visiblePicker,
           if (_saveFailed)

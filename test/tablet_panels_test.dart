@@ -150,8 +150,12 @@ void main() {
 
       Future<void> check([int turn = 0]) async {
         await t.pumpAndSettle();
-        final dock = bounds(find.byType(CanvasDock));
-        final header = bounds(find.byType(CanvasHeader));
+        expect(find.byType(CanvasDock), findsNothing);
+        expect(find.byType(CanvasHeader), findsNothing);
+        expect(tools, findsNothing);
+        // Offstage layout keeps the original safe area through rotation.
+        final dock = bounds(find.byType(CanvasDock, skipOffstage: false));
+        final header = bounds(find.byType(CanvasHeader, skipOffstage: false));
         final dots = Rect.fromLTWH(
           t.view.physicalSize.width / 2 - 40,
           0,

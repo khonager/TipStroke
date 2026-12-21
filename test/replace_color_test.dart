@@ -301,6 +301,68 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Replace color hides inactive controls and restores them on cancel or Back', (t) async {
+    final canvas = CanvasSnapshot(t);
+    await canvas.open(Sketch(width: 128, height: 128)..addImportedTiles(0, {0: paint()}));
+    await t.binding.setSurfaceSize(const Size(1152, 720));
+    await t.pumpAndSettle();
+    final doc = editorDocument(t);
+    final tools = find.byKey(const ValueKey('dock-tools'));
+    final before = doc.undoCount;
+    final position = canvas.screen(64, 64);
+    for (final back in [false, true]) {
+      await t.tap(tools);
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Replace color'));
+      await t.tap(find.text('Replace color'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      final preview = find.descendant(
+        of: find.byType(ReplaceColorPanel),
+        matching: find.byType(RawImage),
+      );
+      for (var i = 0; i < 100 && preview.evaluate().isEmpty; i++) {
+        await canvas.cycle();
+      }
+      expect(preview, findsOneWidget);
+      await t.pump(const Duration(milliseconds: 600));
+      expect(find.byType(CanvasHeader), findsNothing);
+      expect(find.byType(CanvasDock), findsNothing);
+      expect(find.byTooltip('Canvas actions'), findsNothing);
+      expect(find.bySemanticsIdentifier('editor-layers'), findsNothing);
+      final hidden = find.byKey(const ValueKey('dock-tools'), skipOffstage: false);
+      expect(hidden.hitTestable(), findsNothing);
+      final buttonFocus = find.descendant(
+        of: hidden,
+        matching: find.byType(Focus, skipOffstage: false),
+        skipOffstage: false,
+      );
+      expect(buttonFocus, findsWidgets);
+      for (final node in buttonFocus.evaluate()) {
+        expect(Focus.of(node, scopeOk: true, createDependency: false).canRequestFocus, isFalse);
+      }
+      expect(canvas.screen(64, 64), position);
+      expect(find.byTooltip('Cancel').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Replace with').hitTestable(), findsOneWidget);
+      await t.tapAt(const Offset(18, 18));
+      await t.pump();
+      expect(find.byType(ReplaceColorPanel), findsOneWidget);
+      if (back) {
+        await t.binding.handlePopRoute();
+      } else {
+        await t.tap(find.byTooltip('Cancel'));
+      }
+      await t.pumpAndSettle();
+      expect(find.byType(ReplaceColorPanel), findsNothing);
+      expect(tools.hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Canvas actions').hitTestable(), findsOneWidget);
+      expect(doc.undoCount, before);
+      expect(doc.read(0, 0), skin);
+      expect(canvas.screen(64, 64), position);
+    }
+    await canvas.close();
+  });
+
   testWidgets(
     'open from Tools, sample actual ink, preview and apply across frames',
     (t) async {
@@ -332,7 +394,7 @@ void main() {
       expect(raw, findsOneWidget);
       expect(doc.read(0, 0), skin);
       await t.pump(const Duration(milliseconds: 600));
-      expect(find.byType(CanvasHeader), findsOneWidget);
+      expect(find.byType(CanvasHeader), findsNothing);
       expect(find.byKey(const ValueKey('dock-tools')), findsNothing);
       final playhead = doc.selectedFrame;
       await t.tap(find.byTooltip('Frames'));
@@ -401,6 +463,8 @@ void main() {
       await t.tap(find.byTooltip('Apply'));
       await t.pumpAndSettle();
       expect(find.byType(ReplaceColorPanel), findsNothing);
+      expect(find.byTooltip('Canvas actions').hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('dock-tools')).hitTestable(), findsOneWidget);
       final result = doc.read(10, 10);
       expect(result, target);
       expect(result, isNot(skin));
