@@ -100,8 +100,11 @@ def check(bundle_id, version, number):
                     print(f"Internal: {beta['internalBuildState']} ({internal} linked groups)", flush=True)
                     print(f"External: {beta['externalBuildState']} ({len(groups) - internal} linked groups)", flush=True)
                     missing = targets.keys() - groups.keys()
-                    if not targets or (not missing and beta['internalBuildState'] == 'IN_BETA_TESTING'):
+                    # Apple can mark a build VALID before automatic group assignment.
+                    if internal and not missing and beta['internalBuildState'] == 'IN_BETA_TESTING':
                         return
+                    if not targets and now - started_valid >= 300:
+                        sys.exit(f"Build {number} is valid but internal testing is not active with a linked group after five minutes. Check TestFlight group access.")
                     if now - started_valid >= 120:
                         for group_id in missing:
                             if targets[group_id].get("hasAccessToAllBuilds") or now - last_attempt.get(group_id, -600) < 120:
