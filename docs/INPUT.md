@@ -743,8 +743,10 @@ settings also accept document-coordinate vanishing points outside the canvas.
 Choose **Canvas actions → Add image reference** for each picture you want to
 keep in view. There is no fixed count limit. Each reference uses the same move,
 resize, tuck, restore and trash gestures as the canvas preview. Its drop uses
-a dominant color sampled from the image. Drops sharing an edge spread apart
-while space is available. References stay in the current editor session and
+a dominant color sampled from the image. When an edge is full, the next preview stays
+afloat. Rotating or resizing keeps the earliest tucked previews in place and
+returns excess previews to floating windows. They stay open until you dismiss
+or tuck them again. References stay in the current editor session and
 never enter the layer stack, undo history, saved drawing or export.
 
 Choose **Canvas preview** from **More canvas actions** to see the whole drawing

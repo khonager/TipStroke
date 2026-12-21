@@ -250,35 +250,54 @@ class CanvasPreviewState extends State<CanvasPreview>
   );
 }
 
-/// Keep neighboring drops accessible when several windows land at the same spot.
+/// Reserve whole touch targets in docking order, independent of widget order.
 class PreviewDock {
-  final _handles = <Object, Rect>{};
+  final _slots = <Object, ({bool right, int row})>{};
+  int _rows = 0;
+  bool _singleColumn = false;
+  int _cascade = 0;
 
-  Rect _place(Object owner, Rect desired, double height) {
-    final existing = _handles[owner];
-    if (existing != null &&
-        existing.size == desired.size &&
-        existing.left == desired.left &&
-        existing.bottom <= height)
-      return existing;
-    final others = _handles.entries
-        .where((e) => e.key != owner && e.value.left == desired.left)
-        .map((e) => e.value)
-        .toList();
-    final positions =
-        [
-          desired.top,
-          for (final r in others) ...[r.top - desired.height, r.bottom],
-        ]..sort(
-          (a, b) => (a - desired.top).abs().compareTo((b - desired.top).abs()),
-        );
-    for (final y in positions) {
-      final rect = desired.shift(Offset(0, y - desired.top));
-      if (y >= 0 && rect.bottom <= height && !others.any(rect.overlaps)) {
-        return _handles[owner] = rect;
+  int? _nearest(bool right, int preferred) {
+    final used = {
+      for (final slot in _slots.values)
+        if (_singleColumn || slot.right == right) slot.row,
+    };
+    for (var delta = 0; delta < _rows; delta++) {
+      final above = preferred - delta, below = preferred + delta;
+      if (above >= 0 && !used.contains(above)) return above;
+      if (below < _rows && !used.contains(below)) return below;
+    }
+    return null;
+  }
+
+  Rect? _place(Object owner, bool right, Rect desired, Size area) {
+    final rows = area.height ~/ desired.height;
+    final singleColumn = area.width < 2 * desired.width;
+    if (rows != _rows || singleColumn != _singleColumn) {
+      // Reassign both edges together on resize. When the two columns would
+      // intersect, opposite edges must also avoid each other's rows.
+      final previous = Map.of(_slots);
+      _slots.clear();
+      final oldRows = _rows;
+      _rows = rows;
+      _singleColumn = singleColumn;
+      _cascade = 0;
+      for (final entry in previous.entries) {
+        final slot = entry.value;
+        final preferred = ((slot.row + .5) * rows / oldRows).floor();
+        final row = _nearest(slot.right, preferred);
+        if (row != null) _slots[entry.key] = (right: slot.right, row: row);
       }
     }
-    return _handles[owner] = desired;
+    final preferred = (desired.center.dy * rows / area.height).floor();
+    final row = _slots[owner]?.row ?? _nearest(right, preferred);
+    if (row == null) return null;
+    _slots[owner] = (right: right, row: row);
+    // Align to whole logical pixels so adjacent hit boxes never overlap
+    // because of rounding when the height is not a multiple of the row size.
+    final pitch = area.height / rows;
+    final top = ((row + .5) * pitch - desired.height / 2).floorToDouble();
+    return Offset(desired.left, top) & desired.size;
   }
 }
 
@@ -349,15 +368,34 @@ class _PreviewWindowState extends State<PreviewWindow> {
 
   @override
   void dispose() {
-    widget.dock?._handles.remove(this);
+    widget.dock?._slots.remove(this);
     widget.onHandleBounds?.call(null);
     super.dispose();
   }
 
   void _restore() {
     setState(() => _rightEdge = null);
-    widget.dock?._handles.remove(this);
+    widget.dock?._slots.remove(this);
     widget.onTucked?.call(false);
+  }
+
+  void _floatOverflow(PreviewDock dock, Size area, Size frame, Size grab) {
+    // Restore after layout so the live canvas can safely resume rendering.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _rightEdge == null || dock._slots.containsKey(this))
+        return;
+      final step = 24.0 * (dock._cascade++ % 8);
+      final room = math.max(0.0, area.width - frame.width);
+      final inset = math.min(room / 2, grab.width + 12 + step);
+      _origin = Offset(
+        _rightEdge! ? room - inset : inset,
+        (76 + step) % math.max(1.0, area.height - frame.height),
+      );
+      _drag = null;
+      _pull = Offset.zero;
+      _pullFrame = null;
+      _restore();
+    });
   }
 
   void _finish({bool cancelled = false}) {
@@ -383,6 +421,11 @@ class _PreviewWindowState extends State<PreviewWindow> {
       final area = constraints.biggest;
       if (area.width < 48 || area.height < 48) {
         _reportHandle(null);
+        final dock = widget.dock;
+        if (_rightEdge != null && dock != null) {
+          dock._slots.remove(this);
+          _floatOverflow(dock, area, area, Size.zero);
+        }
         return const SizedBox.shrink();
       }
       final ratio = widget.aspectRatio.clamp(.4, 2.5);
@@ -391,7 +434,7 @@ class _PreviewWindowState extends State<PreviewWindow> {
       final width =
           (_width ?? math.min(area.width * .32, math.min(180.0, 180 * ratio)))
               .clamp(minWidth, limit);
-      final height = width / ratio;
+      final height = math.min(area.height, width / ratio);
       final left = _origin.dx.clamp(0.0, area.width - width);
       final top = _origin.dy.clamp(0.0, area.height - height);
       final frame = Rect.fromLTWH(left, top, width, height);
@@ -400,16 +443,26 @@ class _PreviewWindowState extends State<PreviewWindow> {
       // the host requests a Back exclusion. Leave room to grab farther in.
       final android = widget.onHandleBounds != null;
       final grabWidth = math.min(area.width, android ? 64.0 : 44.0);
-      final grabHeight = math.min(area.height, android ? 60.0 : 48.0);
+      final grabHeight = android ? 60.0 : 48.0;
       final desired = Rect.fromLTWH(
         _rightEdge == true ? area.width - grabWidth : 0,
-        (frame.center.dy - grabHeight / 2).clamp(0.0, area.height - grabHeight),
+        (frame.center.dy - grabHeight / 2).clamp(
+          0.0,
+          math.max(0.0, area.height - grabHeight),
+        ),
         grabWidth,
         grabHeight,
       );
-      final handle = tucked
-          ? widget.dock?._place(this, desired, area.height) ?? desired
+      final dock = widget.dock;
+      final placed = tucked && dock != null
+          ? dock._place(this, _rightEdge!, desired, area)
           : desired;
+      if (placed == null) {
+        _reportHandle(null);
+        _floatOverflow(dock!, area, frame.size, desired.size);
+        return const SizedBox.shrink();
+      }
+      final handle = placed;
       _reportHandle(tucked ? handle : null);
       final target = Offset(area.width / 2, area.height - 36);
       final bounds = tucked ? handle : frame;
