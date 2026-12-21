@@ -57,10 +57,43 @@ class TimelinePanel extends StatefulWidget {
 }
 
 class TimelinePanelState extends State<TimelinePanel>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final Ticker ticker = createTicker(onTick);
   int startTick = 0, videoStart = 0;
   bool expanded = false, scrubber = true, motion = false;
+  final _stripKey = PageStorageKey(Object());
+  late final _fold = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 210),
+  )..addStatusListener((status) {
+      if (status == AnimationStatus.dismissed) setState(() {});
+    });
+  late final _extent = _fold.drive(CurveTween(curve: Curves.easeInOutCubic));
+
+  // Keep one full-size strip mounted until the closing clip reaches zero.
+  bool get _details => expanded || !_fold.isDismissed;
+
+  Widget _reveal(Widget child) => AnimatedBuilder(
+    animation: _extent,
+    child: child,
+    builder: (_, content) {
+      final hidden = !_fold.isCompleted;
+      return ClipRect(
+        child: Align(
+          alignment: Alignment.topCenter,
+          heightFactor: _extent.value,
+          child: ExcludeFocus(
+            excluding: hidden,
+            child: ExcludeSemantics(
+              excluding: hidden,
+              child: IgnorePointer(ignoring: hidden, child: content),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
   Set<String>? _marked;
   int? _rangeAnchor;
 
@@ -79,7 +112,7 @@ class TimelinePanelState extends State<TimelinePanel>
   final _rateAnchor = LayerLink();
   (Duration, double)? _sample;
 
-  bool get hasFrameMenu => _selection != null && !motion && !running;
+  bool get hasFrameMenu => _details && _selection != null && !motion && !running;
 
   void dismissFrameMenu() {
     if (_selection == null) return;
@@ -413,7 +446,7 @@ class TimelinePanelState extends State<TimelinePanel>
     );
   }
 
-  double _frameWidth(int i) => _exposures && expanded && doc.videoEdit == null
+  double _frameWidth(int i) => _exposures && _details && doc.videoEdit == null
       ? _chipWidth * _displayHold(i).clamp(1, 5)
       : _chipWidth;
 
@@ -478,7 +511,7 @@ class TimelinePanelState extends State<TimelinePanel>
     return doc.tickAtFrame(doc.selectedFrame);
   }
   static const _stripPadding = 8.0;
-  bool get _roomy => expanded && MediaQuery.sizeOf(context).shortestSide >= 600;
+  bool get _roomy => _details && MediaQuery.sizeOf(context).shortestSide >= 600;
   double get _chipHeight => _roomy ? 54 : 48;
   // Default sizing preserves readable previews. At the pinch-out limit the
   // whole sequence stays in view, even as the user adds or removes frames.
@@ -490,7 +523,7 @@ class TimelinePanelState extends State<TimelinePanel>
   int _anchorGaps = 0;
 
   bool get _drawingStrip =>
-      expanded && doc.videoEdit == null && _marked == null;
+      _details && doc.videoEdit == null && _marked == null;
   double get _chipWidth {
     if (!_drawingStrip) return _chipHeight;
     return _manualWidth ??
@@ -592,7 +625,7 @@ class TimelinePanelState extends State<TimelinePanel>
     final position = _frameStrip.position;
     if (!position.hasContentDimensions) return;
     var start = _stripPadding + index * (_chipWidth + _chipGap);
-    if (_exposures && expanded && doc.videoEdit == null) {
+    if (_exposures && _details && doc.videoEdit == null) {
       for (int i = 0; i < index; i++) {
         start += _frameWidth(i) - _chipWidth;
       }
@@ -913,6 +946,7 @@ class TimelinePanelState extends State<TimelinePanel>
   @override
   void dispose() {
     dragScroll?.stopAutoScroll();
+    _fold.dispose();
     _frameStrip.dispose();
     ticker.dispose();
     _playhead.dispose();
@@ -980,6 +1014,7 @@ class TimelinePanelState extends State<TimelinePanel>
     ) => SizedBox(
       height: chipHeight + 4,
       child: ListView.separated(
+        key: _stripKey,
         controller: _frameStrip,
         padding: const EdgeInsets.symmetric(horizontal: _stripPadding),
         scrollDirection: Axis.horizontal,
@@ -1065,7 +1100,7 @@ class TimelinePanelState extends State<TimelinePanel>
                     left: 5, right: 5, bottom: 3,
                     child: Container(height: 3, color: canvasAccent),
                   ),
-                if (selected && expanded && coverage == null && marked == null)
+                if (selected && _details && coverage == null && marked == null)
                   Positioned.fill(
                     child: IgnorePointer(
                       child: ValueListenableBuilder<int?>(
@@ -1351,9 +1386,12 @@ class TimelinePanelState extends State<TimelinePanel>
     );
     void toggleSize() => setState(() {
       expanded = !expanded;
-      if (!expanded) {
-        _loop = null;
-        _clearSelection();
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _fold.value = expanded ? 1 : 0;
+      } else if (expanded) {
+        _fold.forward();
+      } else {
+        _fold.reverse();
       }
     });
     final expandButton = IconButton(
@@ -1647,7 +1685,6 @@ class TimelinePanelState extends State<TimelinePanel>
           child: Row(
             spacing: _roomy ? 4 : 0,
             children: [
-              expandButton,
               playButton,
               IconButton(
                 tooltip: doc.liveRecording ? 'Stop live drawing' : 'Motion guides',
@@ -1730,8 +1767,8 @@ class TimelinePanelState extends State<TimelinePanel>
 
     Widget mediaScrubber(DrawingCoverage coverage) => Row(
           children: [
-            if (!expanded) playButton,
-            if (!expanded)
+            if (!_details) playButton,
+            if (!_details)
               action(
                 'Add drawing here',
                 const TipIcon(Icons.add_box_outlined),
@@ -1796,7 +1833,7 @@ class TimelinePanelState extends State<TimelinePanel>
                 ],
               ),
             ),
-            if (!widget.landscape || !expanded) Text(expanded
+            if (!widget.landscape || !_details) Text(_details
                 ? '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} / ${(coverage.durationUs / 1000000).toStringAsFixed(2)} s'
                 : '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} s'),
             IconButton(
@@ -1810,7 +1847,6 @@ class TimelinePanelState extends State<TimelinePanel>
                 nextUndrawn == null ? Icons.done_all : Icons.skip_next,
               ),
             ),
-            if (!expanded) expandButton,
           ],
         );
 
@@ -1841,7 +1877,7 @@ class TimelinePanelState extends State<TimelinePanel>
         );
 
     Widget timeSlider() {
-      if (_loop case final range?) {
+      if (_loop case final range? when _details) {
         return Row(
           children: [
             ConstrainedBox(
@@ -1901,7 +1937,7 @@ class TimelinePanelState extends State<TimelinePanel>
           valueListenable: _playhead,
           builder: (_, __, ___) => _TickRail(
             doc: doc,
-            compact: !expanded,
+            compact: !_details,
             tick: _currentTick,
             position: _scrubberPosition,
             child: FineSlider(
@@ -1956,7 +1992,7 @@ class TimelinePanelState extends State<TimelinePanel>
     }
 
     final showTime =
-        coverage == null && (expanded || scrubber) && doc.totalTicks > 1;
+        coverage == null && (_details || scrubber) && doc.totalTicks > 1;
     final wide = widget.landscape;
     Widget split(Widget left, Widget right) => Row(
       children: [
@@ -1968,26 +2004,44 @@ class TimelinePanelState extends State<TimelinePanel>
     if (coverage != null) {
       return resizable(
         ChromeIsland(
-          child: Padding(
-            padding: _roomy ? const EdgeInsets.all(8) : EdgeInsets.zero,
+          child: AnimatedBuilder(
+            animation: _extent,
+            builder: (_, child) => Padding(
+              padding: EdgeInsets.all(_roomy ? 8 * _extent.value : 0),
+              child: child,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              spacing: _roomy ? 6 : 0,
               children: [
-                if (expanded)
-                  wide
-                      ? split(controls(), mediaScrubber(coverage))
-                      : controls(),
+                Row(
+                  children: [
+                    Expanded(
+                      child: !_details
+                          ? mediaScrubber(coverage)
+                          : wide
+                          ? split(controls(), mediaScrubber(coverage))
+                          : controls(),
+                    ),
+                    expandButton,
+                  ],
+                ),
                 if (doc.revealArmed)
                   const Text('Draw one stroke to record its reveal.'),
-                if (!expanded || !wide) mediaScrubber(coverage),
-                if (expanded)
-                  if (wide)
-                    split(clipTrack(), frames)
-                  else ...[
-                    clipTrack(),
-                    frames,
-                  ],
+                if (_details)
+                  _reveal(Column(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: _roomy ? 6 : 0,
+                    children: [
+                      if (_roomy) const SizedBox.shrink(),
+                      if (wide)
+                        split(clipTrack(), frames)
+                      else ...[
+                        mediaScrubber(coverage),
+                        clipTrack(),
+                        frames,
+                      ],
+                    ],
+                  )),
               ],
             ),
           ),
@@ -2045,6 +2099,20 @@ class TimelinePanelState extends State<TimelinePanel>
         _rateButton(),
       ],
     );
+    final quickControls = AnimatedBuilder(
+      animation: _extent,
+      child: quick,
+      builder: (_, child) => ExcludeFocus(
+        excluding: !_fold.isCompleted,
+        child: ExcludeSemantics(
+          excluding: !_fold.isCompleted,
+          child: IgnorePointer(
+            ignoring: !_fold.isCompleted,
+            child: Opacity(opacity: _extent.value, child: child),
+          ),
+        ),
+      ),
+    );
     // Short strips have no scrolling gesture of their own. Let a swipe across
     // the thumbnails seek directly. An overflowing ListView keeps its pan.
     final strip = GestureDetector(
@@ -2081,87 +2149,89 @@ class TimelinePanelState extends State<TimelinePanel>
               children: [
                 if (doc.revealArmed)
                   const Text('Draw one stroke to record its reveal.'),
-                if (!expanded)
-                  SizedBox(
-                    height: 44,
-                    child: Row(
-                      children: [
-                        playButton,
-                        Expanded(
-                          child: showTime
-                              ? timeSlider()
-                              : doc.totalTicks == 1
-                              ? const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 12),
-                                  child: Divider(thickness: 5),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                        if (scrubTick != null)
-                          SizedBox(
-                            width: 96,
-                            child: Center(
-                              child: FittedBox(
-                                child: Text('${_liveFps ?? doc.fps} FPS'),
+                AnimatedBuilder(
+                  animation: _extent,
+                  builder: (_, _) {
+                    final amount = _extent.value;
+                    final rail = showTime
+                        ? timeSlider()
+                        : doc.totalTicks == 1 && !_details
+                        ? const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 12),
+                            child: Divider(thickness: 5),
+                          )
+                        : const SizedBox.shrink();
+                    return SizedBox(
+                      height: 44 + 4 * amount,
+                      child: Row(
+                        children: [
+                          playButton,
+                          if (inline && _details)
+                            ClipRect(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: amount,
+                                child: quickControls,
                               ),
                             ),
-                          )
-                        else ...[
-                          expandButton,
-                          menu,
+                          Expanded(
+                            child: !inline && _details
+                                ? SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: quickControls,
+                                  )
+                                : rail,
+                          ),
+                          if (!_details && scrubTick != null)
+                            SizedBox(
+                              width: 96,
+                              child: Center(
+                                child: FittedBox(
+                                  child: Text('${_liveFps ?? doc.fps} FPS'),
+                                ),
+                              ),
+                            )
+                          else ...[
+                            expandButton,
+                            expanded ? frameActions : menu,
+                          ],
                         ],
-                      ],
-                    ),
-                  )
-                else ...[
-                  Row(
+                      ),
+                    );
+                  },
+                ),
+                if (_details)
+                  _reveal(Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      playButton,
-                      if (inline) ...[
-                        quick,
-                        Expanded(
-                          child: showTime
-                              ? timeSlider()
-                              : const SizedBox.shrink(),
-                        ),
-                      ] else
-                        Expanded(
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: quick,
-                          ),
-                        ),
-                      expandButton,
-                      frameActions,
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Expanded(child: strip),
-                      if (inline && actions != null)
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: bounds.maxWidth * .5,
-                          ),
-                          child: actions,
-                        ),
-                    ],
-                  ),
-                  if (!inline && (actions != null || showTime))
-                    Row(
-                      children: [
-                        if (showTime) Expanded(child: timeSlider()),
-                        if (actions != null)
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: bounds.maxWidth * (showTime ? .68 : 1),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Expanded(child: strip),
+                          if (inline && actions != null)
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: bounds.maxWidth * .5,
+                              ),
+                              child: actions,
                             ),
-                            child: actions,
-                          ),
-                      ],
-                    ),
-                ],
+                        ],
+                      ),
+                      if (!inline && (actions != null || showTime))
+                        Row(
+                          children: [
+                            if (showTime) Expanded(child: timeSlider()),
+                            if (actions != null)
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: bounds.maxWidth * (showTime ? .68 : 1),
+                                ),
+                                child: actions,
+                              ),
+                          ],
+                        ),
+                    ],
+                  )),
               ],
             );
           },

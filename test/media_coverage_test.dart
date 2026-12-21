@@ -239,8 +239,18 @@ void main() {
         playing: (_) => refresh(() {}),
       ),
     ))));
-    await t.tap(find.byTooltip('Expand timeline'));
+    final panel = find.byType(TimelinePanel);
+    final compact = t.getRect(panel);
+    final button = t.getCenter(find.byTooltip('Expand timeline'));
+    await t.tapAt(button);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    final midway = t.getRect(panel);
+    expect(midway.top, compact.top);
+    expect(midway.height, greaterThan(compact.height));
+    expect(t.getRect(find.byTooltip('Collapse timeline')).contains(button), isTrue);
     await t.pumpAndSettle();
+    expect(t.getSize(panel).height, greaterThan(midway.height));
     Finder step(String label) => find.byWidgetPredicate(
       (widget) => widget is IconButton && widget.tooltip == label,
     );

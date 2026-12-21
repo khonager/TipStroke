@@ -62,6 +62,81 @@ void main() {
     return s;
   }
 
+  testWidgets('timeline folds in place, reverses and restores the strip', (t) async {
+    final doc = await mount(t, count: 35);
+    final panel = find.byType(TimelinePanel);
+    final list = find.descendant(of: panel, matching: find.byType(ListView));
+    final full = t.getRect(panel);
+    await t.drag(list, const Offset(-260, 0));
+    await t.pumpAndSettle();
+    double scroll() => t.widget<ListView>(list).controller!.offset;
+    final offset = scroll();
+    expect(offset, greaterThan(0));
+    final selected = doc.selectedFrame;
+    Future<void> toggle(String action) async {
+      await t.tap(find.byTooltip('$action timeline'));
+      await t.pump();
+    }
+
+    await toggle('Collapse');
+    await t.pump(const Duration(milliseconds: 100));
+    final middle = t.getRect(panel);
+    expect(middle.top, full.top);
+    expect(middle.height, lessThan(full.height));
+    expect(list.hitTestable(), findsNothing);
+    await toggle('Expand');
+    expect(t.getRect(panel), middle);
+    await t.pump(const Duration(milliseconds: 40));
+    expect(t.getSize(panel).height, greaterThan(middle.height));
+    await t.pumpAndSettle();
+    expect(t.getRect(panel), full);
+    await toggle('Collapse');
+    await t.pumpAndSettle();
+    final compact = t.getRect(panel);
+    expect(compact.height, lessThan(middle.height));
+    expect(list, findsNothing);
+    await toggle('Expand');
+    await t.pump(const Duration(milliseconds: 90));
+    expect(t.getSize(panel).height, greaterThan(compact.height));
+    expect(t.getSize(panel).height, lessThan(full.height));
+    expect(t.getTopLeft(panel).dy, full.top);
+    await t.pumpAndSettle();
+    expect(scroll(), closeTo(offset, .01));
+    expect(doc.selectedFrame, selected);
+    await t.tap(find.byTooltip('Frame actions'));
+    await t.pumpAndSettle();
+    expect(find.text('Select frames'), findsOneWidget);
+    await t.tapAt(const Offset(2, 2));
+    await t.pumpAndSettle();
+    t.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await t.pumpAndSettle();
+    await toggle('Collapse');
+    expect(t.getRect(panel), compact);
+    await toggle('Expand');
+    expect(t.getRect(panel), full);
+  });
+
+  testWidgets('folding during playback keeps the same running transport', (t) async {
+    final doc = await mount(t, count: 24);
+    final panel = find.byType(TimelinePanel);
+    final state = t.state<TimelinePanelState>(panel);
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    for (final action in ['Collapse', 'Expand']) {
+      final before = doc.selectedFrame;
+      await t.tap(find.byTooltip('$action timeline'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 250));
+      expect(t.state(panel), same(state));
+      expect(state.running, isTrue);
+      expect(doc.selectedFrame, isNot(before));
+    }
+    await t.tap(find.byTooltip('Pause animation'));
+    await t.pumpAndSettle();
+  });
+
   testWidgets('Frame actions aligns both layer actions with neighboring labels', (t) async {
     final doc = await mount(t);
     for (final shared in [false, true]) {
