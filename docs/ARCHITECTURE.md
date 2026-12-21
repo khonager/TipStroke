@@ -448,8 +448,12 @@ them from the animation manifest.
 
 `media_lane.dart` handles selection, zoom, trim and movement. A gesture commits
 one snapshot. Sequence gaps are rebuilt from absolute positions. Only explicitly
-selected clips move. `soundtrack.dart` builds an on-device AAC preview after
-edits and uses the same mix for MP4. The preview follows the drawing clock and
-plays brief samples during scrubs. The audio strip can audition a longer take
+selected clips move. `soundtrack.dart` uses one mix graph for preview and MP4.
+For whole loops up to ten seconds the preview trims or pads one cycle to the
+drawing or video duration at 44.1 kHz. Short cycles repeat inside a PCM file
+of at least four seconds. The player loops that file to avoid seeking on
+every frame wrap. Ping-pong skips both endpoints on the return leg. Longer
+cycles, range playback, a single pass and extended audio auditions use AAC.
+Scrubs play brief samples. The audio strip can audition a longer take
 past the last drawing without creating frames. The export cuts audio at the
 animation boundary. Progress recordings, GIF and PNG exports stay silent.

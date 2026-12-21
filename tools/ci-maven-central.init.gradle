@@ -36,3 +36,18 @@ settingsEvaluated { settings ->
         repositories.addFirst(mirror)
     }
 }
+
+// Flutter plugins (including audio_session) declare a separate buildscript
+// classpath. Settings and project dependency mirrors don't cover that classpath.
+beforeProject { project ->
+    if (project.rootProject.projectDir.name == 'android') {
+        project.buildscript.repositories.maven {
+            name = 'TipStrokePluginClasspathMirror'
+            url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+            content {
+                includeGroup('org.jetbrains.kotlin')
+                includeGroup('org.jetbrains.kotlinx')
+            }
+        }
+    }
+}

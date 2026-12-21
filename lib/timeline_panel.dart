@@ -942,6 +942,7 @@ class TimelinePanelState extends State<TimelinePanel>
   void stop() {
     _sound.stop();
     _audioTailStart = null;
+    _startDelay = Duration.zero;
     _frameRequest = null;
     _loadingFrame = null;
     _nextDecode = null;
@@ -953,7 +954,14 @@ class TimelinePanelState extends State<TimelinePanel>
     widget.change();
   }
 
+  Duration? _startDelay = Duration.zero;
   void onTick(Duration elapsed) {
+    if (_startDelay == null) {
+      // Avoid losing the attack of a short sound to the initial decode.
+      if (_sound.preparingCycle && elapsed.inMilliseconds < 1500) return;
+      _startDelay = elapsed;
+    }
+    elapsed -= _startDelay!;
     if (doc.liveRecording) {
       if (doc.advanceLiveRecording(elapsed)) widget.preview();
       if (doc.selectedFrame >= 9999) stop();
@@ -1047,6 +1055,8 @@ class TimelinePanelState extends State<TimelinePanel>
       final current = doc.playbackPosition(_currentTick);
       startTick = current >= first && current < end ? current : first;
     }
+    _sound.stop();
+    _startDelay = _recorder == null && _sound.preparingCycle ? null : Duration.zero;
     widget.playing(true);
     ticker.start();
   }
@@ -1077,7 +1087,7 @@ class TimelinePanelState extends State<TimelinePanel>
 
   @override
   Widget build(BuildContext context) {
-    _sound.prepare(doc);
+    _sound.prepare(doc, auditionTail: audio, range: _loopTicks != null);
     if (_recorder != null)
       return ChromeIsland(
         child: Row(
@@ -1751,8 +1761,8 @@ class TimelinePanelState extends State<TimelinePanel>
           const PopupMenuItem(value: 'sound', child: Text('Audio clips')),
         const PopupMenuItem(value: 'record', child: Text('Record audio')),
         const PopupMenuItem(value: 'importSound', child: Text('Import audio')),
+        const PopupMenuItem(value: 'guides', child: Text('Motion guides')),
         if (coverage == null) ...[
-          const PopupMenuItem(value: 'guides', child: Text('Motion guides')),
           if (doc.guides.takes.any((take) => take.visible))
             PopupMenuItem(
               value: 'mute',

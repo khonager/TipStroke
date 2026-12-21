@@ -297,7 +297,9 @@ void main() {
     );
     await t.tap(find.byTooltip('Expand timeline'));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Motion guides'));
+    await t.tap(find.byTooltip('Frame actions'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Motion guides'));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Recording speed'));
     await t.pumpAndSettle();

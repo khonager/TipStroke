@@ -821,7 +821,8 @@ Future<void> writeClipMp4(
       file,
       source.audio,
       (ping ? ticks ~/ 2 + 1 : ticks) * 1000000 ~/ source.fps,
-      ping,
+      ping && ticks > 2,
+      insetUs: (1000000 / source.fps).round(),
     );
   }
 }

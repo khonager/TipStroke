@@ -86,13 +86,45 @@ List<AudioSourceClip> audioSources(Sketch doc, [Directory? project]) {
 
 String _seconds(int us) => (us / 1000000).toStringAsFixed(6);
 
+const _sampleRate = 44100;
+int _samples(int us) => (us * _sampleRate / 1000000).round();
+
+/// Drawing playback uses ticks, while video playback turns at microsecond
+/// resolution. The reverse leg skips both endpoints, just like PlaybackMode.
+typedef PreviewCycle = ({int endUs, int periodUs, int insetUs});
+
+PreviewCycle? previewCycle(Sketch doc, {bool auditionTail = false}) {
+  final video = doc.videoEdit;
+  final ticks = video?.durationUs ?? doc.totalTicks;
+  final rate = video == null ? doc.fps : 1000000;
+  int time(int tick) => (tick * 1000000 / rate).round();
+  final end = time(ticks);
+  if (doc.playbackMode == PlaybackMode.once ||
+      (auditionTail &&
+          doc.playbackMode != PlaybackMode.pingPong &&
+          doc.sounds.any((s) => s.end > end)))
+    return null;
+  final bounce = doc.playbackMode == PlaybackMode.pingPong && ticks > 2;
+  final period = bounce ? time(2 * (ticks - 1)) : end;
+  // Bound PCM memory. Long projects use the streamed AAC mix.
+  if (period > 10000000 || _samples(period) == 0) return null;
+  return (endUs: end, periodUs: period, insetUs: bounce ? time(1) : 0);
+}
+
 /// The same non-destructive edit graph drives the preview and MP4 mix.
 Future<bool> renderSound(
   List<AudioSourceClip> tracks,
   File output, {
   int? endUs,
   bool pingPong = false,
+  int insetUs = 0,
+  PreviewCycle? cycle,
 }) async {
+  if (cycle != null) {
+    endUs = cycle.endUs;
+    pingPong = cycle.periodUs > cycle.endUs;
+    insetUs = cycle.insetUs;
+  }
   final args = <String>[], filters = <String>[], labels = <String>[];
   final silent = <String>{}, checked = <String>{};
   for (final entry in tracks) {
@@ -112,11 +144,17 @@ Future<bool> renderSound(
       '-ss',
       _seconds(start),
       '-t',
-      _seconds((c.durationUs * m.speed).round()),
+      _seconds(
+        ((endUs == null || m.reverse
+                    ? c.durationUs
+                    : math.min(c.durationUs, endUs - s.start)) *
+                m.speed)
+            .round(),
+      ),
       ..._input(file),
     ]);
     final chain = [
-      'aresample=44100',
+      'aresample=$_sampleRate',
       'asetpts=PTS-STARTPTS',
       if (m.reverse) 'areverse',
       if (m.speed != 1) 'atempo=${m.speed}',
@@ -125,32 +163,47 @@ Future<bool> renderSound(
       if (m.fadeOut > 0)
         'afade=t=out:st=${math.max(0, duration - m.fadeOut)}:d=${math.min(duration, m.fadeOut)}',
       'atrim=duration=$duration',
-      'adelay=${(s.start * 44100 / 1000000).round()}S:all=1',
+      'adelay=${_samples(s.start)}S:all=1',
     ];
     filters.add('[$n:a:0]${chain.join(",")}[a$n]');
     labels.add('[a$n]');
   }
   if (labels.isEmpty) return false;
   filters.add(
-    '${labels.join()}amix=inputs=${labels.length}:normalize=0:duration=longest${endUs == null ? "" : ",apad,atrim=duration=${_seconds(endUs)}"}[mix]',
+    '${labels.join()}amix=inputs=${labels.length}:normalize=0:duration=longest${endUs == null ? "" : ",apad,atrim=end_sample=${_samples(endUs)}"}[mix]',
   );
-  if (pingPong)
+  var outputLabel = '[mix]';
+  if (pingPong) {
+    final slice = insetUs == 0
+        ? ''
+        : 'atrim=start_sample=${_samples(insetUs)}:end_sample=${_samples(endUs! - insetUs)},asetpts=PTS-STARTPTS,';
     filters.add(
-      '[mix]asplit=2[f][r];[r]areverse[back];[f][back]concat=n=2:v=0:a=1[out]',
+      '[mix]asplit=2[f][r];[r]${slice}areverse[back];[f][back]concat=n=2:v=0:a=1[out]',
     );
+    outputLabel = '[out]';
+  }
+  if (cycle != null) {
+    // Feed the decoder several exact copies in one buffer. A 2-frame loop
+    // must not issue an asynchronous seek every 166 ms (or every 33 ms).
+    final samples = _samples(cycle.periodUs);
+    final copies = (4 * _sampleRate / samples).ceil();
+    final repeat = copies > 1 ? ',aloop=loop=${copies - 1}:size=$samples' : '';
+    filters.add(
+      '${outputLabel}apad,atrim=end_sample=$samples${repeat}[preview]',
+    );
+    outputLabel = '[preview]';
+  }
   await _run([
     '-y',
     ...args,
     '-filter_complex',
     filters.join(';'),
     '-map',
-    pingPong ? '[out]' : '[mix]',
+    outputLabel,
     '-ac',
     '2',
     '-c:a',
-    'aac',
-    '-b:a',
-    '160k',
+    if (cycle != null) 'pcm_s16le' else ...['aac', '-b:a', '160k'],
     output.path,
   ]);
   return true;
@@ -160,13 +213,20 @@ Future<void> addSoundToMovie(
   File movie,
   List<AudioSourceClip> sources,
   int endUs,
-  bool pingPong,
-) async {
+  bool pingPong, {
+  int insetUs = 0,
+}) async {
   if (sources.isEmpty) return;
   final dir = await movie.parent.createTemp('mix-');
   try {
     final audio = File('${dir.path}/mix.m4a');
-    if (!await renderSound(sources, audio, endUs: endUs, pingPong: pingPong))
+    if (!await renderSound(
+      sources,
+      audio,
+      endUs: endUs,
+      pingPong: pingPong,
+      insetUs: insetUs,
+    ))
       return;
     final out = File('${dir.path}/movie.mp4');
     await _run([
@@ -230,7 +290,11 @@ class TimelineSound {
   Timer? _snippet, _debounce;
   final _clock = Stopwatch()..start();
 
-  void prepare(Sketch doc) {
+  PreviewCycle? _cycle;
+  bool preparingCycle = false;
+  bool _queued = false;
+  void prepare(Sketch doc, {bool auditionTail = false, bool range = false}) {
+    final cycle = range ? null : previewCycle(doc, auditionTail: auditionTail);
     final ping = doc.playbackMode == PlaybackMode.pingPong;
     final end =
         doc.videoEdit?.durationUs ??
@@ -240,25 +304,33 @@ class TimelineSound {
       doc.videoEdit,
       doc.videoDirectory?.path,
       ping ? end : null,
+      cycle,
     );
     if (_identity == key || _closed) return;
     _identity = key;
+    _cycle = cycle;
+    preparingCycle = false;
     final revision = ++_revision;
     _debounce?.cancel();
     _clear();
     final tracks = audioSources(doc);
     if (tracks.isEmpty) return;
+    preparingCycle = cycle != null;
     _debounce = Timer(const Duration(milliseconds: 100), () async {
       Directory? dir;
       AudioPlayer? player;
       try {
         dir = await Directory.systemTemp.createTemp('tipstroke-preview-');
-        final file = File('${dir.path}/mix.m4a');
+        final file = File('${dir.path}/mix.${cycle == null ? 'm4a' : 'wav'}');
         if (!await renderSound(
               tracks,
               file,
               endUs: ping ? end : null,
               pingPong: ping,
+              cycle: cycle,
+              insetUs: ping
+                  ? (doc.videoEdit == null ? (1000000 / doc.fps).round() : 1)
+                  : 0,
             ) ||
             _closed ||
             _revision != revision)
@@ -266,6 +338,7 @@ class TimelineSound {
         if (!Platform.isLinux) {
           player = AudioPlayer();
           await player.setFilePath(file.path);
+          if (cycle != null) await player.setLoopMode(LoopMode.one);
         }
         if (_closed || _revision != revision) return;
         _player = player;
@@ -276,6 +349,7 @@ class TimelineSound {
       } catch (e) {
         if (!_closed && _revision == revision) report(e);
       } finally {
+        if (revision == _revision) preparingCycle = false;
         await player?.dispose();
         await dir?.delete(recursive: true);
       }
@@ -286,10 +360,26 @@ class TimelineSound {
     final previous = _time;
     _time = us;
     final player = _player;
-    final start = !_active;
+    final start = !_active || !scrub && _snippet != null;
     _active = true;
     _snippet?.cancel();
+    _snippet = null;
     if (scrub) _snippet = Timer(const Duration(milliseconds: 140), stop);
+    if (!scrub && _cycle != null) {
+      // Native looping keeps the audio clock continuous across wraps. Check
+      // circular drift only after startup, never on every playhead rollover.
+      final period = _cycle!.periodUs;
+      if (start) {
+        _seek();
+        return;
+      }
+      if (player != null && _clock.elapsedMicroseconds - _lastSeek > 2000000) {
+        final delta = (us - player.position.inMicroseconds) % period;
+        if (!player.playing || math.min(delta, period - delta) > 120000)
+          _seek();
+      }
+      return;
+    }
     if (Platform.isLinux && _dir != null) {
       if (start ||
           us < previous && previous - us > 60000 ||
@@ -312,7 +402,11 @@ class TimelineSound {
 
   Future<void> _seek() async {
     final player = _player;
-    if (_busy || player == null && (!Platform.isLinux || _dir == null)) return;
+    if (_busy) {
+      _queued = true;
+      return;
+    }
+    if (player == null && (!Platform.isLinux || _dir == null)) return;
     _busy = true;
     final request = ++_request;
     _lastSeek = _clock.elapsedMicroseconds;
@@ -326,7 +420,8 @@ class TimelineSound {
           '-nodisp',
           '-ss',
           _seconds(_time),
-          '${_dir!.path}/mix.m4a',
+          if (_cycle != null) ...['-loop', '0'],
+          '${_dir!.path}/mix.${_cycle == null ? 'm4a' : 'wav'}',
         ]);
         if (request != _request || !_active) {
           proc.kill();
@@ -342,13 +437,19 @@ class TimelineSound {
       if (!_closed && player == _player) report(e);
     } finally {
       _busy = false;
+      if (_queued && _active && !_closed) {
+        _queued = false;
+        _seek();
+      }
     }
   }
 
   void stop() {
     _active = false;
+    _queued = false;
     _request++;
     _snippet?.cancel();
+    _snippet = null;
     _desktop?.kill();
     _desktop = null;
     _player?.pause();

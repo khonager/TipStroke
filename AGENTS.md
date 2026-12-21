@@ -15,6 +15,8 @@ TipStroke is a local-first drawing app for Android and iOS. Optimize for “open
 
 Every tip offered in the library or an eraser picker must be reproducible in Tip Studio using the same engine and settings. If a new brush behavior needs additional controls, expose them in Studio and test the saved tip. Operations on document content, such as deleting an entire recorded stroke, belong in Tools. Use the shared drawing tip catalog for erasing. Keep eraser adjustments independent.
 
+Before extending a picker, timeline, setting or native recovery path, check the [cleanup plan](docs/LEGACY_PURGE.md). Keep new features in the grouped tip picker and shared bottom timeline. When retiring a route, test every entry point, including eraser, Layers, shortcuts and imports.
+
 ## Preserve the app design
 
 Use the current Flutter editor and gallery as the visual reference unless the user asks for a design change. Before adding a control, find the closest existing equivalent and reuse its component or theme. For on-canvas controls, start with `lib/editor_chrome.dart` and use `ChromeIsland` for grouped overlays such as the page navigator. Match the shared surface opacity, border, corner radius, text and icon styles, and spacing. Use `tipStrokeTheme` for dialogs and menus.
