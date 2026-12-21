@@ -417,8 +417,36 @@ void main() {
       await tester.tap(find.byTooltip('Collapse timeline'));
       await tester.pumpAndSettle();
     }
+    final lock = find.widgetWithText(CheckedPopupMenuItem<String>, 'Lock screen rotation');
+    Future<void> toggleLock(bool wasLocked) async {
+      await tester.tap(find.byTooltip('Canvas actions'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(lock);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckedPopupMenuItem<String>>(lock).checked, wasLocked);
+      await tester.tap(lock);
+      await tester.pumpAndSettle();
+    }
+
+    int editorTurns() => EditorDisplay.turnsOf(tester.element(view.canvas));
+    expect(editorTurns(), 3);
+    await toggleLock(false);
+    final controls = [header, timeline, ...controlSlots];
+    final centers = controls.map(tester.getCenter).toList();
+    final artwork = points.map((p) => view.screen(p.dx, p.dy)).toList();
+    for (final turn in [0, 2, 1]) {
+      rotations.add(turn);
+      await tester.pumpAndSettle();
+      expect(editorTurns(), 3);
+      expect(controls.map(tester.getCenter), orderedEquals(centers));
+      expect(points.map((p) => view.screen(p.dx, p.dy)), orderedEquals(artwork));
+      expect(tester.renderObject(view.canvas), same(surface));
+    }
+    await toggleLock(true);
+    expect(editorTurns(), 1);
     rotations.add(0);
     await tester.pumpAndSettle();
+    expect(editorTurns(), 0);
     expect(tester.state(timeline), same(state));
     await tester.tap(find.byType(BackButton));
     for (var i = 0; i < 500 && routes.active.value; i++) {

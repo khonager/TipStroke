@@ -69,27 +69,65 @@ class EditorDisplay extends StatelessWidget {
       context.dependOnInheritedWidgetOfExactType<_DisplayRotation>()?.turns ??
       0;
 
+  // Read when the canvas menu opens, including from inside UprightPanel.
+  static bool? rotationLocked(BuildContext context) =>
+      context.findAncestorStateOfType<_EditorOrientationState>()?.locked;
+
+  static void toggleRotationLock(BuildContext context) =>
+      context.findAncestorStateOfType<_EditorOrientationState>()?.toggle();
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: active,
+    // Keep listening while locked so unlocking uses the latest physical turn.
+    builder: (context, editing, _) => StreamBuilder<int>(
+      stream: editing ? rotation ?? deviceTurns : null,
+      builder: (context, snapshot) => _EditorOrientation(
+        deviceTurn: editing ? (snapshot.data ?? 0) % 4 : null,
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _EditorOrientation extends StatefulWidget {
+  const _EditorOrientation({required this.deviceTurn, required this.child});
+
+  final int? deviceTurn;
+  final Widget child;
+
+  @override
+  State<_EditorOrientation> createState() => _EditorOrientationState();
+}
+
+class _EditorOrientationState extends State<_EditorOrientation> {
+  int? lockedTurns;
+  bool get locked => lockedTurns != null;
+
+  void toggle() {
+    if (widget.deviceTurn == null) return;
+    setState(() => lockedTurns = locked ? null : widget.deviceTurn);
+  }
+
+  @override
+  void didUpdateWidget(_EditorOrientation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.deviceTurn == null) lockedTurns = null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    return ValueListenableBuilder<bool>(
-      valueListenable: active,
-      builder: (context, editing, _) => StreamBuilder<int>(
-        stream: editing ? rotation ?? deviceTurns : null,
-        builder: (context, snapshot) {
-          final turns = editing ? (snapshot.data ?? 0) % 4 : 0;
-          return _DisplayRotation(
-            turns: turns,
-            fixedMedia: media,
-            child: RotatedBox(
-              quarterTurns: turns,
-              child: MediaQuery(
-                data: turns == 0 ? media : _turnMedia(media, turns),
-                child: child,
-              ),
-            ),
-          );
-        },
+    final turns = lockedTurns ?? widget.deviceTurn ?? 0;
+    return _DisplayRotation(
+      turns: turns,
+      fixedMedia: media,
+      child: RotatedBox(
+        quarterTurns: turns,
+        child: MediaQuery(
+          data: turns == 0 ? media : _turnMedia(media, turns),
+          child: widget.child,
+        ),
       ),
     );
   }

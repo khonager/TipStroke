@@ -3538,7 +3538,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         recording: recording, child: const TipIcon(Icons.more_horiz),
                       )),
                       onSelected: (value) {
-                        if (value == 'legend') {
+                        if (value == 'lock-screen-rotation') {
+                          EditorDisplay.toggleRotationLock(context);
+                        } else if (value == 'legend') {
                           _showIcons(context);
                         } else {
                           _canvasAction(value);
@@ -3608,6 +3610,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           value: 'hide-controls',
                           child: Text('Hide controls'),
                         ),
+                        if (EditorDisplay.rotationLocked(context) case final locked?)
+                          CheckedPopupMenuItem<String>(
+                            value: 'lock-screen-rotation',
+                            checked: locked,
+                            child: const Text('Lock screen rotation'),
+                          ),
                         PopupMenuItem(
                           value: 'diagnostics',
                           child: Text(
