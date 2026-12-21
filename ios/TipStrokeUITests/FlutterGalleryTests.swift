@@ -51,7 +51,7 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertTrue(migratedPaper.waitForExistence(timeout: 8), app.debugDescription)
         keep(app.screenshot(), "Stacked paper canvas sizes")
         create.tap()
-        let pen = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Brushes")).firstMatch
+        let pen = item("editor-current-tip")
         XCTAssertTrue(pen.waitForExistence(timeout: 15), app.debugDescription)
         // The controls can become accessible before the first paper frame.
         let clean = try countDarkCenterPixels(canvasScreenshot { $0 == 0 })
@@ -140,7 +140,9 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [actionsReady], timeout: 30), .completed, app.debugDescription)
         canvasActions.tap()
         item("Animation timeline").tap()
+        item("Expand timeline").tap()
         item("Add blank frame").tap()
+        item("Collapse timeline").tap()
         export.tap()
         item("Export animation").tap()
         item("Share").tap()
@@ -214,6 +216,9 @@ final class FlutterGalleryTests: XCTestCase {
         item("Animation timeline").tap()
 
         item("Back").tap()
+        XCTAssertTrue(item("Import").waitForExistence(timeout: 12), app.debugDescription)
+        item("Import").tap()
+        item("Recover older drawings").tap()
         let migrated = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Upgrade fixture")).firstMatch
         XCTAssertTrue(migrated.waitForExistence(timeout: 12), app.debugDescription)
         migrated.tap()
