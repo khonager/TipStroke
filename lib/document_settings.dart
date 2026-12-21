@@ -17,6 +17,7 @@ import 'filter_dialogs.dart';
 import 'canvas_resize_panel.dart';
 import 'canvas_resize.dart';
 import 'photo_import.dart';
+import 'resolution_dialog.dart';
 import 'layer_thumbnail.dart';
 import 'layer_preview_dialog.dart';
 import 'layer_drop.dart';
@@ -69,56 +70,24 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
   }
 
   Future<void> reduce() async {
-    int divisor = doc.canReduceResolution(2) ? 2 : 4;
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, change) => AlertDialog(
-          title: const Text('Reduce resolution'),
-          scrollable: true,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SegmentedButton<int>(
-                segments: [
-                  for (final d in [2, 4])
-                    ButtonSegment(
-                      value: d,
-                      label: Text('${100 ~/ d}%'),
-                      enabled: doc.canReduceResolution(d),
-                    ),
-                ],
-                selected: {divisor},
-                onSelectionChanged: (v) => change(() => divisor = v.single),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  '${doc.pageWidth} × ${doc.pageHeight} → ${(doc.pageWidth + divisor - 1) ~/ divisor} × ${(doc.pageHeight + divisor - 1) ~/ divisor} px',
-                ),
-              ),
-              const Text(
-                'Resamples all layers and frames and clears undo history.',
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Reduce'),
-            ),
-          ],
-        ),
+    final minimum = doc.minimumResolutionPercent;
+    final percent = await chooseResolution(
+      context,
+      width: doc.pageWidth,
+      height: doc.pageHeight,
+      minimum: minimum.toDouble(),
+      maximum: doc.maximumResolutionPercent.toDouble(),
+      initial: math.max(50, minimum).toDouble(),
+      dimensions: (value) => (
+        (doc.pageWidth * value / 100).ceil(),
+        (doc.pageHeight * value / 100).ceil(),
       ),
+      importing: false,
     );
-    if (!mounted || accepted != true) return;
+    if (!mounted || percent == null) return;
     setState(() => reducing = true);
     try {
-      final changed = await doc.reduceResolution(divisor);
+      final changed = await doc.reduceToPercent(percent.round());
       if (mounted) update(changed);
     } catch (e) {
       if (mounted)
@@ -194,7 +163,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
-          onPressed: doc.canReduceResolution(2) ? reduce : null,
+          onPressed: !reducing && doc.canReduceToPercent(doc.maximumResolutionPercent) ? reduce : null,
           icon: const TipIcon(Icons.photo_size_select_small),
           label: const Text('Reduce resolution'),
         ),

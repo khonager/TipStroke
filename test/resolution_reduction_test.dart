@@ -111,6 +111,24 @@ void main() {
     expect(await s.reduceResolution(4), true);
     expect(s.drawingCoverage.painted, isEmpty);
   });
+  test('arbitrary percentages sample across sparse tile edges and enforce size limits', () async {
+    final s = Sketch(width: 256, height: 64);
+    s.addImportedTiles(0, {
+      0: Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xffff0000),
+      1: Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xff0000ff),
+    });
+    expect(await s.reduceToPercent(20), isFalse);
+    expect(await s.reduceToPercent(100), isFalse);
+    expect(await s.reduceToPercent(34), isTrue);
+    expect((s.width, s.height), (88, 22));
+    expect(s.read(42, 0), 0xffff0000);
+    expect(s.read(44, 0), 0xff0000ff);
+    final seam = s.read(43, 0);
+    expect(seam >>> 24, 255);
+    expect(seam & 255, inInclusiveRange(1, 254));
+  });
   for (final size in [const Size(320, 568), const Size(568, 320)]) {
     testWidgets(
       'resolution confirmation fits $size and only applies after approval',
@@ -140,9 +158,10 @@ void main() {
           await tester.ensureVisible(find.text('Reduce resolution'));
           await tester.tap(find.text('Reduce resolution'));
           await tester.pumpAndSettle();
-          await tester.tap(find.text('25%'));
+          expect(find.text('50%'), findsOneWidget);
+          tester.widget<Slider>(find.byType(Slider).last).onChanged!(37);
           await tester.pumpAndSettle();
-          expect(find.text('259 × 67 → 65 × 17 px'), findsOneWidget);
+          expect(find.text('259 × 67 → 96 × 25 px'), findsOneWidget);
         }
 
         await open();
@@ -152,7 +171,7 @@ void main() {
         await open();
         await tester.tap(find.text('Reduce'));
         await tester.pumpAndSettle();
-        expect((s.width, s.height, edits), (65, 17, 1));
+        expect((s.width, s.height, edits), (96, 25, 1));
       },
     );
   }
