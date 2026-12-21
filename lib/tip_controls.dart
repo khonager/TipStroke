@@ -276,7 +276,7 @@ class _PrecisionControls extends StatelessWidget {
       doc.size,
       doc.activePixelTip != null
           ? 32.0
-          : retouch
+          : doc.tool == DrawingTool.smudge
           ? 192.0
           : (2 * diagonal).clamp(4096.0, 65536.0),
     );
@@ -328,8 +328,12 @@ class _PrecisionControls extends StatelessWidget {
       },
       onFinished: onFinished,
     );
+    final minimum = doc.tool.filtersPixels ? 0 : 5;
+    final range = 100 - minimum;
     final opacity = _PrecisionSlider(
-      marks: [for (final v in doc.tips.marks(opacityKey)) (v - .05) / .95],
+      marks: [
+        for (final v in doc.tips.marks(opacityKey)) (100 * v - minimum) / range,
+      ],
       toggle: () => toggle(opacityKey, (doc.tipOpacity * 100).round() / 100),
       key: drag?.opacityKey,
       axis: dockAxis ?? Axis.vertical,
@@ -337,11 +341,11 @@ class _PrecisionControls extends StatelessWidget {
       preview: () => onPreview(opacityValue()),
       endPreview: () => onPreview(null),
       onPenHover: drag?.onPenHover,
-      position: ((doc.tipOpacity - .05) / .95).clamp(0, 1),
-      format: (v) => '${(5 + 95 * v).round()} percent',
-      fineDelta: (_, units) => units / 95,
+      position: ((100 * doc.tipOpacity - minimum) / range).clamp(0, 1),
+      format: (v) => '${(minimum + range * v).round()} percent',
+      fineDelta: (_, units) => units / range,
       change: (v) {
-        doc.tipOpacity = (5 + 95 * v).round() / 100;
+        doc.tipOpacity = (minimum + range * v).round() / 100;
         onPreview(opacityValue());
         onChanged();
       },

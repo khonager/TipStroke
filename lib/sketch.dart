@@ -1181,6 +1181,8 @@ class Sketch {
   List<Offset>? _bubbleOutline;
   Map<int, Uint8List>? _inkCoverage;
   Uint32List? _filterSums;
+  final _filteredPatches = <int>{};
+  (DrawingTool, int, double)? _filterSettings;
   Uint32List? _smudgePickup;
   (int, int, double, double, double, double, double)? _smudgeFootprint;
   Float64List? _smudgeWeights;
@@ -3590,6 +3592,8 @@ class Sketch {
     _glassDepth = null;
     _bubbleOutline = null;
     _filterSums = null;
+    _filteredPatches.clear();
+    _filterSettings = null;
     _smudgePickup = null;
     _smudgeWeights = null;
     _smudgeFootprint = null;
@@ -3799,6 +3803,8 @@ class Sketch {
     _glassDepth = null;
     _bubbleOutline = null;
     _filterSums = null;
+    _filteredPatches.clear();
+    _filterSettings = null;
     _smudgePickup = null;
     _smudgeWeights = null;
     _smudgeFootprint = null;

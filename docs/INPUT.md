@@ -357,7 +357,7 @@ When the phone turns sideways, the Layers button shows a shortened active layer 
 
 ### Blur and Pixelate
 
-Select the paint or image layer you want to edit. In **Tools**, choose **Blur** to soften detail or **Pixelate** to average colors into square blocks. Tap or drag over the area. A selection limits where the tool writes. Hold the tool button for **Size** and **Strength**. Larger tips also increase the blur radius or block size. Each tool remembers its settings.
+Select the paint or image layer you want to edit. In **Tools**, choose **Blur** to soften detail or **Pixelate** to average colors into square blocks. Tap or drag over the area. A selection limits where the tool writes. Hold the tool button for **Size** and **Strength**. Size has the same upper range as drawing tips. Strength runs from 0% (no change) to 100% (full local average). Raising it increases both the blend and the blur radius or square block size without widening the stroke. A blur samples up to 255 × 255 pixels and a mosaic block spans up to 255 pixels. Each tool remembers its settings.
 
 One stroke samples the original pixels across its entire path. Lift and paint again to apply another pass. Undo removes one stroke. On an image layer, **Reset image retouching** removes all Blur, Pixelate, Smudge and Color push edits on that image cel. The editable project keeps the original photo.
 

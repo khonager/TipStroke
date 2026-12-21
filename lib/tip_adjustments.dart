@@ -30,7 +30,8 @@ class TipAdjustments {
       if (saved[key] case final Map<String, dynamic> values) {
         for (final entry in values.entries) {
           final value = entry.value;
-          if (value is num && value.isFinite && value >= min && value <= max) {
+          final filter = key == 'opacities' && (entry.key == 'blur' || entry.key == 'pixelate');
+          if (value is num && value.isFinite && value >= (filter ? 0 : min) && value <= max) {
             target[entry.key] = value.toDouble();
           }
         }
@@ -42,10 +43,14 @@ class TipAdjustments {
       for (final entry in savedMarks.entries.take(2048)) {
         if (entry.value is! List) continue;
         final opacity = entry.key.startsWith('opacity:');
+        final filter =
+            entry.key.startsWith('opacity:blur:') ||
+            entry.key.startsWith('opacity:pixelate:');
+        final minimum = !opacity ? 1.0 : filter ? 0.0 : .05;
         for (final v in (entry.value as List).take(8)) {
           if (v is num &&
               v.isFinite &&
-              v >= (opacity ? .05 : 1) &&
+              v >= minimum &&
               v <= (opacity ? 1 : 65536) &&
               !marks(entry.key).contains(v)) {
             toggle(entry.key, v.toDouble());

@@ -53,7 +53,7 @@ _StampRequest _requestFor(
   double angle,
 ) {
   final motion = doc.tool.retouches;
-  final diameter = motion
+  final diameter = doc.tool == DrawingTool.smudge
       ? doc.size.clamp(2.0, 192.0)
       : doc.diameterAtScale(canvasScale);
   final brush = doc.activeBrush;
@@ -65,7 +65,9 @@ _StampRequest _requestFor(
       (brush?.inkRounding ?? 1) < 1;
   // Angled square nibs reach farther than a round tip of the same diameter.
   // Include the source of a short rightward drag, even when zoomed in.
-  final reach = motion
+  final reach = doc.tool.filtersPixels
+      ? diameter / 2 + math.min(diameter / 2 + 2, 255)
+      : motion
       ? diameter * .75 + 3
       : diameter * ((square ? math.sqrt1_2 : .5) + scatter) + 2;
   final cos = math.cos(angle).abs(), sin = math.sin(angle).abs();
@@ -84,7 +86,7 @@ _StampRequest _requestFor(
               1,
         );
   // Clip before painting and limit the work even when zoomed far out.
-  final maxSide = erasing ? 384 : 1536;
+  final maxSide = erasing || doc.tool.filtersPixels ? 384 : 1536;
   final step = math.max(
     1,
     (2 * math.max(halfWidth, halfHeight) / maxSide).ceil(),
@@ -217,8 +219,8 @@ Future<Map<int, Uint32List>> _pickup(
     for (var x = 0; x < request.width; x++) {
       final c = doc.layerPixel(
         layer,
-        origin.dx.toInt() + x,
-        origin.dy.toInt() + y,
+        origin.dx.toInt() + x * request.step + request.step ~/ 2,
+        origin.dy.toInt() + y * request.step + request.step ~/ 2,
       );
       if (c == 0) continue;
       final index = y ~/ edge * columns + x ~/ edge;
@@ -335,7 +337,9 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
           request: request,
           origin: origin,
           paint: paint,
-          alphaLocked: doc.isAlphaLocked(doc.activeLayer),
+          alphaLocked:
+              doc.isAlphaLocked(doc.activeLayer) ||
+              doc.layerPhoto(doc.activeLayer) != null,
         ));
         if (!mounted) return;
         if (request.tool == DrawingTool.eraser || motion) {
