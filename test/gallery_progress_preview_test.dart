@@ -23,6 +23,7 @@ void main() {
         playbackMode: PlaybackMode.loop,
         ticks: (_) => 1,
         frame: (_) => throw StateError('Unexpected full frame'),
+        audio: const [],
         sameRenderedFrame: null,
         renderVideo: (i, w, h) async {
           steps.add(i);

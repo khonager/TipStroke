@@ -17,6 +17,7 @@ import 'mp4_export.dart';
 import 'page_orientation.dart';
 import 'progress_recording.dart';
 import 'sketch.dart';
+import 'soundtrack.dart';
 import 'tip_icon.dart';
 import 'video_renderer.dart';
 
@@ -32,6 +33,7 @@ enum ClipFormat {
 }
 
 typedef ClipSource = ({
+  List<AudioSourceClip> audio,
   PlaybackMode playbackMode,
   int count,
   int fps,
@@ -209,6 +211,7 @@ ClipSource _oriented(ClipSource raw, int turns) {
     height: turns.isOdd ? raw.width : raw.height,
     frame: raw.frame,
     ticks: raw.ticks,
+    audio: raw.audio,
     sameRenderedFrame: raw.sameRenderedFrame,
     renderVideo: (index, width, height) async {
       final page = PageOrientation(
@@ -318,6 +321,7 @@ ClipSource timelineSource(
     }
 
     return _oriented((
+      audio: audioSources(copy, project),
       playbackMode: copy.playbackMode,
       count: count,
       fps: fps,
@@ -385,6 +389,7 @@ ClipSource timelineSource(
     }
   }
   return _oriented((
+    audio: audioSources(copy, project ?? document.videoDirectory),
     playbackMode: copy.playbackMode,
     count: order.length,
     renderVideo: null,
@@ -416,6 +421,7 @@ ClipSource progressSource(
   int step(int i) => count <= 1 ? i : (i * (steps - 1) / (count - 1)).round();
   int boundary(int i) => (i * total / count).round();
   return _oriented((
+    audio: const <AudioSourceClip>[],
     playbackMode: PlaybackMode.loop,
     count: count,
     renderVideo: (i, w, h) => renderProgressFrame(progress, step(i), w, h),
@@ -796,15 +802,28 @@ Future<void> writeClipMp4(
   int longEdge = 0,
   double? scaleFraction,
   void Function(int, int)? progress,
-}) {
+}) async {
   final (w, h) = _clipSize(source, longEdge, scaleFraction);
-  return writeMp4(
+  await writeMp4(
     file,
     width: w,
     height: h,
     fps: source.fps,
     frames: _samples(source, w, h, progress),
   );
+  if (source.audio.isNotEmpty) {
+    int ticks = 0;
+    for (int i = 0; i < source.count; i++) {
+      ticks += source.ticks(i);
+    }
+    final ping = source.playbackMode == PlaybackMode.pingPong && ticks > 1;
+    await addSoundToMovie(
+      file,
+      source.audio,
+      (ping ? ticks ~/ 2 + 1 : ticks) * 1000000 ~/ source.fps,
+      ping,
+    );
+  }
 }
 
 /// Writes each PNG directly into the destination ZIP, keeping only the current
@@ -871,12 +890,20 @@ Future<Uint8List> encodeClip(
   Future<Uint8List> render(int index) =>
       _renderSourceFrame(source, index, w, h);
   if (format == ClipFormat.mp4) {
-    return encodeMp4(
-      width: w,
-      height: h,
-      fps: source.fps,
-      frames: _samples(source, w, h, progress),
-    );
+    final scratch = await Directory.systemTemp.createTemp('tipstroke-export-');
+    try {
+      final movie = File('${scratch.path}/animation.mp4');
+      await writeClipMp4(
+        movie,
+        source,
+        longEdge: longEdge,
+        scaleFraction: scaleFraction,
+        progress: progress,
+      );
+      return await movie.readAsBytes();
+    } finally {
+      await scratch.delete(recursive: true);
+    }
   }
   final dir = await Directory.systemTemp.createTemp('tipstroke-frames-');
   try {
@@ -1213,7 +1240,9 @@ class _ClipDialogState extends State<_ClipDialog> {
               gif
                   ? 'GIF uses up to 256 colors per palette.'
                   : mp4
-                  ? 'Silent MP4 · No audio is included.'
+                  ? clip.audio.isEmpty
+                        ? 'Silent MP4 · No audio is included.'
+                        : 'MP4 includes unmuted audio within the animation.'
                   : 'ZIP includes numbered PNG files and timing data.',
             ),
           ),

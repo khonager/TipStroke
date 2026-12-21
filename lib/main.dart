@@ -1736,6 +1736,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _toggleTimeline() async {
+    if (_timelineKey.currentState?.hasRecording == true) {
+      await _timelineKey.currentState?.finishRecording();
+      if (!mounted) return;
+    }
     surface.currentState?.abort();
     final visible = !timelineVisible;
     _timelineKey.currentState?.finishMotion();
@@ -2167,6 +2171,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _saveBeforeExit() async {
+    if (_timelineKey.currentState?.hasRecording == true) {
+      await _timelineKey.currentState?.finishRecording();
+    }
     _finishTransform();
     await _flushPending();
     await preferenceWrite;
@@ -2184,6 +2191,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       } catch (error) {
         debugPrint('Saving gallery thumbnail failed: $error');
       }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _timelineKey.currentState?.finishRecording();
+      _timelineKey.currentState?.pausePlayback();
     }
   }
 

@@ -546,7 +546,10 @@ class Sketch {
       videoSources: currentFrameOnly
           ? const {}
           : {
-              for (final a in _videoEdit?.assets.values ?? <VideoAsset>[])
+              for (final a in [
+                ...?_videoEdit?.assets.values,
+                ...sounds.map((s) => s.asset),
+              ])
                 if (pendingVideoSources[a.fileName] != null ||
                     videoDirectory != null)
                   a.fileName:
@@ -769,6 +772,30 @@ class Sketch {
   late List<int> _contentRevisions;
   int contentRevision(int index) => _contentRevisions[index];
   final _layers = [_Layer(name: 'Layer 1')..id = '1'];
+  List<TimedClip> _sounds = const [];
+  List<TimedClip> get sounds => _sounds;
+
+  // Commit extraction and muting the original as one undoable operation.
+  void setSounds(List<TimedClip> next, {VideoEdit? video}) {
+    if (next.any((s) => s.asset.kind != "audio" && s.asset.kind != "video") ||
+        next.length > 1000 ||
+        next.map((s) => s.clip.id).toSet().length != next.length)
+      throw const FormatException('Invalid sound list');
+    var pending = List<TimedClip>.unmodifiable(next);
+    void swap() {
+      final old = _sounds;
+      _sounds = pending;
+      pending = old;
+      if (video != null) {
+        final oldVideo = _videoEdit;
+        _videoEdit = video;
+        video = oldVideo;
+      }
+    }
+
+    swap();
+    _remember(1, swap, videoEdit: true);
+  }
   VideoEdit? _videoEdit;
   int _videoPositionUs = 0;
   bool _covered = true;

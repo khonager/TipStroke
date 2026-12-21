@@ -88,7 +88,7 @@ class _ClipStripState extends State<ClipStrip> {
     edit.durationUs,
     asset.kind == 'image'
         ? 0
-        : edit.startUs(i) + asset.durationUs - clip.sourceInUs,
+        : edit.startUs(i) + clip.limit(asset) - clip.sourceInUs,
   );
 
   void _begin(_Grip side, double width) {
@@ -155,7 +155,7 @@ class _ClipStripState extends State<ClipStrip> {
                       from + 1,
                       asset.gifBoundary(from, 1) ?? from + minimum,
                     ),
-                    asset.durationUs,
+                    clip.limit(asset),
                   )
                   .toInt()
             : to;

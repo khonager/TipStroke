@@ -7,6 +7,7 @@ Activity and diagnostics
 On-device records can include drawing activity, export history, the name or identifier of a sharing app, errors and file paths. Review diagnostic material before sharing it. Device-level diagnostics and backups may be controlled separately by your operating system.
 
 Photos, files and sharing
+TipStroke uses the microphone when you choose to record a voiceover or sound effect. Recordings stay in your project and can be included in exported videos and editable projects.
 TipStroke uses the access you grant to import media and save exports. When you share, drag or export files, the destination you choose can keep a copy under its own privacy rules. Editable projects may include original photographs, hidden layers, earlier drafts and replay data. Cropping or blurring the visible artwork does not necessarily remove this information.
 
 Control and deletion

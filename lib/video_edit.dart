@@ -19,7 +19,7 @@ class VideoAsset {
     _check(
       _safeId.hasMatch(id) &&
           _safeFile.hasMatch(fileName) &&
-          ['video', 'gif', 'image'].contains(kind) &&
+          ['video', 'gif', 'image', 'audio'].contains(kind) &&
           durationUs > 0 &&
           durationUs <= maxVideoUs,
       'Invalid video asset',
@@ -58,8 +58,11 @@ class VideoAsset {
 
   double? get frameRate {
     final value = nativeMetadata?['frameRate'];
-    return value is num && value.isFinite && value > 0 ? value.toDouble() : null;
+    return value is num && value.isFinite && value > 0
+        ? value.toDouble()
+        : null;
   }
+
   Map<String, dynamic> get json => {
     'id': id,
     'name': name,
@@ -136,13 +139,131 @@ class ClipKey {
   );
 }
 
+// Source offsets are in playback microseconds, including for reversed clips.
+class ClipMix {
+  const ClipMix({
+    this.speed = 1,
+    this.reverse = false,
+    this.volume = 1,
+    this.muted = false,
+    this.fadeIn = 0,
+    this.fadeOut = 0,
+  });
+  final double speed, volume, fadeIn, fadeOut;
+  final bool reverse, muted;
+  bool get valid =>
+      speed >= .5 &&
+      speed <= 2 &&
+      volume >= 0 &&
+      volume <= 2 &&
+      fadeIn >= 0 &&
+      fadeOut >= 0 &&
+      fadeIn <= 5 &&
+      fadeOut <= 5;
+  Map<String, dynamic> get json => {
+    'speed': speed,
+    'reverse': reverse,
+    'volume': volume,
+    'muted': muted,
+    'fadeIn': fadeIn,
+    'fadeOut': fadeOut,
+  };
+  factory ClipMix.read(Map j) => ClipMix(
+    speed: (j['speed'] as num).toDouble(),
+    reverse: j['reverse'],
+    volume: (j['volume'] as num).toDouble(),
+    muted: j['muted'],
+    fadeIn: (j['fadeIn'] as num).toDouble(),
+    fadeOut: (j['fadeOut'] as num).toDouble(),
+  );
+  ClipMix change({
+    double? speed,
+    bool? reverse,
+    double? volume,
+    bool? muted,
+    double? fadeIn,
+    double? fadeOut,
+  }) => ClipMix(
+    speed: speed ?? this.speed,
+    reverse: reverse ?? this.reverse,
+    volume: volume ?? this.volume,
+    muted: muted ?? this.muted,
+    fadeIn: fadeIn ?? this.fadeIn,
+    fadeOut: fadeOut ?? this.fadeOut,
+  );
+}
+
+class TimedClip {
+  TimedClip(this.asset, this.clip, this.start, {this.overlay = false}) {
+    _check(
+      asset.id == clip.assetId &&
+          start >= 0 &&
+          end <= maxVideoUs &&
+          (asset.kind == 'image' ||
+              clip.sourceInUs + clip.durationUs <= clip.limit(asset)),
+      'Invalid clip timing',
+    );
+  }
+  final VideoAsset asset;
+  final bool overlay;
+  final VideoClip clip;
+  final int start;
+  int get end => start + clip.durationUs;
+  Map<String, dynamic> get json => {
+    'asset': asset.json,
+    'clip': clip.json,
+    'start': start,
+  };
+  factory TimedClip.read(Map j) => TimedClip(
+    VideoAsset.fromJson(j['asset']),
+    VideoClip.fromJson(j['clip']),
+    j['start'],
+  );
+}
+
 class VideoClip {
+  final ClipMix mix;
+  int limit(VideoAsset a) =>
+      math.min(maxVideoUs, (a.durationUs / mix.speed).round());
+  int sourceAt(VideoAsset a, int local) {
+    final t = ((sourceInUs + local) * mix.speed).floor();
+    return (mix.reverse ? a.durationUs - 1 - t : t).clamp(0, a.durationUs - 1);
+  }
+
+  VideoClip adjusted(VideoAsset a, ClipMix m) {
+    final ratio = mix.speed / m.speed;
+    final span = (a.durationUs / m.speed).round();
+    final length = math.max(1, (durationUs * ratio).round());
+    final offset = (sourceInUs * ratio).round().clamp(
+      0,
+      math.max(0, span - length),
+    );
+    final from =
+        (m.reverse == mix.reverse
+                ? offset
+                : math.max(0, span - length - offset))
+            .toInt();
+    return VideoClip(
+      id,
+      assetId,
+      name,
+      from,
+      length,
+      mix: m,
+      overlayHidden: overlayHidden,
+      abovePaintLayer: abovePaintLayer,
+      transitionUs: math.min(transitionUs, length ~/ 2),
+      keys: keys,
+    );
+  }
+
   VideoClip(
     this.id,
     this.assetId,
     this.name,
     this.sourceInUs,
     this.durationUs, {
+    this.mix = const ClipMix(),
     this.transitionUs = 0,
     this.overlayHidden = false,
     this.abovePaintLayer,
@@ -152,6 +273,7 @@ class VideoClip {
       _safeId.hasMatch(id) &&
           _safeId.hasMatch(assetId) &&
           (abovePaintLayer == null || abovePaintLayer!.isNotEmpty) &&
+          mix.valid &&
           name.length <= 120 &&
           sourceInUs >= 0 &&
           durationUs > 0 &&
@@ -181,6 +303,7 @@ class VideoClip {
     'id': id,
     'assetId': assetId,
     'name': name,
+    if (mix != const ClipMix()) 'mix': mix.json,
     'sourceInUs': sourceInUs,
     'durationUs': durationUs,
     'transitionUs': transitionUs,
@@ -194,6 +317,7 @@ class VideoClip {
     j['name'],
     j['sourceInUs'],
     j['durationUs'],
+    mix: j['mix'] == null ? const ClipMix() : ClipMix.read(j['mix']),
     transitionUs: j['transitionUs'] ?? 0,
     overlayHidden: j['overlayHidden'] ?? false,
     abovePaintLayer: j['abovePaintLayer'] as String?,
@@ -235,6 +359,7 @@ class VideoClip {
     durationUs,
     transitionUs: transitionUs,
     keys: keys,
+    mix: mix,
     overlayHidden: overlayHidden,
     abovePaintLayer: layerId,
   );
@@ -247,6 +372,7 @@ class VideoClip {
     durationUs,
     transitionUs: transitionUs,
     keys: keys,
+    mix: mix,
     overlayHidden: !overlayHidden,
     abovePaintLayer: abovePaintLayer,
   );
@@ -257,6 +383,7 @@ class VideoClip {
     name,
     sourceInUs,
     durationUs,
+    mix: mix,
     overlayHidden: overlayHidden,
     abovePaintLayer: abovePaintLayer,
     transitionUs: transitionUs,
@@ -269,6 +396,7 @@ class VideoClip {
     name,
     sourceInUs,
     durationUs,
+    mix: mix,
     overlayHidden: overlayHidden,
     abovePaintLayer: abovePaintLayer,
     transitionUs: transitionUs,
@@ -282,6 +410,7 @@ class VideoClip {
           name,
           sourceInUs,
           durationUs,
+          mix: mix,
           overlayHidden: overlayHidden,
           abovePaintLayer: abovePaintLayer,
           transitionUs: us,
@@ -295,6 +424,7 @@ class VideoClip {
       name,
       start,
       end - start,
+      mix: mix,
       overlayHidden: overlayHidden,
       abovePaintLayer: abovePaintLayer,
       transitionUs: shift == 0 ? math.min(transitionUs, (end - start) ~/ 2) : 0,
@@ -342,11 +472,18 @@ class VideoEdit {
       'Invalid overlay timing',
     );
     final sequenceIds = clips.take(sequenceLength).map((c) => c.id).toSet();
-    _check(drawingEndUs >= 0 && drawingEndUs <= maxVideoUs &&
-        gapsUs.entries.every((e) => sequenceIds.contains(e.key) &&
-            e.value >= 0 && e.value <= maxVideoUs) &&
-        clips.every((c) => c.transitionUs == 0 || (gapsUs[c.id] ?? 0) == 0),
-        'Invalid drawing gap');
+    _check(
+      drawingEndUs >= 0 &&
+          drawingEndUs <= maxVideoUs &&
+          gapsUs.entries.every(
+            (e) =>
+                sequenceIds.contains(e.key) &&
+                e.value >= 0 &&
+                e.value <= maxVideoUs,
+          ) &&
+          clips.every((c) => c.transitionUs == 0 || (gapsUs[c.id] ?? 0) == 0),
+      'Invalid drawing gap',
+    );
     _check(
       clips.first.transitionUs == 0 &&
           durationUs <= maxVideoUs &&
@@ -357,7 +494,8 @@ class VideoEdit {
       final c = clips[i], a = assets[c.assetId];
       _check(
         a != null &&
-            (a.kind == 'image' || c.sourceInUs + c.durationUs <= a.durationUs),
+            a.kind != 'audio' &&
+            (a.kind == 'image' || c.sourceInUs + c.durationUs <= c.limit(a)),
         'Clip extends beyond the source',
       );
       _check(
@@ -372,22 +510,35 @@ class VideoEdit {
   // Empty time on the main track belongs to the clip that follows it.
   final Map<String, int> gapsUs;
   final int drawingEndUs;
-  VideoEdit withDrawingEnd(int end) => end == drawingEndUs ? this :
-      VideoEdit(assets, clips, overlayStarts: overlayStarts, gapsUs: gapsUs,
-          drawingEndUs: end);
+  VideoEdit withDrawingEnd(int end) => end == drawingEndUs
+      ? this
+      : VideoEdit(
+          assets,
+          clips,
+          overlayStarts: overlayStarts,
+          gapsUs: gapsUs,
+          drawingEndUs: end,
+        );
 
   VideoEdit placeAt(int index, int timeUs) {
     final clip = clips[index];
     if (timeUs == startUs(index)) return this;
     if (isOverlay(index)) return moveOverlayTo(index, timeUs);
     if (clip.transitionUs > 0 && timeUs < startUs(index)) return this;
-    final earliest = index == 0 ? 0 : startUs(index - 1) + clips[index - 1].durationUs;
+    final earliest = index == 0
+        ? 0
+        : startUs(index - 1) + clips[index - 1].durationUs;
     final gap = math.max(0, timeUs - earliest);
     if (gap == (gapsUs[clip.id] ?? 0) && clip.transitionUs == 0) return this;
     final gaps = Map.of(gapsUs)..remove(clip.id);
     if (gap > 0) gaps[clip.id] = gap;
-    return VideoEdit(assets, List.of(clips)..[index] = clip.transition(0),
-        gapsUs: gaps, overlayStarts: overlayStarts, drawingEndUs: drawingEndUs);
+    return VideoEdit(
+      assets,
+      List.of(clips)..[index] = clip.transition(0),
+      gapsUs: gaps,
+      overlayStarts: overlayStarts,
+      drawingEndUs: drawingEndUs,
+    );
   }
 
   late final bool hasPaintLayerPlacement = clips.any(
@@ -409,10 +560,13 @@ class VideoEdit {
     ];
   }();
   int startUs(int i) => _starts[i];
-  late final int durationUs = math.max(drawingEndUs, List.generate(
-    clips.length,
-    (i) => startUs(i) + clips[i].durationUs,
-  ).reduce(math.max));
+  late final int durationUs = math.max(
+    drawingEndUs,
+    List.generate(
+      clips.length,
+      (i) => startUs(i) + clips[i].durationUs,
+    ).reduce(math.max),
+  );
   int indexAt(int us) {
     int lo = 0, hi = sequenceLength;
     while (lo < hi) {
@@ -547,6 +701,7 @@ class VideoEdit {
       original.name,
       original.sourceInUs,
       original.durationUs,
+      mix: original.mix,
       keys: original.keys,
       overlayHidden: original.overlayHidden,
       abovePaintLayer: original.abovePaintLayer,
@@ -562,7 +717,8 @@ class VideoEdit {
     return VideoEdit(
       assets,
       clips,
-      gapsUs: gapsUs, drawingEndUs: drawingEndUs,
+      gapsUs: gapsUs,
+      drawingEndUs: drawingEndUs,
       overlayStarts: {...overlayStarts, clips[index].id: timeUs},
     );
   }
@@ -611,5 +767,39 @@ class VideoEdit {
             time < startUs(i) + clips[i].durationUs)
           (clip: clips[i], localUs: time - startUs(i), opacity: 1.0),
     ];
+  }
+}
+
+extension PositionedEdits on VideoEdit {
+  /// Rebuild gaps from absolute positions. A cut or move never ripples into
+  /// unrelated clips. Preserve existing overlays and transitions.
+  VideoEdit? positioned(List<TimedClip> items) {
+    if (items.isEmpty) return null;
+    final main = <TimedClip>[], overlays = <TimedClip>[];
+    for (final s in items) {
+      final overlay = s.overlay || overlayStarts.containsKey(s.clip.id);
+      (overlay ? overlays : main).add(s);
+    }
+    main.sort((a, b) => a.start.compareTo(b.start));
+    final gaps = <String, int>{};
+    int end = 0;
+    final result = <VideoClip>[];
+    for (final s in main) {
+      final gap = s.start - end;
+      if (gap < 0 && -gap != s.clip.transitionUs)
+        throw const FormatException(
+          'Video clips need a free space. Trim the clip or move it into a gap.',
+        );
+      if (gap > 0) gaps[s.clip.id] = gap;
+      result.add(s.clip.transition(math.max(0, -gap)));
+      end = s.end;
+    }
+    return VideoEdit(
+      {for (final s in items) s.asset.id: s.asset},
+      [...result, for (final s in overlays) s.clip.transition(0)],
+      overlayStarts: {for (final s in overlays) s.clip.id: s.start},
+      gapsUs: gaps,
+      drawingEndUs: drawingEndUs,
+    );
   }
 }

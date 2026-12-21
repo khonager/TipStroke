@@ -363,6 +363,16 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       }
     }
     sketch.selectFrame(selectedFrame);
+    if (animation['sounds'] case final List items) {
+      final sounds = items.map((j) => TimedClip.read(j)).toList();
+      for (final s in sounds) {
+        final name = s.asset.fileName;
+        final file = File('${directory.path}/assets/sounds/$name');
+        if (!await file.exists()) throw const FormatException('Missing audio');
+        sketch.pendingVideoSources[name] = file;
+      }
+      sketch.setSounds(sounds);
+    }
     if (animation['media'] != null)
       await _readMedia(directory, animation, sketch);
     await sketch.prepareFrame(sketch.selectedFrame, () => true);

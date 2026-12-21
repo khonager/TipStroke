@@ -434,3 +434,22 @@ Apple schema 3 stores frame tiles separately and undo entries identify their fra
 Inactive Apple frames currently stay resident within the global tile limit; Android's
 disk-backed cels, media engine and non-destructive image/mesh adapters remain separate
 migration work. See `IOS.md` for exact implemented and missing workflows.
+
+### Clip audio in the shared editor
+
+The optional timeline field `sounds` stores a list of independent timed clips
+with a project-local asset, source edit and absolute start in microseconds.
+`mix` stores speed, direction, volume, mute and fade lengths. Missing settings
+play forward at the original rate and volume. Source offsets count from the
+playback edge at the chosen rate. The drawing clock remains independent.
+Extracting sound reuses the source file and mutes the video in one undo step.
+Editable archives carry the source files in `assets/sounds` and reference
+them from the animation manifest.
+
+`media_lane.dart` handles selection, zoom, trim and movement. A gesture commits
+one snapshot. Sequence gaps are rebuilt from absolute positions. Only explicitly
+selected clips move. `soundtrack.dart` builds an on-device AAC preview after
+edits and uses the same mix for MP4. The preview follows the drawing clock and
+plays brief samples during scrubs. The audio strip can audition a longer take
+past the last drawing without creating frames. The export cuts audio at the
+animation boundary. Progress recordings, GIF and PNG exports stay silent.

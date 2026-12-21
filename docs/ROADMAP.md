@@ -62,9 +62,9 @@ opening existing drawings. [Migration scope and validation](FLUTTER_LAB.md)
 Implemented source-sized image/GIF/video canvases, local encoded source assets,
 native video playback at 1×, free scrubbing, manually authored sparse drawing
 intervals, independent drawing FPS/holds, project transfer, and smooth-video or
-drawing-FPS merged silent exports. No video thumbnail churn during playback.
+drawing-FPS exports. Animation MP4 includes video and independent clip audio.
 
-Follow-ups: physical-device playback/thermal profiling; audio passthrough;
+Follow-ups: physical-device playback/thermal profiling; mobile audio sync checks,
 sequential decode and GPU composition for faster export; exact variable-frame-rate
 output timestamps; draggable drawing ranges and drawing-only
 thumbnails; movable media layers; native iOS parity. GIF remains a CPU-decoded,
@@ -80,7 +80,7 @@ The conservative simultaneous-layer limit remains resolution/device-dependent;
 animation drawings use timeline cels rather than one layer per drawing.
 Three minutes at 12 FPS is 2,160 drawings, within the existing 10,000-drawing limit.
 This does not establish full-episode device performance. Remaining work includes
-physical-tablet long-session profiling, audio support, faster sequential video
+physical-tablet long-session profiling, faster sequential video
 export, and scene/shot organization for larger productions.
 
 
@@ -90,7 +90,7 @@ Implemented mixed photo/GIF/video tracks, split/trim/delete/duplicate/reorder,
 photo duration, exact clip-relative seeking, transform/opacity keyframes with
 three interpolation modes, overlapping crossfades, bounded timeline undo/redo,
 versioned local persistence/transfer, and shared preview/export composition.
-Drawing overlays remain attached to global timeline time. Audio, image morphing,
+Drawing overlays remain attached to global timeline time. Image morphing,
 clip-linked drawing ranges, sequential/GPU preview performance, and native
 iOS parity remain future work.
 

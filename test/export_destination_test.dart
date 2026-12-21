@@ -530,7 +530,7 @@ void main() {
       t,
     ) async {
       final releaseFrame = Completer<void>();
-      final source = (
+      final ClipSource source = (
         count: 2,
         fps: 8,
         width: 8,
@@ -542,6 +542,7 @@ void main() {
         ticks: (int _) => 1,
         renderVideo: null,
         playbackMode: PlaybackMode.loop,
+        audio: const [],
         sameRenderedFrame: null,
       );
       final root = Directory.systemTemp.createTempSync('gif-progress');

@@ -63,6 +63,10 @@ void main() {
     ))));
     await t.tap(find.byTooltip('Expand timeline'));
     await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Video and audio'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Precision trim'));
+    await t.pumpAndSettle();
     Finder grip(String name)=>find.byKey(ValueKey('clip-$name-part'));
     final drag=await t.startGesture(t.getCenter(grip('move')));
     await drag.moveBy(const Offset(165,0));
@@ -149,6 +153,10 @@ void main() {
       home: Scaffold(body: TimelinePanel(doc: doc, change: () {}, preview: () {}, playing: (_) {})),
     ));
     await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Video and audio'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Drawing frames'));
     await t.pumpAndSettle();
     final timing = find.text('12 fps · Hold 1');
     await t.ensureVisible(timing);

@@ -1,3 +1,11 @@
+import 'dart:ui' as ui;
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:record/record.dart';
+
+import 'video_renderer.dart';
+import 'soundtrack.dart';
 import 'clip_strip.dart';
 import 'dart:io';
 import 'dart:math' as math;
@@ -23,6 +31,7 @@ import 'media_import.dart';
 import 'sketch.dart';
 
 part 'motion_panel.dart';
+part 'media_lane.dart';
 part 'timeline_controls.dart';
 
 class _FrameChipId extends ValueKey<String> {
@@ -57,7 +66,7 @@ class TimelinePanel extends StatefulWidget {
 }
 
 class TimelinePanelState extends State<TimelinePanel>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, _MediaEditing {
   late final Ticker ticker = createTicker(onTick);
   int startTick = 0, videoStart = 0;
   bool expanded = false, scrubber = true, motion = false;
@@ -77,6 +86,7 @@ class TimelinePanelState extends State<TimelinePanel>
     setState(() {
       _draggingSize = false;
       expanded = open;
+      if (!open) _finishEdit();
       if (MediaQuery.disableAnimationsOf(context)) {
         _extent.value = open ? 1 : 0;
       } else if (open) {
@@ -149,9 +159,17 @@ class TimelinePanelState extends State<TimelinePanel>
   final _rateAnchor = LayerLink();
   (Duration, double)? _sample;
 
-  bool get hasFrameMenu => _details && _selection != null && !motion && !running;
+  bool get hasFrameMenu =>
+      _details &&
+      (_selection != null || _chosen.isNotEmpty) &&
+      !motion &&
+      !running;
 
   void dismissFrameMenu() {
+    if (_chosen.isNotEmpty) {
+      _switch(_Lane.drawing);
+      return;
+    }
     if (_selection == null) return;
     setState(_clearSelection);
   }
@@ -514,6 +532,8 @@ class TimelinePanelState extends State<TimelinePanel>
   void didUpdateWidget(TimelinePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.doc != doc) {
+      _finishEdit();
+      _lane = null;
       _marked = null;
       _manualWidth = null;
       _fitAll = false;
@@ -920,6 +940,8 @@ class TimelinePanelState extends State<TimelinePanel>
   }
 
   void stop() {
+    _sound.stop();
+    _audioTailStart = null;
     _frameRequest = null;
     _loadingFrame = null;
     _nextDecode = null;
@@ -937,9 +959,35 @@ class TimelinePanelState extends State<TimelinePanel>
       if (doc.selectedFrame >= 9999) stop();
       return;
     }
+    if (_audioTailStart case final start?) {
+      final time = start + elapsed.inMicroseconds;
+      final end = doc.sounds.fold(_end, (v, e) => math.max(v, e.end));
+      if (time >= end) {
+        _cursor = end - 1;
+        stop();
+      } else {
+        setState(() => _cursor = time);
+        _seekArtwork(math.min(time, _end - 1));
+        _sound.follow(time);
+      }
+      return;
+    }
+    if (_recorder != null && _recordAt + elapsed.inMicroseconds >= _end) {
+      _seekArtwork(_end - 1);
+      stop();
+      return;
+    }
     if (doc.videoEdit case final media?) {
       final time = videoStart + elapsed.inMicroseconds;
       final mode = doc.playbackMode;
+      if (_recorder == null) {
+        final ping = mode == PlaybackMode.pingPong && media.durationUs > 1;
+        _sound.follow(
+          ping
+              ? time % (2 * (media.durationUs - 1))
+              : mode.position(time, media.durationUs),
+        );
+      }
       if (doc.seekVideo(mode.position(time, media.durationUs))) widget.preview();
       if (mode == PlaybackMode.once && time >= media.durationUs - 1) stop();
       return;
@@ -950,6 +998,19 @@ class TimelinePanelState extends State<TimelinePanel>
       final (first, end) = loop;
       tick = first + (tick - first) % (end - first);
     }
+    if (_recorder == null) {
+      final ping =
+          doc.playbackMode == PlaybackMode.pingPong && doc.totalTicks > 1;
+      final us =
+          (ping
+              ? tick % (2 * (doc.totalTicks - 1))
+              : doc.playbackPosition(tick)) *
+          1000000 ~/
+          doc.fps;
+      final sub = (elapsed.inMicroseconds * doc.fps % 1000000) ~/ doc.fps;
+      _sound.follow(us + sub);
+    }
+    if (audio && _details && tick != _playhead.value) setState(() {});
     _playhead.value = tick;
     if (doc.guides.takes.isNotEmpty) doc.guides.seek(doc.playbackPosition(tick) * 1000000 ~/ doc.fps);
     showFrame(doc.frameAtPlaybackTick(tick), widget.preview,
@@ -961,6 +1022,17 @@ class TimelinePanelState extends State<TimelinePanel>
       stop();
       return;
     }
+    if (audio &&
+        _recorder == null &&
+        doc.sounds.any((s) => s.end > _end) &&
+        doc.playbackMode != PlaybackMode.pingPong) {
+      final at = _cursor ?? _now;
+      final last = doc.sounds.fold(_end, (v, e) => math.max(v, e.end));
+      _audioTailStart = at >= last - 1 ? 0 : at;
+    } else {
+      _audioTailStart = null;
+    }
+    _cursor = null;
     videoStart =
         doc.videoEdit != null &&
             doc.videoPositionUs >= doc.videoEdit!.durationUs - 1
@@ -981,6 +1053,8 @@ class TimelinePanelState extends State<TimelinePanel>
 
   @override
   void dispose() {
+    _sound.dispose();
+    _recorder?.dispose();
     dragScroll?.stopAutoScroll();
     _extent.dispose();
     _frameStrip.dispose();
@@ -991,7 +1065,34 @@ class TimelinePanelState extends State<TimelinePanel>
   }
 
   @override
+  void _seekArtwork(int time) {
+    if (doc.videoEdit != null) {
+      _showVideoSeek(doc.seekVideo(time), widget.preview);
+    } else {
+      final tick = time * doc.fps ~/ 1000000;
+      _playhead.value = tick;
+      showFrame(doc.frameAtPlaybackTick(tick), widget.preview);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    _sound.prepare(doc);
+    if (_recorder != null)
+      return ChromeIsland(
+        child: Row(
+          children: [
+            const SizedBox(width: 16),
+            const Icon(Icons.mic, color: canvasAccent),
+            const Expanded(child: Text(' Recording…', maxLines: 1)),
+            TextButton.icon(
+              onPressed: () => _command('record'),
+              icon: const Icon(Icons.stop, color: canvasAccent),
+              label: const Text('Stop'),
+            ),
+          ],
+        ),
+      );
     void openMotion() {
       if (running) stop();
       _frameRequest = null;
@@ -1459,6 +1560,11 @@ class TimelinePanelState extends State<TimelinePanel>
         tooltip: 'Timeline options',
         icon: const UprightControl(child: TipIcon(Icons.more_vert)),
         onSelected: (choice) {
+          if (choice == 'record' ||
+              choice == 'importSound' ||
+              choice == 'sound' ||
+              choice == 'video')
+            _command(choice);
           if (choice == 'select') _beginSelection();
           if (choice == 'motion') openMotion();
           if (choice == 'scrub') setState(() => scrubber = !scrubber);
@@ -1467,6 +1573,17 @@ class TimelinePanelState extends State<TimelinePanel>
           if (choice == 'close') widget.close?.call();
         },
         itemBuilder: (_) => [
+          if (!running) ...[
+            if (doc.videoEdit != null)
+              const PopupMenuItem(value: 'video', child: Text('Video clips')),
+            if (doc.sounds.isNotEmpty)
+              const PopupMenuItem(value: 'sound', child: Text('Audio clips')),
+            const PopupMenuItem(value: 'record', child: Text('Record audio')),
+            const PopupMenuItem(
+              value: 'importSound',
+              child: Text('Import audio'),
+            ),
+          ],
           if (!running && doc.frameCount > 1)
             const PopupMenuItem(value: 'select', child: Text('Select frames')),
           if (!running)
@@ -1545,6 +1662,14 @@ class TimelinePanelState extends State<TimelinePanel>
       icon: const UprightControl(child: TipIcon(Icons.more_vert)),
       enabled: !running,
       onSelected: (action) async {
+        if ([
+          'sound',
+          'video',
+          'importSound',
+          'record',
+          'precision',
+        ].contains(action))
+          return _command(action);
         if (action == 'guides') return openMotion();
         if (action == 'close') {
           widget.close?.call();
@@ -1615,6 +1740,17 @@ class TimelinePanelState extends State<TimelinePanel>
         }
       },
       itemBuilder: (_) => [
+        if (doc.videoEdit != null) ...[
+          const PopupMenuItem(value: 'video', child: Text('Video clips')),
+          const PopupMenuItem(
+            value: 'precision',
+            child: Text('Precision trim'),
+          ),
+        ],
+        if (doc.sounds.isNotEmpty)
+          const PopupMenuItem(value: 'sound', child: Text('Audio clips')),
+        const PopupMenuItem(value: 'record', child: Text('Record audio')),
+        const PopupMenuItem(value: 'importSound', child: Text('Import audio')),
         if (coverage == null) ...[
           const PopupMenuItem(value: 'guides', child: Text('Motion guides')),
           if (doc.guides.takes.any((take) => take.visible))
@@ -1723,6 +1859,7 @@ class TimelinePanelState extends State<TimelinePanel>
             spacing: _roomy ? 4 : 0,
             children: [
               playButton,
+              mediaButton(),
               IconButton(
                 tooltip: doc.liveRecording ? 'Stop live drawing' : 'Motion guides',
                 onPressed: running ? (doc.liveRecording ? stop : null) : openMotion,
@@ -1829,6 +1966,7 @@ class TimelinePanelState extends State<TimelinePanel>
                         if (running) stop();
                       },
                       onChanged: (v) {
+                        _sound.follow(v.round(),scrub:true);
                         _showVideoSeek(doc.seekVideo(v.round()), widget.preview);
                       },
                       onChangeEnd: (_) => widget.change(),
@@ -1870,7 +2008,7 @@ class TimelinePanelState extends State<TimelinePanel>
                 ],
               ),
             ),
-            if (!widget.landscape || !_details) Text(_details
+            if ((!widget.landscape || !_details) && MediaQuery.sizeOf(context).width > 380 * MediaQuery.textScalerOf(context).scale(14) / 14) Text(_details
                 ? '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} / ${(coverage.durationUs / 1000000).toStringAsFixed(2)} s'
                 : '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} s'),
             IconButton(
@@ -1996,6 +2134,7 @@ class TimelinePanelState extends State<TimelinePanel>
                   ? null
                   : (v) {
                       if (_railOrigin != null) return;
+                      _sound.follow(v * 1000000 ~/ doc.fps, scrub: true);
                       _sampleSpeed(v);
                       setState(() => scrubTick = v);
                       final frame = doc.frameAtPlaybackTick(v.round());
@@ -2038,6 +2177,11 @@ class TimelinePanelState extends State<TimelinePanel>
       ],
     );
 
+    if (_details && (lane == _Lane.video || lane == _Lane.sound)) {
+      return resizable(
+        ChromeIsland(child: _clipRow(playButton, expandButton, frameActions)),
+      );
+    }
     if (coverage != null) {
       return resizable(
         ChromeIsland(
@@ -2070,13 +2214,9 @@ class TimelinePanelState extends State<TimelinePanel>
                     spacing: _roomy ? 6 : 0,
                     children: [
                       if (_roomy) const SizedBox.shrink(),
-                      if (wide)
-                        split(clipTrack(), frames)
-                      else ...[
-                        mediaScrubber(coverage),
-                        clipTrack(),
-                        frames,
-                      ],
+                      if(!wide)mediaScrubber(coverage),
+                      if(doc.sounds.isNotEmpty)_SoundMarks(doc.sounds,_end),
+                      if(lane==_Lane.precision)clipTrack()else frames,
                     ],
                   )),
               ],
@@ -2134,6 +2274,8 @@ class TimelinePanelState extends State<TimelinePanel>
           icon: const StudioIcon(StudioGlyph.duplicate),
         ),
         _rateButton(),
+        if (doc.sounds.isNotEmpty || MediaQuery.sizeOf(context).width >= 380)
+          mediaButton(),
       ],
     );
     final quickControls = AnimatedBuilder(
@@ -2241,7 +2383,8 @@ class TimelinePanelState extends State<TimelinePanel>
                   _reveal(Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const SizedBox(height: 2),
+                      if(doc.sounds.isEmpty)const SizedBox(height: 2)else
+                        _SoundMarks(doc.sounds,_end),
                       Row(
                         children: [
                           Expanded(child: strip),

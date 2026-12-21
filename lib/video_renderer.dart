@@ -62,7 +62,7 @@ Future<ui.Image> clipSourceFrame(
   final file =
       doc.pendingVideoSources[asset.fileName] ??
       File('${project.path}/media/${asset.fileName}');
-  final time = (clip.sourceInUs + localUs).clamp(0, asset.durationUs - 1);
+  final time = clip.sourceAt(asset,localUs);
   return _assetFrame(file, asset, time, edge);
 }
 
@@ -92,7 +92,7 @@ class ClipPlacementFrames {
     }
     final key = (
       asset,
-      asset.kind == 'image' ? 0 : clip.sourceInUs + localUs,
+      asset.kind == 'image' ? 0 : clip.sourceAt(asset,localUs),
       edge,
     );
     final hit = _images.remove(key);

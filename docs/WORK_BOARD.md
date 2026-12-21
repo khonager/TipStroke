@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Video and audio** · The bottom [timeline](../README.md#video-and-audio-in-the-timeline) edits one strip at a time. [Regression tests](../test/media_lane_test.dart) cover selection, gestures, time alignment, storage, editable transfer and actual FFmpeg mixing and export on Linux. Check microphone denial and interruption, scrubbing, overlapping sounds, long clips, video keyframes and MP4 sync on Android and iOS. Check device memory for long reversed clips and latency of the first preview after an edit.
+
 **Image references** · Canvas actions can add multiple session-only image previews. [Editor tests](../test/layers_import_gesture_test.dart) cover independent colors, docking, restoration and removal. [Dock tests](../test/preview_dock_test.dart) fill both sides, rotate and resize the window, and verify that excess drops return to floating previews. Verify native photo selection and pulling several adjacent drops on both mobile hosts, including Android Back gesture navigation.
 
 **Tools → Stroke eraser** · [Recent marks](EDITABLE_STROKES.md) can be removed by touch or sweep in drawings and animations. Verify accuracy and replay latency on a physical tablet. Regular erasing now uses the drawing tip library. Check migrated tip sizes on device. Longer disk-backed history remains open.

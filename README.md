@@ -174,21 +174,26 @@ Half-size dimensions need roughly a quarter of the raster pixels and increase th
 canvas's layer allowance (up to 64). This permanently removes pixel detail and
 clears undo history; export a `.tipstroke` copy first to keep the original.
 Image/video source files retain their quality. Tablet playback/export performance
-still depends on the artwork and device; MP4 exports currently have no audio.
+still depends on the artwork and device.
 
-### Single-track video editing (Android)
+### Video and audio in the timeline
 
-Open **Animation → Add photo / video** on a blank canvas, or import a video from
-the gallery and choose **Edit clips & keyframes**. Use **+ Media** to combine
-photos, GIFs, and video clips on one track. Photos start at five seconds; change
-that with **Trim / duration**. Timeline actions use icons; hover with a stylus or
-mouse, or hold an icon, to see its action name.
+Expand the bottom timeline and tap the waveform to switch between **Drawing
+frames**, **Video clips** and **Audio clips**. Use **Record audio** or **Import
+audio** to add a sound at the playhead. On narrow screens these actions are also
+in the three-dot menu. Recording continues past the last drawing until you stop.
+Changing a drawing hold keeps sound at its original time.
 
-Select a clip, scrub or use **Go to time**, then **Split here**. Split twice and
-**Delete clip** to remove a middle section. **Move earlier/later** reorders
-sections; **Duplicate clip** repeats one. Edits close gaps automatically. Video
-trim handles refer to the original source, so trimmed footage can be restored
-after saving and reopening.
+Tap a clip, scrub to the cut and tap **Split**. Drag an edge to trim. Hold the
+middle and drag to move, or hold and release to select more clips by tapping.
+Pinch to zoom. The number at the playhead lets you choose between overlapping
+clips. A checkmark or a finger tap on the canvas returns to drawing.
+
+The clip menu includes volume, fades, speed, reverse, mute, replacement and
+reset. **Extract audio** makes the sound independent and mutes the original
+video. Video clips on the main track need a free interval to move into.
+Separate sounds can overlap freely. **Import and keyframes** opens advanced
+video controls.
 
 Use **Keyframe here** at two different times to animate position, scale, rotation,
 and opacity, with Linear, Smooth, or Hold interpolation. Tap a diamond to edit or
@@ -198,7 +203,7 @@ the session. Drawing overlays keep their positions on the overall timeline when
 clips move; they do not follow clips.
 
 Saves and `.tipstroke` packages include the sources, cuts, keyframes, and
-transitions. MP4, GIF, and PNG-sequence export use the edited timeline. MP4 is
-silent. The shared editor uses the same clip timeline on Android and iOS. Edited
+transitions. Animation MP4 exports include unmuted sound within the animation.
+GIF, PNG sequences and drawing progress exports remain silent. The shared editor uses the same clip timeline on Android and iOS. Edited
 previews decode on a worker and may drop frames on slower devices without
 changing timeline speed or exported timing.

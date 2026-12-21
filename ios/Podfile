@@ -12,6 +12,14 @@ flutter_ios_podfile_setup
 target 'Runner' do
   use_frameworks!
   flutter_install_all_ios_pods __dir__
+  # Flutter installs local pods, so CocoaPods skips their prepare_command.
+  # Use the plugin's own checksum-verified installer for the native libraries.
+  kit = File.join(__dir__, '.symlinks/plugins/ffmpeg_kit_flutter_new_min/ios')
+  Dir.chdir(kit) do
+    unless File.directory?('Frameworks/ffmpegkit.xcframework')
+      system('bash', '../scripts/setup_ios.sh') or raise 'Could not install FFmpegKit'
+    end
+  end
   target 'TipStrokeTests' do
     inherit! :search_paths
   end

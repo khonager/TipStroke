@@ -345,6 +345,23 @@ void _addNativeDrawing(
       'onionAfter': timeline['onionAfter'] ?? 1,
       'onionOpacity': timeline['onionOpacity'] ?? .3,
     };
+    if (timeline['sounds'] case final List sounds) {
+      manifest['animation']['sounds'] = sounds;
+      final written = <String>{};
+      for (final j in sounds) {
+        final a = TimedClip.read(j).asset;
+        if (!written.add(a.fileName)) continue;
+        final source = InputFileStream(image.videoSources[a.fileName]!.path);
+        try {
+          add(
+            ArchiveFile.stream('$root/assets/sounds/${a.fileName}', source)
+              ..compression = CompressionType.none,
+          );
+        } finally {
+          source.closeSync();
+        }
+      }
+    }
     if (timeline['videoEdit'] != null) {
       final edit = VideoEdit.fromJson(
         timeline['videoEdit'] as Map<String, dynamic>,
@@ -461,6 +478,7 @@ bool _usesTimeline(SketchDiskImage image, Map<String, dynamic> timeline) {
   final frames = timeline['frames'] as List;
   if (timeline['animationEnabled'] == true ||
       frames.length != 1 ||
+      timeline['sounds'] != null ||
       timeline['videoEdit'] != null)
     return true;
   final frame = frames.single;

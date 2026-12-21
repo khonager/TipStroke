@@ -250,6 +250,10 @@ void main() {
     expect(midway.height, greaterThan(compact.height));
     expect(t.getRect(find.byTooltip('Collapse timeline')).contains(button), isTrue);
     await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Video and audio'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Drawing frames'));
+    await t.pumpAndSettle();
     expect(t.getSize(panel).height, greaterThan(midway.height));
     Finder step(String label) => find.byWidgetPredicate(
       (widget) => widget is IconButton && widget.tooltip == label,
@@ -306,6 +310,10 @@ void main() {
       ),
     ))));
     await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Video and audio'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Drawing frames'));
     await t.pumpAndSettle();
     final slider = t.widget<Slider>(find.byType(Slider));
     for (final (us, frame) in [(990000.0, 60), (0.0, 1)]) {
@@ -376,6 +384,10 @@ void main() {
       expect(find.text('10 fps · Hold 3'), findsNothing);
       await t.tap(find.byTooltip('Expand timeline'));
       await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Video and audio'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Drawing frames'));
+    await t.pumpAndSettle();
       await t.tap(find.text('10 fps · Hold 3'));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextFormField).first, '20');

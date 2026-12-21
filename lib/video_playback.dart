@@ -45,7 +45,7 @@ class ClipPlayback extends ChangeNotifier {
     final sample = samples.single,
         clip = sample.clip,
         asset = edit.assets[clip.assetId]!;
-    if (asset.kind != 'video') {
+    if (asset.kind != 'video' || clip.mix.reverse || clip.mix.speed != 1) {
       _replace(null);
       return;
     }

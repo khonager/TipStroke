@@ -559,7 +559,9 @@ extension SketchTimeline on Sketch {
 
   bool get hasAnimationTimeline {
     final frame = _frames.first;
-    return _explicitTimeline || guides.takes.isNotEmpty ||
+    return sounds.isNotEmpty ||
+        _explicitTimeline ||
+        guides.takes.isNotEmpty ||
         frameCount > 1 ||
         _videoEdit != null ||
         frame.id != 'frame-1' ||
@@ -575,6 +577,7 @@ extension SketchTimeline on Sketch {
   }
 
   Map<String, dynamic> get _timelineMetadata => {
+    if (sounds.isNotEmpty) 'sounds': [for (final s in sounds) s.json],
     if (_explicitTimeline) 'animationEnabled': true,
     if (guides.takes.isNotEmpty) 'motionGuides': [for (final take in guides.takes) take.json],
     if (_videoEdit != null) 'videoEdit': _videoEdit!.json,
@@ -604,6 +607,12 @@ extension SketchTimeline on Sketch {
         GuideTake.read(take as Map<String, dynamic>),
     ]);
     _explicitTimeline = data?['animationEnabled'] == true;
+    final rawSounds = data?['sounds'] as List? ?? const [];
+    if (rawSounds.length > 1000) throw const FormatException('Too many sounds');
+    _sounds = List.unmodifiable(rawSounds.map((s) => TimedClip.read(s)));
+    if (_sounds.map((s) => s.clip.id).toSet().length != _sounds.length ||
+        _sounds.any((s) => s.asset.kind != 'audio' && s.asset.kind != 'video'))
+      throw const FormatException('Invalid sound track');
     final rawVideo = data?['videoEdit'];
     _videoEdit = rawVideo == null
         ? null

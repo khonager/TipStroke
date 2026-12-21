@@ -38,7 +38,7 @@ Build a small, in-memory character on the main canvas. Draw a head, two eye sets
 
 Use an artist-supplied character and a short recorded clip with a clear beat. The character enters, lands on the beat, changes expression, moves behind a foreground object and exits. The exported shot should match the preview with the music intact.
 
-1. Audit clip import, timeline scrubbing, existing transform keys and MP4 export on Android and iOS. The [existing video workflow](ROADMAP.md#single-track-video-edits-android) has silent export. First prove source audio passthrough on an uncut clip and test an independent music track with an offset.
+1. Audit clip import, timeline scrubbing, existing transform keys and MP4 export on Android and iOS. The [existing video workflow](ROADMAP.md#single-track-video-edits-android) includes MP4 sound. Verify source audio sync on an uncut clip and test an independent music track with an offset.
 2. Place a character instance over the clip, add beat markers and key pose and part changes. Define whether each overlay follows the clip or the song when trimming. Verify timing after split, seek, save and reopen.
 3. Add manual foreground masks and contact shadows. Try motion tracking with manual correction after a hand-keyed shot works.
 4. Compare preview and export frame by frame at entry, impact and exit. Check source timestamps, audio drift at the beginning and end of a full song, export time, RAM and thermal behavior on the S25. Test variable frame rate footage and share the reopened project between devices.

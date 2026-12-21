@@ -556,7 +556,11 @@ class _BatchState extends State<_Batch> {
               const Text('Books are exported separately from drawing stacks.'),
           ],
           if (format == BatchFormat.mp4 || format == BatchFormat.progressMp4)
-            const Text('Silent MP4 · No audio is included.'),
+            Text(
+              format == BatchFormat.mp4
+                  ? 'MP4 includes unmuted audio within each animation.'
+                  : 'Silent MP4 · No audio is included.',
+            ),
           if ([
             BatchFormat.gif,
             BatchFormat.mp4,

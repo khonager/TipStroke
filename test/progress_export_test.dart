@@ -357,6 +357,7 @@ void main() {
       ticks: (_) => 1,
       frame: (_) => throw StateError('Expected the timed media renderer'),
       playbackMode: PlaybackMode.loop,
+        audio: const [],
         sameRenderedFrame: (_, b) => b != 28776,
       renderVideo: (i, w, h) async {
         rendered.add(i);
@@ -435,6 +436,7 @@ void main() {
         frame: (_) => throw StateError('Expected composited media'),
         ticks: (_) => 1,
         playbackMode: PlaybackMode.loop,
+        audio: const [],
         sameRenderedFrame: (a, b) => a ~/ 10 == b ~/ 10,
         renderVideo: (i, w, h) async {
           rendered.add(i);
