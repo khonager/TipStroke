@@ -202,6 +202,10 @@ jobs:
                   entry = f"Payload/TipStroke.app/Frameworks/{framework}.framework/{framework}"
                   if ipa.getinfo(entry).file_size == 0:
                       raise SystemExit(f"Empty embedded framework: {entry}")
+          # FFmpegKit embeds AVFoundation capture support in libavdevice.
+          for key in ("NSCameraUsageDescription", "NSMicrophoneUsageDescription"):
+              if not info.get(key, "").strip():
+                  raise SystemExit(f"Missing media usage description in signed IPA: {key}")
           if info.get("CFBundleDocumentTypes") and info.get("LSSupportsOpeningDocumentsInPlace") is not False:
               raise SystemExit("TipStroke imports copies. Set LSSupportsOpeningDocumentsInPlace to NO in the app plist.")
           sdk = info["DTSDKName"]
