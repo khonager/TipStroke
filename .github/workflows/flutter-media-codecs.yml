@@ -27,6 +27,12 @@ env:
 permissions:
   contents: read
 
+# Only automatic checks on the same ref supersede each other. Manual runs
+# may be pinned to a specific commit for verification.
+concurrency:
+  group: mobile-codecs-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 jobs:
   motion-fixture:
     if: inputs.episode_export

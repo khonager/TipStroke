@@ -9,7 +9,6 @@ on:
       - 'lib/**'
       - 'plugins/**'
       - 'assets/**'
-      - 'test/**'
       - 'tool/**'
       - 'legacy/core/**'
       - 'legacy/gradle/**'
@@ -17,7 +16,8 @@ on:
       - 'legacy/gradlew'
       - 'legacy/*.gradle.kts'
       - 'tools/*ios*'
-      - 'android/app/src/main/res/**'
+      - 'tools/check-testflight-build.py'
+      - 'android/app/src/main/res/drawable-nodpi/tipstroke_launcher.png'
       - '.github/workflows/testflight.yml'
   workflow_dispatch:
     inputs:
