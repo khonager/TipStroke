@@ -241,7 +241,7 @@ void main() {
           ),
         );
         final surface = find.byKey(const ValueKey('drawing-surface'));
-        final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
+        final ink = find.byKey(const ValueKey('tip-button-category:Pens & Pencils'));
         for (
           int i = 0;
           i < 120 &&

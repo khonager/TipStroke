@@ -368,7 +368,7 @@ void main() {
       ),
     );
     final surface = find.byKey(const ValueKey('drawing-surface'));
-    final library = find.byKey(const ValueKey('tip-button-ink-v1'));
+    final library = find.byKey(const ValueKey('tip-button-category:Pens & Pencils'));
     for (var i = 0; i < 100; i++) {
       if (surface.evaluate().isNotEmpty &&
           library.evaluate().isNotEmpty) {

@@ -3,6 +3,14 @@ import 'dart:io';
 import 'brush_catalog.dart';
 import 'sketch.dart' show DrawingTool, InkNib, PixelTip;
 
+const penNibLabels = {
+  InkNib.direct: 'Direct round',
+  InkNib.stabilized: 'Stabilized round',
+  InkNib.pressure: 'Pressure pen',
+  InkNib.chisel: 'Chisel',
+  InkNib.tiltShading: 'Tilt shader',
+};
+
 String tipKey(Object tip, bool erasing) {
   final id = switch (tip) {
     LibraryBrush b => 'brush:${b.id}',

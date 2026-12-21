@@ -105,8 +105,8 @@ void main() {
     'switching tips shows a temporary full-size dab until timeout or touch',
     (t) async {
       final view = CanvasSnapshot(t);
-      await view.open(Sketch(width: 256, height: 256));
-      final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
+      await view.open(Sketch(width: 256, height: 256), inkGroup: true);
+      final ink = find.byKey(const ValueKey('tip-button-category:Inking'));
       for (var i = 0; i < 80 && ink.hitTestable().evaluate().isEmpty; i++) {
         await view.cycle();
       }
@@ -129,7 +129,7 @@ void main() {
       expect(find.text('Ink'), findsNothing);
       expect(find.byType(TipAdjustmentStamp), findsNothing);
 
-      await t.tap(find.byKey(const ValueKey('tip-button-pencil-v1')));
+      await t.tap(find.byKey(const ValueKey('tip-button-category:Pens & Pencils')));
       await t.pump(const Duration(milliseconds: 500));
       await t.tap(ink);
       await t.pump(const Duration(milliseconds: 450));

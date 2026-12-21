@@ -1,9 +1,12 @@
 import 'dart:io';
 import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart' show MaterialApp, Scaffold, Center;
+
 import 'dart:math' as math;
 import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/brush_preferences.dart';
@@ -19,54 +22,54 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     );
   });
-  test('retired nib choices resolve to editable tips without retuning them', () {
-    final prefs = BrushPreferences(File('unused'), brushes);
-    final round = brush('jetpack-round-v1')..size = 47;
-    for (final (old, id) in [
-      ('direct', 'jetpack-round-v1'),
-      ('stabilized', 'jetpack-round-v1'),
-      ('pressure', 'ink-v1'),
-      ('chisel', 'calligraphy-v1'),
-      ('tiltShading', 'pencil-v1'),
-      ('pencil', 'pencil-v1'),
-    ]) {
-      prefs.penNib = old;
-      expect(prefs.editorPen, same(brush(id)));
-    }
-    prefs.penNib = 'direct';
-    prefs.setHidden(round, true);
-    expect(prefs.editorPen, same(brush('ink-v1')));
-    prefs.penId = 'airbrush-v1';
-    expect(prefs.editorPen, same(brush('airbrush-v1')));
-    expect(round.size, 47);
-  });
-
   test(
-    'overlapping editor saves retain the last requested snapshot and recover from a failed write',
-    () async {
-      final dir = Directory.systemTemp.createTempSync('brush-write-order');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final parent = File('${dir.path}/editor')..writeAsStringSync('occupied');
-      final file = File('${parent.path}/brushes.json');
-      final first = BrushPreferences(file, brushes);
-      await expectLater(first.save(), throwsA(isA<FileSystemException>()));
-      parent.deleteSync();
-      first.tips.sizes['pen'] = 7;
-      final older = first.save();
-      final second = BrushPreferences(file, brushes);
-      second.tips.sizes['pen'] = 21;
-      second.favorites.add(brushes.last.id);
-      final latest = second.save();
-      second.tips.sizes['pen'] = 42;
-      second.favorites.clear();
-      final reopened = await BrushPreferences.load(file.parent);
-      expect(reopened.tips.sizes['pen'], 21);
-      await Future.wait([older, latest]);
-      final saved = jsonDecode(file.readAsStringSync()) as Map;
-      expect(saved['tipAdjustments']['sizes']['pen'], 21);
-      expect(saved['favorites'], [brushes.last.id]);
+    'retired nib choices resolve to editable tips without retuning them',
+    () {
+      final prefs = BrushPreferences(File('unused'), brushes);
+      final round = brush('jetpack-round-v1')..size = 47;
+      for (final (old, id) in [
+        ('direct', 'jetpack-round-v1'),
+        ('stabilized', 'jetpack-round-v1'),
+        ('pressure', 'ink-v1'),
+        ('chisel', 'calligraphy-v1'),
+        ('tiltShading', 'pencil-v1'),
+        ('pencil', 'pencil-v1'),
+      ]) {
+        prefs.penNib = old;
+        expect(prefs.editorPen, same(brush(id)));
+      }
+      prefs.penNib = 'direct';
+      prefs.setHidden(round, true);
+      expect(prefs.editorPen, same(brush('ink-v1')));
+      prefs.penId = 'airbrush-v1';
+      expect(prefs.editorPen, same(brush('airbrush-v1')));
+      expect(round.size, 47);
     },
   );
+
+  test('overlapping editor saves retain the last requested snapshot and recover from a failed write', () async {
+    final dir = Directory.systemTemp.createTempSync('brush-write-order');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final parent = File('${dir.path}/editor')..writeAsStringSync('occupied');
+    final file = File('${parent.path}/brushes.json');
+    final first = BrushPreferences(file, brushes);
+    await expectLater(first.save(), throwsA(isA<FileSystemException>()));
+    parent.deleteSync();
+    first.tips.sizes['pen'] = 7;
+    final older = first.save();
+    final second = BrushPreferences(file, brushes);
+    second.tips.sizes['pen'] = 21;
+    second.favorites.add(brushes.last.id);
+    final latest = second.save();
+    second.tips.sizes['pen'] = 42;
+    second.favorites.clear();
+    final reopened = await BrushPreferences.load(file.parent);
+    expect(reopened.tips.sizes['pen'], 21);
+    await Future.wait([older, latest]);
+    final saved = jsonDecode(file.readAsStringSync()) as Map;
+    expect(saved['tipAdjustments']['sizes']['pen'], 21);
+    expect(saved['favorites'], [brushes.last.id]);
+  });
   testWidgets(
     'drawing pad replays hand-drawn strokes with edited settings and clears independently',
     (tester) async {
@@ -118,70 +121,60 @@ void main() {
       expect(rgba.sublist(offset, offset + 3), [192, 64, 32]);
     }
   });
-  test(
-    'Ink taper follows tip widths per second and stamp taper follows document speed',
-    () {
-      final ink = brushes.firstWhere((b) => b.configurableInk)..speedTaper = 1;
-      final stamp = brushes.firstWhere((b) => b.dynamics != null)
-        ..speedTaper = 1;
-      expect(ink.widthAtSpeed(180, 10), closeTo(.2, 1e-8));
-      expect(ink.widthAtSpeed(180, 20), closeTo(.6, 1e-8));
-      expect(stamp.widthAtSpeed(1250, 10), .5);
-      expect(stamp.widthAtSpeed(1250, 20), .5);
-      expect(stamp.widthAtSpeed(5000, 20), closeTo(.15, 1e-8));
-      final legacyInk = brush('ink-v1')..speedTaper = 1;
-      final graphite = brush('pencil-v1')..speedTaper = 1;
-      expect(legacyInk.widthAtSpeed(1250, 20), closeTo(.86, 1e-8));
-      expect(
-        legacyInk.widthAtSpeed(2500, 20, erasing: true),
-        closeTo(.35, 1e-8),
-      );
-      expect(graphite.widthAtSpeed(1250, 20), closeTo(.675, 1e-8));
-    },
-  );
-  test(
-    'Ink roundness, texture, distinct stamps and overlap affect the actual pixels',
-    () {
-      final brush = brushes.firstWhere((b) => b.id == 'jetpack-round-v1')
-        ..aspect = 1
-        ..minOpacity = 1
-        ..opacity = .5
-        ..flow = 1
-        ..minWidth = 1;
-      Sketch render({bool move = false, double tilt = 0}) {
-        final doc = Sketch(width: 128, height: 100)
-          ..tool = DrawingTool.pen
-          ..libraryBrush = LibraryBrush.fromPackage(brush.package())
-          ..size = 20;
-        doc.start(const Offset(30, 50), 1, tilt, 0);
-        if (move) {
-          for (int x = 31; x <= 100; x++) {
-            doc.extend(Offset(x.toDouble(), 50), 1, tilt, 0);
-          }
+  test('Ink taper follows tip widths per second and stamp taper follows document speed', () {
+    final ink = brushes.firstWhere((b) => b.configurableInk)..speedTaper = 1;
+    final stamp = brushes.firstWhere((b) => b.dynamics != null)..speedTaper = 1;
+    expect(ink.widthAtSpeed(180, 10), closeTo(.2, 1e-8));
+    expect(ink.widthAtSpeed(180, 20), closeTo(.6, 1e-8));
+    expect(stamp.widthAtSpeed(1250, 10), .5);
+    expect(stamp.widthAtSpeed(1250, 20), .5);
+    expect(stamp.widthAtSpeed(5000, 20), closeTo(.15, 1e-8));
+    final legacyInk = brush('ink-v1')..speedTaper = 1;
+    final graphite = brush('pencil-v1')..speedTaper = 1;
+    expect(legacyInk.widthAtSpeed(1250, 20), closeTo(.86, 1e-8));
+    expect(legacyInk.widthAtSpeed(2500, 20, erasing: true), closeTo(.35, 1e-8));
+    expect(graphite.widthAtSpeed(1250, 20), closeTo(.675, 1e-8));
+  });
+  test('Ink roundness, texture, distinct stamps and overlap affect the actual pixels', () {
+    final brush = brushes.firstWhere((b) => b.id == 'jetpack-round-v1')
+      ..aspect = 1
+      ..minOpacity = 1
+      ..opacity = .5
+      ..flow = 1
+      ..minWidth = 1;
+    Sketch render({bool move = false, double tilt = 0}) {
+      final doc = Sketch(width: 128, height: 100)
+        ..tool = DrawingTool.pen
+        ..libraryBrush = LibraryBrush.fromPackage(brush.package())
+        ..size = 20;
+      doc.start(const Offset(30, 50), 1, tilt, 0);
+      if (move) {
+        for (int x = 31; x <= 100; x++) {
+          doc.extend(Offset(x.toDouble(), 50), 1, tilt, 0);
         }
-        doc.finish();
-        return doc;
       }
+      doc.finish();
+      return doc;
+    }
 
-      brush.inkRounding = 0;
-      expect(render().read(38, 58), isNot(0));
-      brush.inkRounding = 1;
-      expect(render().read(38, 58), 0);
-      brush.tiltSize = 1;
-      expect(render(tilt: 1.2).read(30, 66), isNot(0));
-      brush.spacing = 2;
-      expect(render(move: true).read(48, 50) >>> 24, closeTo(128, 1));
-      brush.inkParticles = true;
-      expect(render(move: true).read(48, 50), 0);
-      brush.spacing = .1;
-      brush.inkBuildup = true;
-      expect(render(move: true).read(48, 50) >>> 24, greaterThan(200));
-      brush.inkTexture = 'SOFT';
-      final soft = render();
-      expect(soft.read(35, 50) >>> 24, lessThan(soft.read(30, 50) >>> 24));
-      expect(soft.read(39, 59), 0);
-    },
-  );
+    brush.inkRounding = 0;
+    expect(render().read(38, 58), isNot(0));
+    brush.inkRounding = 1;
+    expect(render().read(38, 58), 0);
+    brush.tiltSize = 1;
+    expect(render(tilt: 1.2).read(30, 66), isNot(0));
+    brush.spacing = 2;
+    expect(render(move: true).read(48, 50) >>> 24, closeTo(128, 1));
+    brush.inkParticles = true;
+    expect(render(move: true).read(48, 50), 0);
+    brush.spacing = .1;
+    brush.inkBuildup = true;
+    expect(render(move: true).read(48, 50) >>> 24, greaterThan(200));
+    brush.inkTexture = 'SOFT';
+    final soft = render();
+    expect(soft.read(35, 50) >>> 24, lessThan(soft.read(30, 50) >>> 24));
+    expect(soft.read(39, 59), 0);
+  });
   test(
     'oval, bristle and rotated square stamps retain their native footprints',
     () {
@@ -214,84 +207,84 @@ void main() {
       expect(brush.shapeAt(-1 + 4 / 128, -1), closeTo(.08, .003));
     },
   );
-  test(
-    'stamp tilt survives exchange and expands both axes up to the native full tilt angle',
-    () {
-      final brush = brushes.firstWhere((b) => b.source['stamp'] != null)
-        ..aspect = 1
-        ..shape = 'ROUND'
-        ..tiltSize = 1;
-      final restored = LibraryBrush.fromPackage(brush.package());
-      expect(restored.tiltSize, 1);
-      Rect mark(double tilt) {
-        final doc = Sketch(width: 100, height: 100)
-          ..tool = DrawingTool.pen
-          ..libraryBrush = restored
-          ..size = 20;
-        doc.start(const Offset(50, 50), 1, tilt, 0);
-        doc.finish();
-        Rect? bounds;
-        for (int y = 0; y < 100; y++) {
-          for (int x = 0; x < 100; x++) {
-            if (doc.read(x, y) >>> 24 < 16) continue;
-            final pixel = Rect.fromLTWH(x.toDouble(), y.toDouble(), 1, 1);
-            bounds = bounds?.expandToInclude(pixel) ?? pixel;
-          }
+  test('stamp tilt survives exchange and expands both axes up to the native full tilt angle', () {
+    final brush = brushes.firstWhere((b) => b.source['stamp'] != null)
+      ..aspect = 1
+      ..shape = 'ROUND'
+      ..tiltSize = 1;
+    final restored = LibraryBrush.fromPackage(brush.package());
+    expect(restored.tiltSize, 1);
+    Rect mark(double tilt) {
+      final doc = Sketch(width: 100, height: 100)
+        ..tool = DrawingTool.pen
+        ..libraryBrush = restored
+        ..size = 20;
+      doc.start(const Offset(50, 50), 1, tilt, 0);
+      doc.finish();
+      Rect? bounds;
+      for (int y = 0; y < 100; y++) {
+        for (int x = 0; x < 100; x++) {
+          if (doc.read(x, y) >>> 24 < 16) continue;
+          final pixel = Rect.fromLTWH(x.toDouble(), y.toDouble(), 1, 1);
+          bounds = bounds?.expandToInclude(pixel) ?? pixel;
         }
-        return bounds!;
       }
+      return bounds!;
+    }
 
-      final upright = mark(0), full = mark(1.2);
-      expect(full.width, closeTo(2 * upright.width, 3));
-      expect(full.height, closeTo(2 * upright.height, 3));
-      expect(mark(1.5), full);
-    },
-  );
+    final upright = mark(0), full = mark(1.2);
+    expect(full.width, closeTo(2 * upright.width, 3));
+    expect(full.height, closeTo(2 * upright.height, 3));
+    expect(mark(1.5), full);
+  });
   test('a fresh chooser starts with native favorites and respects an empty native list', () async {
-    final directory = Directory.systemTemp.createTempSync('tip-fresh-favorites');
+    final directory = Directory.systemTemp.createTempSync(
+      'tip-fresh-favorites',
+    );
     addTearDown(() => directory.deleteSync(recursive: true));
     const channel = MethodChannel('dev.tipstroke/media');
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final legacy = <String, Object>{};
     messenger.setMockMethodCallHandler(channel, (_) async => legacy);
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    expect((await BrushPreferences.load(directory)).favorites.toList(),
-        ['pencil-v1', 'ink-v1', 'airbrush-v1']);
+    expect((await BrushPreferences.load(directory)).favorites.toList(), [
+      'pencil-v1',
+      'ink-v1',
+      'airbrush-v1',
+    ]);
     legacy['favorites'] = '[]';
     expect((await BrushPreferences.load(directory)).favorites, isEmpty);
   });
 
-  test(
-    'native favorites and gallery order keep their order and respect shared choices',
-    () async {
-      final dir = Directory.systemTemp.createTempSync(
-        'tipstroke-native-tip-order',
-      );
-      addTearDown(() => dir.deleteSync(recursive: true));
-      const channel = MethodChannel('dev.tipstroke/media');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final ids = brushes.take(3).map((b) => b.id).toList().reversed.toList();
-      final values = <String, Object>{
-        'favorites': jsonEncode([ids.last, ids.first, ids.last]),
-        'libraryOrder': ids,
-      };
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        expect(call.method, 'legacyBrushLibrary');
-        return values;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final first = await BrushPreferences.load(dir);
-      expect(first.favorites.toList(), [ids.last, ids.first]);
-      expect(first.brushesIn(null).take(3).map((b) => b.id), ids);
-      first.favorites.clear();
-      await first.save();
-      values['libraryOrder'] = ids.reversed.toList();
-      final reopened = await BrushPreferences.load(dir);
-      expect(reopened.favorites, isEmpty);
-      expect(reopened.brushesIn(null).take(3).map((b) => b.id), ids);
-    },
-  );
+  test('native favorites and gallery order keep their order and respect shared choices', () async {
+    final dir = Directory.systemTemp.createTempSync(
+      'tipstroke-native-tip-order',
+    );
+    addTearDown(() => dir.deleteSync(recursive: true));
+    const channel = MethodChannel('dev.tipstroke/media');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final ids = brushes.take(3).map((b) => b.id).toList().reversed.toList();
+    final values = <String, Object>{
+      'favorites': jsonEncode([ids.last, ids.first, ids.last]),
+      'libraryOrder': ids,
+    };
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'legacyBrushLibrary');
+      return values;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final first = await BrushPreferences.load(dir);
+    expect(first.favorites.toList(), [ids.last, ids.first]);
+    expect(first.brushesIn(null).take(3).map((b) => b.id), ids);
+    first.favorites.clear();
+    await first.save();
+    values['libraryOrder'] = ids.reversed.toList();
+    final reopened = await BrushPreferences.load(dir);
+    expect(reopened.favorites, isEmpty);
+    expect(reopened.brushesIn(null).take(3).map((b) => b.id), ids);
+  });
 
   test(
     'native custom brushes retain metadata, reset and deletion across reopen',
@@ -395,32 +388,33 @@ void main() {
   );
 
   test(
-    'native pins reserve assigned tips before resolving empty shortcuts',
+    'legacy slots disappear without resetting the edited groups on upgrade',
     () async {
-      final dir = Directory.systemTemp.createTempSync('tipstroke-native-pins');
+      final dir = Directory.systemTemp.createTempSync('tipstroke-old-slots');
       addTearDown(() => dir.deleteSync(recursive: true));
-      const channel = MethodChannel('dev.tipstroke/media');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      final initial = brushes.take(8).map((b) => b.id).toList();
-      final dock = [
-        [null, initial[1], initial[0]],
-        for (final id in initial.skip(1)) [id],
-      ];
-      messenger.setMockMethodCallHandler(
-        channel,
-        (call) async => {'dock': jsonEncode(dock)},
-      );
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final prefs = await BrushPreferences.load(dir);
-      expect(prefs.pinnedTips.map((b) => b.id), initial);
-      final replacement = prefs.create('Layout nib', brushes.first);
-      prefs.assignPin(7, replacement.id);
+      prefs.category('Study');
+      prefs.categories['Study']!.addAll(['pencil-v1', 'ink-v1']);
+      prefs.categoryDefaults['Study'] = 'ink-v1';
+      prefs.hiddenDockCategories.add('Digital');
+      prefs.favorites.add('pencil-v1');
       await prefs.save();
+      final data = jsonDecode(prefs.file.readAsStringSync()) as Map;
+      data['pins'] = ['pencil-v1', 'ink-v1'];
+      data['pinHistory'] = [
+        ['pencil-v1'],
+      ];
+      prefs.file.writeAsStringSync(jsonEncode(data));
       final reopened = await BrushPreferences.load(dir);
-      expect(reopened.pinnedTips.last.id, replacement.id);
-      reopened.deleteCustom(replacement.id);
-      expect(reopened.pinnedTips.map((b) => b.id), initial);
+      expect(reopened.categories.keys, orderedEquals(prefs.categories.keys));
+      expect(reopened.toolbarGroups['Study']?.id, 'ink-v1');
+      expect(reopened.toolbarGroups, isNot(contains('Digital')));
+      expect(reopened.favorites, contains('pencil-v1'));
+      expect(reopened.pinnedAutomatic, isEmpty);
+      await reopened.save();
+      final saved = jsonDecode(reopened.file.readAsStringSync()) as Map;
+      expect(saved, isNot(contains('pins')));
+      expect(saved, isNot(contains('pinHistory')));
     },
   );
 
@@ -604,9 +598,8 @@ void main() {
       expect(ink.opacityAt(.25), closeTo(.6 * ink.opacity, 1e-8));
       final packed = LibraryBrush.fromPackage(ink.package());
       await prefs.save();
-      final reopened = (await BrushPreferences.load(
-        dir,
-      )).brushes.firstWhere((b) => b.id == ink.id);
+      final reopened = (await BrushPreferences.load(dir)).brushes
+          .firstWhere((b) => b.id == ink.id);
       for (final tip in [packed, reopened]) {
         expect(tip.widthAt(.25), ink.widthAt(.25));
         expect(tip.opacityAt(.25), ink.opacityAt(.25));
@@ -627,63 +620,55 @@ void main() {
       }
     },
   );
-  test(
-    'deleting a custom tip restores its pin and clears library references',
-    () async {
-      final dir = Directory.systemTemp.createTempSync('brush-delete');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
-      final original = prefs.pinnedTips.first;
-      final copy = prefs.create('Imported nib', original);
-      expect(prefs.assignPin(0, copy.id), isTrue);
-      prefs.penId = prefs.eraserId = copy.id;
-      expect(prefs.eraserTip?.id, copy.id);
-      prefs.favorites.add(copy.id);
-      prefs.category('Sketching');
-      prefs.categories['Sketching']!.add(copy.id);
-      prefs.moveInShelf(null, copy.id, original.id);
-      expect(prefs.deleteCustom(original.id), isFalse);
-      expect(prefs.deleteCustom(copy.id), isTrue);
-      expect(prefs.pinnedTips.first.id, original.id);
-      await prefs.save();
-      final reopened = await BrushPreferences.load(dir);
-      expect(reopened.penTip, isNull);
-      expect(reopened.eraserTip, isNull);
-      expect(reopened.pinnedTips.first.id, original.id);
-      expect(reopened.favorites, isNot(contains(copy.id)));
-      expect(reopened.categories['Sketching'], isEmpty);
-      expect(reopened.brushes.any((b) => b.id == copy.id), isFalse);
-    },
-  );
-  for (final drag in [false, true]) {
-    test(
-      'reordering a pin retains its previous tip after reopen (drag=$drag)',
-      () async {
-        final directory = Directory.systemTemp.createTempSync(
-          'tipstroke-pin-history',
-        );
-        addTearDown(() => directory.deleteSync(recursive: true));
-        final prefs = BrushPreferences(
-          File('${directory.path}/brushes.json'),
-          brushes,
-        );
-        final previous = prefs.create('Previous tip', brushes.first);
-        final current = prefs.create('Current tip', brushes.first);
-        prefs.assignPin(0, previous.id);
-        prefs.assignPin(0, current.id);
-        final to = drag ? 3 : 1;
-        final moved = drag
-            ? prefs.moveInShelf('/pins', current.id, prefs.pinnedTips[to].id)
-            : prefs.movePin(current.id, 1);
-        expect(moved, isTrue);
-        await prefs.save();
-        final reopened = await BrushPreferences.load(directory);
-        expect(reopened.pinnedTips[to].id, current.id);
-        expect(reopened.deleteCustom(current.id), isTrue);
-        expect(reopened.pinnedTips[to].id, previous.id);
-      },
-    );
-  }
+  test('deleting a custom tip restores its group preview and clears library references', () async {
+    final dir = Directory.systemTemp.createTempSync('brush-delete');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
+    final original = prefs.brushes.first;
+    final copy = prefs.create('Imported nib', original);
+
+    prefs.penId = prefs.eraserId = copy.id;
+    expect(prefs.eraserTip?.id, copy.id);
+    prefs.favorites.add(copy.id);
+    prefs.category('Sketching');
+    prefs.categories['Sketching']!.addAll([original.id, copy.id]);
+    prefs.categoryDefaults['Sketching'] = copy.id;
+    expect(prefs.toolbarGroups['Sketching']?.id, copy.id);
+    prefs.moveInShelf(null, copy.id, original.id);
+    expect(prefs.deleteCustom(original.id), isFalse);
+    expect(prefs.deleteCustom(copy.id), isTrue);
+    expect(prefs.toolbarGroups['Sketching']?.id, original.id);
+    await prefs.save();
+    final reopened = await BrushPreferences.load(dir);
+    expect(reopened.penTip, isNull);
+    expect(reopened.eraserTip, isNull);
+    expect(reopened.toolbarGroups['Sketching']?.id, original.id);
+    expect(reopened.favorites, isNot(contains(copy.id)));
+    expect(reopened.categories['Sketching'], [original.id]);
+    expect(reopened.brushes.any((b) => b.id == copy.id), isFalse);
+  });
+  test('automatic groups are optional and separate from user groups of the same name', () async {
+    final dir = Directory.systemTemp.createTempSync('tipstroke-auto-groups');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final prefs = await BrushPreferences.load(dir);
+    const key = '\u0000favorites';
+    prefs.category('Favorites');
+    prefs.categories['Favorites']!.add('pencil-v1');
+    prefs.favorites.addAll(['ink-v1', 'pencil-v1']);
+    expect(prefs.groupLabel(key), 'Favorites (automatic)');
+    expect(prefs.toolbarGroups, isNot(contains(key)));
+    prefs.pinnedAutomatic.add(key);
+    prefs.categoryDefaults[key] = 'pencil-v1';
+    await prefs.save();
+    final reopened = await BrushPreferences.load(dir);
+    expect(reopened.toolbarGroups[key]?.id, 'pencil-v1');
+    reopened.favorites.remove('pencil-v1');
+    expect(reopened.toolbarGroups[key]?.id, 'ink-v1');
+    expect(reopened.toolbarGroups['Favorites']?.id, 'pencil-v1');
+    reopened.favorites.clear();
+    expect(reopened.toolbarGroups, isNot(contains(key)));
+    expect(reopened.pinnedAutomatic, contains(key));
+  });
 
   test(
     'all 200 native custom slots remain available alongside bundled tips',
@@ -709,29 +694,6 @@ void main() {
     },
   );
 
-  test('pinning restores the last available tip in the former slot', () async {
-    final directory = Directory.systemTemp.createTempSync('tipstroke-pins');
-    addTearDown(() => directory.deleteSync(recursive: true));
-    final prefs = BrushPreferences(
-      File('${directory.path}/brushes.json'),
-      brushes,
-    );
-    final pencil = brush('pencil-v1');
-    final custom = prefs.create('Pencil copy', pencil);
-    expect(prefs.assignPin(0, custom.id), true);
-    expect(prefs.assignPin(1, custom.id), true);
-    expect(prefs.pinnedTips[0].id, 'ink-v1');
-    expect(prefs.pinnedTips[1].id, custom.id);
-    expect(prefs.favorites, isEmpty);
-    await prefs.save();
-    final restored = await BrushPreferences.load(directory);
-    expect(restored.pinnedTips[1].id, custom.id);
-    expect(restored.assignPin(0, custom.id), isTrue);
-    expect(restored.pinnedTips[0].id, custom.id);
-    expect(restored.pinnedTips[1].id, pencil.id);
-    expect(restored.movePin(custom.id, 1), isTrue);
-    expect(restored.pinnedTips[1].id, custom.id);
-  });
   test(
     'switch shading preserves its end angle and supports old high transitions',
     () {
@@ -841,23 +803,20 @@ void main() {
       expect(hatch.textureAt(136, 128), hatch.textureAt(8, 0));
     },
   );
-  test(
-    'Manga opacity comes from the native mask and remains aligned across a tile boundary',
-    () {
-      final hatch = brush('manga-lines-v1');
-      final s = Sketch()
-        ..tool = DrawingTool.pen
-        ..libraryBrush = hatch
-        ..size = 48;
-      s.start(const Offset(108, 130), 1, 0, 0);
-      s.extend(const Offset(150, 130), 1, 0, 0);
-      s.finish();
-      for (final x in [118, 128, 135]) {
-        expect(s.read(x, 128), s.color);
-        expect(s.read(x, 131), 0);
-      }
-    },
-  );
+  test('Manga opacity comes from the native mask and remains aligned across a tile boundary', () {
+    final hatch = brush('manga-lines-v1');
+    final s = Sketch()
+      ..tool = DrawingTool.pen
+      ..libraryBrush = hatch
+      ..size = 48;
+    s.start(const Offset(108, 130), 1, 0, 0);
+    s.extend(const Offset(150, 130), 1, 0, 0);
+    s.finish();
+    for (final x in [118, 128, 135]) {
+      expect(s.read(x, 128), s.color);
+      expect(s.read(x, 131), 0);
+    }
+  });
   test(
     'brush pressure, width, settings and reset reach the shared painter',
     () {

@@ -5,6 +5,10 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 
 import 'arrange.dart';
+
+import 'package:flutter/services.dart' show rootBundle;
+
+import 'brush_lab.dart';
 import 'brush_catalog.dart';
 import 'brush_library_panel.dart';
 import 'color_tools.dart';
@@ -16,7 +20,7 @@ import 'export_destination.dart';
 import 'starter_tip_groups.dart';
 import 'tip_icon.dart';
 
-/// Shared operations during the move from the shelf to the grouped picker.
+/// Library management lives in the expanded picker.
 mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
   BrushPreferences get shelf;
   String? get group;
@@ -222,7 +226,7 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
     if (template != null) shelf.addStarterGroup(template);
   }
 
-  Future<void> manageCategories({bool showPins = true}) => showDialog<void>(
+  Future<void> manageCategories() => showDialog<void>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, update) {
@@ -280,16 +284,6 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
                             ? null
                             : () => change(addStarterGroup),
                       ),
-                      if (showPins)
-                        FilterChip(
-                          label: const Text('Show pinned shortcuts'),
-                          selected: shelf.showDockPins,
-                          onSelected: busy
-                              ? null
-                              : (show) => change(() async {
-                                  shelf.showDockPins = show;
-                                }),
-                        ),
                     ],
                   ),
                   if (error != null) Text(error!),
@@ -305,9 +299,6 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
                         itemCount: names.length,
                         itemBuilder: (_, index) {
                           final category = names[index];
-                          final visible = !shelf.hiddenDockCategories.contains(
-                            category,
-                          );
                           return ListTile(
                             key: ValueKey(category),
                             title: Text(category),
@@ -326,17 +317,6 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
                                     Icons.edit_outlined,
                                     true,
                                   ),
-                                  if (showPins)
-                                    (
-                                      'dock',
-                                      visible
-                                          ? 'Hide $category from dock'
-                                          : 'Show $category in dock',
-                                      visible
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                      true,
-                                    ),
                                   (
                                     'remove',
                                     'Remove $category',
@@ -371,9 +351,6 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
   Future<void> editCategory(String command, String category) async {
     final members = shelf.categories[category]!;
     switch (command) {
-      case 'dock':
-        if (!shelf.hiddenDockCategories.remove(category))
-          shelf.hiddenDockCategories.add(category);
       case 'rename':
         final next = await name('Rename category', category, 80);
         if (next != null) {
@@ -532,7 +509,7 @@ class TipLibraryMenu extends StatefulWidget {
     required this.tip,
     required this.row,
     required this.changed,
-    required this.remainingTools,
+    required this.erasing,
     required this.color,
     required this.artistColors,
     required this.onInkSelected,
@@ -546,7 +523,8 @@ class TipLibraryMenu extends StatefulWidget {
   final ValueChanged<int>? onInkSelected;
   final ValueChanged<LibraryBrush> onSaved;
   final String row;
-  final VoidCallback changed, remainingTools;
+  final VoidCallback changed;
+  final bool erasing;
 
   @override
   State<TipLibraryMenu> createState() => _TipLibraryMenuState();
@@ -583,11 +561,89 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
     var refresh = false;
     try {
       switch (key) {
-        case 'remaining':
-          widget.remainingTools();
-          return;
+        case 'create':
+          final source = await rootBundle.loadString(
+            'assets/brushes/new_tip_templates.json',
+          );
+          if (!mounted) return;
+          final base = LibraryBrush.parse(source)
+              .singleWhere((b) => b.style == TipStyle.stamp);
+          final next = await editInStudio(
+            base,
+            duplicate: true,
+            blank: true,
+            destination: row.isEmpty ? null : row,
+            color: widget.color,
+            artistColors: widget.artistColors,
+            onInkSelected: widget.onInkSelected,
+          );
+          if (mounted && next != null) widget.onSaved(next);
+        case 'hide':
+          await action(() async => shelf.setHidden(tip, true));
+          refresh = true;
+        case 'restore':
+          final hidden = shelf.brushesIn(BrushPreferences.hiddenSection);
+          final restore = await showDialog<Set<String>>(
+            context: context,
+            builder: (context) => _RestoreTips(hidden),
+          );
+          if (restore == null || !mounted) return;
+          await action(() async {
+            for (final brush in hidden) {
+              if (restore.contains(brush.id)) shelf.setHidden(brush, false);
+            }
+          });
+          refresh = true;
+        case 'delete':
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text('Delete ${tip.name}?'),
+              content: const Text(
+                'Existing drawings keep their painted strokes.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Delete'),
+                ),
+              ],
+            ),
+          );
+          if (confirmed != true || !mounted) return;
+          await action(() async {
+            shelf.deleteCustom(tip.id);
+          });
+          refresh = true;
+        case 'visible':
+          await showBrushPerformance(context, [
+            for (final b in shelf.brushesIn(null))
+              BrushProbe.library(b, pixel: shelf.pixelTool(b)),
+          ], scope: 'Visible tips');
+        case 'lab':
+          final defaults = await shelf.factoryShelf();
+          if (!mounted) return;
+          final soft = defaults.brushes.firstWhere(
+            (b) => b.id == 'jetpack-soft-v1',
+          );
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => BrushLab(
+                soft: BrushProbe.library(soft, title: 'Soft · Original'),
+                initial: tip.id,
+                tips: [
+                  for (final b in shelf.brushesIn(null))
+                    BrushProbe.library(b, pixel: shelf.pixelTool(b)),
+                ],
+              ),
+            ),
+          );
         case 'groups':
-          await manageCategories(showPins: false);
+          await manageCategories();
           refresh = true;
         case 'membership':
           await editMembership(tip);
@@ -632,6 +688,7 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           await action(() async {
             if (!shelf.favorites.remove(tip.id)) shelf.favorites.add(tip.id);
           });
+          refresh = true;
         case 'test':
           await testBrush(tip);
         case 'defaults':
@@ -658,21 +715,20 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
       icon: const TipIcon(Icons.folder_open),
       onSelected: choose,
       itemBuilder: (_) => [
+        const PopupMenuItem(value: 'create', child: Text('Create tip')),
         const PopupMenuItem(value: 'groups', child: Text('Manage tip groups')),
         const PopupMenuItem(value: 'import', child: Text('Import tip or pack')),
         if (row.isNotEmpty)
           PopupMenuItem(value: 'pack', child: Text('Export $row pack')),
-        const PopupMenuItem(
-          value: 'remaining',
-          child: Text('Other library tools'),
-        ),
+        if (shelf.hasHidden)
+          const PopupMenuItem(value: 'restore', child: Text('Hidden tips')),
         const PopupMenuDivider(),
         PopupMenuItem(
           enabled: false,
           child: Text(tip.name, maxLines: 2, overflow: TextOverflow.ellipsis),
         ),
         const PopupMenuItem(value: 'membership', child: Text('Edit groups')),
-        if (shelf.custom.contains(tip.id))
+        if (!widget.erasing && shelf.custom.contains(tip.id))
           const PopupMenuItem(value: 'edit', child: Text('Edit tip')),
         const PopupMenuItem(
           value: 'duplicate',
@@ -689,6 +745,20 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
         ),
         const PopupMenuItem(value: 'share', child: Text('Share tip')),
         const PopupMenuItem(value: 'export', child: Text('Export tip')),
+        PopupMenuItem(
+          value: 'hide',
+          enabled: shelf.brushesIn(null).length > 1,
+          child: const Text('Hide tip'),
+        ),
+        if (shelf.custom.contains(tip.id))
+          PopupMenuItem(
+            value: 'delete',
+            enabled: shelf.brushesIn(null).length > 1,
+            child: const Text('Delete tip'),
+          ),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'lab', child: Text('Tip Lab')),
+        const PopupMenuItem(value: 'visible', child: Text('Test visible tips')),
         const PopupMenuItem(value: 'test', child: Text('Test tip performance')),
         const PopupMenuItem(
           value: 'defaults',
@@ -697,4 +767,51 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
       ],
     );
   }
+}
+
+class _RestoreTips extends StatefulWidget {
+  const _RestoreTips(this.hidden);
+  final List<LibraryBrush> hidden;
+
+  @override
+  State<_RestoreTips> createState() => _RestoreTipsState();
+}
+
+class _RestoreTipsState extends State<_RestoreTips> {
+  final chosen = <String>{};
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Hidden tips'),
+    contentPadding: const EdgeInsets.symmetric(vertical: 8),
+    content: SizedBox(
+      width: 340,
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          for (final b in widget.hidden)
+            CheckboxListTile(
+              title: Text(b.name),
+              value: chosen.contains(b.id),
+              onChanged: (v) => setState(() {
+                if (v == true) {
+                  chosen.add(b.id);
+                } else {
+                  chosen.remove(b.id);
+                }
+              }),
+            ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: chosen.isEmpty ? null : () => Navigator.pop(context, chosen),
+        child: const Text('Show tips'),
+      ),
+    ],
+  );
 }

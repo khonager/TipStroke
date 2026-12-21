@@ -416,15 +416,15 @@ void main() {
     t,
   ) async {
     final view = CanvasSnapshot(t);
-    await view.open(Sketch(width: 128, height: 128));
+    await view.open(Sketch(width: 128, height: 128), inkGroup: true);
     final doc = view.paper.widget.doc as Sketch;
     doc.color = ink;
-    final pencil = find.byKey(const ValueKey('tip-button-pencil-v1'));
+    final pencil = find.byKey(const ValueKey('tip-button-category:Pens & Pencils'));
     for (var i = 0; i < 80 && pencil.hitTestable().evaluate().isEmpty; i++) {
       await view.cycle();
     }
     if (doc.activeBrush?.id != 'ink-v1') {
-      await t.tap(find.byKey(const ValueKey('tip-button-ink-v1')));
+      await t.tap(find.byKey(const ValueKey('tip-button-category:Inking')));
       await t.pumpAndSettle();
     }
     final before = (doc.tool, doc.activeBrush, doc.size);

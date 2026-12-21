@@ -38,8 +38,8 @@ void main() {
           ),
         ),
       );
-      Finder slot(String name) => find.byKey(ValueKey('tip-button-$name-v1'));
-      for (int i = 0; i < 120 && slot('pencil').evaluate().isEmpty; i++) {
+      Finder slot(String name) => find.byKey(ValueKey('tip-button-category:$name'));
+      for (int i = 0; i < 120 && slot('Pens & Pencils').evaluate().isEmpty; i++) {
         await view.cycle();
       }
       Rect bounds(Finder finder) {
@@ -62,7 +62,7 @@ void main() {
           turns.add(turn);
           await layout();
           final previews = <Rect>[];
-          for (final name in ['ink', 'pencil', 'airbrush']) {
+          for (final name in ['Pens & Pencils', 'Light & Fire', 'Airbrushes']) {
             final button = slot(name);
             final sample = find.descendant(
               of: button,
@@ -84,7 +84,7 @@ void main() {
       }
       tester.view.physicalSize = const Size(393, 852);
       await layout();
-      expect(tester.getSize(slot('ink')).width, 46);
+      expect(tester.getSize(slot('Light & Fire')).width, 46);
       await view.close();
     },
   );

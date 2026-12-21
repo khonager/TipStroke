@@ -41,7 +41,7 @@ void main() {
       expect(find.byTooltip('Tips · Pixel pencil'), findsOneWidget);
       expect(find.text('1 px'), findsNothing);
       expect(find.byKey(const ValueKey('tip-Size')), findsNothing);
-      for (int i = 0; i < 80 && find.byKey(const ValueKey('tip-button-ink-v1')).evaluate().isEmpty; i++) {
+      for (int i = 0; i < 80 && find.byKey(const ValueKey('tip-button-category:Pens & Pencils')).evaluate().isEmpty; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
         await tester.pump();
       }
@@ -69,16 +69,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Manage library'));
+      await tester.tap(find.byTooltip('Search tips'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Other library tools'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'All'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
       await tester.enterText(find.byType(TextField), 'dither');
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('pixel-dither-v1')));
+      await tester.tap(find.byKey(const ValueKey('expanded-Digital-pixel-dither-v1')).hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(library);
       await tester.pumpAndSettle();
       expect(find.byTooltip('Tips · Dither'), findsOneWidget);
       expect(editor.doc.tool, DrawingTool.pen);
@@ -88,11 +85,7 @@ void main() {
       await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Collapse library'), findsOneWidget);
-      await tester.tap(find.byTooltip('Manage library'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Other library tools'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Back to canvas'));
+      await tester.tap(library);
       await tester.pumpAndSettle();
       expect(find.byTooltip('Tips · Dither'), findsOneWidget);
       final c = tester.getCenter(surface);
@@ -124,13 +117,13 @@ void main() {
       await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Collapse library'), findsOneWidget);
-      await tester.tap(find.byTooltip('Manage library'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Other library tools'));
+      await tester.tap(find.byTooltip('Search tips'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'pixel pencil');
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('pixel-pencil-v1')));
+      await tester.tap(find.byKey(const ValueKey('expanded-Digital-pixel-pencil-v1')).hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(library);
       await tester.pumpAndSettle();
       expect(find.byTooltip('Tips · Pixel pencil'), findsOneWidget);
       await tester.tap(find.byType(BackButton));

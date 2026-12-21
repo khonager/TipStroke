@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_performance.dart';
 import 'package:ink_lab/brush_preferences.dart';
-import 'package:ink_lab/brush_shelf.dart';
+import 'package:ink_lab/studio_activity.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

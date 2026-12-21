@@ -30,7 +30,7 @@ Creating, duplicating and editing a tip opens a full-screen workspace. Tap the s
 Tap the adjustment icon between Size and Opacity for presets and a few controls specific to the current tip. Changes here apply immediately. The undo arrow restores the settings from when the panel opened. **Open Tip Studio** continues from those values. **Cancel** in Studio restores the settings you entered with.
 
 Open **Library → Create tip** to start with a blank **Shape & grain** tip.
-Tap **Start from brush** to search factory defaults and custom brushes by name. This replaces the draft settings while keeping the new tip’s name and description. Use **Duplicate and edit** in the library to start from a tuned preset. **Stroke style**
+Tap **Start from tip** to search factory defaults and custom brushes by name. This replaces the draft settings while keeping the new tip’s name and description. Use **Duplicate and edit** in the library to start from a tuned preset. **Stroke style**
 switches between Pixel, Solid line, Ink, Shape & grain, Pencil, Airbrush, Fur, Fire, Soap bubble, Bubble outline and Liquid glass.
 See [Brush engine](BRUSH_ENGINE.md) for examples. The test pad replays your
 strokes as you change settings. **Test brush performance** measures the current
@@ -65,7 +65,7 @@ The folder menu applies to the selected tip and group. Use **Edit groups** to in
 
 In Search, open **Filter tips** to narrow results to Favorites, Custom or Experimental. A matching tip appears once even when several groups contain it. Closing search restores the previous rows.
 
-Choose **Other library tools** for the remaining controls in the older library. Open a tip’s **…** menu and choose **Hide tip**. Use **Hidden → … → Show tip** to bring it back with its settings, favorites, group memberships and pin intact. The current tool stays usable until you switch. Factory benchmarks still include every preset.
+Open the folder and choose **Hide tip**. Use **Hidden tips** to select tips and tap **Show tips** to restore them with their settings, favorites and groups. You can delete custom tips after confirmation. The folder also opens **Tip Lab**, **Test visible tips**, **Test tip performance** and **Test default tips**.
 
 ### Experimental
 
@@ -205,13 +205,13 @@ raster eraser. Imported image sources, scatter, and color jitter remain in the
 Custom tip creator. iOS integration is deferred; no cross-platform input path is
 introduced.
 
-## Favorites and pinned shortcuts
+## Favorites and pinned groups
 
 The Flutter editor reads the original editor’s saved custom tips on Android and iOS. Current brush settings and artist-defined reset values carry over independently. A shared brush with the same ID keeps its settings. After migration, deleting a custom tip in Flutter persists across reopening. The library has room for 200 custom tips in addition to the bundled brushes. Native favorites and library order carry over when the corresponding Flutter preference is missing.
 
-Each brush row shows a stroke rendered with its own settings, pressure variation and pencil tilt. Visible rows request samples from a background worker and reuse them when scrolling back. Hold and drag a brush row to reorder it. All, Favorites, Pinned and each category remember their own order after reopening. A filtered search moves the brush relative to the target in its section. Select a category and use its folder button to rename, move or remove it, or to choose its members from a searchable checklist.
+Use the pin icon in the expanded library. Each pinned group has one preview. Tap **Unpin all** and then **Apply** to clear the toolbar while retaining the current tip. Old individual pins and their replacement history are ignored. Saved groups, favorites, defaults and group visibility carry over.
 
-In the shared brush library, tap **Create tip** (+) to start with the original blank stamp or Ink preset. Draw in the Studio pad to test pressure, tilt and the current canvas color. Change a setting to see the same test stroke with the new tip. Clear empties the pad, and Sample restores the pressure example. Done adds a personal tip to the library. Cancel discards the draft.
+Choose **Create tip** in the folder to start a new draft in Tip Studio. Draw in the test pad to try pressure, tilt and ink. Clear empties the pad and Sample restores the pressure example. Done adds a personal tip and Cancel discards the draft.
 
 Use **Duplicate and edit** to customize a copy, or **Edit tip** to change a custom brush. Brush Studio saves its name, author, description and tip settings together. Size and opacity response exponents independently control how quickly pressure reaches the tip’s full strength. Done and Cancel stay beside the stroke preview while scrolling. Cancel discards the edits. For a newly created or duplicated personal tip, select **Use these settings as my default** before Done to change what Reset brush restores. The eraser keeps its own adjustments.
 
@@ -220,9 +220,9 @@ The shared Pencil uses the native contact size and tilt response. **Point size**
 In Flutter Brush Studio, stamp tips have separate shape and grain controls. Import a picture or draw the source directly. White applies the tip and black cuts it away. Transparent images use alpha coverage, while opaque images use brightness. Each source can be inverted or rotated clockwise. The preview reflects the edited tip and a shared brush file includes both sources.
 
 
-In the shared brush library, open a tip’s options and choose **Share tip** to send its editable `.tipbrush` file through the system share sheet. **Export tip** saves the same file to Files. **Delete tip** removes a custom brush after confirmation. If it occupied a pin, the shortcut restores an available previous tip. Painted artwork stays in its drawing.
+Use **Share tip** to send an editable `.tipbrush` through the system share sheet. **Export tip** saves the same file to Files. Deleting a custom tip keeps its painted strokes and updates the group preview.
 
-The shared Flutter editor starts with five pen shortcuts. An existing native dock retains its assigned tips, order and replacement history. Brush categories can be shown or hidden in the dock from the category menu. Tap a dock preview again to close its group. A single finger tap outside also closes it. Pen strokes and navigation gestures leave it open. Hold a tip to equip it and show side-by-side Size and Opacity sliders along the dock. The current value briefly replaces the selected stroke sample during adjustment. Hold the same tip again or tap the workspace outside the paper to hide its sliders. Drawing leaves them pinned. Drag tips within Pinned to reorder the dock. Each slot remembers its previous tips independently from Favorites.
+**Favorites**, **Recent**, **Most used**, **Custom** and **Experimental** fill automatically. They start unpinned and appear when they contain visible tips. Drawing and erasing have separate usage lists, current tips, adjustments and page memory. Tap the eraser again to browse the same library. A single finger tap outside closes the picker. Pen strokes and navigation gestures leave it open.
 
 On portrait tablets, tip slots span 54 logical pixels along the dock. The preview fits inside the rotated button, leaving a gap between adjacent marks. Phone and landscape slot sizes stay unchanged.
 

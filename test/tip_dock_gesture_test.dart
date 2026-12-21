@@ -1,8 +1,9 @@
+import 'package:ink_lab/tip_group_picker.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ink_lab/brush_shelf.dart';
+
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/gesture_options.dart';
 import 'package:ink_lab/sketch.dart';
@@ -16,13 +17,13 @@ void main() {
   setUp(() => rootBundle.evict('assets/brushes/android_presets.json'));
   testWidgets('Adjust tip opens presets first and can continue into Studio', (t) async {
     final view = CanvasSnapshot(t);
-    await view.open(Sketch(width: 256, height: 256));
+    await view.open(Sketch(width: 256, height: 256), inkGroup: true);
     await t.tap(find.byKey(const ValueKey('dock-tools')));
     await t.pumpAndSettle();
     expect(find.text('Adjust tip'), findsNothing);
     await t.tapAt(const Offset(2, 2));
     await t.pumpAndSettle();
-    await t.longPress(find.byKey(const ValueKey('tip-button-ink-v1')));
+    await t.longPress(find.byKey(const ValueKey('tip-button-category:Inking')));
     await t.pumpAndSettle();
     final adjust = find.byKey(const ValueKey('tip-adjust'));
     expect(find.ancestor(of: adjust, matching: find.byType(CanvasDock)), findsOneWidget);
@@ -45,13 +46,13 @@ void main() {
 
   testWidgets('moving pen hover leaves pinned tips and size drag available', (t) async {
     final view = CanvasSnapshot(t);
-    await view.open(Sketch(width: 256, height: 256));
+    await view.open(Sketch(width: 256, height: 256), inkGroup: true);
     final doc = view.paper.widget.doc as Sketch;
-    final pencil = find.byKey(const ValueKey('tip-button-pencil-v1'));
+    final pencil = find.byKey(const ValueKey('tip-button-category:Pens & Pencils'));
     for (var i = 0; i < 80 && pencil.hitTestable().evaluate().isEmpty; i++) {
       await view.cycle();
     }
-    await t.longPress(find.byKey(const ValueKey('tip-button-ink-v1')));
+    await t.longPress(find.byKey(const ValueKey('tip-button-category:Inking')));
     await t.pumpAndSettle();
     final pen = await t.createGesture(pointer: 31, kind: PointerDeviceKind.stylus);
     await pen.addPointer(location: view.screen(42, 128));
@@ -124,11 +125,11 @@ void main() {
 
   testWidgets('a finger on Size can resize hover and a wet pen without lifting it', (t) async {
     final view = CanvasSnapshot(t);
-    await view.open(Sketch(width: 256, height: 256));
+    await view.open(Sketch(width: 256, height: 256), inkGroup: true);
     final doc = view.paper.widget.doc as Sketch;
     await t.binding.setSurfaceSize(const Size(360,780));
     await t.pump();
-    await t.longPress(find.byKey(const ValueKey('tip-button-ink-v1')));
+    await t.longPress(find.byKey(const ValueKey('tip-button-category:Inking')));
     await t.pumpAndSettle();
     final rail = t.getRect(find.byKey(const ValueKey('tip-Size')));
     final pen = await t.createGesture(pointer: 31, kind: PointerDeviceKind.stylus);
@@ -160,7 +161,7 @@ void main() {
 
   testWidgets('tapping the previous or a different tip returns from Tools to Draw', (t) async {
     final view = CanvasSnapshot(t);
-    await view.open(Sketch(width: 256, height: 256));
+    await view.open(Sketch(width: 256, height: 256), inkGroup: true);
     final doc = view.paper.widget.doc as Sketch;
     Future<void> choose(String name) async {
       await t.tap(find.byKey(const ValueKey('dock-tools')));
@@ -171,7 +172,7 @@ void main() {
     }
 
     Future<void> tip(String id) async {
-      await t.tap(find.byKey(ValueKey('tip-button-$id')));
+      await t.tap(find.byKey(ValueKey('tip-button-category:${id == 'ink-v1' ? 'Inking' : id == 'pencil-v1' ? 'Pens & Pencils' : 'Digital'}')));
       await t.pumpAndSettle();
       expect(doc.libraryBrush?.id, id);
     }
@@ -179,7 +180,7 @@ void main() {
     await tip('pencil-v1');
     await choose('Smudge');
     expect(doc.tool, DrawingTool.smudge);
-    final pencil = find.byKey(const ValueKey('tip-button-pencil-v1'));
+    final pencil = find.byKey(const ValueKey('tip-button-category:Pens & Pencils'));
     bool selected() => t.widget<Semantics>(
       find.ancestor(of: pencil, matching: find.byType(Semantics)).first,
     ).properties.selected == true;
@@ -393,7 +394,7 @@ void main() {
   ) async {
     final view = CanvasSnapshot(t);
     final seed = Sketch(width: 128, height: 128)..setBackground(0xffffffff, 1);
-    await view.open(seed);
+    await view.open(seed, inkGroup: true);
     await t.binding.setSurfaceSize(const Size(360, 780));
     await t.pump();
     final doc = view.paper.widget.doc as Sketch;
@@ -428,7 +429,7 @@ void main() {
     final adjust = t.getRect(find.byKey(const ValueKey('tip-adjust')));
     expect(t.getRect(size).right, adjust.left);
     expect(adjust.right, t.getRect(opacity).left);
-    expect(find.byType(BrushShelf), findsNothing);
+    expect(find.byTooltip('Close search'), findsNothing);
     final oldSize = doc.size;
     await held.moveTo(t.getCenter(size));
     await t.pump();
@@ -478,25 +479,25 @@ void main() {
     for (
       var i = 0;
       i < 80 &&
-          find.byKey(const ValueKey('tip-button-ink-v1')).evaluate().isEmpty;
+          find.byKey(const ValueKey('tip-button-category:Inking')).evaluate().isEmpty;
       i++
     ) {
       await view.cycle();
     }
     await t.tap(eraser);
     await t.pumpAndSettle();
-    expect(t.widget<BrushShelf>(find.byType(BrushShelf)).erasing, isTrue);
+    expect(t.widget<TipGroupPicker>(find.byType(TipGroupPicker)).groupData.erasing, isTrue);
     expect(size, findsOneWidget);
     await view.close();
   });
 
-  testWidgets('a tap equips a pin and its chevron opens the expanded library', (
+  testWidgets('a tap equips a group representative and its chevron opens the expanded library', (
     t,
   ) async {
     final view = CanvasSnapshot(t);
-    await view.open(Sketch(width: 128, height: 128));
+    await view.open(Sketch(width: 128, height: 128), inkGroup: true);
     final doc = view.paper.widget.doc as Sketch;
-    Finder tip(String id) => find.byKey(ValueKey('tip-button-$id'));
+    Finder tip(String id) => find.byKey(ValueKey('tip-button-category:${id == 'ink-v1' ? 'Inking' : id == 'pencil-v1' ? 'Pens & Pencils' : 'Digital'}'));
     final ink = tip('ink-v1'), pencil = tip('pencil-v1');
     for (var i = 0; i < 80 && pencil.hitTestable().evaluate().isEmpty; i++) {
       await view.cycle();
@@ -529,7 +530,7 @@ void main() {
     await t.pump();
     expect(doc.activeBrush?.id, 'pencil-v1');
     expect(size, findsOneWidget);
-    expect(find.byType(BrushShelf), findsNothing);
+    expect(find.byTooltip('Close search'), findsNothing);
     expect(t.getSemantics(pencil), containsSemantics(isSelected: true));
     for (final (index, sample) in samples.indexed) {
       expect(
@@ -546,46 +547,28 @@ void main() {
     final compact = t.getCenter(find.byKey(const ValueKey('group-tip-pencil-v1')));
     await t.tap(find.byTooltip('Open tip library'));
     await t.pumpAndSettle();
-    expect(find.byType(BrushShelf), findsNothing);
+    expect(find.byTooltip('Close search'), findsNothing);
     final expanded = find.byKey(const ValueKey('expanded-Pens & Pencils-pencil-v1'));
     expect(expanded.hitTestable(), findsOneWidget);
     expect((t.getCenter(expanded) - compact).distance, lessThan(1));
     expect(find.byTooltip('Collapse library'), findsOneWidget);
     await t.tap(find.byTooltip('Manage library'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Other library tools'));
+    expect(find.text('Other library tools'), findsNothing);
+    await t.binding.handlePopRoute();
     await t.pumpAndSettle();
-    expect(find.text('Tip library'), findsOneWidget);
-    final library = t.widget<BrushShelf>(find.byType(BrushShelf));
-    expect(library.forPin, isTrue);
-    expect(library.active?.id, 'pencil-v1');
-
-    // Reorder directly in the chooser, then replace the moved pin.
-    await t.tap(find.widgetWithText(ChoiceChip, 'Pinned'));
+    await t.tap(find.byTooltip('Search tips'));
     await t.pumpAndSettle();
-    final source = t.getCenter(find.byKey(const ValueKey('pencil-v1')));
-    final target = t.getCenter(find.byKey(const ValueKey('ink-v1')));
-    final drag = await t.startGesture(source);
-    await t.pump(const Duration(milliseconds: 600));
-    await drag.moveTo(target);
-    await t.pump();
-    await drag.up();
-    await t.pump(const Duration(milliseconds: 350));
-    for (var i = 0; i < 80 && find.byType(LinearProgressIndicator).evaluate().isNotEmpty; i++) {
-      await view.cycle();
-    }
-    await t.pumpAndSettle();
-    expect(find.byType(BrushShelf), findsOneWidget);
-    expect(t.getCenter(pencil).dx, lessThan(t.getCenter(ink).dx));
-    await t.tap(find.widgetWithText(ChoiceChip, 'All'));
     await t.enterText(find.byType(TextField), 'dither');
     await t.pump();
-    await t.tap(find.byKey(const ValueKey('pixel-dither-v1')));
+    await t.tap(find.byKey(const ValueKey('expanded-Digital-pixel-dither-v1')).hitTestable());
     await t.pumpAndSettle();
     expect(doc.activePixelTip?.id, 'pixel-dither-v1');
     expect(ink, findsOneWidget);
-    expect(pencil, findsNothing);
+    expect(pencil, findsOneWidget);
     expect(tip('pixel-dither-v1'), findsOneWidget);
+    await t.tap(tip('pixel-dither-v1'));
+    await t.pumpAndSettle();
     expect(size.hitTestable(), findsOneWidget);
     await t.tap(size);
     await t.pump();
@@ -601,10 +584,10 @@ void main() {
     t,
   ) async {
     final view = CanvasSnapshot(t);
-    await view.open(Sketch(width: 128, height: 128));
+    await view.open(Sketch(width: 128, height: 128), inkGroup: true);
     await t.binding.setSurfaceSize(const Size(360, 780));
     await t.pump();
-    final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
+    final ink = find.byKey(const ValueKey('tip-button-category:Inking'));
     for (var i = 0; i < 80 && ink.hitTestable().evaluate().isEmpty; i++) {
       await view.cycle();
     }
@@ -651,7 +634,7 @@ void main() {
 
     expect(size, findsOneWidget);
     expect(opacity, findsOneWidget);
-    expect(find.byType(BrushShelf), findsNothing);
+    expect(find.byTooltip('Close search'), findsNothing);
 
     final pen = await t.startGesture(
       view.screen(50, 50),

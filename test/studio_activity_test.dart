@@ -1,12 +1,12 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_preferences.dart';
-import 'package:ink_lab/brush_shelf.dart';
-import 'package:ink_lab/sketch.dart';
+
 import 'package:ink_lab/studio_activity.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'totals persist separately per year and preserve last-use order',
     () async {
@@ -25,49 +25,23 @@ void main() {
     },
   );
 
-  testWidgets('Most used shows drawing strokes separately from erases', (
-    t,
-  ) async {
-    final root = Directory.systemTemp.createTempSync('usage');
-    addTearDown(() => root.deleteSync(recursive: true));
-    final prefs = (await t.runAsync(() async {
-      final p = await BrushPreferences.load(root);
-      for (final tip in [InkNib.direct, InkNib.direct, InkNib.chisel]) {
-        p.activity.record([tipKey(tip, false)]);
+  test(
+    'Recent and Most used maintain independent drawing and erasing orders',
+    () async {
+      final root = Directory.systemTemp.createTempSync('usage');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final prefs = await BrushPreferences.load(root);
+      final a = prefs.brushes.first;
+      final b = prefs.brushes[1];
+      for (final tip in [a, a, b]) {
+        prefs.activity.record([tipKey(tip, false)]);
       }
-      p.activity.record([tipKey(DrawingTool.eraser, true)]);
-      await p.drained;
-      return p;
-    }))!;
-    await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: BrushShelf(
-            active: null,
-            library: prefs,
-            builtIns: penNibLabels,
-            position: TipChooserPosition('/most'),
-          ),
-        ),
-      ),
-    );
-    await t.pumpAndSettle();
-    expect(find.text('2 strokes'), findsOneWidget);
-    expect(find.text('1 stroke'), findsOneWidget);
-    expect(
-      t.getTopLeft(find.text('Direct round')).dy,
-      lessThan(t.getTopLeft(find.text('Chisel')).dy),
-    );
-    await t.ensureVisible(find.text('Recent'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Recent'));
-    await t.pumpAndSettle();
-    expect(
-      t.getTopLeft(find.text('Chisel')).dy,
-      lessThan(t.getTopLeft(find.text('Direct round')).dy),
-    );
-    await t.tap(find.text('Library'));
-    await t.pumpAndSettle();
-    expect(find.text('Chisel'), findsOneWidget);
-  });
+      prefs.activity.record([tipKey(b, true)]);
+      await prefs.drained;
+      final opened = await BrushPreferences.load(root);
+      expect(opened.groupRows()['\u0000popular'], orderedEquals([a.id, b.id]));
+      expect(opened.groupRows()['\u0000recent'], orderedEquals([b.id, a.id]));
+      expect(opened.groupRows(erasing: true)['\u0000popular'], [b.id]);
+    },
+  );
 }

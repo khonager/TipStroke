@@ -3,6 +3,7 @@ part of 'tip_group_picker.dart';
 class TipGroupData {
   const TipGroupData({
     required this.rows,
+    required this.erasing,
     required this.library,
     required this.pixelSettings,
     required this.activeRow,
@@ -23,7 +24,8 @@ class TipGroupData {
   // An empty key denotes visible tips with no group.
   final Map<String, Set<String>> rows;
   final String activeRow;
-  bool get named => activeRow.isNotEmpty;
+  final bool erasing;
+  bool get named => library.categories.containsKey(activeRow);
   final Map<String, LibraryBrush> visible;
   final bool names;
   final Map<String, int> pages;
@@ -40,7 +42,7 @@ Future<bool> editToolbarPins(
   BrushPreferences prefs,
 ) async {
   final hidden = {...prefs.hiddenDockCategories};
-  var shortcuts = prefs.showDockPins;
+  final automatic = {...prefs.pinnedAutomatic};
   final names = prefs.categories.keys.toList();
   final apply = await showDialog<bool>(
     context: context,
@@ -59,15 +61,6 @@ Future<bool> editToolbarPins(
                   'Each pinned group shows its last selected tip. The current tip is always available.',
                 ),
               ),
-              SwitchListTile(
-                title: const Text('Individual shortcuts'),
-                subtitle: Text(
-                  'Show ${prefs.pinnedTips.length} shortcuts from earlier versions',
-                ),
-                value: shortcuts,
-                onChanged: (value) => update(() => shortcuts = value),
-              ),
-              const Divider(),
               for (final name in names)
                 CheckboxListTile(
                   key: ValueKey('toolbar-pin-$name'),
@@ -81,13 +74,31 @@ Future<bool> editToolbarPins(
                     }
                   }),
                 ),
+              const Divider(),
+              const ListTile(
+                title: Text('Automatic groups'),
+                subtitle: Text('Empty groups appear when they have tips.'),
+              ),
+              for (final id in BrushPreferences.automatic.keys)
+                CheckboxListTile(
+                  key: ValueKey('toolbar-pin-$id'),
+                  title: Text(prefs.groupLabel(id)),
+                  value: automatic.contains(id),
+                  onChanged: (v) => update(() {
+                    if (v == true) {
+                      automatic.add(id);
+                    } else {
+                      automatic.remove(id);
+                    }
+                  }),
+                ),
             ],
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => update(() {
-              shortcuts = false;
+              automatic.clear();
               hidden.addAll(names);
             }),
             child: const Text('Unpin all'),
@@ -105,7 +116,9 @@ Future<bool> editToolbarPins(
     ),
   );
   if (apply != true) return false;
-  prefs.showDockPins = shortcuts;
+  prefs.pinnedAutomatic
+    ..clear()
+    ..addAll(automatic);
   prefs.hiddenDockCategories
     ..clear()
     ..addAll(hidden);
@@ -348,7 +361,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
       button: true,
       child: Padding(padding: const EdgeInsets.all(3), child: content),
     );
-    if (searching || name.isEmpty) return child;
+    if (searching || !data.library.categories.containsKey(name)) return child;
     // In the same group the destination tile denotes its final index, so
     // adjacent tips can trade places in either direction.
     bool forward(_MoveTip move) {
@@ -462,7 +475,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
     }
 
     return DragTarget<_MoveTip>(
-      onWillAcceptWithDetails: (_) => name.isNotEmpty,
+      onWillAcceptWithDetails: (_) => data.library.categories.containsKey(name),
       onAcceptWithDetails: (d) => drop(d.data, name, null),
       builder: (context, hover, _) => Container(
         padding: const EdgeInsets.fromLTRB(7, 0, 7, 7),
@@ -480,14 +493,14 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                 children: [
                   Expanded(
                     child: InkWell(
-                      onTap: name.isEmpty
+                      onTap: !data.library.categories.containsKey(name)
                           ? null
                           : () => _renameGroup(context, data, name),
                       child: Container(
                         alignment: Alignment.centerLeft,
                         padding: const EdgeInsets.only(left: 7),
                         child: Text(
-                          name.isEmpty ? 'Ungrouped' : name,
+                          data.library.groupLabel(name),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -590,7 +603,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
           final brush = data.visible[id];
           if (brush == null || allowed?.contains(id) == false) continue;
           final author = brush.source['author'] ?? '';
-          if (!'$name ${brush.name} ${brush.style.label} $author'
+          if (!'${data.library.groupLabel(name)} ${brush.name} ${brush.style.label} $author'
               .toLowerCase()
               .contains(filter))
             continue;
@@ -670,8 +683,10 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                             child: LayoutBuilder(
                               builder: (_, c) => c.maxWidth < 60
                                   ? const SizedBox.shrink()
-                                  : const Text(
-                                      'Tip library',
+                                  : Text(
+                                      data.erasing
+                                          ? 'Eraser tips'
+                                          : 'Tip library',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(

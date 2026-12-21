@@ -47,7 +47,7 @@ void main() {
           ),
         ),
       );
-      final tip = find.byKey(const ValueKey('tip-button-ink-v1'));
+      final tip = find.byKey(const ValueKey('tip-button-category:Pens & Pencils'));
       final timeline = find.byType(TimelinePanel);
       for (
         var i = 0;

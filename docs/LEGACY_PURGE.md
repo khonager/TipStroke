@@ -23,10 +23,9 @@ I traced the Flutter routes at `35223a1`, checked the Android and Apple build in
 
 ## 2. Finish the grouped picker and remove individual shortcuts
 
-- In [main.dart](../lib/main.dart), the second eraser tap calls `_pickLibraryBrush(erasing: true)`. The old pen callback, a missing or hidden tip fallback and **Other library tools** also reach [BrushShelf](../lib/brush_shelf.dart). The pen button is currently suppressed. Give [TipGroupPicker](../lib/tip_group_picker.dart) an explicit drawing or erasing target. Share the catalog and layout, preserve separate choices, previews and adjustment history. Keep Stroke eraser in Tools.
-- Move hide, restore, custom deletion, usage lists, comparison and batch testing out of the shelf. Keep the existing group editor, sharing, Studio, pack transfer, search and favorites. Check hidden tips, built-in pixel tools and the last visible tip before deleting both shelf layouts and their chooser state.
-- [Toolbar pins](../lib/expanded_tip_groups.dart) still offers **Individual shortcuts**. [Preferences](../lib/brush_preferences.dart) still seed five individual pins, save pin history and support slot reassignment. Favorites, Custom and Experimental are filters today. Recent and Most used are shelf lists. Make automatic groups pinnable and initially unpinned. Preserve user group order, names, visibility and chosen representatives. Remove individual slots and their history without deleting tips or resetting the library.
-- Test first and second taps, a six-tip page, changing groups while open, reordering within and across groups, returning from Studio, relaunch with old pins, and erasing without changing the drawing tip. Exercise dock, pen shortcut and missing-tip recovery on phone and tablet. Remove the fallback routes and replace tests that explicitly expect the old shelf.
+**Implemented** · Drawing and erasing now use [one picker](../lib/tip_group_picker.dart) and [one library menu](../lib/tip_library_actions.dart). The old sheet, individual pin slots and replacement history are removed. Each group can contribute one preview. Automatic groups start unpinned. The eraser keeps independent adjustments, usage and page state. Stroke eraser stays in Tools.
+
+[Picker tests](../test/tip_group_picker_test.dart) cover group editing, defaults, paging and gestures. [Eraser tests](../test/eraser_tip_test.dart) cover imported photo masks and returning to the drawing tip. [Upgrade tests](../test/brush_library_test.dart) check group visibility, favorites and old slot data. Check physical tablet placement and stylus behavior on device.
 
 ## 3. Use one timeline for drawing, video and audio
 

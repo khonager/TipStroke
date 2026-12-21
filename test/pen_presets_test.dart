@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
-import 'package:ink_lab/brush_shelf.dart';
+import 'package:ink_lab/studio_activity.dart';
 import 'package:ink_lab/stroke_filter.dart';
 
 void main() {
@@ -74,15 +74,12 @@ void main() {
       await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Collapse library'), findsOneWidget);
-      await tester.tap(find.byTooltip('Manage library'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Other library tools'));
-      await tester.pumpAndSettle();
-      expect(tester.widget<BrushShelf>(find.byType(BrushShelf)).builtIns, isEmpty);
       for (final name in ['Sketch pencil', ...penNibLabels.values]) {
         expect(find.text(name), findsNothing);
       }
-      await tester.tap(find.byKey(const ValueKey('pencil-v1')));
+      await tester.tap(find.byKey(const ValueKey('expanded-Pens & Pencils-pencil-v1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await tester.pumpAndSettle();
       await tester.longPress(find.bySemanticsIdentifier('editor-current-tip'));
       await tester.pump();

@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_preferences.dart';
-import 'package:ink_lab/brush_shelf.dart';
+
+import 'support/grouped_library.dart';
+
 import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/sketch.dart';
 
@@ -34,38 +37,33 @@ void main() {
     expect(next[1], InkNib.direct);
     expect(next[2], DrawingTool.pencil);
   });
-  test(
-    'hide, reorder and restore preserve pins, groups and hidden built-in nibs',
-    () async {
-      final dir = Directory.systemTemp.createTempSync('hidden-tips');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final p = await BrushPreferences.load(dir);
-      final first = p.pinnedTips.first;
-      p.category('Keep');
-      p.categories['Keep']!.add(first.id);
-      p.favorites.add(first.id);
-      p.setHidden(first, true);
-      p.setHidden(InkNib.direct, true);
-      expect(p.brushesIn(null), isNot(contains(first)));
-      expect(p.brushesIn('/stars'), isNot(contains(first)));
-      expect(p.brushesIn('/pins'), isNot(contains(first)));
-      expect(p.brushesIn('Keep'), isEmpty);
-      expect(p.assignPin(0, 'jetpack-soft-v1'), isTrue);
-      expect(p.pinnedTips.first.id, 'jetpack-soft-v1');
-      final all = p.brushesIn(null);
-      p.moveInShelf(null, all.last.id, all.first.id);
-      await p.save();
-      final restored = await BrushPreferences.load(dir);
-      expect(restored.isHidden(InkNib.direct), isTrue);
-      expect(restored.brushesIn(null).first.id, all.last.id);
-      final hidden = restored.brushesIn(BrushPreferences.hiddenSection).single;
-      expect(hidden.id, first.id);
-      restored.setHidden(hidden, false);
-      expect(restored.pinnedTips.first, hidden);
-      expect(restored.brushesIn('Keep'), [hidden]);
-      expect(restored.brushesIn('/stars'), contains(hidden));
-    },
-  );
+  test('hide, reorder and restore preserve representatives, groups and hidden built-in nibs', () async {
+    final dir = Directory.systemTemp.createTempSync('hidden-tips');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final p = await BrushPreferences.load(dir);
+    final first = p.brushes.first;
+    p.category('Keep');
+    p.categories['Keep']!.add(first.id);
+    p.favorites.add(first.id);
+    p.setHidden(first, true);
+    p.setHidden(InkNib.direct, true);
+    expect(p.brushesIn(null), isNot(contains(first)));
+    expect(p.brushesIn('/stars'), isNot(contains(first)));
+    expect(p.brushesIn('Keep'), isEmpty);
+    expect(p.toolbarGroups, isNot(contains('Keep')));
+    final all = p.brushesIn(null);
+    p.moveInShelf(null, all.last.id, all.first.id);
+    await p.save();
+    final restored = await BrushPreferences.load(dir);
+    expect(restored.isHidden(InkNib.direct), isTrue);
+    expect(restored.brushesIn(null).first.id, all.last.id);
+    final hidden = restored.brushesIn(BrushPreferences.hiddenSection).single;
+    expect(hidden.id, first.id);
+    restored.setHidden(hidden, false);
+    expect(restored.toolbarGroups['Keep'], hidden);
+    expect(restored.brushesIn('Keep'), [hidden]);
+    expect(restored.brushesIn('/stars'), contains(hidden));
+  });
   test(
     'only the bundled outline upgrades to soap, preserving pressure and size',
     () async {
@@ -93,7 +91,7 @@ void main() {
       );
     },
   );
-  testWidgets('hide and restore from quick chooser', (t) async {
+  testWidgets('hide and restore from the grouped library', (t) async {
     final p = _TestShelf(
       LibraryBrush.parse(
         File('assets/brushes/android_presets.json').readAsStringSync(),
@@ -102,29 +100,18 @@ void main() {
     await t.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: BrushShelf(
-            library: p,
-            active: null,
-            position: TipChooserPosition(null),
-            builtIns: const {InkNib.direct: 'Direct round'},
-          ),
+          body: libraryMenu(library: p, active: p.brushes.first),
         ),
       ),
     );
-    for (final name in ['Hide tip', 'Show tip']) {
-      await t.tap(find.byTooltip('Actions for Direct round'));
-      await t.pumpAndSettle();
-      await t.tap(find.text(name));
-      await t.pumpAndSettle();
-      if (name == 'Hide tip') {
-        expect(find.text('Direct round'), findsNothing);
-        final chip = find.widgetWithText(ChoiceChip, 'Hidden');
-        await t.ensureVisible(chip);
-        await t.tap(chip);
-        await t.pumpAndSettle();
-      }
-      expect(find.text('Direct round'), findsOneWidget);
-    }
-    await t.pumpWidget(const SizedBox.shrink());
+    final selected = p.brushes.first;
+    await libraryAction(t, 'Hide tip');
+    expect(p.isHidden(selected), isTrue);
+    await libraryAction(t, 'Hidden tips');
+    await t.tap(find.widgetWithText(CheckboxListTile, selected.name));
+    await t.pump();
+    await t.tap(find.text('Show tips'));
+    await t.pumpAndSettle();
+    expect(p.isHidden(selected), isFalse);
   });
 }

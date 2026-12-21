@@ -28,7 +28,7 @@ void main() {
       await t.binding.setSurfaceSize(size);
       await t.pumpAndSettle();
       final tools = find.byKey(const ValueKey('dock-tools'));
-      final tip = find.byKey(const ValueKey('tip-button-ink-v1'));
+      final tip = find.byKey(const ValueKey('tip-button-category:Pens & Pencils'));
       if (find.byKey(const ValueKey('tip-Size')).evaluate().isEmpty) {
         await t.longPress(tip);
         await t.pumpAndSettle();
@@ -308,7 +308,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Show drawing controls'));
     await tester.pumpAndSettle();
-    for (final tip in ['ink-v1', 'pencil-v1', 'airbrush-v1', 'jetpack-stamp-v1']) {
+    for (final tip in ['category:Pens & Pencils', 'category:Light & Fire', 'category:Airbrushes', 'category:Digital']) {
       expect(find.byKey(ValueKey('tip-button-$tip')).hitTestable(), findsOneWidget);
     }
 

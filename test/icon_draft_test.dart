@@ -75,7 +75,7 @@ void main() {
             find.byType(DrawingPage).evaluate().length == 1 &&
             surface.evaluate().length == 1 &&
             find
-                .byKey(const ValueKey('tip-button-ink-v1'))
+                .byKey(const ValueKey('tip-button-category:Pens & Pencils'))
                 .evaluate()
                 .isNotEmpty,
       );

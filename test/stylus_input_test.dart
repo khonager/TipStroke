@@ -231,7 +231,7 @@ void main() {
 
   testWidgets('Android pen exit clears a slider hint but leaves a finger drag active', (t) async {
     final doc = await open(t);
-    await t.longPress(find.byKey(const ValueKey('tip-button-ink-v1')));
+    await t.longPress(find.byKey(const ValueKey('tip-button-category:Pens & Pencils')));
     await t.pumpAndSettle();
     final rail = t.getRect(find.byKey(const ValueKey('tip-Size')));
     final dynamic editor = t.state(find.byType(DrawingPage));
@@ -266,7 +266,7 @@ void main() {
     });
     final doc = await open(t);
     final dynamic editor = t.state(find.byType(DrawingPage));
-    final pins = (editor.brushPrefs as BrushPreferences).pinnedTips;
+    final pins = (editor.brushPrefs as BrushPreferences).toolbarGroups.values.toList();
     final paper = editor.surface.currentState;
     final center = t.getCenter(find.byKey(const ValueKey('drawing-surface')));
     final pen = await t.createGesture(pointer: 31, kind: PointerDeviceKind.stylus);
@@ -577,11 +577,9 @@ void main() {
       await t.tap(find.byTooltip('Open tip library'));
       await t.pumpAndSettle();
       expect(find.byTooltip('Collapse library'), findsOneWidget);
-      await t.tap(find.byTooltip('Manage library'));
+      await t.tap(find.byKey(const ValueKey('expanded-Pens & Pencils-pencil-v1')));
       await t.pumpAndSettle();
-      await t.tap(find.text('Other library tools'));
-      await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('pencil-v1')));
+      await t.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await t.pumpAndSettle();
       await t.pump();
       expect(doc.activeBrush?.id, 'pencil-v1');
@@ -610,11 +608,9 @@ void main() {
       await t.tap(find.byTooltip('Open tip library'));
       await t.pumpAndSettle();
       expect(find.byTooltip('Collapse library'), findsOneWidget);
-      await t.tap(find.byTooltip('Manage library'));
+      await t.tap(find.byKey(const ValueKey('expanded-Pens & Pencils-ink-v1')));
       await t.pumpAndSettle();
-      await t.tap(find.text('Other library tools'));
-      await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('ink-v1')));
+      await t.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await t.pumpAndSettle();
       expect(doc.activeBrush?.id, 'ink-v1');
       await send(t, 'previousTool');

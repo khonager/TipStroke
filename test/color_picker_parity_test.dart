@@ -36,7 +36,7 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    final pencil = find.byKey(const ValueKey('tip-button-pencil-v1'));
+    final pencil = find.byKey(const ValueKey('tip-button-category:Pens & Pencils'));
     for (var i = 0; i < 80 && pencil.hitTestable().evaluate().isEmpty; i++) {
       await view.cycle();
     }

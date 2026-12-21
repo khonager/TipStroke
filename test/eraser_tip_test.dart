@@ -387,22 +387,22 @@ void main() {
       expect(find.byTooltip('Eraser · Pixel pencil'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
-      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'All')).selected, isTrue);
+      expect(find.byTooltip('Open tip library'), findsOneWidget);
       for (final name in ['Erasers', 'Clean edge', 'Fine point', 'Soft fade', 'Round eraser', 'Stroke eraser']) {
         expect(find.text(name), findsNothing);
       }
-      await tester.enterText(find.byType(TextField), 'Pixel pencil');
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('pixel-pencil-v1')));
+      await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Eraser · Pixel pencil'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
+      expect(find.byTooltip('Collapse library'), findsOneWidget);
+      await tester.tap(find.byTooltip('Search tips'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Ink');
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('ink-v1')));
+      await tester.tap(find.byKey(const ValueKey('expanded-Pens & Pencils-ink-v1')).hitTestable());
       await tester.pumpAndSettle();
       expect(find.byTooltip('Eraser · Ink'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
+      await tester.pumpAndSettle();
       final doc = editorDocument(tester);
       final center = tester.getCenter(surface);
       final contact = await tester.startGesture(center);
@@ -424,13 +424,7 @@ void main() {
       await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Collapse library'), findsOneWidget);
-      await tester.tap(find.byTooltip('Manage library'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Other library tools'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Pixel pencil');
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('pixel-pencil-v1')));
+      await tester.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Tips · Pixel pencil'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('dock-eraser')));

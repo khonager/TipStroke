@@ -1,10 +1,10 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/brush_preferences.dart';
-import 'package:ink_lab/brush_shelf.dart';
+
 import 'package:ink_lab/sketch.dart';
 
 void main() {
@@ -71,28 +71,19 @@ void main() {
     },
   );
 
-  testWidgets('Experimental filters the library to the new brushes', (
-    tester,
-  ) async {
-    final shelf = (await tester.runAsync(
-      () => BrushPreferences(File('unused'), []).factoryShelf(),
-    ))!;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: BrushShelf(library: shelf, active: shelf.brushes.first),
-        ),
-      ),
-    );
-    final chip = find.widgetWithText(ChoiceChip, 'Experimental');
-    await tester.ensureVisible(chip);
-    await tester.tap(chip);
-    await tester.pumpAndSettle();
-    expect(find.text('Needle Flex'), findsOneWidget);
-    expect(find.text('Round'), findsNothing);
-    for (final name in ['Original', 'CPU coverage', 'Shader']) {
-      expect(find.text('Soft Spray · $name'), findsOneWidget);
-    }
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  test(
+    'Experimental contains only experimental tips and starts unpinned',
+    () async {
+      final shelf = await BrushPreferences(File('unused'), []).factoryShelf();
+      const group = '\u0000experimental';
+      final ids = shelf.groupRows()[group]!;
+      expect(shelf.toolbarGroups, isNot(contains(group)));
+      final names = shelf.brushes
+          .where((b) => ids.contains(b.id))
+          .map((b) => b.name);
+      expect(names, contains('Needle Flex'));
+      expect(names, isNot(contains('Round')));
+      expect(ids, unorderedEquals(shelf.brushesIn(section).map((b) => b.id)));
+    },
+  );
 }

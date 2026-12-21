@@ -1,3 +1,4 @@
+import 'package:ink_lab/tip_group_picker.dart';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
@@ -160,7 +161,7 @@ void main() {
       final view = CanvasSnapshot(t);
       await view.open(Sketch(width: 256, height: 256));
       final doc = view.paper.widget.doc as Sketch;
-      await t.tap(find.byKey(const ValueKey('tip-button-ink-v1')));
+      await t.tap(find.byKey(const ValueKey('tip-button-category:Pens & Pencils')));
       await t.pumpAndSettle();
       final center = view.screen(128, 128);
       await t.tapAt(center, kind: PointerDeviceKind.stylus);
@@ -184,11 +185,13 @@ void main() {
       expect(view.paper.widget.drawingAction, isNull);
       await t.tap(button);
       await t.pumpAndSettle();
-      expect(find.text('Choose eraser tip'), findsOneWidget);
+      final picker = t.widget<TipGroupPicker>(find.byType(TipGroupPicker));
+      expect(picker.groupData.erasing, isTrue);
+      expect(picker.active, 'jetpack-round-v1');
       expect(find.text('Stroke eraser'), findsNothing);
-      expect(t.widget<ListTile>(find.widgetWithText(ListTile, 'Round')).selected, isTrue);
-      await t.tap(find.byTooltip('Back to canvas'));
+      await t.tap(button);
       await t.pumpAndSettle();
+      expect(find.byType(TipGroupPicker), findsNothing);
       await view.close();
     },
   );

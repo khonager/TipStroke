@@ -5,7 +5,7 @@ import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/background_export.dart';
 import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/brush_preferences.dart';
-import 'package:ink_lab/brush_shelf.dart';
+import 'support/grouped_library.dart';
 import 'package:ink_lab/gallery_export.dart';
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/sketch_store.dart';
@@ -240,7 +240,7 @@ void main() {
   );
 
   testWidgets(
-    'category pack exports every member in shelf order during search',
+    'category pack exports every member in group order',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('category-pack');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -258,7 +258,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: BrushShelf(
+            body: libraryMenu(
               library: prefs,
               active: brushes.first,
               initialCategory: 'Studio',
@@ -266,11 +266,7 @@ void main() {
           ),
         ),
       );
-      await tester.enterText(find.byType(TextField), 'no matching tip');
-      await tester.pump();
-      expect(find.text('No matching tips.'), findsOneWidget);
-      await tester.tap(find.byTooltip('Export Studio pack'));
-      await tester.pump();
+      await libraryAction(tester,'Export Studio pack');
       final pack = decodeBrushFile(files.saved!);
       expect(pack.group, 'Studio');
       expect(pack.brushes.map((brush) => brush.id), ids);
@@ -287,7 +283,7 @@ void main() {
     },
   );
   testWidgets(
-    'importing a named pack opens its category and clears stale search',
+    'importing a named pack saves its group and tip',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('brush-pack-picker');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -304,14 +300,11 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: BrushShelf(library: prefs, active: brushes.last),
+            body: libraryMenu(library: prefs, active: brushes.last),
           ),
         ),
       );
-      await tester.enterText(find.byType(TextField), 'no matching tip');
-      await tester.pump();
-      expect(find.text('No matching tips.'), findsOneWidget);
-      await tester.tap(find.byTooltip('Import tip or pack'));
+      await libraryAction(tester,'Import tip or pack');
       for (var i = 0; i < 150; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 15)),
@@ -321,20 +314,11 @@ void main() {
             find.byType(LinearProgressIndicator).evaluate().isEmpty)
           break;
       }
-      expect(
-        tester
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Studio'))
-            .selected,
-        true,
-      );
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        isEmpty,
-      );
-      expect(
-        find.byKey(ValueKey(prefs.categories['Studio']!.single)),
-        findsOneWidget,
-      );
+      await settleWrites(tester, prefs);
+      final id = prefs.categories['Studio']!.single;
+      expect(prefs.brushes.singleWhere((b) => b.id == id).name, brushes.first.name);
+      final restored=(await tester.runAsync(() => BrushPreferences.load(dir)))!;
+      expect(restored.categories['Studio'],prefs.categories['Studio']);
     },
   );
   testWidgets('landscape GIF export keeps Save reachable at large text sizes', (

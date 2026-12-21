@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'tip_icon.dart';
 import 'brush_preferences.dart';
-import 'brush_shelf.dart' show penNibLabels;
 import 'gallery_inspection.dart';
 import 'gallery_sort.dart';
 import 'gallery_store.dart';

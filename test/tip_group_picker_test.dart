@@ -5,7 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_preferences.dart';
-import 'package:ink_lab/brush_shelf.dart';
+
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/starter_tip_groups.dart';
@@ -30,7 +30,6 @@ void main() {
       prefs.renameCategory('Airbrushes', 'Soft');
       prefs.categories['Soft']!.remove('airbrush-v1');
       prefs.addStarterGroup('Manga');
-      prefs.showDockPins = false;
       prefs.hiddenDockCategories.add('Soft');
       await prefs.save();
       final restored = await BrushPreferences.load(dir);
@@ -38,7 +37,6 @@ void main() {
       expect(restored.categories.keys, isNot(contains('Digital')));
       expect(restored.categories['Soft'], isNot(contains('airbrush-v1')));
       expect(restored.categories['Manga 2'], restored.categories['Manga']);
-      expect(restored.showDockPins, isFalse);
       expect(restored.dockCategories, isNot(contains('Soft')));
     },
   );
@@ -82,7 +80,12 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
+    prefs.categoryDefaults['Pens & Pencils'] = 'ink-v1';
+    await t.binding.setSurfaceSize(const Size(1240, 980));
+    await t.pumpAndSettle();
+    final ink = find.byKey(
+      const ValueKey('tip-button-category:Pens & Pencils'),
+    );
     final picker = find.byType(TipGroupPicker);
     final menu = find.byTooltip('Manage library');
     await tap(ink);
@@ -93,7 +96,7 @@ void main() {
     expect(find.text('Import tip or pack'), findsOneWidget);
     expect(find.text('Export Pens & Pencils pack'), findsOneWidget);
     await tap(find.text('Manage tip groups'));
-    expect(find.byType(BrushShelf), findsNothing);
+    expect(find.text('Other library tools'), findsNothing);
     await tap(find.byTooltip('Create category'));
     await t.enterText(find.byType(TextFormField), 'Sketching');
     await tap(find.text('Save'));
@@ -151,6 +154,9 @@ void main() {
       find.descendant(of: grid, matching: find.text('Pencil')),
       findsNothing,
     );
+    await t.enterText(find.byType(TextField), 'no results expected');
+    await t.pumpAndSettle();
+    expect(find.text('No matching tips'), findsOneWidget);
     await tap(find.byTooltip('Close search'));
     await tap(menu);
     await tap(find.text('Duplicate and edit'));
@@ -161,7 +167,7 @@ void main() {
     expect(prefs.categories['Pens & Pencils'], contains(copy));
     expect(editor.doc.activeBrush.id, copy);
     expect(t.state(picker), same(state));
-    expect(find.byType(BrushShelf), findsNothing);
+    expect(find.text('Other library tools'), findsNothing);
     await view.close();
   });
 
@@ -175,7 +181,7 @@ void main() {
         await view.cycle();
       }
       final prefs = editor.brushPrefs as BrushPreferences;
-      final oldPins = prefs.pinnedTips.map((b) => b.id).toList();
+      final oldGroups = prefs.categories.keys.toList();
       await t.binding.setSurfaceSize(const Size(1280, 1000));
       await t.pumpAndSettle();
       Future<void> tap(Finder f) async {
@@ -183,7 +189,9 @@ void main() {
         await t.pumpAndSettle();
       }
 
-      final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
+      final ink = find.byKey(
+        const ValueKey('tip-button-category:Pens & Pencils'),
+      );
       final picker = find.byType(TipGroupPicker);
       final pins = find.byTooltip('Toolbar pins');
       final expand = find.byTooltip('Open tip library');
@@ -193,25 +201,37 @@ void main() {
       await tap(pins);
       await tap(find.text('Unpin all'));
       await tap(find.text('Cancel'));
-      expect(prefs.showDockPins, isTrue);
+      expect(prefs.pinnedAutomatic, isEmpty);
       expect(prefs.hiddenDockCategories, isEmpty);
       await tap(pins);
       await tap(find.text('Unpin all'));
       await tap(find.text('Apply'));
-      expect(prefs.showDockPins, isFalse);
+      expect(prefs.toolbarGroups, isEmpty);
       expect(prefs.dockCategories, isEmpty);
-      expect(prefs.pinnedTips.map((b) => b.id), orderedEquals(oldPins));
-      await tap(ink);
+      expect(prefs.categories.keys, orderedEquals(oldGroups));
+      await tap(find.bySemanticsIdentifier('editor-current-tip'));
       await tap(expand);
-      await tap(
-        find.byKey(const ValueKey('expanded-Pens & Pencils-pencil-v1')),
-      );
+      await tap(find.byKey(const ValueKey('expanded-Pens & Pencils-ink-v1')));
       expect(picker, findsOneWidget);
-      expect(prefs.categoryDefaults['Pens & Pencils'], 'pencil-v1');
+      expect(prefs.categoryDefaults['Pens & Pencils'], 'ink-v1');
       await tap(pins);
       await tap(find.byKey(const ValueKey('toolbar-pin-Pens & Pencils')));
+      const automatic = '\u0000experimental';
+      final experimental = find.byKey(const ValueKey('toolbar-pin-$automatic'));
+      await t.scrollUntilVisible(
+        experimental,
+        180,
+        scrollable: find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await t.pumpAndSettle();
+      await tap(experimental);
       await tap(find.text('Apply'));
       expect(prefs.dockCategories, ['Pens & Pencils']);
+      expect(prefs.pinnedAutomatic, {automatic});
+      expect(prefs.toolbarGroups.keys, ['Pens & Pencils', automatic]);
       expect(
         find.byKey(const ValueKey('tip-button-category:Pens & Pencils')),
         findsOneWidget,
@@ -235,7 +255,9 @@ void main() {
       await t.binding.setSurfaceSize(const Size(1280, 1000));
       await t.pumpAndSettle();
       final group = find.byKey(const ValueKey('tip-button-category:Study'));
-      final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
+      final ink = find.byKey(
+        const ValueKey('tip-button-category:Pens & Pencils'),
+      );
       final picker = find.byType(TipGroupPicker);
       final pages = find.descendant(
         of: picker,
@@ -396,7 +418,6 @@ void main() {
         ..clear()
         ..['Study'] = members.take(6).map((b) => b.id).toSet()
         ..['Other'] = members.skip(6).map((b) => b.id).toSet();
-      prefs.showDockPins = false;
       await t.binding.setSurfaceSize(const Size(1280, 1000));
       await t.pumpAndSettle();
       Future<void> tap(Finder f) async {

@@ -8,7 +8,7 @@ import 'package:ink_lab/brush_configurations.dart';
 import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/brush_performance.dart';
-import 'package:ink_lab/brush_shelf.dart';
+import 'support/grouped_library.dart';
 import 'package:ink_lab/brush_specimen.dart';
 import 'package:ink_lab/sketch.dart';
 
@@ -82,7 +82,7 @@ void main() {
     }
     final imported = {...glass.package(), 'id': ids.last};
     saved['custom'].add(imported);
-    saved['pins'][0] = ids.first;
+    saved['pins'] = [ids.first];
     saved['penId'] = ids[1];
     saved['eraserId'] = ids[2];
     saved['favorites'].add(ids.last);
@@ -98,7 +98,7 @@ void main() {
       expect(upgraded.eraserId, isNull);
       expect(upgraded.favorites.intersection(ids.toSet()), isEmpty);
       expect(upgraded.brushes.any((b) => ids.contains(b.id)), isFalse);
-      expect(upgraded.pinnedTips.any((b) => ids.contains(b.id)), isFalse);
+      expect(upgraded.toolbarGroups.values.any((b) => ids.contains(b.id)), isFalse);
       expect(
         () => upgraded.importFile(
           encodeBrushFile([LibraryBrush.fromPackage(imported)]),
@@ -156,7 +156,7 @@ void main() {
     await t.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: BrushShelf(library: shelf, active: shelf.brushes.first),
+          body: libraryMenu(library: shelf, active: shelf.brushes.first),
         ),
       ),
     );
@@ -166,7 +166,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 450));
     }
 
-    await tap(find.byTooltip('Create tip'));
+    await libraryAction(t,'Create tip');
     await tap(find.text('Start from tip'));
     for (int i = 0; i < 100 && find.byType(Dialog).evaluate().isEmpty; i++) {
       await t.runAsync(

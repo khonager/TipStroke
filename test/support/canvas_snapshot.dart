@@ -1,3 +1,4 @@
+import 'package:ink_lab/brush_preferences.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -23,13 +24,20 @@ class CanvasSnapshot {
     await tester.pump();
   }
 
-  Future<void> open(Sketch seed) async {
+  Future<void> open(Sketch seed, {bool inkGroup = false}) async {
     await tester.binding.setSurfaceSize(const Size(630, 1130));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final dir = Directory.systemTemp.createTempSync('tile-raster');
     addTearDown(() => dir.deleteSync(recursive: true));
     final file = File('${dir.path}/sketch');
     await tester.runAsync(() async {
+      if (inkGroup) {
+        final prefs = await BrushPreferences.load(dir);
+        prefs.category('Inking');
+        prefs.categories['Inking']!.add('ink-v1');
+        prefs.moveCategory('Inking', 1 - prefs.categories.keys.toList().indexOf('Inking'));
+        await prefs.save();
+      }
       await persistImportedMedia(seed, dir);
       await SketchStore(file).save(seed);
       // The editor queues this baseline on its first open. Finish the seed
