@@ -3151,7 +3151,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final wideTimeline = displaySize.width > displaySize.height;
     final timeline = TimelinePanel(
       landscape: wideTimeline,
-      bottomDocked: followDevice ? !wideTimeline : turns.isOdd,
+      // Phone docks stay fixed in the host even when their contents invert.
+      bottomDocked: turns != 2,
       key: _timelineKey,
       doc: doc,
       thumbnails: frameThumbnails,
@@ -3174,7 +3175,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         });
       },
     );
-    final aboveFooter = followDevice && !wideTimeline;
+    // Side rails keep their full height. Rotated phone panels already align
+    // to the lower edge in their own upright coordinate system.
+    final timelineInCanvas = landscapeRails || turns.isOdd;
     final timelineDock = Offstage(
       offstage: _replacing || _controlsHidden || _strokeViewport != null || _photoSession != null,
       child: _drawingChrome(UprightPanel(
@@ -3214,7 +3217,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             changes: _previewRevision,
             onRemove: () => setState(() => _previewOpen = false),
           ),
-        if (timelineVisible && turns.isOdd && !tabletRails) timelineDock,
+        if (timelineVisible && timelineInCanvas) timelineDock,
         if (_controlsHidden)
           Positioned(
             top: 8,
@@ -3714,7 +3717,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 if (widget.book case final book? when !_replacing && !_controlsHidden && _strokeViewport == null && _photoSession == null)
                   PageControls(book: book, desk: _pages, turn: _turnPage, manage: _managePages, add: ()=>_changePage(()=>book.edit('add'))),
                 if (error != null && _strokeViewport == null) Text(error!),
-                if (timelineVisible && turns.isEven && !aboveFooter) timelineDock,
                 if (_replacing && !tablet)
                   const Spacer()
                 else if (landscapeRails && !_controlsHidden)
@@ -3742,20 +3744,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       deselect: deselect,
                     ),
                   )
-                else ...[
+                else
                   Expanded(child: canvasOverlays),
-                  if (timelineVisible && aboveFooter) timelineDock,
-                  if (!_controlsHidden && _strokeViewport == null && _photoSession == null)
-                    _drawingChrome(CanvasFooter(
-                      edges: edges,
-                      tools: tools,
-                      brush: brushShortcuts,
-                      selection: selection,
-                      deselect: deselect,
-                      adjustments: tipControls,
-                      adjustmentStatus: tiltStatus,
-                    )),
-                ],
+                if (timelineVisible && !timelineInCanvas) timelineDock,
+                if (!tabletRails && !landscapeRails && (tablet || !_replacing) &&
+                    !_controlsHidden && _strokeViewport == null && _photoSession == null)
+                  _drawingChrome(CanvasFooter(
+                    edges: edges,
+                    tools: tools,
+                    brush: brushShortcuts,
+                    selection: selection,
+                    deselect: deselect,
+                    adjustments: tipControls,
+                    adjustmentStatus: tiltStatus,
+                  )),
                 ],
               ],
             ),

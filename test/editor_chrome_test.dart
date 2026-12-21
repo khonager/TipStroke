@@ -628,6 +628,11 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       final handle = size == const Size(1152, 720);
+      final bottomInset = size == const Size(640, 320) || size == const Size(320, 568) ? 16.0 : 0.0;
+      if (bottomInset > 0) {
+        tester.view.padding = FakeViewPadding(bottom: bottomInset);
+        addTearDown(tester.view.resetPadding);
+      }
       if (handle) {
         tester.view.padding = const FakeViewPadding(top: 24);
         addTearDown(tester.view.resetPadding);
@@ -716,18 +721,18 @@ void main() {
       expect(hitsCanvas(penPosition), isFalse);
       final landscapePhone =
           size.width > size.height && size.shortestSide < 600;
-      if (landscapePhone) {
-        double fittedSquare() {
-          final dynamic painter = tester
-              .widget<CustomPaint>(
-                find
-                    .descendant(of: surface, matching: find.byType(CustomPaint))
-                    .first,
-              )
-              .painter;
-          return (painter.scale as double) * dim;
-        }
+      double fittedSquare() {
+        final dynamic painter = tester
+            .widget<CustomPaint>(
+              find
+                  .descendant(of: surface, matching: find.byType(CustomPaint))
+                  .first,
+            )
+            .painter;
+        return (painter.scale as double) * dim;
+      }
 
+      if (landscapePhone) {
         expect(fittedSquare(), greaterThan(size.height * .73));
         expect(
           tester.getRect(find.byKey(const ValueKey('dock-tools'))).right,
@@ -744,25 +749,64 @@ void main() {
             findsNothing,
           );
         }
-        await tester.tap(find.byTooltip('Canvas actions'));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Animation timeline'));
-        await tester.tap(find.text('Animation timeline'));
-        await tester.pumpAndSettle();
-        expect(find.byTooltip('Play animation'), findsOneWidget);
-        expect(fittedSquare(), greaterThan(size.height * .55));
-        expect(dockPen.hitTestable(), findsOneWidget);
-        for (final name in ['Eraser', 'Select', 'Tools']) {
-          expect(find.byKey(ValueKey('dock-${name.toLowerCase()}')).hitTestable(), findsOneWidget);
-        }
-        await tester.tap(find.byTooltip('Timeline options'));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Close timeline'));
-        await tester.tap(find.text('Close timeline'));
-        await tester.pumpAndSettle();
       } else {
         expect(paperRect.width, greaterThan(size.width * .9));
       }
+      final originalDock = tester.getRect(find.byType(CanvasDock));
+      await tester.tap(find.byTooltip('Canvas actions'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Animation timeline'));
+      await tester.tap(find.text('Animation timeline'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Play animation'), findsOneWidget);
+      if (landscapePhone) expect(fittedSquare(), greaterThan(size.height * .55));
+      final timeline = find.byType(TimelinePanel);
+      final compact = tester.getRect(timeline);
+      final bottom = size.width > size.height &&
+              (landscapePhone || size.width >= 900)
+          ? size.height - bottomInset
+          : originalDock.top;
+      void checkBottom() {
+        final rect = tester.getRect(timeline);
+        expect(rect.bottom, closeTo(compact.bottom, .01));
+        expect(bottom - rect.bottom, inInclusiveRange(0, 10));
+        expect(tester.getRect(find.byType(CanvasDock)), originalDock);
+        expect(rect.overlaps(originalDock), isFalse);
+        expect(rect.overlaps(tester.getRect(find.byType(CanvasHeader))), isFalse);
+        expect(dockPen.hitTestable(), findsOneWidget);
+      }
+      checkBottom();
+      await tester.tap(find.byTooltip('Expand timeline'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      checkBottom();
+      final midway = tester.getRect(timeline);
+      expect(midway.top, lessThan(compact.top));
+      await tester.pumpAndSettle();
+      checkBottom();
+      expect(tester.getRect(timeline).top, lessThan(midway.top));
+      await tester.tap(find.byTooltip('Frame actions'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Show layer on all frames'));
+      await tester.pumpAndSettle();
+      expect(find.text('Show layer on all frames').hitTestable(), findsOneWidget);
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byTooltip('Collapse timeline'), const Offset(0, 60));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      checkBottom();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(timeline), compact);
+      expect(dockPen.hitTestable(), findsOneWidget);
+      for (final name in ['Eraser', 'Select', 'Tools']) {
+        expect(find.byKey(ValueKey('dock-${name.toLowerCase()}')).hitTestable(), findsOneWidget);
+      }
+      await tester.tap(find.byTooltip('Timeline options'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Close timeline'));
+      await tester.tap(find.text('Close timeline'));
+      await tester.pumpAndSettle();
       await tester.longPress(dockPen);
       await tester.pump();
       final dock = tester.getRect(find.byType(CanvasDock));
