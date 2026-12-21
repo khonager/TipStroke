@@ -280,7 +280,14 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 35));
       final movingPanel = t.getCenter(panelFinder);
-      expect(cell(7).hitTestable(), findsNothing);
+      // Graphite belongs to both groups. Only the incoming copy can respond.
+      final oldTip = find.descendant(
+        of: find.byKey(const ValueKey('Study')),
+        matching: cell(7),
+      );
+      expect(oldTip, findsOneWidget);
+      expect(oldTip.hitTestable(), findsNothing);
+      expect(cell(7).hitTestable(), findsOneWidget);
       await t.pumpAndSettle();
       final finalPanel = t.getCenter(panelFinder);
       expect(

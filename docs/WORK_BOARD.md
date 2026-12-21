@@ -12,6 +12,8 @@
 
 **Tablet split view** · The editor recognizes the HyperOS three-dot handle in split and full-screen windows. [Resize tests](../test/split_window_header_test.dart) cover compact groups, side insets, mode changes and late responses. Confirm on a Xiaomi Pad while dragging the split divider.
 
+**Screen rotation** · Canvas actions → Lock screen rotation keeps the current editor orientation until unlocked or the drawing closes. Pinch rotation and document orientation remain independent. Check the menu in Android split view and on iPad.
+
 **Tablet controls** · The header now sits beside the full-height brush rail. [Layout tests](../test/editor_chrome_test.dart) cover a 1152 × 720 window at 1.6× text scale. Verified Back, Export, the top window handle, the bottom tool margin, opening both sliders and the placement of Drawing tools, Colors and Layers on a Xiaomi Pad 6 with ADB.
 
 **Tip groups** · Move remaining tools into the expanded picker before retiring the old shelf. Group management, pack import and export, tip sharing, Studio editing and duplication, favorites and filtered search now run directly in the expanded library. Remaining work includes eraser selection, visibility and deletion, Tip Lab, activity lists and older shortcut management. The [dock picker](BRUSH_LIBRARY.md#sort-and-hide-tips-on-this-device) slides between groups without closing, remembers pages during editing and saves each category’s selected tip. [Tests](../test/tip_group_picker_test.dart) cover selection, paging, input and persistence. Check pen and finger interaction on a physical tablet.

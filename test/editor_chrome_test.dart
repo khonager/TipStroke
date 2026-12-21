@@ -287,6 +287,34 @@ void main() {
       }
     }
 
+    final lock = find.widgetWithText(CheckedPopupMenuItem<String>, 'Lock screen rotation');
+    Future<void> toggleLock(bool wasLocked) async {
+      await tester.ensureVisible(lock);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckedPopupMenuItem<String>>(lock).checked, wasLocked);
+      await tester.tap(lock);
+      await tester.pumpAndSettle();
+    }
+
+    int editorTurns() => EditorDisplay.turnsOf(tester.element(view.canvas));
+    expect(editorTurns(), 3);
+    await toggleLock(false);
+    rotations.add(1);
+    await tester.pumpAndSettle();
+    expect(editorTurns(), 3);
+    await tester.tap(find.byTooltip('Canvas actions'));
+    await tester.pumpAndSettle();
+    await toggleLock(true);
+    expect(editorTurns(), 1);
+    rotations.add(3);
+    await tester.pumpAndSettle();
+    expect(editorTurns(), 3);
+    expect(tester.renderObject(view.canvas), same(surface));
+    for (final (index, p) in points.indexed) {
+      expect((view.screen(p.dx, p.dy) - screenPoints[index]).distance, lessThan(0.001));
+    }
+    await tester.tap(find.byTooltip('Canvas actions'));
+    await tester.pumpAndSettle();
     final hide = find.text('Hide controls');
     await tester.ensureVisible(hide);
     await tester.pumpAndSettle();
