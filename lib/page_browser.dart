@@ -486,7 +486,7 @@ class _BrowserState extends State<_Browser> {
                         ),
                         const PopupMenuDivider(),
                         for (final direction in PageLayout.values)
-                          CheckedPopupMenuItem(
+                          TrailingCheckedMenuItem(
                             value: 'layout-${direction.index}',
                             checked: b.layout == direction,
                             child: Text(direction.label),

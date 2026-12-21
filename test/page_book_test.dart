@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show SemanticsRole;
 import 'package:archive/archive_io.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:ink_lab/native_package_picker.dart';
 import 'package:ink_lab/main.dart';
 import 'package:flutter/gestures.dart';
 import 'package:image/image.dart' as img;
+import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/page_book.dart';
 import 'package:ink_lab/page_browser.dart';
 import 'package:ink_lab/page_exchange.dart';
@@ -20,6 +22,45 @@ void main() {
     root = await Directory.systemTemp.createTemp('multi-page-test-');
   });
   tearDown(() => root.delete(recursive: true));
+
+  testWidgets('Page options aligns reading directions and marks the current layout', (t) async {
+    final book = (await t.runAsync(() => PageBook.create(root, 32, 32, PageLayout.right)))!;
+    await t.pumpWidget(const MaterialApp(home: Scaffold()));
+    for (final next in [PageLayout.down, PageLayout.left]) {
+      final choice = showPageBrowser(t.element(find.byType(Scaffold)), book);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Page options'));
+      await t.pumpAndSettle();
+      final x = t.getTopLeft(find.text('Duplicate current page')).dx;
+      for (final layout in PageLayout.values) {
+        final label = find.text(layout.label);
+        expect(t.getTopLeft(label).dx, x);
+        final row = find.widgetWithText(TrailingCheckedMenuItem<String>, layout.label);
+        expect(
+          t.getSemantics(label),
+          isSemantics(
+            role: SemanticsRole.menuItemCheckbox,
+            hasCheckedState: true,
+            isChecked: layout == book.layout,
+            hasTapAction: true,
+          ),
+        );
+        final tick = find.descendant(of: row, matching: find.byIcon(Icons.check));
+        if (layout == book.layout) {
+          expect(t.getCenter(tick).dx, greaterThan(t.getCenter(label).dx));
+        } else {
+          expect(tick, findsNothing);
+        }
+      }
+      await t.tap(find.text(next.label));
+      await t.pumpAndSettle();
+      final result = (await choice)!;
+      expect(result.action, 'layout');
+      expect(result.index, next.index);
+      book.layout = PageLayout.values[result.index!];
+      expect(book.layout, next);
+    }
+  });
 
   testWidgets('comic pages drag in the original grid and stage until accepted', (t) async {
     final book = (await t.runAsync(() async {

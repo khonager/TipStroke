@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show DisplayFeatureType, FontFeature;
+import 'dart:ui' show DisplayFeatureType, FontFeature, SemanticsRole;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -15,6 +15,41 @@ const canvasControlSurface = Color(0xb83a3c42);
 const _edge = Color(0xff45474d);
 const _text = Color(0xfff0eeea);
 const _secondary = Color(0xffb8b8bc);
+
+/// For choices mixed with plain actions, keep the standard popup text inset.
+class TrailingCheckedMenuItem<T> extends CheckedPopupMenuItem<T> {
+  const TrailingCheckedMenuItem({
+    super.key,
+    required super.value,
+    required super.checked,
+    required super.child,
+    super.enabled,
+  });
+
+  @override
+  PopupMenuItemState<T, CheckedPopupMenuItem<T>> createState() =>
+      _TrailingCheckedMenuItemState<T>();
+}
+
+class _TrailingCheckedMenuItemState<T>
+    extends PopupMenuItemState<T, CheckedPopupMenuItem<T>> {
+  @override
+  Widget buildChild() => Row(
+    children: [
+      Expanded(child: widget.child!),
+      if (widget.checked) const TipIcon(Icons.check, size: 20),
+    ],
+  );
+
+  @override
+  Widget buildSemantics({required Widget child}) => Semantics(
+    role: SemanticsRole.menuItemCheckbox,
+    enabled: widget.enabled,
+    checked: widget.checked,
+    button: true,
+    child: child,
+  );
+}
 
 ThemeData tipStrokeTheme() {
   final scheme =
