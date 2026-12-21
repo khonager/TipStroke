@@ -647,7 +647,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   bool? timelinePreference;
   bool get timelineVisible => timelinePreference ?? doc.hasAnimationTimeline;
-  bool animationPlaying = false, clipPanelPlaying = false;
+  bool animationPlaying = false;
   final clipPlayback = ClipPlayback();
   Future<void> preferenceWrite = Future.value();
   final surface = GlobalKey<_PaperState>();
@@ -1682,16 +1682,35 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     await preferenceWrite;
   }
 
-  Future<void> _openVideoPanel({
-    bool importOnOpen = false,
-    String? clipId,
-    BuildContext? anchor,
-  }) async {
+  Future<void> _openVideoTimeline({String? clipId}) async {
+    if (!timelineVisible) await _toggleTimeline();
+    if (!mounted) return;
+    if (_timelineKey.currentState == null) await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final timeline = _timelineKey.currentState;
+    if (timeline == null) return;
+    timeline.pausePlayback();
+    if (doc.videoEdit == null) {
+      await _openClipTools();
+    } else {
+      timeline.showVideoTrack(clipId);
+    }
+  }
+
+  Future<void> _openClipTools([BuildContext? anchor]) async {
     final dir = doc.videoDirectory;
-    if (dir != null)
-      await showVideoPanel(context, doc, dir, _changed, (playing) {
-        if (mounted) setState(() => clipPanelPlaying = playing);
-      }, clipPlayback, anchor: anchor, importOnOpen: importOnOpen, clipId: clipId);
+    if (dir == null) return;
+    final timeline = _timelineKey.currentState;
+    timeline?.pausePlayback();
+    var id = timeline?.selectedVideoId;
+    await showClipTools(
+      context, doc, dir, _changed, anchor: anchor,
+      importOnOpen: doc.videoEdit == null, clipId: id,
+      onSelected: (selected) => id = selected,
+    );
+    if (mounted && doc.videoEdit != null) {
+      _timelineKey.currentState?.showVideoTrack(id);
+    }
   }
 
   Future<void> _transformMediaClip(String id) async {
@@ -1801,7 +1820,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   void _redrawAppearance() {
     if (!mounted) return;
-    clipPlayback.sync(doc, playing: animationPlaying || clipPanelPlaying);
+    clipPlayback.sync(doc, playing: animationPlaying);
     surface.currentState?._schedule();
     if (_previewOpen) _previewRevision.value++;
   }
@@ -2343,7 +2362,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       return;
     }
     if (v == 'video') {
-      await _openVideoPanel(anchor: _canvasActionsButton.currentContext);
+      await _openVideoTimeline();
     } else if (v == 'timeline') {
       await _toggleTimeline();
     } else if (v == 'colors') {
@@ -2461,9 +2480,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           onCanvasTransform: _transformPhotoLayer,
           onCanvasFilter: _editCanvasFilter,
           onMediaTransform: _transformMediaClip,
-          onMediaClip: (id) => _openVideoPanel(clipId: id, anchor: anchor),
+          onMediaClip: (id) => _openVideoTimeline(clipId: id),
           onMediaTrack: doc.videoEdit != null || timelineVisible
-              ? () => _openVideoPanel(importOnOpen: doc.videoEdit == null, anchor: anchor)
+              ? () => _openVideoTimeline()
               : null,
         );
       } finally {
@@ -3036,7 +3055,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           ),
       ],
     );
-    clipPlayback.sync(doc, playing: animationPlaying || clipPanelPlaying);
+    clipPlayback.sync(doc, playing: animationPlaying);
     final drawingSurface = vector != null || ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
@@ -3135,7 +3154,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       key: _timelineKey,
       doc: doc,
       thumbnails: frameThumbnails,
-      editClips: (anchor) => _openVideoPanel(anchor: anchor),
+      editClips: _openClipTools,
       recordMotion: (end, timing) async {
         return _withPhotoControls(() => surface.currentState?.recordMotion(end, timing));
       },

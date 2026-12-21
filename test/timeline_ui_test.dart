@@ -63,9 +63,7 @@ void main() {
     ))));
     await t.tap(find.byTooltip('Expand timeline'));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Video and audio'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Precision trim'));
+    await t.tap(find.byKey(const ValueKey('media-part')));
     await t.pumpAndSettle();
     Finder grip(String name)=>find.byKey(ValueKey('clip-$name-part'));
     final drag=await t.startGesture(t.getCenter(grip('move')));
@@ -107,7 +105,11 @@ void main() {
     expect(cut,greaterThan(0));
     expect(doc.videoEdit!.startUs(0),offset+cut);
     final tail=doc.videoEdit!.durationUs;
-    await t.tap(find.byTooltip('Append drawing after media'));
+    await t.tap(find.byTooltip('Clip options'));
+    await t.pumpAndSettle();
+    final append=find.text('Append drawing after media');
+    await t.ensureVisible(append);
+    await t.tap(append);
     await t.pumpAndSettle();
     expect(doc.videoPositionUs,tail);
     expect(doc.videoEdit!.samples(tail),isEmpty);
@@ -158,7 +160,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Drawing frames'));
     await t.pumpAndSettle();
-    final timing = find.text('12 fps · Hold 1');
+    final timing = find.byKey(const ValueKey('timeline-fps'));
     await t.ensureVisible(timing);
     await t.tap(timing);
     await t.pumpAndSettle();

@@ -6,7 +6,7 @@ import 'package:record/record.dart';
 
 import 'video_renderer.dart';
 import 'soundtrack.dart';
-import 'clip_strip.dart';
+import 'dart:async' show Timer;
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart'
@@ -157,6 +157,7 @@ class TimelinePanelState extends State<TimelinePanel>
   bool get _onionEnabled => doc.onionBefore > 0 || doc.onionAfter > 0;
   final _rateOverlay = OverlayPortalController();
   final _rateAnchor = LayerLink();
+  final _rateKey = GlobalKey();
   (Duration, double)? _sample;
 
   bool get hasFrameMenu =>
@@ -207,6 +208,10 @@ class TimelinePanelState extends State<TimelinePanel>
   }
 
   void _duplicate() {
+    if (doc.videoEdit != null) {
+      _commit(doc.addMediaDrawing(duplicate: true));
+      return;
+    }
     final range = _selection;
     _commit(
       range == null
@@ -227,6 +232,20 @@ class TimelinePanelState extends State<TimelinePanel>
   }
 
   Future<void> _editRate() async {
+    if (doc.videoEdit != null) {
+      final result = await showEditorPanel<(int, int?, PlaybackMode)>(
+        context,
+        anchor: _rateKey.currentContext,
+        size: const Size(380, 420),
+        builder: (_) => _Timing(doc),
+      );
+      if (!mounted || result == null) return;
+      doc.setFps(result.$1);
+      if (result.$2 case final ticks?) doc.setMediaDurationTicks(ticks);
+      doc.setPlaybackMode(result.$3);
+      widget.change();
+      return;
+    }
     final rate = await showDialog<int>(
       context: context,
       builder: (_) => _TimelineNumber('Frames per second', doc.fps, 60),
@@ -240,6 +259,7 @@ class TimelinePanelState extends State<TimelinePanel>
   Widget _rateButton() {
     final rate = _liveFps ?? doc.fps;
     return CompositedTransformTarget(
+      key: _rateKey,
       link: _rateAnchor,
       child: OverlayPortal(
         controller: _rateOverlay,
@@ -370,7 +390,7 @@ class TimelinePanelState extends State<TimelinePanel>
                 ? 'Frame ${first + 1}'
                 : '$count frames',
           ),
-          if (count == 1)
+          if (count == 1 && doc.videoEdit == null)
             IconButton(
               tooltip: 'Insert blank after frame',
               icon: const TipIcon(Icons.add_box_outlined),
@@ -425,7 +445,7 @@ class TimelinePanelState extends State<TimelinePanel>
     final hold = doc.frameHoldTicks(first);
     void finish(int? value) {
       setState(() => _durationPreview = null);
-      if (value != null && doc.setFrameDurations(first, last, value)) {
+      if (value != null && (doc.videoEdit == null ? doc.setFrameDurations(first, last, value) : value != hold && doc.setMediaDurationTicks(value))) {
         widget.change();
       }
     }
@@ -452,7 +472,7 @@ class TimelinePanelState extends State<TimelinePanel>
           },
           onHorizontalDragUpdate: (d) {
             _holdDrag += d.primaryDelta!;
-            final step = _exposures && hold <= 5 ? _chipWidth : 12.0;
+            final step = doc.videoEdit == null && _exposures && hold <= 5 ? _chipWidth : 12.0;
             final next = (hold + (_holdDrag / step).round()).clamp(1, 600);
             if (next != _durationPreview)
               setState(() => _durationPreview = next);
@@ -538,7 +558,7 @@ class TimelinePanelState extends State<TimelinePanel>
       _manualWidth = null;
       _fitAll = false;
     }
-    if (oldWidget.doc != doc || doc.videoEdit != null || (_selection?.$2 ?? -1) >= doc.frameCount) {
+    if (oldWidget.doc != doc || doc.videoEdit != null && (!doc.mediaDrawingActive || _range != null || lane != _Lane.drawing) || (_selection?.$2 ?? -1) >= doc.frameCount) {
       _clearSelection();
     }
     if (oldWidget.doc != doc || doc.videoEdit != null || doc.frameCount < 2 ||
@@ -1125,31 +1145,6 @@ class TimelinePanelState extends State<TimelinePanel>
         },
       );
     }
-    Widget action(String label, Widget icon, bool Function() callback) =>
-        IconButton(
-          tooltip: label,
-          icon: UprightControl(child: icon),
-          onPressed: running
-              ? null
-              : () {
-                  if (callback()) widget.change();
-                },
-        );
-    final holdTicks = doc.frameHoldTicks(doc.selectedFrame);
-    Widget holdStep(int delta) => IconButton(
-      tooltip: delta < 0 ? 'Shorten drawing hold' : 'Extend drawing hold',
-      icon: UprightControl(child: TipIcon(delta < 0 ? Icons.remove : Icons.add)),
-      onPressed: running || !doc.mediaDrawingActive ||
-              (delta < 0 ? holdTicks <= 1 : holdTicks >= 600)
-          ? null
-          : () {
-              final ticks = (holdTicks + delta).clamp(1, 600);
-              final changed = doc.videoEdit == null
-                  ? doc.setExposure(ticks)
-                  : doc.setMediaDurationTicks(ticks);
-              if (changed) widget.change();
-            },
-    );
     final coverage = doc.videoEdit == null ? null : doc.drawingCoverage;
     final nextUndrawn = coverage?.nextUndrawn(doc.videoPositionUs, doc.fps);
     final marked = _marked;
@@ -1167,7 +1162,7 @@ class TimelinePanelState extends State<TimelinePanel>
         scrollDirection: Axis.horizontal,
         itemCount: overview
             ? 2
-            : doc.frameCount + (coverage == null && marked == null ? 1 : 0),
+            : doc.frameCount + (marked == null ? 1 : 0),
         separatorBuilder: (_, __) => SizedBox(width: chipGap),
         itemBuilder: (context, i) {
           if (overview && i == 0) {
@@ -1212,11 +1207,11 @@ class TimelinePanelState extends State<TimelinePanel>
               child: SizedBox(
                 width: _appendWidth,
                 child: IconButton(
-                  tooltip: 'Add blank frame',
+                  tooltip: coverage == null ? 'Add blank frame' : 'Add drawing here',
                   icon: const TipIcon(Icons.add),
                   onPressed: running || loadingDrawing
                       ? null
-                      : () => _commit(doc.addFrame(after: doc.frameCount - 1)),
+                      : () => _commit(coverage == null ? doc.addFrame(after: doc.frameCount - 1) : doc.addMediaDrawing()),
                 ),
               ),
             );
@@ -1334,6 +1329,7 @@ class TimelinePanelState extends State<TimelinePanel>
                     }
                     if (doc.videoEdit != null) {
                       doc.seekVideo(doc.frameSourceTimeUs(i) ?? 0);
+                      setState(() => _singleOpen = true);
                       widget.change();
                     } else {
                       setState(() {
@@ -1364,8 +1360,12 @@ class TimelinePanelState extends State<TimelinePanel>
               ),
             );
           }
-          if (doc.videoEdit != null || running) {
-            return content;
+          if (running) return content;
+          if (doc.videoEdit != null) {
+            return Stack(fit: StackFit.passthrough, children: [
+              content,
+              if (_singleOpen && selected) _durationHandle(i, i),
+            ]);
           }
           final source = draggedFrame;
           final target = dropFrame == id ? _frameBefore(source, id) : null;
@@ -1614,59 +1614,6 @@ class TimelinePanelState extends State<TimelinePanel>
         ],
       ),
     );
-    List<Widget> timing() => [
-      holdStep(-1),
-      Builder(builder: (anchor) => TextButton(
-        onPressed: running
-            ? null
-            : () async {
-                final result =
-                    await showEditorPanel<(int, int?, PlaybackMode)>(
-                      context,
-                      anchor: anchor,
-                      size: const Size(380, 420),
-                      builder: (context) => _Timing(doc),
-                    );
-                if (result != null && mounted) {
-                  doc.setFps(result.$1);
-                  final hold = result.$2;
-                  if (hold != null) {
-                    if (doc.videoEdit == null) {
-                      doc.setExposure(hold);
-                    } else {
-                      doc.setMediaDurationTicks(hold);
-                    }
-                  }
-                  doc.setPlaybackMode(result.$3);
-                  widget.change();
-                }
-              },
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Opacity(
-              opacity: EditorDisplay.turnsOf(context).isOdd ? 0 : 1,
-              child: UprightControl(child: Text(
-                doc.mediaDrawingActive
-                    ? '${doc.fps} fps · Hold $holdTicks'
-                    : '${doc.fps} fps · No drawing here',
-              )),
-            ),
-            if (EditorDisplay.turnsOf(context).isOdd)
-              const UprightControl(child: TipIcon(Icons.speed, semanticLabel: 'Animation timing')),
-          ],
-        ),
-      )),
-      holdStep(1),
-      Builder(
-        builder: (anchor) => IconButton(
-          tooltip: 'Onion skins',
-          icon: const UprightControl(child: StudioIcon(StudioGlyph.onion)),
-          onPressed: running ? null : () => _onionSettings(anchor),
-        ),
-      ),
-    ];
-
     final frameActions = PopupMenuButton<String>(
       tooltip: 'Frame actions',
       icon: const UprightControl(child: TipIcon(Icons.more_vert)),
@@ -1676,8 +1623,8 @@ class TimelinePanelState extends State<TimelinePanel>
           'sound',
           'video',
           'importSound',
+          'appendDrawing',
           'record',
-          'precision',
         ].contains(action))
           return _command(action);
         if (action == 'guides') return openMotion();
@@ -1753,8 +1700,8 @@ class TimelinePanelState extends State<TimelinePanel>
         if (doc.videoEdit != null) ...[
           const PopupMenuItem(value: 'video', child: Text('Video clips')),
           const PopupMenuItem(
-            value: 'precision',
-            child: Text('Precision trim'),
+            value: 'appendDrawing',
+            child: Text('Append drawing after media'),
           ),
         ],
         if (doc.sounds.isNotEmpty)
@@ -1762,19 +1709,19 @@ class TimelinePanelState extends State<TimelinePanel>
         const PopupMenuItem(value: 'record', child: Text('Record audio')),
         const PopupMenuItem(value: 'importSound', child: Text('Import audio')),
         const PopupMenuItem(value: 'guides', child: Text('Motion guides')),
-        if (coverage == null) ...[
-          if (doc.guides.takes.any((take) => take.visible))
+        if (doc.guides.takes.any((take) => take.visible))
             PopupMenuItem(
               value: 'mute',
               child: Text(
                 doc.guides.muted ? 'Show motion guides' : 'Hide motion guides',
               ),
             ),
-          if (widget.editClips != null)
-            const PopupMenuItem(
-              value: 'import',
-              child: Text('Import photo or video'),
-            ),
+        if (widget.editClips != null)
+          PopupMenuItem(
+            value: 'import',
+            child: Text(coverage == null ? 'Import photo or video' : 'Import and keyframes'),
+          ),
+        if (coverage == null) ...[
           PopupMenuItem(
             value: 'width',
             child: Text(
@@ -1788,9 +1735,9 @@ class TimelinePanelState extends State<TimelinePanel>
                 _loop == null ? 'Loop a frame range' : 'Clear preview loop',
               ),
             ),
-          if (widget.close != null)
-            const PopupMenuItem(value: 'close', child: Text('Close timeline')),
         ],
+        if (widget.close != null)
+          const PopupMenuItem(value: 'close', child: Text('Close timeline')),
         if (doc.frameCount > 1)
           const PopupMenuItem(value: 'select', child: Text('Select frames')),
         if (doc.layerPhoto(doc.activeLayer) == null) ...[
@@ -1863,131 +1810,17 @@ class TimelinePanelState extends State<TimelinePanel>
       ],
     );
 
-    Widget controls() => SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            spacing: _roomy ? 4 : 0,
-            children: [
-              playButton,
-              mediaButton(),
-              IconButton(
-                tooltip: doc.liveRecording ? 'Stop live drawing' : 'Motion guides',
-                onPressed: running ? (doc.liveRecording ? stop : null) : openMotion,
-                icon: UprightControl(child: TipIcon(
-                  doc.liveRecording ? Icons.stop_circle_outlined : Icons.fiber_manual_record_outlined,
-                  color: const Color(0xffff8270),
-                )),
-              ),
-              IconButton(
-                tooltip: 'Select frames',
-                onPressed: running || doc.frameCount <= 1 ? null : _beginSelection,
-                icon: const UprightControl(child: TipIcon(Icons.checklist)),
-              ),
-              if (doc.guides.takes.any((take) => take.visible))
-                IconButton(
-                  tooltip: doc.guides.muted ? 'Show motion guides' : 'Hide motion guides',
-                  onPressed: () => setState(() => doc.guides.mute(!doc.guides.muted)),
-                  icon: UprightControl(child: TipIcon(doc.guides.muted
-                      ? Icons.visibility_off_outlined : Icons.visibility_outlined)),
-                ),
-              if (coverage != null)
-                for (final forward in [false, true])
-                  IconButton(
-                    tooltip: forward ? 'Next drawing step' : 'Previous drawing step',
-                    onPressed: running || (forward
-                        ? doc.videoPositionUs >= coverage.durationUs - 1
-                        : doc.videoPositionUs == 0)
-                        ? null
-                        : () {
-                            _showVideoSeek(doc.stepVideoDrawing(forward: forward), widget.change);
-                          },
-                    icon: UprightControl(child: TipIcon(forward ? Icons.navigate_next : Icons.navigate_before)),
-                  ),
-              if (widget.editClips != null)
-                Builder(
-                  builder: (anchor) => IconButton(
-                    tooltip: 'Edit clips and keyframes',
-                    onPressed: running ? null : () => widget.editClips?.call(anchor),
-                    icon: const UprightControl(child: TipIcon(Icons.video_settings)),
-                  ),
-                ),
-              if (widget.close != null)
-                IconButton(
-                  tooltip: 'Close timeline',
-                  onPressed: widget.close,
-                  icon: const UprightControl(child: TipIcon(Icons.close)),
-                ),
-              action(
-                'Add blank frame',
-                const TipIcon(Icons.add_box_outlined),
-                () => doc.videoEdit == null
-                    ? doc.addFrame()
-                    : doc.addMediaDrawing(),
-              ),
-              action(
-                'Duplicate frame',
-                const StudioIcon(StudioGlyph.duplicate),
-                () => doc.videoEdit == null
-                    ? doc.addFrame(duplicate: true)
-                    : doc.addMediaDrawing(duplicate: true),
-              ),
-              IconButton(
-                tooltip: 'Delete frame',
-                onPressed:
-                    running ||
-                        doc.frameCount == 1 ||
-                        !doc.mediaDrawingActive
-                    ? null
-                    : () {
-                        if (doc.deleteFrame()) widget.change();
-                      },
-                icon: const UprightControl(child: TipIcon(Icons.delete_outline)),
-              ),
-              frameActions,
-              ...timing(),
-            ],
-          ),
-        );
-
-    Widget mediaScrubber(DrawingCoverage coverage) => Row(
-          children: [
-            if (!_details) playButton,
-            if (!_details)
-              action(
-                'Add drawing here',
-                const TipIcon(Icons.add_box_outlined),
-                () => doc.addMediaDrawing(),
-              ),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Semantics(
-                    label: 'Scrub video',
-                    child: FineSlider(
-                      min: 0,
-                      max: (coverage.durationUs - 1)
-                          .clamp(1, 1 << 52)
-                          .toDouble(),
-                      value: doc.videoPositionUs.toDouble(),
-                      semanticFormatterCallback: (v) =>
-                          "${(v / 1000000).toStringAsFixed(2)} seconds",
-                      onChangeStart: (_) {
-                        if (running) stop();
-                      },
-                      onChanged: (v) {
-                        _sound.follow(v.round(),scrub:true);
-                        _showVideoSeek(doc.seekVideo(v.round()), widget.preview);
-                      },
-                      onChangeEnd: (_) => widget.change(),
-                    ),
-                  ),
-                  Padding(
+    Widget videoRail(DrawingCoverage coverage) => Semantics(
+      label: 'Scrub video',
+      child: Stack(alignment: Alignment.center, children: [
+        _mediaSeekBar(coverage.durationUs, doc.videoPositionUs),
+        Positioned(left: 0, right: 0, bottom: 1, child: IgnorePointer(
+          child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: Semantics(
                       label: 'Drawing coverage. Solid spans are painted. Hatched spans are undrawn.',
                       child: SizedBox(
-                        height: 10,
+                        height: 6,
                         width: double.infinity,
                         child: Stack(
                           fit: StackFit.expand,
@@ -2015,51 +1848,9 @@ class TimelinePanelState extends State<TimelinePanel>
                       ),
                     ),
                   ),
-                ],
-              ),
-            ),
-            if ((!widget.landscape || !_details) && MediaQuery.sizeOf(context).width > 380 * MediaQuery.textScalerOf(context).scale(14) / 14) Text(_details
-                ? '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} / ${(coverage.durationUs / 1000000).toStringAsFixed(2)} s'
-                : '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} s'),
-            IconButton(
-              tooltip: nextUndrawn == null ? 'All drawn' : 'Next undrawn',
-              onPressed: running || nextUndrawn == null
-                  ? null
-                  : () {
-                      _showVideoSeek(doc.seekVideo(nextUndrawn), widget.change);
-                    },
-              icon: TipIcon(
-                nextUndrawn == null ? Icons.done_all : Icons.skip_next,
-              ),
-            ),
-          ],
-        );
-
-    Widget clipTrack() => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(children: [
-            Expanded(child: ClipStrip(
-              doc: doc, index: doc.videoEdit!.indexAt(doc.videoPositionUs),
-              enabled: !running, preview: widget.preview,
-              commit: (next, at) {
-                if (doc.setVideoEdit(next, positionUs: at)) {
-                  setState(() {});
-                  widget.change();
-                }
-              },
-            )),
-            action('Append drawing after media', const TipIcon(Icons.post_add), () {
-              final added = doc.appendMediaDrawing();
-              if (added) {
-                setState(() {});
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) _revealFrame(doc.selectedFrame);
-                });
-              }
-              return added;
-            }),
-          ]),
-        );
+        )),
+      ]),
+    );
 
     Widget timeSlider() {
       if (_loop case final range? when _details) {
@@ -2177,62 +1968,12 @@ class TimelinePanelState extends State<TimelinePanel>
       );
     }
 
-    final showTime =
-        coverage == null && (_details || scrubber) && doc.totalTicks > 1;
+    final showTime = coverage != null || (_details || scrubber) && doc.totalTicks > 1;
+    Widget railWidget() => coverage == null ? timeSlider() : videoRail(coverage);
     final wide = widget.landscape;
-    Widget split(Widget left, Widget right) => Row(
-      children: [
-        Expanded(flex: 3, child: left),
-        Expanded(flex: 2, child: right),
-      ],
-    );
-
     if (_details && (lane == _Lane.video || lane == _Lane.sound)) {
       return resizable(
         ChromeIsland(child: _clipRow(playButton, expandButton, frameActions)),
-      );
-    }
-    if (coverage != null) {
-      return resizable(
-        ChromeIsland(
-          child: AnimatedBuilder(
-            animation: _extent,
-            builder: (_, child) => Padding(
-              padding: EdgeInsets.all(_roomy ? 8 * _extent.value : 0),
-              child: child,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: !_details
-                          ? mediaScrubber(coverage)
-                          : wide
-                          ? split(controls(), mediaScrubber(coverage))
-                          : controls(),
-                    ),
-                    expandButton,
-                  ],
-                ),
-                if (doc.revealArmed)
-                  const Text('Draw one stroke to record its reveal.'),
-                if (_details)
-                  _reveal(Column(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: _roomy ? 6 : 0,
-                    children: [
-                      if (_roomy) const SizedBox.shrink(),
-                      if(!wide)mediaScrubber(coverage),
-                      if(doc.sounds.isNotEmpty)_SoundMarks(doc.sounds,_end),
-                      if(lane==_Lane.precision)clipTrack()else frames,
-                    ],
-                  )),
-              ],
-            ),
-          ),
-        ),
       );
     }
     final onion = Builder(
@@ -2280,12 +2021,30 @@ class TimelinePanelState extends State<TimelinePanel>
           tooltip: selection != null && selection.$1 != selection.$2
               ? 'Duplicate selected frames'
               : 'Duplicate frame',
-          onPressed: running || loadingDrawing ? null : _duplicate,
+          onPressed: running || loadingDrawing || !doc.mediaDrawingActive ? null : _duplicate,
           icon: const StudioIcon(StudioGlyph.duplicate),
         ),
         _rateButton(),
-        if (doc.sounds.isNotEmpty || MediaQuery.sizeOf(context).width >= 380)
+        if (coverage != null || doc.sounds.isNotEmpty || MediaQuery.sizeOf(context).width >= 380)
           mediaButton(),
+        if (coverage != null) ...[
+          for (final forward in [false, true])
+            IconButton(
+              tooltip: forward ? 'Next drawing step' : 'Previous drawing step',
+              onPressed: running || (forward
+                  ? doc.videoPositionUs >= coverage.durationUs - 1
+                  : doc.videoPositionUs == 0)
+                  ? null
+                  : () => _showVideoSeek(doc.stepVideoDrawing(forward: forward), widget.change),
+              icon: UprightControl(child: TipIcon(forward ? Icons.navigate_next : Icons.navigate_before)),
+            ),
+          IconButton(
+            tooltip: nextUndrawn == null ? 'All drawn' : 'Next undrawn',
+            onPressed: running || nextUndrawn == null ? null
+                : () => _showVideoSeek(doc.seekVideo(nextUndrawn), widget.change),
+            icon: TipIcon(nextUndrawn == null ? Icons.done_all : Icons.skip_next),
+          ),
+        ],
       ],
     );
     final quickControls = AnimatedBuilder(
@@ -2332,7 +2091,7 @@ class TimelinePanelState extends State<TimelinePanel>
           builder: (_, bounds) {
             // Rotated phone timelines can fit the transport and scrubber
             // beside one another even when the editor reserves side rails.
-            final inline = bounds.maxWidth >= (wide ? 500 : 600);
+            final inline = bounds.maxWidth >= (coverage != null ? 780 : wide ? 500 : 600);
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -2343,7 +2102,7 @@ class TimelinePanelState extends State<TimelinePanel>
                   builder: (_, _) {
                     final amount = _extent.value;
                     final rail = showTime
-                        ? timeSlider()
+                        ? railWidget()
                         : doc.totalTicks == 1 && !_details
                         ? const Padding(
                             padding: EdgeInsets.symmetric(horizontal: 12),
@@ -2371,6 +2130,8 @@ class TimelinePanelState extends State<TimelinePanel>
                                   )
                                 : rail,
                           ),
+                          if (!_details && coverage != null)
+                            IconButton(tooltip: 'Add drawing here', icon: const TipIcon(Icons.add_box_outlined), onPressed: running ? null : () => _commit(doc.addMediaDrawing())),
                           if (!_details && scrubTick != null)
                             SizedBox(
                               width: 96,
@@ -2397,7 +2158,7 @@ class TimelinePanelState extends State<TimelinePanel>
                         _SoundMarks(doc.sounds,_end),
                       Row(
                         children: [
-                          Expanded(child: strip),
+                          Expanded(child: coverage == null ? strip : frames),
                           if (inline && actions != null)
                             ConstrainedBox(
                               constraints: BoxConstraints(
@@ -2410,7 +2171,7 @@ class TimelinePanelState extends State<TimelinePanel>
                       if (!inline && (actions != null || showTime))
                         Row(
                           children: [
-                            if (showTime) Expanded(child: timeSlider()),
+                            if (showTime) Expanded(child: railWidget()),
                             if (actions != null)
                               ConstrainedBox(
                                 constraints: BoxConstraints(

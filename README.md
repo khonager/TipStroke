@@ -178,7 +178,7 @@ still depends on the artwork and device.
 
 ### Video and audio in the timeline
 
-Expand the bottom timeline and tap the waveform to switch between **Drawing
+**Canvas actions → Video clips** opens the bottom timeline or imports the first clip. Tap a clip in **Layers** to select it in the timeline. Tap the waveform to switch between **Drawing
 frames**, **Video clips** and **Audio clips**. Use **Record audio** or **Import
 audio** to add a sound at the playhead. On narrow screens these actions are also
 in the three-dot menu. Recording continues past the last drawing until you stop.
@@ -192,15 +192,12 @@ clips. A checkmark or a finger tap on the canvas returns to drawing.
 The clip menu includes volume, fades, speed, reverse, mute, replacement and
 reset. **Extract audio** makes the sound independent and mutes the original
 video. Video clips on the main track need a free interval to move into.
-Separate sounds can overlap freely. **Import and keyframes** opens advanced
-video controls.
+Separate sounds can overlap freely. To fine-tune a video cut, pause mid-drag and move ten logical pixels per source frame. Pull away from the handle to reduce sensitivity. **Append drawing after media** adds time at the end. In **Drawing frames**, tap the FPS number to match the video rate and tap a drawing to reveal its hold handle.
 
-Use **Keyframe here** at two different times to animate position, scale, rotation,
-and opacity, with Linear, Smooth, or Hold interpolation. Tap a diamond to edit or
-delete a keyframe. **Transition** sets a crossfade into the selected clip; zero
-means a cut. **Undo edit / Redo edit** retain the last 50 timeline edits during
-the session. Drawing overlays keep their positions on the overall timeline when
-clips move; they do not follow clips.
+Choose **Import and keyframes** to add media or edit the selected clip.
+Use **Set transform key** at two different times to animate position, scale,
+rotation and opacity. Tap a key to edit it. Use **Crossfade** to blend adjacent
+clips. Drawing overlays keep their times when clips move.
 
 Saves and `.tipstroke` packages include the sources, cuts, keyframes, and
 transitions. Animation MP4 exports include unmuted sound within the animation.

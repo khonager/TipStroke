@@ -9,8 +9,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:ink_lab/video_panel.dart';
-import 'package:ink_lab/clip_strip.dart';
-import 'package:ink_lab/video_playback.dart';
+import 'package:ink_lab/timeline_panel.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/motion_export.dart';
@@ -63,36 +63,26 @@ Future<Uint8List> solid(int color) async {
 
 void main() {
   testWidgets('pull away while trimming a clip slows the handle', (t) async {
-    final doc = Sketch(width: 16, height: 16)..setVideoEdit(fixture());
-    VideoEdit? result;
-    await t.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: Center(
-            child: SizedBox(
-              width: 300,
-              child: ClipStrip(
-                doc: doc,
-                index: 0,
-                enabled: true,
-                preview: () {},
-                commit: (edit, _) => result = edit,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    final asset = VideoAsset('p','Scene','video','sample.mp4',15000000);
+    final doc=Sketch(width:32,height:32)..setFps(10)..setVideoEdit(
+      VideoEdit({'p':asset},[VideoClip('clip-A','p','Scene',0,5000000)]));
+    await t.pumpWidget(MaterialApp(home:Scaffold(body:SizedBox(
+      width: 400,
+      child: TimelinePanel(doc:doc,change:(){},preview:(){},playing:(_){}),
+    ))));
+    t.state<TimelinePanelState>(find.byType(TimelinePanel)).showVideoTrack('clip-A');
+    await t.pumpAndSettle();
     final handle = find.byKey(const ValueKey('clip-end-clip-A'));
     final g = await t.startGesture(t.getCenter(handle));
-    await g.moveBy(const Offset(30, 0));
+    await g.moveBy(const Offset(-80, 0));
     await t.pump();
     final coarse = doc.clipDraft!.edit.clips.first.durationUs;
+    expect(coarse,closeTo(4000000,110000));
     await g.moveBy(const Offset(0, -160));
-    await g.moveBy(const Offset(60, 0));
+    await g.moveBy(const Offset(-80, 0));
     await g.up();
     await t.pumpAndSettle();
-    expect(result!.clips.first.durationUs - coarse, closeTo(300000, 110000));
+    expect(coarse - doc.videoEdit!.clips.first.durationUs, closeTo(100000, 50000));
     expect(doc.clipDraft, isNull);
   });
 
@@ -264,104 +254,25 @@ void main() {
     },
   );
 
-  testWidgets('a successful seek clears the previous clip preview error', (t) async {
-    const channel = MethodChannel('dev.tipstroke/media');
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final red = await t.runAsync(() => solid(0xffff0000));
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method != 'frame') return null;
-      if (call.arguments['ms'] == 3000) throw PlatformException(code: 'decode');
-      return red;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final doc = Sketch(width: 16, height: 16)..setVideoEdit(fixture());
-    final playback = ClipPlayback();
-    addTearDown(playback.dispose);
-    await t.pumpWidget(MaterialApp(home: Builder(builder: (ctx) => Scaffold(
-      body: TextButton(onPressed: () => showVideoPanel(
-        ctx, doc, Directory.systemTemp, () {}, (_) {}, playback,
-      ), child: const Text('Open')),
+  testWidgets('seeking in the shared timeline pauses the only video player', (t) async {
+    final doc=Sketch(width:32,height:32)..setVideoEdit(fixture());
+    await t.pumpWidget(MaterialApp(home:Scaffold(body:TimelinePanel(
+      doc:doc,change:(){},preview:(){},playing:(_) {},
     ))));
-    await t.tap(find.text('Open'));
+    final state=t.state<TimelinePanelState>(find.byType(TimelinePanel));
+    state.showVideoTrack('clip-A');
     await t.pumpAndSettle();
-    final error = find.textContaining('Could not read video frame');
-    expect(error, findsOneWidget);
-    final slider = t.widget<Slider>(find.byType(Slider).first);
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
+    expect(state.running, isTrue);
+    final slider=t.widget<Slider>(find.byKey(const ValueKey('media-time')));
+    slider.onChangeStart!(1000000);
     slider.onChanged!(1000000);
     slider.onChangeEnd!(1000000);
-    final preview = find.byType(RawImage).first;
-    for (var i = 0; i < 80 && t.widget<RawImage>(preview).image == null; i++) {
-      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-      await t.pump();
-    }
-    expect(t.widget<RawImage>(preview).image, isNotNull);
-    expect(error, findsNothing);
-  });
-
-  testWidgets('scrubbing or tapping the clip preview pauses playback', (t) async {
-    final dir = Directory.systemTemp.createTempSync('clip-preview-pause');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final media = Directory('${dir.path}/media')..createSync();
-    await t.runAsync(() async =>
-        File('${media.path}/photo.png').writeAsBytes(await solid(0xff22aa66)));
-    final photo = VideoAsset('p', 'Photo', 'image', 'photo.png', 3000000);
-    final doc = Sketch(width: 16, height: 16)..setVideoEdit(
-      VideoEdit({'p': photo}, [VideoClip('c', 'p', 'Clip', 0, 3000000, keys: const [
-        ClipKey(0, ClipPose(), ClipEasing.hold),
-        ClipKey(2000000, ClipPose(x: .75)),
-      ])]),
-    );
-    final photoFile = _CountedPhoto(File('${media.path}/photo.png'));
-    doc.pendingVideoSources['photo.png'] = photoFile;
-    final playback = ClipPlayback();
-    addTearDown(playback.dispose);
-    await t.pumpWidget(MaterialApp(home: Builder(builder: (ctx) => Scaffold(
-      body: TextButton(onPressed: () => showVideoPanel(
-        ctx, doc, dir, () {}, (_) {}, playback,
-      ), child: const Text('Open')),
-    ))));
-    await t.tap(find.text('Open'));
     await t.pumpAndSettle();
-    for (var attempt = 0; attempt < 80 && t.widget<RawImage>(find.byType(RawImage).first).image == null; attempt++) {
-      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-      await t.pump();
-    }
-    expect(t.widget<RawImage>(find.byType(RawImage).first).image, isNotNull);
-    final reads = photoFile.reads;
-    doc.seekVideo(2999999);
-    await t.tap(find.byTooltip('Play video'));
-    await t.pump();
-    expect(doc.videoPositionUs, 0);
-    await t.pump(const Duration(milliseconds: 34));
-    expect(doc.videoPositionUs, 34000);
-    final slider = find.byType(Slider).first;
-    await t.tapAt(t.getCenter(slider));
-    await t.pump();
-    final chosen = doc.videoPositionUs;
-    expect(chosen, closeTo(1500000, 5000));
-    expect(find.byTooltip('Play video'), findsOneWidget);
-    await t.pump(const Duration(milliseconds: 200));
-    expect(doc.videoPositionUs, chosen);
-    expect(photoFile.reads, reads, reason: 'The still photo has the same pose at both times.');
-    final preview = find.byType(RawImage).first;
-    final beforeMove = t.widget<RawImage>(preview).image!;
-    final scrub = t.widget<Slider>(slider);
-    scrub.onChanged!(2500000);
-    scrub.onChangeEnd!(2500000);
-    for (var i = 0; i < 80 && identical(t.widget<RawImage>(preview).image, beforeMove); i++) {
-      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-      await t.pump();
-    }
-    final afterMove = t.widget<RawImage>(preview).image!;
-    expect(afterMove, isNot(same(beforeMove)));
-    final pixels = await t.runAsync(() => afterMove.toByteData(format: ui.ImageByteFormat.rawRgba));
-    expect(pixels!.getUint8(3), 0, reason: 'The translated photo has left the top-left corner.');
-    expect(photoFile.reads, reads, reason: 'A new pose uses the same decoded source photo.');
-    await t.tap(find.byTooltip('Play video'));
-    await t.pump();
-    await t.tap(find.byType(RawImage).first);
-    await t.pump();
-    expect(find.byTooltip('Play video'), findsOneWidget);
+    expect(state.running,isFalse);
+    expect(doc.videoPositionUs,1000000);
   });
 
   testWidgets(
@@ -390,15 +301,13 @@ void main() {
             ],
           ),
         );
-      final playback = ClipPlayback();
-      addTearDown(playback.dispose);
       await t.pumpWidget(
         MaterialApp(
           home: Builder(
             builder: (ctx) => Scaffold(
               body: TextButton(
                 onPressed: () =>
-                    showVideoPanel(ctx, doc, dir, () {}, (_) {}, playback),
+                    showClipTools(ctx, doc, dir, () {}),
                 child: const Text('Open'),
               ),
             ),
@@ -407,10 +316,8 @@ void main() {
       );
       await t.tap(find.text('Open'));
       await t.pumpAndSettle();
-      expect(
-        find.byType(ChoiceChip, skipOffstage: false).evaluate().length,
-        lessThan(40),
-      );
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.byTooltip('Play video'),findsNothing);
       final keyStrip = find.byKey(const ValueKey('transform-keys-c0'));
       final vertical = find.byWidgetPredicate(
         (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
@@ -430,9 +337,11 @@ void main() {
       expect(doc.videoPositionUs, 990000);
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
-      await t.scrollUntilVisible(find.text('2. Clip 1'), -240, scrollable: vertical);
-      await t.tap(find.text('2. Clip 1'));
-      await t.pump();
+      await t.tap(find.byTooltip('Close clip tools'));
+      await t.pumpAndSettle();
+      doc.seekVideo(1200000);
+      await t.tap(find.text('Open'));
+      await t.pumpAndSettle();
       await t.ensureVisible(find.text('Crossfade 0.00 s'));
       await t.tap(find.text('Crossfade 0.00 s'));
       await t.pumpAndSettle();
@@ -504,20 +413,16 @@ void main() {
           ..color = 0xffaa33cc
           ..start(const Offset(16, 16), 1, 0, 0)
           ..finish();
-        final playback = ClipPlayback();
-        addTearDown(playback.dispose);
         await t.pumpWidget(
           MaterialApp(
             home: Builder(
               builder: (ctx) => Scaffold(
                 body: TextButton(
-                  onPressed: () => showVideoPanel(
+                  onPressed: () => showClipTools(
                     ctx,
                     doc,
                     dir,
                     () {},
-                    (_) {},
-                    playback,
                     clipId: 'actor',
                   ),
                   child: const Text('Open'),
@@ -651,69 +556,37 @@ void main() {
           overlayStarts: {'actor': 200000},
         ),
       );
-    final playback = ClipPlayback();
-    addTearDown(playback.dispose);
-    await t.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (ctx) => Scaffold(
-            body: TextButton(
-              onPressed: () => showVideoPanel(
-                ctx,
-                doc,
-                dir,
-                () {},
-                (_) {},
-                playback,
-                clipId: 'actor',
-              ),
-              child: const Text('Open'),
-            ),
-          ),
-        ),
-      ),
-    );
+    await t.pumpWidget(MaterialApp(home:Scaffold(body:TimelinePanel(
+      doc:doc,change:(){},preview:(){},playing:(_) {},
+    ))));
+    final state=t.state<TimelinePanelState>(find.byType(TimelinePanel));
+    state.showVideoTrack('actor');
+    await t.pumpAndSettle();
+    expect(doc.videoPositionUs,200000);
+    Future<void> seek(int time) async {
+      final slider = t.widget<Slider>(find.byKey(const ValueKey('media-time')));
+      slider.onChanged!(time.toDouble());
+      await t.pump();
+    }
+    for (final position in [100000, 200000, 500000, 700000]) {
+      await seek(position);
+      expect(t.widget<ButtonStyleButton>(find.ancestor(of: find.byIcon(Icons.content_cut),matching: find.bySubtype<ButtonStyleButton>())).onPressed,isNull);
+    }
+    await seek(350000);
+    await t.tap(find.byIcon(Icons.content_cut));
+    await t.pumpAndSettle();
+    final edit=doc.videoEdit!;
+    expect(edit.clips.map((c)=>c.durationUs),[1000000,150000,150000]);
+    expect(edit.startUs(2),350000);
+    expect(doc.videoPositionUs,350000);
+    await seek(400000);
+    final selected=state.selectedVideoId;
+    expect(selected,edit.clips.last.id);
+    await t.pumpWidget(MaterialApp(home:Builder(builder:(ctx)=>Scaffold(
+      body: TextButton(onPressed:()=>showClipTools(ctx,doc,dir,(){},clipId:selected),child: const Text('Open')),
+    ))));
     await t.tap(find.text('Open'));
     await t.pumpAndSettle();
-    TextButton button(String text) =>
-        t.widget(find.widgetWithText(TextButton, text));
-    for (final position in [100000, 500000, 700000]) {
-      t.widget<Slider>(find.byType(Slider).first).onChanged!(
-        position.toDouble(),
-      );
-      await t.pump();
-      expect(button('Split here').onPressed, isNull);
-      expect(button('Set transform key').onPressed, isNull);
-      expect(button('Remove key').onPressed, isNull);
-    }
-    await t.ensureVisible(find.text('Go to clip'));
-    await t.tap(find.text('Go to clip'));
-    await t.pump();
-    expect(doc.videoPositionUs, 200000);
-    expect(button('Split here').onPressed, isNull);
-    t.widget<Slider>(find.byType(Slider).first).onChanged!(350000);
-    await t.pump();
-    await t.ensureVisible(find.text('Split here'));
-    await t.tap(find.text('Split here'));
-    await t.pump();
-    final edit = doc.videoEdit!;
-    expect(edit.clips.map((c) => c.durationUs), [1000000, 150000, 150000]);
-    expect(edit.startUs(2), 350000);
-    expect(doc.videoPositionUs, 350000);
-    t.widget<Slider>(find.byType(Slider).first).onChanged!(400000);
-    await t.pump();
-    await t.ensureVisible(find.text('3. Actor'));
-    await t.tap(find.text('3. Actor'));
-    await t.pump();
-    expect(doc.videoPositionUs, 400000);
-    await t.tap(find.text('2. Actor'));
-    await t.pump();
-    expect(doc.videoPositionUs, 200000);
-    await t.tap(find.text('3. Actor'));
-    await t.pump();
-    expect(doc.videoPositionUs, 350000);
-    t.widget<Slider>(find.byType(Slider).first).onChanged!(400000);
-    await t.pump();
     for (final index in [1, 2]) {
       final arrange = find.byTooltip('Arrange overlays');
       await t.ensureVisible(arrange);
@@ -750,13 +623,6 @@ void main() {
     expect(doc.videoPositionUs, 400000);
     doc.redo();
     expect(doc.videoPositionUs, 650000);
-    await t.ensureVisible(find.byTooltip('Duplicate clip'));
-    await t.tap(find.byTooltip('Duplicate clip'));
-    await t.pump();
-    expect(doc.videoEdit!.assets.length, 1);
-    expect(doc.videoEdit!.startUs(3), 600000);
-    expect(doc.videoEdit!.clips[3].id, isNot(doc.videoEdit!.clips[2].id));
-    expect(doc.videoPositionUs, 650000);
     await t.ensureVisible(find.byTooltip('Go to clip time'));
     await t.tap(find.byTooltip('Go to clip time'));
     await t.pumpAndSettle();
@@ -776,10 +642,10 @@ void main() {
     await t.ensureVisible(find.byTooltip('Undo clip edit'));
     await t.tap(find.byTooltip('Undo clip edit'));
     await t.pump();
-    expect(doc.videoEdit!.clips.length, 3);
+    expect(doc.videoEdit!.startUs(2),350000);
     await t.tap(find.byTooltip('Redo clip edit'));
     await t.pump();
-    expect(doc.videoEdit!.clips.length, 4);
+    expect(doc.videoEdit!.startUs(2),600000);
   });
   testWidgets(
     'a PNG clip moves under the finger at the playhead and Cancel preserves its previous pose',
@@ -813,15 +679,13 @@ void main() {
           ),
         )
         ..seekVideo(duration ~/ 2);
-      final playback = ClipPlayback();
-      addTearDown(playback.dispose);
       await t.pumpWidget(
         MaterialApp(
           home: Builder(
             builder: (ctx) => Scaffold(
               body: TextButton(
                 onPressed: () =>
-                    showVideoPanel(ctx, doc, dir, () {}, (_) {}, playback),
+                    showClipTools(ctx, doc, dir, () {}),
                 child: const Text('Open'),
               ),
             ),

@@ -1,5 +1,4 @@
 import 'quick_fit_pinch.dart';
-import 'clip_strip.dart';
 import 'arrange.dart';
 import 'dart:async';
 import 'dart:io';
@@ -10,9 +9,7 @@ import 'package:flutter/material.dart';
 import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'undo_button.dart';
-import 'package:flutter/scheduler.dart';
 import 'editor_panel.dart';
-import 'studio_icon.dart';
 import 'media_import.dart';
 import 'gallery_resample.dart' show decodePreviewPixels;
 import 'motion_export.dart'
@@ -25,31 +22,23 @@ import 'package:flutter/foundation.dart' show compute;
 import 'dart:typed_data';
 import 'sketch.dart';
 import 'video_renderer.dart';
-import 'video_playback.dart';
 
-Future<void> showVideoPanel(
+/// Import and edit clip-specific properties. The timeline owns playback,
+/// seeking, selection, splitting, duplication and trimming.
+Future<void> showClipTools(
   BuildContext context,
   Sketch doc,
   Directory project,
-  VoidCallback changed,
-  ValueChanged<bool> preview,
-  ClipPlayback playback, {
+  VoidCallback changed, {
   BuildContext? anchor,
   bool importOnOpen = false,
   String? clipId,
+  ValueChanged<String>? onSelected,
 }) => showEditorPanel<void>(
   context,
   anchor: anchor,
-  size: const Size(680, 720),
-  builder: (_) => _VideoPanel(
-    doc,
-    project,
-    changed,
-    preview,
-    playback,
-    importOnOpen,
-    clipId,
-  ),
+  size: const Size(540, 410),
+  builder: (_) => _ClipTools(doc, project, changed, importOnOpen, clipId, onSelected),
 );
 
 typedef ClipCanvasViewport = ({
@@ -225,41 +214,27 @@ Future<ClipKey?> showClipPlacement(
 
 String _seconds(int us) => (us / 1000000).toStringAsFixed(2);
 
-class _VideoPanel extends StatefulWidget {
-  const _VideoPanel(
-    this.doc,
-    this.project,
-    this.changed,
-    this.preview,
-    this.playback,
-    this.importOnOpen,
-    this.clipId,
-  );
+class _ClipTools extends StatefulWidget {
+  const _ClipTools(this.doc, this.project, this.changed, this.importOnOpen,
+      this.clipId, this.onSelected);
+
   final Sketch doc;
   final Directory project;
   final VoidCallback changed;
-  final ValueChanged<bool> preview;
-  final ClipPlayback playback;
   final bool importOnOpen;
   final String? clipId;
+  final ValueChanged<String>? onSelected;
+
   @override
-  State<_VideoPanel> createState() => _VideoPanelState();
+  State<_ClipTools> createState() => _ClipToolsState();
 }
 
-class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderStateMixin {
+class _ClipToolsState extends State<_ClipTools> {
   Sketch get doc => widget.doc;
-  late final Ticker _ticker = createTicker(_advance);
-  int _playFromUs = 0, _lastTick = 0;
   String? error;
-  String? previewError;
-  bool busy = false, seekDirty = false;
+  bool busy = false;
   int selected = 0;
-  ui.Image? image;
-  final _sourceFrames = ClipPlacementFrames(onlyStills: true);
-  VideoEdit? presentedEdit;
-  int presentedTimeUs = 0;
-  bool decoding = false;
-  int revision = 0;
+
   @override
   void initState() {
     super.initState();
@@ -278,8 +253,6 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
         }
       }
     }
-    widget.playback.addListener(_playbackChanged);
-    _preview();
     if (widget.importOnOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_add());
@@ -287,149 +260,18 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
     }
   }
 
-  void _playbackChanged() {
-    if (!mounted) return;
-    setState(() {});
-    _preview();
-  }
-
-  void _preview() {
-    revision++;
-    if (widget.playback.active != null) return;
-    if (!decoding) unawaited(_decode());
-  }
-
-  Future<void> _decode() async {
-    decoding = true;
-    while (mounted && widget.playback.active == null) {
-      final edit = doc.previewEdit, timeUs = doc.previewTimeUs;
-      if (image != null && edit != null && identical(edit, presentedEdit) &&
-          !edit.hasPaintLayerPlacement && edit.sameStillFrame(presentedTimeUs, timeUs)) {
-        break;
-      }
-      final version = revision,
-          scale = math.min(1.0, 360 / math.max(doc.width, doc.height));
-      try {
-        final w = math.max(1, (doc.width * scale).round()),
-            h = math.max(1, (doc.height * scale).round());
-        final next = edit?.hasPaintLayerPlacement == true
-            ? await decodePreviewPixels(
-                await renderLayeredClipSnapshot(
-                  doc,
-                  widget.project,
-                  timeUs,
-                  doc.snapshotForMediaPreview(timeUs),
-                  w,
-                  h,
-                  editOverride: edit, placementFrames: _sourceFrames,
-                ),
-                w,
-                h,
-              )
-            : await videoFrameImage(
-                doc,
-                widget.project,
-                timeUs,
-                w,
-                h,
-                editOverride: edit, placementFrames: _sourceFrames,
-              );
-        if (!mounted || widget.playback.active != null) {
-          next?.dispose();
-          break;
-        }
-        if (version != revision && !_ticker.isActive) {
-          next?.dispose();
-          continue;
-        }
-        setState(() {
-          image?.dispose();
-          image = next;
-          previewError = null;
-          presentedEdit = edit;
-          presentedTimeUs = timeUs;
-        });
-      } catch (e) {
-        if (mounted && version == revision && widget.playback.active == null) {
-          setState(() {
-            image?.dispose();
-            image = null;
-            previewError = 'Could not read video frame: $e';
-          });
-        }
-      }
-      if (version == revision) break;
-    }
-    decoding = false;
-  }
-
-  void _seek(int us, {bool trackSelection = false}) {
-    doc.seekVideo(us);
-    seekDirty = true;
-    final drawing = doc.drawingFrameAtUs(doc.videoPositionUs);
-    if (drawing >= 0 && drawing != doc.selectedFrame) doc.selectFrame(drawing);
-    if (trackSelection && !doc.videoEdit!.isOverlay(selected))
-      selected = doc.videoEdit!.indexAt(doc.videoPositionUs);
-    widget.playback.sync(doc, playing: _ticker.isActive);
-    widget.preview(_ticker.isActive);
-    setState(() {});
-    _preview();
-  }
-
-  void _stop() {
-    final wasPlaying = _ticker.isActive;
-    _ticker.stop();
-    if (wasPlaying) {
-      widget.playback.sync(doc, playing: false);
-      widget.preview(false);
-      _preview();
-    }
-    if (seekDirty) {
+  void _seek(int us) {
+    if (doc.seekVideo(us)) {
       widget.changed();
-      seekDirty = false;
-    }
-  }
-
-  void _play() {
-    if (_ticker.isActive) {
-      _stop();
-      setState(() {});
-      return;
-    }
-    final last = doc.videoEdit!.durationUs - 1;
-    _playFromUs = doc.videoPositionUs == last ? 0 : doc.videoPositionUs;
-    _lastTick = 0;
-    _ticker.start();
-    _seek(_playFromUs, trackSelection: true);
-  }
-
-  void _advance(Duration elapsed) {
-    final duration = doc.videoEdit!.durationUs;
-    final time = _playFromUs + elapsed.inMicroseconds;
-    final mode = doc.playbackMode;
-    final finished = mode == PlaybackMode.once && time >= duration - 1;
-    final tick = elapsed.inMicroseconds * math.max(30, doc.fps) ~/ 1000000;
-    if (tick == _lastTick && !finished) return;
-    _lastTick = tick;
-    _seek(mode.position(time, duration), trackSelection: true);
-    if (finished) {
-      _stop();
       setState(() {});
     }
   }
 
-  @override
-  void dispose() {
-    widget.playback.removeListener(_playbackChanged);
-    if (_ticker.isActive) {
-      final update = widget.preview;
-      WidgetsBinding.instance.addPostFrameCallback((_) => update(false));
-    }
-    _sourceFrames.dispose();
-    _ticker.dispose();
-    image?.dispose();
-    if (seekDirty) widget.changed();
-    super.dispose();
+  void _notify() {
+    final edit = doc.videoEdit;
+    if (edit != null) widget.onSelected?.call(edit.clips[selected].id);
+    widget.changed();
+    setState(() {});
   }
 
   void _commit(
@@ -438,7 +280,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
     bool seekToSelection = true,
     int? positionUs,
   }) {
-    _stop();
+
     selected = edit == null
         ? 0
         : (select ?? selected).clamp(0, edit.clips.length - 1);
@@ -446,15 +288,13 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
       positionUs = edit.startUs(selected);
     }
     doc.setVideoEdit(edit, positionUs: positionUs);
-    widget.changed();
-    setState(() {});
-    _preview();
+    _notify();
   }
 
   final _arrange = GlobalKey<ArrangeHostState>();
 
   Future<void> _arrangeTrack(VideoEdit edit) async {
-    _stop();
+
     final overlay = edit.isOverlay(selected);
     final track = [
       for (final (i, clip) in edit.clips.indexed)
@@ -478,16 +318,8 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
         seekToSelection: !overlay);
   }
 
-  void _split(VideoEdit edit, int local) {
-    try {
-      _commit(edit.split(selected, local, mediaId()), select: selected + 1);
-    } on FormatException catch (e) {
-      setState(() => error = e.message);
-    }
-  }
-
   void _history({required bool redo}) {
-    _stop();
+
     final selectedId = doc.videoEdit?.clips[selected].id;
     if (redo) {
       doc.redo();
@@ -499,26 +331,11 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
     selected = retained >= 0
         ? retained
         : edit?.indexAt(doc.videoPositionUs) ?? 0;
-    widget.changed();
-    setState(() {});
-    _preview();
-  }
-
-  void _duplicate(VideoEdit edit) {
-    try {
-      final next = edit.duplicate(selected, mediaId());
-      _commit(
-        next,
-        select: selected + 1,
-        seekToSelection: !edit.isOverlay(selected),
-      );
-    } on FormatException catch (e) {
-      setState(() => error = e.message);
-    }
+    _notify();
   }
 
   Future<void> _goToTime(VideoEdit edit, int local) async {
-    _stop();
+
     final index = selected;
     final duration = edit.clips[index].durationUs;
     final time = await _clipTimeDialog(
@@ -533,7 +350,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
   }
 
   Future<void> _add({bool overlay = false}) async {
-    _stop();
+
     setState(() {
       busy = true;
       error = null;
@@ -542,7 +359,11 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
     bool installed = false;
     try {
       final picked = await chooseClip();
-      if (picked == null || !mounted) return;
+      if (!mounted) return;
+      if (picked == null) {
+        if (widget.importOnOpen && doc.videoEdit == null) Navigator.pop(context);
+        return;
+      }
       final path = picked.path;
       if (path == null) throw const FormatException('Could not read the file.');
       final incoming = await ImportedClip.read(File(path), picked.name);
@@ -556,6 +377,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
         select: edit.clips.indexWhere((c) => c.id == incoming.clip.id),
       );
       installed = true;
+      if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = 'Could not add clip: $e');
     } finally {
@@ -566,7 +388,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
   }
 
   Future<void> _imageDuration(VideoEdit edit) async {
-    _stop();
+
     final index = selected;
     final result = await showDialog<VideoEdit>(
       context: context,
@@ -587,7 +409,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
   }
 
   Future<void> _key(VideoEdit edit, VideoClip clip, int local) async {
-    _stop();
+
     final index = selected;
     final result = await showClipPlacement(
       context,
@@ -621,7 +443,6 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
     final firstKey = clip?.firstKeyAtOrAfter(0) ?? 0;
     final endKey = clip?.firstKeyAtOrAfter(clip.durationUs) ?? 0;
     final cursorKey = clip?.firstKeyAtOrAfter(local) ?? 0;
-    final texturePose = widget.playback.activePose;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: [
@@ -629,7 +450,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
           children: [
             Expanded(
               child: Text(
-                'Video clips',
+                clip?.name ?? 'Add media', maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
@@ -645,7 +466,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
               label: const Text('Add media'),
             ),
             IconButton(
-              tooltip: 'Close video clips',
+              tooltip: 'Close clip tools',
               onPressed: () => Navigator.pop(context),
               icon: const TipIcon(Icons.close),
             ),
@@ -673,97 +494,6 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
         if (error != null) Text(error!),
         if (busy) const LinearProgressIndicator(),
         if (clip != null && edit != null) ...[
-          if (texturePose == null && previewError != null) Text(previewError!),
-          SizedBox(
-            height: 150,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: !_ticker.isActive ? null : _play,
-              child: ColoredBox(
-                color: Colors.black,
-                child: RotatedBox(
-                  quarterTurns: doc.galleryRotationQuarterTurns,
-                  child: texturePose != null
-                    ? Center(
-                        child: AspectRatio(
-                          aspectRatio: doc.width / doc.height,
-                          child: ClipTexture(
-                            player: widget.playback.active!,
-                            pose: texturePose,
-                          ),
-                        ),
-                      )
-                    : RawImage(image: image, fit: BoxFit.contain),
-                ),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              IconButton(
-                onPressed: _play,
-                tooltip: !_ticker.isActive ? 'Play video' : 'Pause video',
-                icon: TipIcon(!_ticker.isActive ? Icons.play_arrow : Icons.pause),
-              ),
-              Expanded(
-                child: FineSlider(
-                  value: doc.videoPositionUs.toDouble(),
-                  min: 0,
-                  max: math.max(1, edit.durationUs - 1).toDouble(),
-                  onChangeStart: (_) {
-                    if (_ticker.isActive) _stop();
-                  },
-                  onChanged: (v) => _seek(v.round(), trackSelection: true),
-                  onChangeEnd: (_) {
-                    widget.changed();
-                    seekDirty = false;
-                  },
-                ),
-              ),
-              Text(
-                '${_seconds(doc.videoPositionUs)} / ${_seconds(edit.durationUs)} s',
-              ),
-            ],
-          ),
-          SizedBox(
-            height: math.max(
-              48.0,
-              MediaQuery.textScalerOf(context).scale(16) + 32,
-            ),
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: edit.clips.length,
-              itemBuilder: (_, i) => Padding(
-                key: ValueKey(edit.clips[i].id),
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  avatar: edit.isOverlay(i)
-                      ? const TipIcon(Icons.layers_outlined, size: 16)
-                      : null,
-                  label: Text('${i + 1}. ${edit.clips[i].name}'),
-                  selected: i == selected,
-                  onSelected: (_) {
-                    _stop();
-                    selected = i;
-                    final start = edit.startUs(i);
-                    final position = doc.videoPositionUs;
-                    final visible =
-                        position >= start &&
-                        position < start + edit.clips[i].durationUs;
-                    _seek(edit.isOverlay(i) && visible ? position : start);
-                  },
-                ),
-              ),
-            ),
-          ),
-          ClipStrip(
-            doc: doc, index: selected, enabled: !busy && !_ticker.isActive,
-            preview: () {
-              widget.preview(false);
-              _preview();
-            },
-            commit: (next, at) => _commit(next, positionUs: at),
-          ),
           Wrap(
             spacing: 8,
             children: [
@@ -772,12 +502,6 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                   onPressed: () => _imageDuration(edit),
                   child: const Text('Image duration'),
                 ),
-              TextButton(
-                onPressed: insideClip && local > 0
-                    ? () => _split(edit, local)
-                    : null,
-                child: const Text('Split here'),
-              ),
               if (edit.clips.indexed.where((pair) =>
                   edit.isOverlay(pair.$1) == edit.isOverlay(selected)).length > 1)
                 IconButton(
@@ -810,20 +534,9 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                   },
                 ),
               IconButton(
-                tooltip: 'Duplicate clip',
-                icon: const StudioIcon(StudioGlyph.duplicate),
-                onPressed: edit.clips.length < 1000
-                    ? () => _duplicate(edit)
-                    : null,
-              ),
-              IconButton(
                 tooltip: 'Go to clip time',
                 icon: const TipIcon(Icons.schedule),
                 onPressed: () => _goToTime(edit, local),
-              ),
-              TextButton(
-                onPressed: () => _commit(edit.remove(selected)),
-                child: const Text('Remove clip'),
               ),
             ],
           ),
@@ -877,7 +590,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                   return ActionChip(
                     label: Text('Key ${_seconds(key.timeUs)} s'),
                     onPressed: () {
-                      _stop();
+
                       _seek(edit.startUs(selected) + key.timeUs);
                       _key(edit, clip, key.timeUs);
                     },

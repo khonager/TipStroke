@@ -29,11 +29,9 @@ I traced the Flutter routes at `35223a1`, checked the Android and Apple build in
 
 ## 3. Use one timeline for drawing, video and audio
 
-There is one [TimelinePanel](../lib/timeline_panel.dart) with several competing sets of controls. The expanded video and audio lanes use [the new strip](../lib/media_lane.dart). Drawing over video and Precision trim still use older timing and scrub controls. [ClipStrip](../lib/clip_strip.dart) also appears inside [the separate video panel](../lib/video_panel.dart), which has its own playback, seek, split and duplicate operations.
+**Implemented** · Canvas actions, Layers, layer clip taps and imports open [the bottom timeline](../lib/timeline_panel.dart). Drawing over video uses the same transport, FPS button, preview row and hold handle as animation. The video-specific coverage marks and precision timing dialog remain available. [Media editing](../lib/media_lane.dart) owns the only clip strip. Pausing mid-drag enables source-frame stepping and moving away from a handle reduces sensitivity. Preview edits commit once and cancel without changing history.
 
-1. Send Canvas actions, Layers, layer clip taps, import, and **Import and keyframes** into the bottom timeline with the proper clip selected. Keep canvas placement and keyframe editing available as focused tools.
-2. Share selection and trim behavior. The older strip calls `placeAt`, while the newer one uses `positioned`. Test that moving selected clips leaves unselected clips alone. Preserve precision entry, uncovered gaps, drawing exposures, overlays, crossfades, source FPS, motion guides and undo.
-3. Remove the second player and strip once those routes pass. Keep progress replay and export preview independent. Check two-frame loops, held drawings, range playback, sound tails, scrubbing, overlapping audio, MP4 sync and a rotated split window on device.
+[Clip tools](../lib/video_panel.dart) handle media import, overlays, placement, keyframes, clip time and crossfades. The secondary player, clip chooser and separate Precision trim row were removed. The [route tests](../test/video_routes_test.dart) open the editor, import an image, enter clip tools and return through Layers. [Media coverage](../test/media_coverage_test.dart) tests gaps, fractional holds and seeking. Check audio sync, physical pinch, split screen and stylus cancellation on mobile hardware.
 
 ## 4. Other places where the app diverges
 

@@ -1,6 +1,6 @@
 part of 'timeline_panel.dart';
 
-enum _Lane { drawing, video, sound, precision }
+enum _Lane { drawing, video, sound }
 
 mixin _MediaEditing on State<TimelinePanel> {
   Sketch get doc;
@@ -64,6 +64,25 @@ mixin _MediaEditing on State<TimelinePanel> {
     _cursor = null;
   }
 
+  String? get selectedVideoId =>
+      lane == _Lane.video && _chosen.length == 1 ? _chosen.single : null;
+
+  void showVideoTrack([String? id]) {
+    final edit = doc.videoEdit;
+    if (edit == null) return;
+    if (running) stop();
+    _switch(_Lane.video);
+    final index = edit.clips.indexWhere((c) => c.id == id);
+    if (index < 0) return;
+    final start = edit.startUs(index);
+    final clip = edit.clips[index];
+    setState(() => _chosen.add(clip.id));
+    if (_now < start || _now >= start + clip.durationUs) {
+      _seekArtwork(start);
+      widget.change();
+    }
+  }
+
   void _switch(_Lane next) {
     setState(() {
       _finishEdit();
@@ -76,7 +95,7 @@ mixin _MediaEditing on State<TimelinePanel> {
   void _seek(int us) {
     if (running) stop();
     _seekArtwork(us.clamp(0, _end - 1));
-    setState(() => _cursor = us);
+    setState(() => _cursor = audio ? us : null);
     _sound.follow(us, scrub: true);
   }
 
@@ -103,7 +122,10 @@ mixin _MediaEditing on State<TimelinePanel> {
           ),
         ),
       if (doc.videoEdit != null)
-        const PopupMenuItem(value: 'precision', child: Text('Precision trim')),
+        const PopupMenuItem(
+          value: 'appendDrawing',
+          child: Text('Append drawing after media'),
+        ),
     ],
   );
   Future<void>? _recordOperation;
@@ -211,6 +233,13 @@ mixin _MediaEditing on State<TimelinePanel> {
           _switch(l);
           return;
         }
+      }
+      if (action == 'appendDrawing') {
+        if (doc.appendMediaDrawing()) {
+          _switch(_Lane.drawing);
+          widget.change();
+        }
+        return;
       }
       if (action == 'advanced') {
         widget.editClips?.call(context);
@@ -399,14 +428,14 @@ mixin _MediaEditing on State<TimelinePanel> {
     }
   }
 
-  void _commitMedia(List<TimedClip> next, Set<String> ids) {
+  void _commitMedia(List<TimedClip> next, Set<String> ids, {int? position}) {
     try {
       if (audio) {
         doc.setSounds(next);
       } else {
         doc.setVideoEdit(
           doc.videoEdit!.positioned(next),
-          positionUs: _cursor ?? _now,
+          positionUs: position ?? _cursor ?? _now,
         );
       }
       setState(() {
@@ -419,7 +448,7 @@ mixin _MediaEditing on State<TimelinePanel> {
           final chosen = next.firstWhere((s) => s.clip.id == ids.first);
           if ((_cursor ?? _now) >= chosen.end ||
               (_cursor ?? _now) < chosen.start) {
-            _cursor = chosen.start;
+            _cursor = audio ? chosen.start : null;
             _seekArtwork(chosen.start.clamp(0, _end - 1));
           }
         }
@@ -429,6 +458,20 @@ mixin _MediaEditing on State<TimelinePanel> {
       _error(e);
     }
   }
+
+  Widget _mediaSeekBar(int span, int at) => FineSlider(
+    activeColor: canvasAccent,
+    sliderKey: const ValueKey('media-time'),
+    max: math.max(1, span - 1).toDouble(),
+    value: at.clamp(0, span - 1).toDouble(),
+    semanticFormatterCallback: (v) =>
+        '${(v / 1000000).toStringAsFixed(2)} seconds',
+    onChangeStart: (_) {
+      if (running) stop();
+    },
+    onChanged: (v) => _seek(v.round()),
+    onChangeEnd: (_) => widget.change(),
+  );
 
   Widget _clipRow(Widget playButton, Widget expandButton, Widget actions) {
     final list = _items;
@@ -442,14 +485,7 @@ mixin _MediaEditing on State<TimelinePanel> {
         final wide =
             bounds.maxWidth >=
             660 * MediaQuery.textScalerOf(context).scale(14) / 14;
-        final rail = FineSlider(
-          activeColor: canvasAccent,
-          sliderKey: const ValueKey('media-time'),
-          max: math.max(1, span - 1).toDouble(),
-          value: at.clamp(0, span - 1).toDouble(),
-          onChanged: (v) => _seek(v.round()),
-          onChangeEnd: (_) => widget.change(),
-        );
+        final rail = _mediaSeekBar(span, at);
         Widget button(
           String label,
           IconData icon,
@@ -507,8 +543,8 @@ mixin _MediaEditing on State<TimelinePanel> {
                               },
                       ),
                     if (wide) Expanded(child: rail) else const Spacer(),
-                    actions,
                     expandButton,
+                    actions,
                   ] else ...[
                     button(
                       'Split',
@@ -566,6 +602,13 @@ mixin _MediaEditing on State<TimelinePanel> {
                         ],
                         if (!audio)
                           const PopupMenuItem(
+                            value: 'appendDrawing',
+                            child: Text('Append drawing after media'),
+                          ),
+                        if (!audio &&
+                            widget.editClips != null &&
+                            selected.length == 1)
+                          const PopupMenuItem(
                             value: 'advanced',
                             child: Text('Import and keyframes'),
                           ),
@@ -618,7 +661,12 @@ mixin _MediaEditing on State<TimelinePanel> {
                       });
                       if (at < s.start || at >= s.end) _seek(s.start);
                     },
-                    commit: (items) => _commitMedia(items, Set.of(_chosen)),
+                    preview: widget.preview,
+                    commit: (items, position) => _commitMedia(
+                      items,
+                      Set.of(_chosen),
+                      position: position,
+                    ),
                   ),
                   if (!wide) SizedBox(height: 32, child: rail),
                 ],
@@ -726,6 +774,7 @@ class _ClipLane extends StatefulWidget {
     required this.enabled,
     required this.select,
     required this.commit,
+    required this.preview,
   });
   final Sketch doc;
   final List<TimedClip> items;
@@ -733,7 +782,8 @@ class _ClipLane extends StatefulWidget {
   final int at, span;
   final Set<String> chosen;
   final void Function(TimedClip, bool) select;
-  final ValueChanged<List<TimedClip>> commit;
+  final void Function(List<TimedClip>, int?) commit;
+  final VoidCallback preview;
   @override
   State<_ClipLane> createState() => _LaneState();
 }
@@ -744,28 +794,90 @@ class _LaneState extends State<_ClipLane> {
   double drag = 0;
   int? origin;
   final peaks = <String, Future<Uint8List>>{};
+  Timer? pause;
+  double startY = 0;
+  double? fineStart;
+  int fineBase = 0, lastShift = 0;
+  int? previewTime;
+  VideoEdit? source;
+
+  void clearDrag(Sketch doc) {
+    pause?.cancel();
+    if (source != null) doc.clipDraft = null;
+    source = null;
+    previewTime = null;
+    fineStart = null;
+    lastShift = 0;
+    draft = null;
+    origin = null;
+  }
+
   @override
   void didUpdateWidget(_ClipLane old) {
     super.didUpdateWidget(old);
-    if (old.doc != widget.doc || old.span != widget.span || !widget.enabled) {
-      draft = null;
-      origin = null;
+    if (old.doc != widget.doc ||
+        old.span != widget.span ||
+        !widget.enabled ||
+        source != null && source != widget.doc.videoEdit) {
+      clearDrag(old.doc);
     }
   }
 
-  void finish() {
+  @override
+  void dispose() {
+    clearDrag(widget.doc);
+    super.dispose();
+  }
+
+  void begin(TimedClip clip, double y) {
+    origin = clip.start;
+    startY = y;
+    drag = 0;
+    if (!widget.audio) source = widget.doc.videoEdit;
+  }
+
+  void finish({bool cancel = false}) {
+    if (origin == null) return;
     final items = draft;
-    setState(() {
-      draft = null;
-      origin = null;
-    });
-    if (items != null && drag.abs() >= 1) widget.commit(items);
+    final at = previewTime;
+    setState(() => clearDrag(widget.doc));
+    if (!cancel && items != null && drag.abs() >= 1) {
+      widget.commit(items, at);
+    } else if (at != null) {
+      widget.preview();
+    }
+  }
+
+  // A pause during a video drag switches to ten pixels per source frame.
+  // GIFs use their own variable frame boundaries.
+  int offsetFor(TimedClip s, int side, double scale) {
+    final us = (drag / scale).round();
+    if (widget.audio) return us;
+    if (fineStart == null) {
+      pause?.cancel();
+      pause = Timer(const Duration(milliseconds: 450), () {
+        fineStart = drag;
+        fineBase = lastShift;
+      });
+    }
+    final base = side == 0
+        ? s.start
+        : s.clip.sourceInUs + (side < 0 ? 0 : s.clip.durationUs);
+    final value = base + (fineStart == null ? us : fineBase);
+    final steps = fineStart == null ? 0 : ((drag - fineStart!) / 10).round();
+    final boundary = side == 0 ? null : s.asset.gifBoundary(value, steps);
+    final fps = side == 0
+        ? widget.doc.fps
+        : s.asset.frameRate ?? widget.doc.fps;
+    return (boundary ??
+            (((value * fps / 1e6).round() + steps) * 1e6 / fps).round()) -
+        base;
   }
 
   void update(TimedClip s, int side, double dx, double scale) {
     if (!widget.enabled || origin == null) return;
     drag += dx;
-    final us = (drag / scale).round();
+    final us = offsetFor(s, side, scale);
     final list = widget.items;
     final next = List.of(list);
     final index = list.indexWhere((e) => e.clip.id == s.clip.id);
@@ -811,8 +923,20 @@ class _LaneState extends State<_ClipLane> {
           overlay: item.overlay,
         );
       }
+      if (source case final original?) {
+        final edit = original.positioned(next);
+        if (edit == null) return;
+        final point = side > 0 ? next[index].end - 1 : next[index].start;
+        lastShift = side > 0
+            ? next[index].end - s.end
+            : next[index].start - s.start;
+        previewTime = point;
+        widget.doc.clipDraft = (edit: edit, us: point);
+        widget.preview();
+      }
       setState(() => draft = next);
     } on FormatException {
+      // Retain the last valid preview when a move would overwrite another clip.
       return;
     }
   }
@@ -885,18 +1009,18 @@ class _LaneState extends State<_ClipLane> {
             left: side < 0 ? 0 : null,
             right: side > 0 ? 0 : null,
             child: GestureDetector(
+              key: ValueKey('clip-${side < 0 ? "start" : "end"}-${s.clip.id}'),
               behavior: HitTestBehavior.opaque,
               dragStartBehavior: DragStartBehavior.down,
-              onHorizontalDragStart: (_) {
-                origin = s.start;
-                drag = 0;
-              },
-              onHorizontalDragUpdate: (d) => update(s, side, d.delta.dx, scale),
+              onHorizontalDragStart: (d) => begin(s, d.globalPosition.dy),
+              onHorizontalDragUpdate: (d) => update(
+                s,
+                side,
+                d.delta.dx * sliderSpeed((d.globalPosition.dy - startY).abs()),
+                scale,
+              ),
               onHorizontalDragEnd: (_) => finish(),
-              onHorizontalDragCancel: () => setState(() {
-                draft = null;
-                origin = null;
-              }),
+              onHorizontalDragCancel: () => finish(cancel: true),
               child: Align(
                 alignment: side < 0
                     ? Alignment.centerLeft
@@ -927,21 +1051,35 @@ class _LaneState extends State<_ClipLane> {
             top: 5,
             bottom: 3,
             child: GestureDetector(
+              key: ValueKey('clip-move-${s.clip.id}'),
               onTap: () => widget.select(s, false),
-              onLongPressStart: (_) {
+              dragStartBehavior: DragStartBehavior.down,
+              onHorizontalDragStart: active && !widget.audio
+                  ? (d) => begin(s, d.globalPosition.dy)
+                  : null,
+              onHorizontalDragUpdate: active && !widget.audio
+                  ? (d) => update(
+                      s,
+                      0,
+                      d.delta.dx *
+                          sliderSpeed((d.globalPosition.dy - startY).abs()),
+                      scale,
+                    )
+                  : null,
+              onHorizontalDragEnd: active && !widget.audio
+                  ? (_) => finish()
+                  : null,
+              onHorizontalDragCancel: () => finish(cancel: true),
+              onLongPressStart: (d) {
                 widget.select(s, true);
-                origin = s.start;
-                drag = 0;
+                begin(s, d.globalPosition.dy);
               },
               onLongPressMoveUpdate: (d) {
                 drag = 0;
                 update(s, 0, d.offsetFromOrigin.dx, scale);
               },
               onLongPressEnd: (_) => finish(),
-              onLongPressCancel: () => setState(() {
-                draft = null;
-                origin = null;
-              }),
+              onLongPressCancel: () => finish(cancel: true),
               child: Container(
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
@@ -1041,79 +1179,84 @@ class _LaneState extends State<_ClipLane> {
             .toList();
         return IgnorePointer(
           ignoring: !widget.enabled,
-          child: RawGestureDetector(
-            gestures: {
-              _TimelinePinch:
-                  GestureRecognizerFactoryWithHandlers<_TimelinePinch>(
-                    _TimelinePinch.new,
-                    (pinch) => pinch
-                      ..start = (center) {
-                        startZoom = zoom;
-                        anchor = (scroll + center) / zoom;
-                      }
-                      ..update = (center, factor) => setState(() {
-                        zoom = (startZoom * factor).clamp(1, 100);
-                        scroll = (anchor * zoom - center).clamp(
-                          0,
-                          width * (zoom - 1),
-                        );
-                      }),
+          child: Listener(
+            onPointerCancel: (_) => finish(cancel: true),
+            child: RawGestureDetector(
+              gestures: {
+                _TimelinePinch:
+                    GestureRecognizerFactoryWithHandlers<_TimelinePinch>(
+                      _TimelinePinch.new,
+                      (pinch) => pinch
+                        ..start = (center) {
+                          startZoom = zoom;
+                          anchor = (scroll + center) / zoom;
+                        }
+                        ..update = (center, factor) => setState(() {
+                          zoom = (startZoom * factor).clamp(1, 100);
+                          scroll = (anchor * zoom - center).clamp(
+                            0,
+                            width * (zoom - 1),
+                          );
+                        }),
+                    ),
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onHorizontalDragUpdate: (d) => setState(
+                  () => scroll = (scroll - d.delta.dx).clamp(
+                    0,
+                    width * (zoom - 1),
                   ),
-            },
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onHorizontalDragUpdate: (d) => setState(
-                () =>
-                    scroll = (scroll - d.delta.dx).clamp(0, width * (zoom - 1)),
-              ),
-              child: Stack(
-                children: [
-                  for (final s in secondary)
+                ),
+                child: Stack(
+                  children: [
+                    for (final s in secondary)
+                      Positioned(
+                        left: x(s.start),
+                        width: s.duration * scale,
+                        top: 0,
+                        height: 3,
+                        child: ColoredBox(
+                          color: widget.audio
+                              ? const Color(0xff7ee8b7)
+                              : const Color(0xffc7adff),
+                        ),
+                      ),
+                    for (final s in ordered)
+                      if (x(s.end) > 0 && x(s.start) < width ||
+                          origin != null && selected.contains(s.clip.id))
+                        tile(s),
                     Positioned(
-                      left: x(s.start),
-                      width: s.duration * scale,
                       top: 0,
-                      height: 3,
-                      child: ColoredBox(
-                        color: widget.audio
-                            ? const Color(0xff7ee8b7)
-                            : const Color(0xffc7adff),
+                      bottom: 0,
+                      left: x(widget.at) - 1,
+                      width: 2,
+                      child: const IgnorePointer(
+                        child: ColoredBox(color: canvasAccent),
                       ),
                     ),
-                  for (final s in ordered)
-                    if (x(s.end) > 0 && x(s.start) < width ||
-                        origin != null && selected.contains(s.clip.id))
-                      tile(s),
-                  Positioned(
-                    top: 0,
-                    bottom: 0,
-                    left: x(widget.at) - 1,
-                    width: 2,
-                    child: const IgnorePointer(
-                      child: ColoredBox(color: canvasAccent),
-                    ),
-                  ),
-                  if (overlaps.length > 1)
-                    Positioned(
-                      right: 16,
-                      top: 5,
-                      child: IconButton(
-                        tooltip: 'Overlapping clips',
-                        onPressed: () => choose(overlaps),
-                        icon: CircleAvatar(
-                          radius: 13,
-                          backgroundColor: Colors.black87,
-                          child: Text(
-                            '${overlaps.length}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
+                    if (overlaps.length > 1)
+                      Positioned(
+                        right: 16,
+                        top: 5,
+                        child: IconButton(
+                          tooltip: 'Overlapping clips',
+                          onPressed: () => choose(overlaps),
+                          icon: CircleAvatar(
+                            radius: 13,
+                            backgroundColor: Colors.black87,
+                            child: Text(
+                              '${overlaps.length}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
