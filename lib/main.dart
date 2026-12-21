@@ -361,6 +361,25 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _warmLayerThumbnails();
     }
   }
+  final _previewDock = PreviewDock();
+  final _references = <ReferenceImage>[];
+
+  Future<void> _addReference() async {
+    try {
+      final reference = await ReferenceImage.pick();
+      if (reference == null) return;
+      if (!mounted) {
+        reference.image.dispose();
+        return;
+      }
+      setState(() => _references.add(reference));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open image reference. $error')),
+      );
+    }
+  }
+
   final _canvasPreview = GlobalKey<CanvasPreviewState>();
   final _previewRevision = ValueNotifier(0);
   PhotoTransformSession? _photoSession;
@@ -618,6 +637,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _thumbnailWarmup?.cancel();
     layerThumbnails.dispose();
     frameThumbnails.dispose();
+    for (final reference in _references) {
+      reference.image.dispose();
+    }
     _previewRevision.dispose();
     super.dispose();
   }
@@ -2435,6 +2457,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       );
     } else if (v == 'actual-pixels') {
       surface.currentState?.fit(actualPixels: true);
+    } else if (v == 'image-reference') {
+      await _addReference();
     } else if (v == 'canvas-preview') {
       setState(() => _previewOpen = !_previewOpen);
     } else if (v == 'hide-controls') {
@@ -3209,6 +3233,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         if (_previewOpen && !_transformingPhoto && !_replacing)
           CanvasPreview(
             key: _canvasPreview,
+            dock: _previewDock,
             palette: _drawingColors,
             onHandleBounds: defaultTargetPlatform == TargetPlatform.android
                 ? stylusHost.setPreviewHandle
@@ -3217,6 +3242,24 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             changes: _previewRevision,
             onRemove: () => setState(() => _previewOpen = false),
           ),
+        if (!_transformingPhoto && !_replacing)
+          for (final (index, reference) in _references.indexed)
+            PreviewWindow(
+              key: ObjectKey(reference),
+              dock: _previewDock,
+              label: 'Image reference ${index + 1}, ${reference.name}',
+              initialOrigin: Offset(40 + 24.0 * (index % 6), 104 + 28.0 * (index % 9)),
+              aspectRatio: reference.image.width / reference.image.height,
+              artwork: RawImage(image: reference.image, fit: BoxFit.contain),
+              ink: reference.color,
+              onHandleBounds: defaultTargetPlatform == TargetPlatform.android
+                  ? (rect) => stylusHost.setPreviewHandle(rect, owner: reference)
+                  : null,
+              onRemove: () {
+                setState(() => _references.remove(reference));
+                reference.image.dispose();
+              },
+            ),
         if (timelineVisible && timelineInCanvas) timelineDock,
         if (_controlsHidden)
           Positioned(
@@ -3585,6 +3628,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                 ? 'Hide canvas preview'
                                 : 'Canvas preview',
                           ),
+                        ),
+                        const PopupMenuItem(
+                          value: 'image-reference',
+                          child: Text('Add image reference'),
                         ),
                         const PopupMenuItem(value: 'export-settings', child: Text('Export destination')),
                         PopupMenuItem(

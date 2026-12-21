@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Image references** · Canvas actions can add multiple session-only image previews. [Editor tests](../test/layers_import_gesture_test.dart) cover independent colors, docking, restoration and removal. Verify native photo selection and pulling several adjacent drops on both mobile hosts, including Android Back gesture navigation.
+
 **Tools → Stroke eraser** · [Recent marks](EDITABLE_STROKES.md) can be removed by touch or sweep in drawings and animations. Verify accuracy and replay latency on a physical tablet. Regular erasing now uses the drawing tip library. Check migrated tip sizes on device. Longer disk-backed history remains open.
 
 **In-place controls** · Clipping uses existing layer rows. Blend scrubbing isolates the selected mode. Layers, video clips, overlays, tip categories and drawing tips stage order changes in their existing panels. Verify clipping and arranging in a narrow split view on device.

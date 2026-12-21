@@ -738,19 +738,26 @@ iOS tools are grouped into Paint tools, Shapes and Select an area.
 Shadow pull and point placement show a temporary cancellable prompt. Perspective
 settings also accept document-coordinate vanishing points outside the canvas.
 
-## Floating canvas preview
+## Floating canvas preview and image references
+
+Choose **Canvas actions → Add image reference** for each picture you want to
+keep in view. There is no fixed count limit. Each reference uses the same move,
+resize, tuck, restore and trash gestures as the canvas preview. Its drop uses
+a dominant color sampled from the image. Drops sharing an edge spread apart
+while space is available. References stay in the current editor session and
+never enter the layer stack, undo history, saved drawing or export.
 
 Choose **Canvas preview** from **More canvas actions** to see the whole drawing
 while keeping the main canvas zoomed in. Drag the artwork to move the preview, or drag any corner
 to resize it while preserving its proportions. Push it past either side and
-release to tuck it into a rounded tab. The tab uses one flat color from the drawing
+release to tuck it into a rounded drop. The tab uses one flat color from the drawing
 color shelf, adjusted for contrast with the paper. Pulling it inward stretches
 the tab and reveals the cached thumbnail as it grows into a rounded rectangle.
 Its touch area is 44 × 48 logical pixels, extended to 64 × 60 on Android so you
 can start a pull farther inside the screen.
 
 Android may limit gesture exclusions. TipStroke requests the canvas edges while
-the editor is active and prioritizes the handle when tucked. System Back still
+the editor is active and prioritizes tucked handles. System Back still
 dismisses menus, restores hidden controls and cancels active edits. Use the
 editor's Back arrow to return to Drawings on Android.
 

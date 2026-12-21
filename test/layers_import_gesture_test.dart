@@ -10,7 +10,11 @@ import 'package:ink_lab/main.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
+
 import 'support/editor_document.dart';
+import 'support/canvas_snapshot.dart';
+
+import 'package:ink_lab/canvas_preview.dart';
 
 class _Paths extends PathProviderPlatform {
   _Paths(this.path);
@@ -68,6 +72,78 @@ Future<void> waitFor(WidgetTester t, bool Function() ready) async {
 }
 
 void main() {
+  testWidgets(
+    'image references tuck independently without editing the drawing',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      final original = FilePickerPlatform.instance;
+      final picker = _Picker();
+      FilePickerPlatform.instance = picker;
+      addTearDown(() => FilePickerPlatform.instance = original);
+      await view.open(Sketch(width: 128, height: 128));
+      await t.pumpAndSettle();
+      final doc = editorDocument(t);
+      final before = (doc.layerCount, doc.undoCount, doc.artworkRevision);
+      final windows = find.byKey(const ValueKey('canvas-preview-window'));
+      Future<void> add(img.Color color, int count) async {
+        picker.result = _Photo(
+          img.encodePng(
+            img.Image(width: 1280, height: 640, numChannels: 4)..clear(color),
+          ),
+        );
+        await t.tap(find.byTooltip('Canvas actions'));
+        await t.pumpAndSettle();
+        final item = find.text('Add image reference');
+        await t.ensureVisible(item);
+        await t.tap(item);
+        await waitFor(t, () => windows.evaluate().length == count);
+        await t.pumpAndSettle();
+      }
+
+      await add(img.ColorRgba8(35, 86, 170, 255), 1);
+      expect(t.getSize(windows), const Size(180, 90));
+      expect(
+        t.widget<PreviewWindow>(find.byType(PreviewWindow)).ink,
+        const Color(0xff2356aa),
+      );
+      await t.drag(windows, const Offset(-300, 0));
+      await t.pumpAndSettle();
+      await add(img.ColorRgba8(200, 30, 40, 255), 2);
+      await t.drag(windows.last, const Offset(-300, -28));
+      await t.pumpAndSettle();
+      expect(
+        t.getRect(windows.first).overlaps(t.getRect(windows.last)),
+        isFalse,
+      );
+      final pixel = await view.pixels();
+      int tabColor(Finder window) {
+        final center = t.getCenter(window);
+        return pixel(center.dx.toInt() - 12, center.dy.toInt());
+      }
+
+      expect(tabColor(windows.first), 0x2356aaff);
+      expect(tabColor(windows.last), 0xc81e28ff);
+      await t.tap(windows.last);
+      await t.pumpAndSettle();
+      final center = t.getCenter(windows.last);
+      final drag = await t.startGesture(center);
+      await drag.moveBy(const Offset(90, 90));
+      await t.pump();
+      await drag.moveTo(
+        t.getCenter(find.byKey(const ValueKey('canvas-preview-trash'))),
+      );
+      await t.pumpAndSettle();
+      await drag.up();
+      await t.pumpAndSettle();
+      expect(windows, findsOneWidget);
+      await t.tap(windows);
+      await t.pumpAndSettle();
+      expect(t.getSize(windows), const Size(180, 90));
+      expect((doc.layerCount, doc.undoCount, doc.artworkRevision), before);
+      await view.close();
+    },
+  );
+
   testWidgets(
     'a picked photo can immediately be painted over from the canvas and reopened',
     (t) async {

@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
@@ -53,11 +52,11 @@ Future<void> showImageImportSettings(BuildContext context) =>
       label: _sourceLabel,
     );
 
-Future<PlatformFile?> choosePhoto() async {
+Future<PlatformFile?> choosePhoto({String title = 'Import photo'}) async {
   final files =
       await MediaPreference.importPicker.read() == ImageImportPicker.files.name;
   return FilePicker.pickFile(
-    dialogTitle: 'Import photo',
+    dialogTitle: title,
     type: files ? FileType.custom : FileType.image,
     allowedExtensions: files
         ? [
@@ -89,6 +88,71 @@ Future<Uint8List> _readPhoto(PlatformFile file) async {
     return await file.readAsBytes();
   } on Exception {
     throw const FormatException('The selected photo could not be read.');
+  }
+}
+
+/// Editor-only thumbnail. Never allocate a drawing, layer or undo entry.
+class ReferenceImage {
+  const ReferenceImage(this.image, this.color, this.name);
+
+  final ui.Image image;
+  final Color color;
+  final String name;
+
+  static Future<ReferenceImage?> pick() async {
+    final file = await choosePhoto(title: 'Add image reference');
+    if (file == null) return null;
+    return decode(await _readPhoto(file), file.name);
+  }
+
+  static Future<ReferenceImage> decode(Uint8List bytes, String name) async {
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    final codec = await ui.instantiateImageCodecWithSize(
+      buffer,
+      getTargetSize: (w, h) {
+        final scale = math.min(1.0, 640 / math.max(w, h));
+        return ui.TargetImageSize(
+          width: math.max(1, (w * scale).round()),
+          height: math.max(1, (h * scale).round()),
+        );
+      },
+    );
+    try {
+      final image = (await codec.getNextFrame()).image;
+      try {
+        return ReferenceImage(image, await _dominantColor(image), name);
+      } catch (_) {
+        image.dispose();
+        rethrow;
+      }
+    } finally {
+      codec.dispose();
+    }
+  }
+
+  static Future<Color> _dominantColor(ui.Image image) async {
+    final data = await image.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    );
+    var color = const Color(0xff478fbb);
+    if (data == null) return color;
+    final weights = <int, int>{};
+    var best = 0;
+    for (var y = 0; y < image.height; y += math.max(1, image.height ~/ 72)) {
+      for (var x = 0; x < image.width; x += math.max(1, image.width ~/ 72)) {
+        final rgba = data.getUint32((y * image.width + x) * 4);
+        final alpha = rgba & 255;
+        if (alpha < 20) continue;
+        final rgb = rgba >>> 8;
+        final bin = rgb & 0xf0f0f0;
+        final weight = weights[bin] = (weights[bin] ?? 0) + alpha;
+        if (weight > best) {
+          best = weight;
+          color = Color(0xff000000 | rgb);
+        }
+      }
+    }
+    return color;
   }
 }
 

@@ -65,11 +65,16 @@ void main() {
     host.setPreviewHandle(bounds);
     host.setActive(false);
     host.setActive(true);
+    final reference = Object();
+    host.setPreviewHandle(const Rect.fromLTRB(200, 50, 244, 98), owner: reference);
     host.setPreviewHandle(null);
+    host.setPreviewHandle(null, owner: reference);
     host.setActive(false);
     expect(handles, [
       [0, 25, 88, 122],
       [0, 25, 88, 122],
+      [0, 25, 88, 122, 200, 50, 244, 98],
+      [200, 50, 244, 98],
       null,
     ]);
   });

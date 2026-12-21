@@ -21,6 +21,7 @@ import androidx.annotation.NonNull;
 import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.MethodChannel;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -85,8 +86,14 @@ public class StylusActivity extends FlutterActivity {
             switch (call.method) {
                 case "setPreviewHandle":
                     List<Integer> bounds = call.arguments();
-                    setPreviewHandle(editorActive && bounds != null ? new Rect(
-                            bounds.get(0), bounds.get(1), bounds.get(2), bounds.get(3)) : null);
+                    List<Rect> handles = new ArrayList<>();
+                    if (editorActive && bounds != null) {
+                        for (int i = 0; i + 3 < bounds.size(); i += 4) {
+                            handles.add(new Rect(bounds.get(i), bounds.get(i + 1),
+                                    bounds.get(i + 2), bounds.get(i + 3)));
+                        }
+                    }
+                    setPreviewHandles(handles);
                     result.success(null);
                     break;
                 case "setSizeRailVisible":
@@ -96,7 +103,7 @@ public class StylusActivity extends FlutterActivity {
                 case "setEditorActive":
                     editorActive = Boolean.TRUE.equals(call.arguments);
                     hover.discard();
-                    setPreviewHandle(null);
+                    setPreviewHandles(Collections.emptyList());
                     if (!editorActive) { sizeRailVisible = penInRange = false; penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
                     result.success(null);
                     break;
@@ -159,16 +166,16 @@ public class StylusActivity extends FlutterActivity {
     }
 
     // Flutter supplies physical pixels relative to the activity content.
-    private void setPreviewHandle(Rect rect) {
+    private void setPreviewHandles(List<Rect> handles) {
         View content = findViewById(android.R.id.content);
         if (content == null) return;
         content.removeOnLayoutChangeListener(canvasLayout);
         if (!editorActive) {
             content.setSystemGestureExclusionRects(Collections.emptyList());
-        } else if (rect != null) {
+        } else if (!handles.isEmpty()) {
             // Android can limit the height of exclusions. Prioritize the
             // tucked handle so it cannot fall outside the granted region.
-            content.setSystemGestureExclusionRects(Collections.singletonList(rect));
+            content.setSystemGestureExclusionRects(handles);
         } else {
             content.addOnLayoutChangeListener(canvasLayout);
             excludeCanvasEdges(content);
@@ -198,7 +205,7 @@ public class StylusActivity extends FlutterActivity {
         if (stylus != null) stylus.setMethodCallHandler(null);
         stylus = null;
         editorActive = false;
-        setPreviewHandle(null);
+        setPreviewHandles(Collections.emptyList());
         hover.contact(false);
         setDrawingFocus(null);
         restoreRefreshRate();

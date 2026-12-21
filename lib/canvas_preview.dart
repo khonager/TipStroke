@@ -19,10 +19,12 @@ class CanvasPreview extends StatefulWidget {
     required this.doc,
     required this.changes,
     this.palette,
+    this.dock,
     this.onHandleBounds,
     required this.onRemove,
   });
 
+  final PreviewDock? dock;
   final Sketch doc;
   final Listenable changes;
   final ValueChanged<Rect?>? onHandleBounds;
@@ -41,16 +43,7 @@ class CanvasPreviewState extends State<CanvasPreview>
   PreviewWork? _work;
   bool _rendering = false;
   bool _pending = false;
-  Offset _origin = const Offset(12, 76);
-  double? _width;
-  bool? _rightEdge;
-  _PreviewDrag? _drag;
-  bool _moving = false;
-  bool _overTrash = false;
-  bool? _dropEdge;
-  Offset _pull = Offset.zero;
-  Rect? _pullFrame;
-  int _completedPulls = 0;
+  bool _tucked = false;
 
   final _stroke = ValueNotifier<ui.Picture?>(null);
   Timer? _throttle;
@@ -60,9 +53,7 @@ class CanvasPreviewState extends State<CanvasPreview>
   // Paint callbacks arrive after the canvas has used its texture cache.
   // Coalesce them outside paint so only this small boundary needs repainting.
   void paperPainted(void Function(Canvas) draw) {
-    if (_rightEdge != null ||
-        _queued ||
-        (!widget.doc.wetStroke && _stroke.value == null))
+    if (_tucked || _queued || (!widget.doc.wetStroke && _stroke.value == null))
       return;
     if (_throttle != null) {
       _dirty = true;
@@ -73,7 +64,7 @@ class CanvasPreviewState extends State<CanvasPreview>
       if (!mounted) return;
       _queued = false;
       void update() {
-        if (!mounted || _rightEdge != null) return;
+        if (!mounted || _tucked) return;
         _dirty = false;
         final doc = widget.doc;
         if (!doc.wetStroke) {
@@ -129,7 +120,7 @@ class CanvasPreviewState extends State<CanvasPreview>
 
   void _schedule() {
     _pending = true;
-    if (_rendering || _scheduled || _rightEdge != null) return;
+    if (_rendering || _scheduled || _tucked) return;
     _scheduled = true;
     final binding = WidgetsBinding.instance;
     binding.addPostFrameCallback((_) {
@@ -140,7 +131,7 @@ class CanvasPreviewState extends State<CanvasPreview>
   }
 
   Future<void> _refresh() async {
-    if (!_pending || _rightEdge != null) return;
+    if (!_pending || _tucked) return;
     _pending = false;
     _rendering = true;
     final doc = widget.doc;
@@ -209,6 +200,133 @@ class CanvasPreviewState extends State<CanvasPreview>
     _releaseSources();
   }
 
+  @override
+  void dispose() {
+    _clearStroke();
+    _stroke.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _sourceFrames.dispose();
+    widget.changes.removeListener(_schedule);
+    _work?.cancel();
+    _image?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PreviewWindow(
+    aspectRatio: widget.doc.pageWidth / widget.doc.pageHeight,
+    dock: widget.dock,
+    palette: widget.palette,
+    paper: Color(widget.doc.effectiveBackground),
+    ink: Color(widget.doc.color),
+    onHandleBounds: widget.onHandleBounds,
+    onRemove: widget.onRemove,
+    onTucked: (tucked) {
+      _tucked = tucked;
+      if (tucked) {
+        _clearStroke();
+        _work?.cancel();
+        _releaseSources();
+      } else {
+        _schedule();
+      }
+    },
+    artwork: RotatedBox(
+      quarterTurns: widget.doc.galleryRotationQuarterTurns,
+      child: Center(
+        child: AspectRatio(
+          aspectRatio: widget.doc.width / widget.doc.height,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              foregroundPainter: _LiveInk(_stroke, widget.doc),
+              child: _image == null
+                  ? ColoredBox(color: Color(widget.doc.effectiveBackground))
+                  : RawImage(image: _image, fit: BoxFit.fill),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Keep neighboring drops accessible when several windows land at the same spot.
+class PreviewDock {
+  final _handles = <Object, Rect>{};
+
+  Rect _place(Object owner, Rect desired, double height) {
+    final existing = _handles[owner];
+    if (existing != null &&
+        existing.size == desired.size &&
+        existing.left == desired.left &&
+        existing.bottom <= height)
+      return existing;
+    final others = _handles.entries
+        .where((e) => e.key != owner && e.value.left == desired.left)
+        .map((e) => e.value)
+        .toList();
+    final positions =
+        [
+          desired.top,
+          for (final r in others) ...[r.top - desired.height, r.bottom],
+        ]..sort(
+          (a, b) => (a - desired.top).abs().compareTo((b - desired.top).abs()),
+        );
+    for (final y in positions) {
+      final rect = desired.shift(Offset(0, y - desired.top));
+      if (y >= 0 && rect.bottom <= height && !others.any(rect.overlaps)) {
+        return _handles[owner] = rect;
+      }
+    }
+    return _handles[owner] = desired;
+  }
+}
+
+/// Shared gestures, animation and chrome for live artwork and still references.
+class PreviewWindow extends StatefulWidget {
+  const PreviewWindow({
+    super.key,
+    required this.aspectRatio,
+    required this.artwork,
+    required this.ink,
+    this.paper,
+    required this.onRemove,
+    this.dock,
+    this.palette,
+    this.onTucked,
+    this.onHandleBounds,
+    this.initialOrigin = const Offset(12, 76),
+    this.label = 'Canvas preview',
+  });
+
+  final double aspectRatio;
+  final Widget artwork;
+  final Color ink;
+  final Color? paper;
+  final VoidCallback onRemove;
+  final PreviewDock? dock;
+  final ValueListenable<List<int>>? palette;
+  final ValueChanged<bool>? onTucked;
+  final ValueChanged<Rect?>? onHandleBounds;
+  final Offset initialOrigin;
+  final String label;
+
+  @override
+  State<PreviewWindow> createState() => _PreviewWindowState();
+}
+
+class _PreviewWindowState extends State<PreviewWindow> {
+  late Offset _origin = widget.initialOrigin;
+  double? _width;
+  bool? _rightEdge;
+  _PreviewDrag? _drag;
+  bool _moving = false;
+  bool _overTrash = false;
+  bool? _dropEdge;
+  Offset _pull = Offset.zero;
+  Rect? _pullFrame;
+  int _completedPulls = 0;
+
   void _reportHandle(Rect? handle) {
     final report = widget.onHandleBounds;
     if (report == null) return;
@@ -231,20 +349,15 @@ class CanvasPreviewState extends State<CanvasPreview>
 
   @override
   void dispose() {
+    widget.dock?._handles.remove(this);
     widget.onHandleBounds?.call(null);
-    _clearStroke();
-    _stroke.dispose();
-    WidgetsBinding.instance.removeObserver(this);
-    _sourceFrames.dispose();
-    widget.changes.removeListener(_schedule);
-    _work?.cancel();
-    _image?.dispose();
     super.dispose();
   }
 
   void _restore() {
     setState(() => _rightEdge = null);
-    _schedule();
+    widget.dock?._handles.remove(this);
+    widget.onTucked?.call(false);
   }
 
   void _finish({bool cancelled = false}) {
@@ -259,9 +372,7 @@ class CanvasPreviewState extends State<CanvasPreview>
       if (edge != null) _rightEdge = edge;
     });
     if (edge != null) {
-      _clearStroke();
-      _work?.cancel();
-      _releaseSources();
+      widget.onTucked?.call(true);
     }
     if (remove) widget.onRemove();
   }
@@ -274,10 +385,7 @@ class CanvasPreviewState extends State<CanvasPreview>
         _reportHandle(null);
         return const SizedBox.shrink();
       }
-      final ratio = (widget.doc.pageWidth / widget.doc.pageHeight).clamp(
-        .4,
-        2.5,
-      );
+      final ratio = widget.aspectRatio.clamp(.4, 2.5);
       final limit = math.min(420.0, math.min(area.width, area.height * ratio));
       final minWidth = math.min(limit, math.max(64.0, 56 * ratio));
       final width =
@@ -293,34 +401,22 @@ class CanvasPreviewState extends State<CanvasPreview>
       final android = widget.onHandleBounds != null;
       final grabWidth = math.min(area.width, android ? 64.0 : 44.0);
       final grabHeight = math.min(area.height, android ? 60.0 : 48.0);
-      final handle = Rect.fromLTWH(
+      final desired = Rect.fromLTWH(
         _rightEdge == true ? area.width - grabWidth : 0,
         (frame.center.dy - grabHeight / 2).clamp(0.0, area.height - grabHeight),
         grabWidth,
         grabHeight,
       );
+      final handle = tucked
+          ? widget.dock?._place(this, desired, area.height) ?? desired
+          : desired;
       _reportHandle(tucked ? handle : null);
       final target = Offset(area.width / 2, area.height - 36);
       final bounds = tucked ? handle : frame;
       final duration = _drag == null && !MediaQuery.disableAnimationsOf(context)
           ? const Duration(milliseconds: 210)
           : Duration.zero;
-      final artwork = RotatedBox(
-        quarterTurns: widget.doc.galleryRotationQuarterTurns,
-        child: Center(
-          child: AspectRatio(
-            aspectRatio: widget.doc.width / widget.doc.height,
-            child: RepaintBoundary(
-              child: CustomPaint(
-                foregroundPainter: _LiveInk(_stroke, widget.doc),
-                child: _image == null
-                    ? ColoredBox(color: Color(widget.doc.effectiveBackground))
-                    : RawImage(image: _image, fit: BoxFit.fill),
-              ),
-            ),
-          ),
-        ),
-      );
+      final artwork = widget.artwork;
       return Stack(
         children: [
           AnimatedPositioned(
@@ -331,7 +427,9 @@ class CanvasPreviewState extends State<CanvasPreview>
             width: bounds.width,
             height: bounds.height,
             child: Semantics(
-              label: tucked ? 'Tucked canvas preview' : 'Canvas preview',
+              label: tucked
+                  ? 'Tucked ${widget.label.toLowerCase()}'
+                  : widget.label,
               onTap: tucked ? _restore : null,
               // After a pan is accepted, a raw cancel can also trigger
               // onPanEnd. Disarm the bin before that callback runs.
@@ -464,8 +562,8 @@ class CanvasPreviewState extends State<CanvasPreview>
                               artwork: artwork,
                               animate: duration != Duration.zero,
                               palette: widget.palette,
-                              paper: Color(widget.doc.effectiveBackground),
-                              ink: Color(widget.doc.color),
+                              paper: widget.paper,
+                              ink: widget.ink,
                             )
                           : Material(
                               key: const ValueKey('canvas-preview-artwork'),
@@ -633,7 +731,7 @@ class _PreviewTab extends StatelessWidget {
     required this.artwork,
     required this.animate,
     required this.palette,
-    required this.paper,
+    this.paper,
     required this.ink,
   });
 
@@ -642,7 +740,8 @@ class _PreviewTab extends StatelessWidget {
   final Widget artwork;
   final Offset pull;
   final ValueListenable<List<int>>? palette;
-  final Color paper, ink;
+  final Color ink;
+  final Color? paper;
 
   @override
   Widget build(BuildContext context) {
@@ -657,10 +756,13 @@ class _PreviewTab extends StatelessWidget {
 
   Widget _paint(BuildContext context, List<int> samples) {
     final main = samples.isEmpty ? ink.withAlpha(255) : Color(samples.first);
-    final base = Color.alphaBlend(paper, const Color(0xff808080));
+    final base = paper == null
+        ? null
+        : Color.alphaBlend(paper!, const Color(0xff808080));
     // Keep the entire tab one flat color, even on a single-color canvas.
     final luminance = main.computeLuminance();
-    final color = (luminance - base.computeLuminance()).abs() < .15
+    final color =
+        base != null && (luminance - base.computeLuminance()).abs() < .15
         ? Color.lerp(main, luminance < .35 ? Colors.white : Colors.black, .32)!
         : main;
     return TweenAnimationBuilder<Color?>(
@@ -744,20 +846,29 @@ class _EdgePaint extends CustomPainter {
         (pull.dy + 2 * stretch).clamp(-12.0, 12.0) * (.63 + .37 * stretch);
     final rx = 8.5 + extra * .25 * (1 - stretch) - 1.5 * stretch - 2 * squash;
     final ry = 10 + extra * .16 * (1 - stretch) - 2.8 * stretch + 2 * squash;
-    // Extend the rounded end all the way to the edge. The sides flex
-    // with the pull, keeping a continuous band beneath the forming preview.
-    final half = ry + 2.5 * (1 - stretch);
+    // A narrow neck opens into a round bead. Keep the nose tangent to
+    // both arcs as the neck stretches toward the emerging artwork.
+    final neck = ry * (.56 + .4 * stretch);
     final front = x + rx;
-    final corner = math.min(rx, ry) * .85;
+    const k = .55228475; // Quarter-circle cubic control distance.
     final path = Path()
-      ..moveTo(0, -half)
-      ..cubicTo(x * .45, -half, x * .55, y - ry, front - corner, y - ry)
-      ..quadraticBezierTo(front, y - ry, front, y - ry + corner)
-      ..lineTo(front, y + ry - corner)
-      ..quadraticBezierTo(front, y + ry, front - corner, y + ry)
-      ..cubicTo(x * .55, y + ry, x * .45, half, 0, half)
-      ..close();
+      ..moveTo(0, -neck)
+      ..cubicTo(x * .38, -neck, x * .45, y - ry, x, y - ry)
+      ..cubicTo(x + k * rx, y - ry, front, y - k * ry, front, y)
+      ..cubicTo(front, y + k * ry, x + k * rx, y + ry, x, y + ry)
+      ..cubicTo(x * .45, y + ry, x * .38, neck, 0, neck);
     canvas.drawPath(path, Paint()..color = color);
+    // Keep near-black and white drops visible over matching artwork.
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = color.computeLuminance() < .35
+            ? Colors.white24
+            : Colors.black26,
+    );
+
     canvas.restore();
   }
 

@@ -27,21 +27,27 @@ class StylusHost {
       _sizeRail = false;
     }
     _enable(active);
-    if (active && _handle != null) _sendHandle(_handle);
+    if (active && _handles.isNotEmpty) _sendHandles();
   }
 
-  Rect? _handle;
-  void setPreviewHandle(Rect? pixels) {
-    if (_handle == pixels) return;
-    _handle = pixels;
-    if (identical(_owner, this)) _sendHandle(pixels);
+  final _handles = <Object?, Rect>{};
+  void setPreviewHandle(Rect? pixels, {Object? owner}) {
+    if (_handles[owner] == pixels) return;
+    if (pixels == null) {
+      _handles.remove(owner);
+    } else {
+      _handles[owner] = pixels;
+    }
+    if (identical(_owner, this)) _sendHandles();
   }
 
-  static Future<void> _sendHandle(Rect? pixels) async {
+  Future<void> _sendHandles() async {
     try {
-      await channel.invokeMethod<void>('setPreviewHandle', pixels == null ? null : [
-        pixels.left.floor(), pixels.top.floor(),
-        pixels.right.ceil(), pixels.bottom.ceil(),
+      await channel.invokeMethod<void>('setPreviewHandle', _handles.isEmpty ? null : [
+        for (final pixels in _handles.values) ...[
+          pixels.left.floor(), pixels.top.floor(),
+          pixels.right.ceil(), pixels.bottom.ceil(),
+        ],
       ]);
     } on MissingPluginException {
       // Only Android supports per-view Back gesture exclusions.
