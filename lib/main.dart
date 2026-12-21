@@ -3615,10 +3615,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           child: Text('Hide controls'),
                         ),
                         if (EditorDisplay.rotationLocked(context) case final locked?)
-                          CheckedPopupMenuItem<String>(
+                          PopupMenuItem(
                             value: 'lock-screen-rotation',
-                            checked: locked,
-                            child: const Text('Lock screen rotation'),
+                            child: Text(
+                              locked
+                                  ? 'Unlock screen rotation'
+                                  : 'Lock screen rotation',
+                            ),
                           ),
                         PopupMenuItem(
                           value: 'diagnostics',

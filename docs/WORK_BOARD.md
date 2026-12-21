@@ -12,7 +12,7 @@
 
 **Tablet split view** · The editor recognizes the HyperOS three-dot handle in split and full-screen windows. [Resize tests](../test/split_window_header_test.dart) cover compact groups, side insets, mode changes and late responses. Confirm on a Xiaomi Pad while dragging the split divider.
 
-**Rotation lock** · Canvas actions → Lock screen rotation holds the current editor layout until unlocked or the drawing closes. The separate gesture setting still controls two-finger artwork rotation. Unlocking follows the latest device turn. Verify physical turns in split view on Android and on iPad.
+**Rotation lock** · Canvas actions → Lock screen rotation holds the current editor layout until the drawing closes or you choose Unlock screen rotation in the same menu. The separate gesture setting still controls two-finger artwork rotation. Unlocking follows the latest device turn. Verify physical turns in split view on Android and on iPad.
 
 **Tablet controls** · The header now sits beside the full-height brush rail. [Layout tests](../test/editor_chrome_test.dart) cover a 1152 × 720 window at 1.6× text scale. Verified Back, Export, the top window handle, the bottom tool margin, opening both sliders and the placement of Drawing tools, Colors and Layers on a Xiaomi Pad 6 with ADB.
 

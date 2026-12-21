@@ -417,13 +417,23 @@ void main() {
       await tester.tap(find.byTooltip('Collapse timeline'));
       await tester.pumpAndSettle();
     }
-    final lock = find.widgetWithText(CheckedPopupMenuItem<String>, 'Lock screen rotation');
     Future<void> toggleLock(bool wasLocked) async {
+      final label = wasLocked ? 'Unlock screen rotation' : 'Lock screen rotation';
+      final lock = find.text(label);
       await tester.tap(find.byTooltip('Canvas actions'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(lock);
       await tester.pumpAndSettle();
-      expect(tester.widget<CheckedPopupMenuItem<String>>(lock).checked, wasLocked);
+      // Compare local padding even when the menu is turned sideways.
+      (double, double) geometry(String text) {
+        final row = find.widgetWithText(PopupMenuItem<String>, text);
+        final box = tester.renderObject<RenderBox>(row);
+        final title = tester.renderObject<RenderBox>(find.text(text));
+        return (title.localToGlobal(Offset.zero, ancestor: box).dx, box.size.height);
+      }
+
+      expect(geometry(label), geometry('Hide controls'));
+      expect(geometry(label), geometry('Diagnostics'));
       await tester.tap(lock);
       await tester.pumpAndSettle();
     }
