@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart';
+import 'package:ink_lab/resolution_dialog.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/photo_import.dart';
 import 'package:ink_lab/sketch.dart';
@@ -31,6 +33,37 @@ Uint8List photoBytes(int width, int height) => img.encodePng(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('photo size preview matches editable import and engine limits', () async {
+    expect(photoDimensions(16000, 8000, 100), (8192, 4096));
+    expect(photoDimensions(8, 24, 100), (16, 24));
+    final bytes = photoBytes(201, 101);
+    final sketch = await photoDrawingBytes(bytes, 'Photo', percent: 37);
+    expect((sketch.width, sketch.height), (74, 37));
+    expect(sketch.layerPhoto(0)!.original, bytes);
+    expect(sketch.layerPhoto(0)!.scale, closeTo(37 / 101, .00001));
+  });
+
+  testWidgets('photo import previews dimensions before cancel or create', (tester) async {
+    double? result;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => TextButton(
+      onPressed: () async {
+        result = await chooseResolution(context, width: 201, height: 101,
+          minimum: 16, maximum: 100, initial: 100,
+          dimensions: (value) => photoDimensions(201, 101, value), importing: true);
+      }, child: const Text('Import'),
+    ))));
+    for (final action in ['Cancel', 'Create']) {
+      await tester.tap(find.text('Import'));
+      await tester.pumpAndSettle();
+      expect(find.text('100%'), findsOneWidget);
+      tester.widget<Slider>(find.byType(Slider)).onChanged!(37);
+      await tester.pumpAndSettle();
+      expect(find.text('201 × 101 → 74 × 37 px'), findsOneWidget);
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+      expect(result, action == 'Cancel' ? isNull : equals(37));
+    }
+  });
   test('convert photo to paint keeps every frame and releases source on reopen', () async {
     final dir = Directory.systemTemp.createTempSync('convert-photo-');
     addTearDown(() => dir.deleteSync(recursive: true));

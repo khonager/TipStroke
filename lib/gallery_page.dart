@@ -631,8 +631,9 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   Future<void> _createFromPhoto() async {
     final picked = await choosePhoto();
-    if (picked == null) return;
-    await _savePhoto(await photoDrawing(picked), picked.name);
+    if (picked == null || !mounted) return;
+    final sketch = await choosePhotoDrawing(context, picked);
+    if (sketch != null && mounted) await _savePhoto(sketch, picked.name);
   }
 
   Future<void> _savePhoto(Sketch sketch, String name, {bool open = true}) async {

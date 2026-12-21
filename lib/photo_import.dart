@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'media_preferences.dart';
 
 import 'photo_layer.dart';
+import 'resolution_dialog.dart';
 import 'sketch.dart';
 
 typedef _Target = (int, String, String);
@@ -91,16 +92,57 @@ Future<Uint8List> _readPhoto(PlatformFile file) async {
   }
 }
 
-Future<Sketch> photoDrawing(PlatformFile file) async =>
-    photoDrawingBytes(await _readPhoto(file), file.name);
-
-Future<Sketch> photoDrawingBytes(Uint8List bytes, String name) async {
+Future<Sketch?> choosePhotoDrawing(
+  BuildContext context,
+  PlatformFile file,
+) async {
+  final bytes = await _readPhoto(file);
   final (width, height) = await _photoSize(bytes);
-  final ratio = math.min(1.0, Sketch.maxDimension / math.max(width, height));
-  final doc = Sketch(
-    width: (width * ratio).round().clamp(16, Sketch.maxDimension),
-    height: (height * ratio).round().clamp(16, Sketch.maxDimension),
+  if (!context.mounted) return null;
+  final maximum = maxPhotoPercent(width, height);
+  final percent = await chooseResolution(
+    context,
+    width: width,
+    height: height,
+    minimum: math.min(maximum, (1600 / math.min(width, height)).ceilToDouble()),
+    maximum: maximum,
+    initial: maximum,
+    dimensions: (value) => photoDimensions(width, height, value),
+    importing: true,
   );
+  if (percent == null || !context.mounted) return null;
+  return _photoDrawing(bytes, file.name, width, height, percent);
+}
+
+double maxPhotoPercent(int width, int height) =>
+    math.min(100.0, Sketch.maxDimension * 100 / math.max(width, height));
+
+(int, int) photoDimensions(int width, int height, double percent) {
+  final ratio = math.min(percent, maxPhotoPercent(width, height)) / 100;
+  return (
+    (width * ratio).round().clamp(16, Sketch.maxDimension),
+    (height * ratio).round().clamp(16, Sketch.maxDimension),
+  );
+}
+
+Future<Sketch> photoDrawingBytes(
+  Uint8List bytes,
+  String name, {
+  double percent = 100,
+}) async {
+  final (width, height) = await _photoSize(bytes);
+  return _photoDrawing(bytes, name, width, height, percent);
+}
+
+Future<Sketch> _photoDrawing(
+  Uint8List bytes,
+  String name,
+  int width,
+  int height,
+  double percent,
+) async {
+  final (w, h) = photoDimensions(width, height, percent);
+  final doc = Sketch(width: w, height: h);
   await _insert(doc, bytes, name, width, height);
   doc.resetHistory();
   return doc;
