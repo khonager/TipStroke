@@ -2070,7 +2070,9 @@ class TimelinePanelState extends State<TimelinePanel>
       ChromeIsland(
         child: LayoutBuilder(
           builder: (_, bounds) {
-            final inline = bounds.maxWidth >= 600;
+            // Rotated phone timelines can fit the transport and scrubber
+            // beside one another even when the editor reserves side rails.
+            final inline = bounds.maxWidth >= (wide ? 500 : 600);
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
