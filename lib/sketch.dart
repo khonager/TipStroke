@@ -4399,7 +4399,26 @@ class Sketch {
   _Layer? _dropPreviewSource;
   var _dropAppearance = <_Layer, ({bool visible, double opacity})>{};
 
-  bool _previewWholeGroup = false;
+  bool _previewBlock = false;
+
+  /// A selected row lifts the entire selection. A heading only does so
+  /// when every member is selected, otherwise it lifts just that folder.
+  ({Set<String> ids, Set<String> folders}) layerDragSet(
+    int from, {bool wholeGroup = false}
+  ) {
+    final source = _layers[from];
+    final selected = _selectedLayers;
+    final folder = wholeGroup && source.group != null
+        ? _layers.where((l) => l.group == source.group).toList()
+        : [source];
+    final moving = folder.every(selected.contains) ? selected : folder;
+    final ids = moving.map((l) => l.id).toSet();
+    final folders = moving.map((l) => l.groupId).whereType<String>().toSet();
+    for (final layer in _layers) {
+      if (!ids.contains(layer.id)) folders.remove(layer.groupId);
+    }
+    return (ids: ids, folders: folders);
+  }
 
   bool previewLayerDrop(
     int from,
@@ -4435,7 +4454,7 @@ class Sketch {
     if (listEquals(_dropPreviewOrder ?? _layers, order) &&
         mapEquals(_dropAppearance, appearance))
       return false;
-    _previewWholeGroup = wholeGroup;
+    _previewBlock = wholeGroup || (isLayerSelected(from) && selectedLayerCount > 1);
     _dropPreviewSource = _layers[from];
     _dropPreviewOrder = order;
     _invalidateLayerDrop(appearance);
@@ -4448,7 +4467,7 @@ class Sketch {
     final changed = _dropAppearance.isNotEmpty || next.isNotEmpty;
     _dropAppearance = next;
     // A media overlay can extend beyond the paint of the row it follows.
-    if (_previewWholeGroup || changed || previewMediaAbove.isNotEmpty) {
+    if (_previewBlock || changed || previewMediaAbove.isNotEmpty) {
       _touchDisplay();
     } else {
       _touchLayerAppearance(_dropPreviewSource!, preview: true);
@@ -4496,15 +4515,18 @@ class Sketch {
         (from == to && _layers[from].groupId == null))
       return null;
     final source = _layers[from], target = _layers[to];
-    final sameGroup =
-        source.groupId != null && source.groupId == target.groupId;
-    if (group && sameGroup) return null;
+    if (wholeGroup && source.group == null) return null;
+    final drag = layerDragSet(from, wholeGroup: wholeGroup);
+    final moving = _layers.where((l) => drag.ids.contains(l.id)).toList();
+    // Groups cannot nest. A block containing a complete folder may
+    // reorder past other folders but must keep each folder intact.
+    if (drag.folders.isNotEmpty && (group || inside)) return null;
+    if (drag.ids.contains(target.id) && (group || moving.length > 1)) return null;
     final groups = {for (final layer in _layers) layer: layer.groupId};
     final targetGroup = target.groupId;
-    if (wholeGroup && (sameGroup || source.groupId == null)) return null;
-    final moving = wholeGroup
-        ? _layers.where((layer) => layer.groupId == source.groupId).toList()
-        : [source];
+    if (group && targetGroup != null && moving.every((l) => l.groupId == targetGroup)) {
+      return null;
+    }
     final order = List.of(_layers);
     // Resolve the slot before removal so a member can exit its own folder
     // without changing its visual position.
@@ -4515,22 +4537,23 @@ class Sketch {
           : order.indexWhere((layer) => layer.groupId == targetGroup);
     }
     var slot = anchor + (above || group ? 1 : 0);
-    if (group) {
-      final id = targetGroup ?? _unusedGroupId();
-      groups[source] = groups[target] = id;
-    } else if (!wholeGroup) {
-      groups[source] = inside ? targetGroup : null;
+    final destination = group ? targetGroup ?? _unusedGroupId()
+        : inside ? targetGroup : null;
+    if (group) groups[target] = destination;
+    for (final layer in moving) {
+      if (!drag.folders.contains(layer.groupId)) groups[layer] = destination;
     }
     slot -= order.take(slot).where(moving.contains).length;
     order.removeWhere(moving.contains);
     order.insertAll(slot, moving);
-    if (listEquals(order, _layers) && groups[source] == source.groupId)
-      return null;
     final counts = <String, int>{};
     for (final id in groups.values.whereType<String>()) {
       counts.update(id, (count) => count + 1, ifAbsent: () => 1);
     }
     groups.updateAll((_, id) => counts[id] == 1 ? null : id);
+    if (listEquals(order, _layers) && order.every((l) => groups[l] == l.groupId)) {
+      return null;
+    }
     return (order, groups);
   }
 

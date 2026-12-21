@@ -149,6 +149,7 @@ class _LayerControlsState extends State<_LayerControls>
   final _dropPreviewFrame = _LayerPreviewFrame();
   (String, bool, bool, bool)? _proposedDrop;
   bool _wholeGroup = false;
+  Set<String> _movingIds = {}, _movingFolders = {};
   final _collapsed = <String>{};
   Offset _dragPoint = Offset.zero, _dragStart = Offset.zero;
   final draftOpacity = ValueNotifier<double?>(null);
@@ -243,6 +244,9 @@ class _LayerControlsState extends State<_LayerControls>
   }) {
     if (_dragPointer != null) return;
     _wholeGroup = wholeGroup;
+    final drag = doc.layerDragSet(_findLayer(id), wholeGroup: wholeGroup);
+    _movingIds = drag.ids;
+    _movingFolders = drag.folders;
     setState(() => _dragging = id);
     _dragPoint = _dragStart = down.position;
     _dragMoved = false;
@@ -346,18 +350,22 @@ class _LayerControlsState extends State<_LayerControls>
     }
   }
 
-  void _previewDrag() {
+  LayerDropTarget? _dragTarget(Offset point) {
     final id = _dragging, viewport = _dragViewport();
-    final target =
-        id == null || viewport == null || _otherDragContacts.isNotEmpty
-        ? null
-        : locateLayerDrop(
-            _dropRows(),
-            id,
-            _dragPoint,
-            viewport,
-            wholeGroup: _wholeGroup,
-          );
+    if (id == null || viewport == null || _otherDragContacts.isNotEmpty) return null;
+    return locateLayerDrop(
+      _dropRows(),
+      id,
+      point,
+      viewport,
+      wholeGroup: _movingFolders.isNotEmpty,
+      moving: _movingIds,
+    );
+  }
+
+  void _previewDrag() {
+    final id = _dragging;
+    final target = _dragTarget(_dragPoint);
     final next = target == null
         ? null
         : (target.id, target.above, target.lineY == null, target.inside);
@@ -391,19 +399,13 @@ class _LayerControlsState extends State<_LayerControls>
     _dragOverlay?.dispose();
     _dragOverlay = null;
     _dragging = null;
+    _movingIds = {};
+    _movingFolders = {};
   }
 
   void _finishDrag(Offset point) {
-    final id = _dragging, viewport = _dragViewport();
-    final target = id == null || viewport == null
-        ? null
-        : locateLayerDrop(
-            _dropRows(),
-            id,
-            point,
-            viewport,
-            wholeGroup: _wholeGroup,
-          );
+    final id = _dragging;
+    final target = _dragTarget(point);
     _clearDrag();
     if (id == null || target == null) return;
     expandedGroup = null;
@@ -427,8 +429,7 @@ class _LayerControlsState extends State<_LayerControls>
     }
     final from = _findLayer(id);
     if (from < 0) return const SizedBox.shrink();
-    final rows = _dropRows();
-    final target = locateLayerDrop(rows, id, _dragPoint, viewport, wholeGroup: _wholeGroup);
+    final target = _dragTarget(_dragPoint);
     var hint = 'Release to keep in place';
     if (target != null) {
       final destination = _findLayer(target.id);
@@ -484,7 +485,9 @@ class _LayerControlsState extends State<_LayerControls>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _wholeGroup ? 'Group' : doc.layerName(from),
+                      _movingIds.length > 1
+                          ? '${_movingIds.length} layers'
+                          : doc.layerName(from),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white),
@@ -726,7 +729,7 @@ class _LayerControlsState extends State<_LayerControls>
       child: _LayerDragGesture(
         start: (scrollable, down) =>
             _startDrag(doc.layerId(index), scrollable, down, wholeGroup: true),
-        dragging: _wholeGroup && _dragging == doc.layerId(index),
+        dragging: _movingFolders.contains(group),
         select: () => update(doc.toggleLayerGroupSelection(index)),
         child: Row(
           children: [
@@ -826,12 +829,7 @@ class _LayerControlsState extends State<_LayerControls>
                 : _LayerDragGesture(
                     start: (scrollable, down) =>
                         _startDrag(id, scrollable, down),
-                    dragging:
-                        _dragging == id ||
-                        (_wholeGroup &&
-                            _dragging != null &&
-                            doc.layerGroup(_findLayer(_dragging!)) ==
-                                doc.layerGroup(i)),
+                    dragging: _movingIds.contains(id),
                     select: () => toggleSelection(i),
                     child: _layerRow(i),
                   ),
