@@ -3,6 +3,8 @@ part of 'tip_group_picker.dart';
 class TipGroupData {
   const TipGroupData({
     required this.rows,
+    required this.library,
+    required this.pixelSettings,
     required this.activeRow,
     required this.visible,
     required this.names,
@@ -16,14 +18,17 @@ class TipGroupData {
     required this.pins,
     required this.toggle,
   });
-  // An empty key denotes visible tips with no group in the dock.
+  final BrushPreferences library;
+  final ({double size, double opacity}) pixelSettings;
+  // An empty key denotes visible tips with no group.
   final Map<String, Set<String>> rows;
   final String activeRow;
   bool get named => activeRow.isNotEmpty;
   final Map<String, LibraryBrush> visible;
   final bool names;
   final Map<String, int> pages;
-  final VoidCallback toggleNames, adjust, manage, pins, toggle;
+  final VoidCallback toggleNames, adjust, pins, toggle;
+  final Widget manage;
   final void Function(String, LibraryBrush) select;
   final void Function(String, String) rename;
   final void Function(String, String, String, String?) move;
@@ -196,6 +201,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
         widget.viewport == oldWidget.viewport)
       return;
     if (navigate) {
+      section = '';
       searching = false;
       query.clear();
     }
@@ -228,6 +234,13 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
   final flow = GlobalKey();
   final query = TextEditingController();
   bool searching = false;
+  String section = '';
+  static const filters = {
+    '': 'All tips',
+    '/stars': 'Favorites',
+    '/custom': 'Custom',
+    BrushPreferences.experimentalSection: 'Experimental',
+  };
   Timer? autoScroll;
   Offset? dragPoint;
   final tracks = <int, ScrollController>{};
@@ -291,11 +304,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
   Widget tile(String name, LibraryBrush brush) {
     final selected = data.activeRow == name && widget.picker.active == brush.id;
     final labels = data.names || searching;
-    final sample = BrushSpecimen(
-      brush: brush,
-      height: labels ? 23 : 28,
-      revision: widget.picker.revision,
-    );
+    final sample = widget.picker.preview(brush, labels ? 23 : 28);
     final content = Material(
       color: const Color(0xff212227),
       clipBehavior: Clip.antiAlias,
@@ -570,6 +579,26 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
       ),
     );
     final filter = query.text.trim().toLowerCase();
+    final results = <String, String>{};
+    if (searching) {
+      final allowed = section.isEmpty
+          ? null
+          : data.library.brushesIn(section).map((b) => b.id).toSet();
+      // A tip may belong to several groups. Prefer its active row when possible.
+      for (final name in names) {
+        for (final id in data.rows[name]!) {
+          final brush = data.visible[id];
+          if (brush == null || allowed?.contains(id) == false) continue;
+          final author = brush.source['author'] ?? '';
+          if (!'$name ${brush.name} ${brush.style.label} $author'
+              .toLowerCase()
+              .contains(filter))
+            continue;
+          if (!results.containsKey(id) || name == data.activeRow)
+            results[id] = name;
+        }
+      }
+    }
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(
         dragDevices: PointerDeviceKind.values.toSet(),
@@ -607,9 +636,30 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                               onChanged: (_) => setState(() {}),
                             ),
                           ),
+                          PopupMenuButton<String>(
+                            tooltip: 'Filter tips',
+                            initialValue: section,
+                            icon: TipIcon(
+                              Icons.filter_list,
+                              color: section.isEmpty
+                                  ? Colors.white
+                                  : canvasAccent,
+                            ),
+                            onSelected: (value) =>
+                                setState(() => section = value),
+                            itemBuilder: (_) => [
+                              for (final entry in filters.entries)
+                                CheckedPopupMenuItem(
+                                  value: entry.key,
+                                  checked: section == entry.key,
+                                  child: Text(entry.value),
+                                ),
+                            ],
+                          ),
                           IconButton(
                             tooltip: 'Close search',
                             onPressed: () => setState(() {
+                              section = '';
                               searching = false;
                               query.clear();
                             }),
@@ -651,11 +701,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                             onPressed: data.pins,
                             icon: const TipIcon(Icons.push_pin_outlined),
                           ),
-                          IconButton(
-                            tooltip: 'Manage library',
-                            onPressed: data.manage,
-                            icon: const TipIcon(Icons.folder_open),
-                          ),
+                          data.manage,
                         ],
                       ],
                     ),
@@ -693,19 +739,22 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                         ),
                       ),
                       if (searching)
-                        GridView.extent(
-                          maxCrossAxisExtent: 115,
-                          mainAxisExtent: 62,
-                          children: [
-                            for (final name in names)
-                              for (final id in data.rows[name]!)
-                                if (data.visible[id] case final brush?
-                                    when '$name ${brush.name} ${brush.style.label}'
-                                        .toLowerCase()
-                                        .contains(filter))
-                                  tile(name, brush),
-                          ],
-                        ),
+                        if (results.isEmpty)
+                          const Center(
+                            child: Text(
+                              'No matching tips',
+                              style: TextStyle(color: Colors.white70),
+                            ),
+                          )
+                        else
+                          GridView.extent(
+                            maxCrossAxisExtent: 115,
+                            mainAxisExtent: 62,
+                            children: [
+                              for (final entry in results.entries)
+                                tile(entry.value, data.visible[entry.key]!),
+                            ],
+                          ),
                     ],
                   );
                 },

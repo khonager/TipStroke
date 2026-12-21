@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_preferences.dart';
+import 'package:ink_lab/brush_shelf.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/starter_tip_groups.dart';
@@ -60,6 +61,108 @@ void main() {
       expect(restored.categoryPreview('Sketch', visible)?.id, members.first);
     },
   );
+
+  testWidgets('manage groups and favorites directly in the expanded library', (
+    t,
+  ) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 256, height: 256));
+    final dynamic editor = t.state(find.byType(DrawingPage));
+    for (var i = 0; i < 120 && editor.brushPrefs == null; i++) {
+      await view.cycle();
+    }
+    final prefs = editor.brushPrefs as BrushPreferences;
+    prefs.categories.removeWhere((name, _) => name != 'Pens & Pencils');
+    prefs.favorites.clear();
+    await t.binding.setSurfaceSize(const Size(1280, 1000));
+    await t.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+
+    final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
+    final picker = find.byType(TipGroupPicker);
+    final menu = find.byTooltip('Manage library');
+    await tap(ink);
+    if (picker.evaluate().isEmpty) await tap(ink);
+    await tap(find.byTooltip('Open tip library'));
+    final state = t.state(picker);
+    await tap(menu);
+    expect(find.text('Import tip or pack'), findsOneWidget);
+    expect(find.text('Export Pens & Pencils pack'), findsOneWidget);
+    await tap(find.text('Manage tip groups'));
+    expect(find.byType(BrushShelf), findsNothing);
+    await tap(find.byTooltip('Create category'));
+    await t.enterText(find.byType(TextFormField), 'Sketching');
+    await tap(find.text('Save'));
+    for (
+      var i = 0;
+      i < 100 &&
+          t
+                  .widget<IconButton>(
+                    find.byWidgetPredicate(
+                      (w) => w is IconButton && w.tooltip == 'Done',
+                    ),
+                  )
+                  .onPressed ==
+              null;
+      i++
+    ) {
+      await view.cycle();
+    }
+    await tap(find.byTooltip('Done'));
+    expect(prefs.categories.containsKey('Sketching'), isTrue);
+    await tap(menu);
+    await tap(find.text('Edit groups'));
+    final check = find.widgetWithText(CheckboxListTile, 'Sketching');
+    await t.scrollUntilVisible(
+      check,
+      150,
+      scrollable: find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await t.pumpAndSettle();
+    await tap(check);
+    await tap(find.text('Done'));
+    expect(prefs.categories['Sketching'], contains('ink-v1'));
+    expect(
+      find.byKey(const ValueKey('tip-button-category:Sketching')),
+      findsOneWidget,
+    );
+    final favorite = prefs.favorites.contains('ink-v1');
+    await tap(menu);
+    await tap(
+      find.text(favorite ? 'Remove from favorites' : 'Add to favorites'),
+    );
+    expect(prefs.favorites.contains('ink-v1'), !favorite);
+    await tap(find.byTooltip('Search tips'));
+    await tap(find.byTooltip('Filter tips'));
+    await tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'Favorites'));
+    final grid = find.byType(GridView);
+    expect(
+      find.descendant(of: grid, matching: find.text('Ink')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: grid, matching: find.text('Pencil')),
+      findsNothing,
+    );
+    await tap(find.byTooltip('Close search'));
+    await tap(menu);
+    await tap(find.text('Duplicate and edit'));
+    expect(find.text('Tip Studio'), findsOneWidget);
+    await tap(find.widgetWithText(FilledButton, 'Done'));
+    final copy = prefs.categoryDefaults['Pens & Pencils'];
+    expect(prefs.custom, contains(copy));
+    expect(prefs.categories['Pens & Pencils'], contains(copy));
+    expect(editor.doc.activeBrush.id, copy);
+    expect(t.state(picker), same(state));
+    expect(find.byType(BrushShelf), findsNothing);
+    await view.close();
+  });
 
   testWidgets(
     'toolbar pin edits are reversible and unpinned groups remain usable',

@@ -45,6 +45,7 @@ import 'shape_hold.dart';
 import 'brush_library_panel.dart';
 import 'brush_shelf.dart';
 import 'tip_group_picker.dart';
+import 'tip_library_actions.dart';
 import 'gesture_options.dart';
 import 'stylus_input.dart';
 import 'tablet_buttons.dart';
@@ -2678,6 +2679,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             header: tablet ? _canvasHeader : null,
             expanded: expanded,
             groupData: TipGroupData(
+              library: prefs, pixelSettings: doc.pixelPreviewSettings(),
               rows: rows, activeRow: activeRow,
               visible: visible, names: _showTipNames,
               pages: _groupPages,
@@ -2712,7 +2714,38 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 });
                 _saveBrushPreferences();
               },
-              manage: library,
+              manage: TipLibraryMenu(
+                library: prefs,
+                tip: visible[id]!,
+                row: activeRow,
+                remainingTools: library,
+                color: doc.color,
+                artistColors: colors,
+                onInkSelected: _tipInkSelection,
+                onSaved: (edited) {
+                  finger = prefs.finger;
+                  _libraryPreviewRevision = ++_brushPreviewRevision;
+                  _tunedTipRevisions.clear();
+                  final member = prefs.categories[activeRow]?.contains(edited.id) == true;
+                  chooseTip(member ? activeRow : '', edited);
+                  _saveBrushPreferences();
+                },
+                changed: () {
+                  if (!mounted) return;
+                  // Membership edits can remove the slot that anchored the picker.
+                  final lostSlot = category != null &&
+                      (!prefs.dockCategories.contains(category) ||
+                          prefs.categoryPreview(category, visible)?.id != id);
+                  setState(() {
+                    if (lostSlot) {
+                      _openGroup = null;
+                      _expandedTips = false;
+                    } else {
+                      _tipNavigation++;
+                    }
+                  });
+                },
+              ),
               pins: () async {
                 if (await editToolbarPins(context, prefs) && mounted) {
                   _dismissGroup();

@@ -545,6 +545,8 @@ void main() {
     expect(find.byTooltip('Collapse library'), findsOneWidget);
     await t.tap(find.byTooltip('Manage library'));
     await t.pumpAndSettle();
+    await t.tap(find.text('Other library tools'));
+    await t.pumpAndSettle();
     expect(find.text('Tip library'), findsOneWidget);
     final library = t.widget<BrushShelf>(find.byType(BrushShelf));
     expect(library.forPin, isTrue);

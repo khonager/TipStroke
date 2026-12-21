@@ -71,6 +71,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Manage library'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Other library tools'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'All'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
@@ -87,6 +89,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Collapse library'), findsOneWidget);
       await tester.tap(find.byTooltip('Manage library'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Other library tools'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back to canvas'));
       await tester.pumpAndSettle();
@@ -121,6 +125,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Collapse library'), findsOneWidget);
       await tester.tap(find.byTooltip('Manage library'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Other library tools'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'pixel pencil');
       await tester.pump();

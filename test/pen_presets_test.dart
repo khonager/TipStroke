@@ -76,6 +76,8 @@ void main() {
       expect(find.byTooltip('Collapse library'), findsOneWidget);
       await tester.tap(find.byTooltip('Manage library'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Other library tools'));
+      await tester.pumpAndSettle();
       expect(tester.widget<BrushShelf>(find.byType(BrushShelf)).builtIns, isEmpty);
       for (final name in ['Sketch pencil', ...penNibLabels.values]) {
         expect(find.text(name), findsNothing);

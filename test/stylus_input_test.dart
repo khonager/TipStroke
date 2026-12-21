@@ -574,6 +574,8 @@ void main() {
       expect(find.byTooltip('Collapse library'), findsOneWidget);
       await t.tap(find.byTooltip('Manage library'));
       await t.pumpAndSettle();
+      await t.tap(find.text('Other library tools'));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('pencil-v1')));
       await t.pumpAndSettle();
       await t.pump();
@@ -604,6 +606,8 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byTooltip('Collapse library'), findsOneWidget);
       await t.tap(find.byTooltip('Manage library'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Other library tools'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('ink-v1')));
       await t.pumpAndSettle();

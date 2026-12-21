@@ -426,6 +426,8 @@ void main() {
       expect(find.byTooltip('Collapse library'), findsOneWidget);
       await tester.tap(find.byTooltip('Manage library'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Other library tools'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Pixel pencil');
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('pixel-pencil-v1')));

@@ -45,11 +45,11 @@ void main() {
     await tester.tap(find.byTooltip('Open tip library'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Collapse library'), findsOneWidget);
-    await tester.tap(find.byTooltip('Manage library'));
+    await tester.tap(find.byTooltip('Search tips'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'dither');
     await tester.pump();
-    final tile = find.byKey(const ValueKey('pixel-dither-v1'));
+    final tile = find.byKey(const ValueKey('expanded-Digital-pixel-dither-v1'));
     final sample = find.descendant(
       of: tile,
       matching: find.byType(PixelTipPreview),

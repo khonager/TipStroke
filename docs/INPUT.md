@@ -833,6 +833,10 @@ out of 255 at the strongest sampled radius.
 
 Tap a dock preview to select its default. Tap the active preview again to open the group. Swipe horizontally through six slots per page. Each group remembers its page for the current drawing session. Switching groups moves the picker to the new slot. Selecting a tip updates that group’s default and dock preview without closing the picker. The chevron opens the searchable library.
 
+In the expanded Tip library, tap the folder for **Manage tip groups**, importing tips and packs, and exporting the active group. The selected tip’s name heads its own actions. **Edit groups** changes membership without moving the tip out of its other groups. You can also favorite, duplicate, share, export or test the tip, and edit custom tips in Tip Studio. **Other library tools** temporarily opens the older library for tools still being moved.
+
+In Search, use **Filter tips** to see Favorites, Custom or Experimental tips. A tip in several groups appears once, with the current group taking priority when it matches. Close search to return to the same group layout. Pixel previews in the picker use the current pixel size and opacity.
+
 In the expanded Tip library, tap the pin icon for **Toolbar pins**. Turn off **Individual shortcuts** to hide the extra slots from older builds. Check the groups you want, or start with **Unpin all** and pick a few. Tap **Apply** to save or **Cancel** to discard changes. Unpinned groups remain in the library. With no pins the current tip still opens the picker.
 
 Tap the same dock preview or tap outside with one finger to close the picker. A dismissal tap on the paper leaves no mark. Pen input, dragging, pinching and rotating keep the picker open.

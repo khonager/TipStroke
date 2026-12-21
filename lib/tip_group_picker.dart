@@ -9,6 +9,7 @@ import 'brush_preferences.dart';
 import 'brush_specimen.dart';
 import 'editor_chrome.dart';
 import 'tip_icon.dart';
+import 'pixel_tip_preview.dart';
 
 part 'expanded_tip_groups.dart';
 
@@ -121,6 +122,18 @@ class TipGroupPicker extends StatefulWidget {
   final List<LibraryBrush> tips;
   final ValueChanged<int> onPage;
   final ValueChanged<LibraryBrush> onSelect;
+
+  Widget preview(LibraryBrush brush, double height) {
+    final pixel = groupData.library.pixelTool(brush);
+    if (pixel != null) {
+      return PixelTipPreview(
+        pixel,
+        settings: groupData.pixelSettings,
+        height: height,
+      );
+    }
+    return BrushSpecimen(brush: brush, height: height, revision: revision);
+  }
 
   @override
   State<TipGroupPicker> createState() => _TipGroupPickerState();
@@ -442,11 +455,7 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 5),
-                child: BrushSpecimen(
-                  brush: brush,
-                  height: 28,
-                  revision: widget.revision,
-                ),
+                child: widget.preview(brush, 28),
               ),
             ),
           ),

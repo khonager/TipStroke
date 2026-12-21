@@ -45,9 +45,9 @@ Round replaces Direct round and Stabilized round as the default. Use Tip Studio 
 
 ### Editable starter groups
 
-Open **Library actions → Manage tip groups** to create and rename groups, choose their brushes, arrange groups, or hide pinned shortcuts. The starting collection includes Pens & Pencils, Light & Fire, Airbrushes, Digital, Manga, Textures & Stamps, Nature & Weather, and Glass & Bubbles. Each uses the same controls as a group you create.
+In the expanded Tip library, open the folder and choose **Manage tip groups** to create, rename and arrange groups or choose their tips. Use the pin icon to change toolbar shortcuts. The starting collection includes Pens & Pencils, Light & Fire, Airbrushes, Digital, Manga, Textures & Stamps, Nature & Weather, and Glass & Bubbles. Each uses the same controls as a group you create.
 
-An upgrade adds missing groups once and keeps existing groups in their original order. Removing a group leaves its brushes in the library. **Add a default group** restores a fresh copy without replacing your edits.
+An upgrade adds missing groups once and keeps existing groups in their original order. Removing a group leaves its tips in the library. **Add a default group** restores a fresh copy without replacing your edits.
 
 ### Sort and hide tips on this device
 
@@ -55,11 +55,13 @@ Tap a dock preview to equip its tip. Tap the active preview again to open its gr
 
 Tap a named group’s chevron to expand the picker. Each visible group keeps its own row in dock order. Swipe vertically between groups and horizontally within a group. **Aa** shows names. A long selected name scrolls, and the footer shows its full name. Tap the selected tip again in the expanded view to adjust it. Tap a group title to rename it.
 
-Hold a tip and drag it to its new position. Within a group it takes the destination slot. Drop it on a tip in another group to insert it before that tip, or on the group heading or empty space to append it. Moving the selected tip makes it the destination group’s default. The folder opens the library manager for creating groups, importing and sharing. Pinned and current tips open the same grouped library at their matching group. Tips outside visible groups appear under Ungrouped. Use the folder to manage or replace a pin.
+Hold a tip and drag it to its new position. Within a group it takes the destination slot. Drop it on a tip in another group to insert it before that tip, or on the group heading or empty space to append it. Moving the selected tip makes it the destination group’s default. Unpinned groups stay in the library. Tips outside all groups appear under Ungrouped.
 
-Use the chevron to open the full library. Hold and drag tips within a category to put your six favorites on the first page. Choosing a default leaves the order intact. Pinned tips, favorites and categories keep separate orders. Factory pins show their existing family variants. A standalone pin shows a single tip.
+The folder menu applies to the selected tip and group. Use **Edit groups** to include the same tip in several groups. **Duplicate and edit** opens Tip Studio and saves the copy in the current group if there is room. Use the folder to import a tip or pack, export the active group, share or export a single tip, change favorites and run performance tests.
 
-Open a tip’s **…** menu and choose **Hide tip**. Use **Hidden → … → Show tip** to bring it back with its settings, favorites, group memberships and pin intact. The current tool stays usable until you switch. Factory benchmarks still include every preset.
+In Search, open **Filter tips** to narrow results to Favorites, Custom or Experimental. A matching tip appears once even when several groups contain it. Closing search restores the previous rows.
+
+Choose **Other library tools** for the remaining controls in the older library. Open a tip’s **…** menu and choose **Hide tip**. Use **Hidden → … → Show tip** to bring it back with its settings, favorites, group memberships and pin intact. The current tool stays usable until you switch. Factory benchmarks still include every preset.
 
 ### Experimental
 
