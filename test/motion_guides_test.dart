@@ -98,7 +98,9 @@ void main() {
     }
 
     await tap('Expand timeline');
-    await tap('Motion guides');
+    await tap('Frame actions');
+    await t.tap(find.text('Motion guides'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Move selection'));
     await t.pumpAndSettle();
     expect(doc.guides.subject, isNotNull);
@@ -493,8 +495,14 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      Future<void> frameAction(String label) async {
+        await tap('Frame actions');
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+      }
+
       await tap('Expand timeline');
-      await tap('Motion guides');
+      await frameAction('Motion guides');
       await t.tap(find.byTooltip('Record motion guide'));
       await t.pump();
       doc.guides.contact(1, const Offset(20, 20), start: true);
@@ -554,9 +562,9 @@ void main() {
       expect(doc.totalTicks, 48);
       expect(doc.frameCount, 7);
       expect(doc.guides.spacingTimes, isEmpty);
-      await tap('Hide motion guides');
+      await frameAction('Hide motion guides');
       expect(doc.guides.muted, isTrue);
-      await tap('Show motion guides');
+      await frameAction('Show motion guides');
       expect(doc.guides.muted, isFalse);
     },
   );
@@ -570,7 +578,9 @@ void main() {
       final Sketch doc = editor.doc;
       await t.tap(find.byTooltip('Expand timeline'));
       await t.pumpAndSettle();
-      await t.tap(find.byTooltip('Motion guides'));
+      await t.tap(find.byTooltip('Frame actions'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Motion guides'));
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Record motion guide'));
       await t.pump();

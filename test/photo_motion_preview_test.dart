@@ -807,9 +807,7 @@ void main() {
         await view.open(doc);
         final live = view.paper.widget.doc as Sketch;
         live.selectLayer(1);
-        await t.tap(find.byTooltip('Timeline options'));
-        await t.pumpAndSettle();
-        await t.tap(find.text('Expand timeline'));
+        await t.tap(find.byTooltip('Expand timeline'));
         await t.pumpAndSettle();
         await t.tap(find.byTooltip('Frame actions'));
         await t.pumpAndSettle();
