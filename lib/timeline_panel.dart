@@ -1603,10 +1603,13 @@ class TimelinePanelState extends State<TimelinePanel>
             ),
           ],
         ],
-        CheckedPopupMenuItem(
+        PopupMenuItem(
           value: 'background',
-          checked: doc.isTimelineBackground(doc.activeLayer),
-          child: const Text('Show layer on all frames'),
+          child: Text(
+            doc.isTimelineBackground(doc.activeLayer)
+                ? 'Stop showing layer on all frames'
+                : 'Show layer on all frames',
+          ),
         ),
         if (doc.videoEdit == null && doc.layerPhoto(doc.activeLayer) == null)
           PopupMenuItem(

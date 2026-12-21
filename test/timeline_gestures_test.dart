@@ -62,6 +62,27 @@ void main() {
     return s;
   }
 
+  testWidgets('Frame actions aligns both layer actions with neighboring labels', (t) async {
+    final doc = await mount(t);
+    for (final shared in [false, true]) {
+      await t.tap(find.byTooltip('Frame actions'));
+      await t.pumpAndSettle();
+      final action = find.text(
+        shared ? 'Stop showing layer on all frames' : 'Show layer on all frames',
+      );
+      await t.ensureVisible(action);
+      await t.pumpAndSettle();
+      for (final label in ['Move cel to new layer', 'Record permanent ink at project FPS']) {
+        expect(t.getTopLeft(action).dx, t.getTopLeft(find.text(label)).dx);
+      }
+      await t.tap(action);
+      await t.pumpAndSettle();
+      expect(doc.isTimelineBackground(doc.activeLayer), !shared);
+    }
+    doc.undo();
+    expect(doc.isTimelineBackground(doc.activeLayer), isTrue);
+  });
+
   Future<void> pinch(WidgetTester t, Offset center, double scale) async {
     const radius = Offset(60, 0);
     final left = await t.startGesture(center - radius);
