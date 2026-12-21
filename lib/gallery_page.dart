@@ -285,7 +285,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   var projects = <GalleryProject>[];
   var busy = true, trash = false, initialized = false;
   ({int current, int total, String name})? copyProgress;
-  bool migrationFailed = false;
+  bool recoveryFailed = false;
   String? error;
   Timer? _expiryTimer;
   Timer? _startupProgressTimer;
@@ -390,13 +390,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       layout = GalleryLayout(store.root);
       await layout.load();
       await _forgetRemoved();
-      migrationFailed = false;
-      try {
-        await _migrateDrawings();
-      } catch (e) {
-        migrationFailed = true;
-        error = _message(e);
-      }
       projects = await store.list();
       await _index.prepare(projects, layout.view);
       initialized = true;
@@ -476,6 +469,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     setState(() {
       busy = true;
       error = null;
+      recoveryFailed = false;
     });
     try {
       await action();
@@ -794,9 +788,18 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     }
   }
 
-  Future<void> _migrateDrawings() async {
-    final complete = File('${store.root.path}/native-gallery-migrated-v1');
-    if (await complete.exists()) return;
+  Future<void> _recoverDrawings() => _perform(() async {
+    try {
+      await _recoverNativeCopies();
+    } catch (_) {
+      recoveryFailed = true;
+      rethrow;
+    }
+  });
+
+  // Scan only on an explicit request. Existing and discarded copies are
+  // identified per drawing, so a failed batch can be resumed safely.
+  Future<void> _recoverNativeCopies() async {
     final legacy = LegacyGallery(support);
     final library = await legacy.list();
     final copied = await store.copiedNativeIds();
@@ -824,11 +827,17 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           await layout.save();
           await File('${project.directory.path}/migration-layout.pending').delete();
         } catch (e) {
-          failure ??= 'Could not migrate ${drawing.name}. ${_message(e)}';
+          failure ??= 'Could not recover ${drawing.name}. ${_message(e)}';
         }
       }
       if (failure != null) throw FormatException(failure);
-      await complete.create();
+      if (!mounted) return;
+      final count = batch.length;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(count == 0
+            ? 'No older drawings to recover.'
+            : 'Recovered $count ${count == 1 ? 'drawing' : 'drawings'}.'),
+      ));
     } finally {
       if (mounted) setState(() => copyProgress = null);
     }
@@ -1288,6 +1297,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       _fromClip();
                     case 'package':
                       _importPackage();
+                    case 'recover':
+                      _recoverDrawings();
                   }
                 },
                 itemBuilder: (_) => const [
@@ -1313,6 +1324,14 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       contentPadding: EdgeInsets.zero,
                       leading: TipIcon(Icons.folder_open_outlined),
                       title: Text('TipStroke project'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'recover',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: TipIcon(Icons.restore),
+                      title: Text('Recover older drawings'),
                     ),
                   ),
                 ],
@@ -1457,10 +1476,12 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     TextButton(
                       onPressed: busy
                           ? null
-                          : initialized && !migrationFailed
+                          : recoveryFailed
+                          ? _recoverDrawings
+                          : initialized
                           ? () => setState(() => error = null)
                           : _initialize,
-                      child: Text(initialized && !migrationFailed ? 'Dismiss' : 'Retry'),
+                      child: Text(initialized && !recoveryFailed ? 'Dismiss' : 'Retry'),
                     ),
                   ],
                 ),

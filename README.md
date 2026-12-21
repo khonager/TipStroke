@@ -31,7 +31,7 @@ Open the **Samples** stack in Drawings to try [all eight editable projects](docs
 
 ## Editing an existing drawing
 
-On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.
+In Drawings, choose **Import → Recover older drawings** to bring projects from the earlier native editor into the Flutter gallery. This scan runs on request. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.
 
 An editable `.tipstroke` export from the selection toolbar preserves the selected drawings' organization, including stack names and drawing order.
 

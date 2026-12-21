@@ -104,7 +104,7 @@ void main() {
     },
   );
   testWidgets(
-    'an upgrade recovers the last revision, respects the vault and retries damaged drawings',
+    'only explicit recovery reads older drawings, respects the vault and retries failures',
     (t) async {
       final root = Directory.systemTemp.createTempSync('batch-native-copy');
       addTearDown(() => root.deleteSync(recursive: true));
@@ -143,18 +143,37 @@ void main() {
           ),
         ),
       );
+      final import = find.byTooltip('Import');
+      await waitFor(t, () => find.byWidgetPredicate(
+        (w) => w is PopupMenuButton<String> && w.tooltip == 'Import' && w.enabled,
+      ).evaluate().isNotEmpty);
+      expect(find.bySemanticsLabel('Open One'), findsNothing);
+      expect(find.textContaining('Could not recover'), findsNothing);
+      expect(await t.runAsync(() => store.list()), isEmpty);
+
+      Future<void> recover() async {
+        await t.tap(import);
+        await t.pumpAndSettle();
+        await t.tap(find.text('Recover older drawings'));
+        await t.pump();
+      }
+
+      await recover();
       await waitFor(t, () => find.bySemanticsLabel('Open One').evaluate().isNotEmpty);
       expect(find.bySemanticsLabel('Open Two'), findsNothing);
       expect(find.bySemanticsLabel('Open Three'), findsNothing);
-      expect(find.textContaining('Could not migrate Two'), findsOneWidget);
+      expect(find.textContaining('Could not recover Two'), findsOneWidget);
       damaged.writeAsBytesSync(repair);
       await t.tap(find.text('Retry'));
       await waitFor(t, () => find.bySemanticsLabel('Open Two').evaluate().isNotEmpty);
       expect(find.bySemanticsLabel('Open One'), findsOneWidget);
+      await recover();
+      await waitFor(t, () => find.text('No older drawings to recover.').evaluate().isNotEmpty);
+      expect(damaged.readAsBytesSync(), repair);
       await t.runAsync(() async {
         expect((await store.list()).map((p) => p.name), unorderedEquals(['One', 'Two']));
         expect((await store.listVault()).single.name, 'Private');
-        expect(await File('${store.root.path}/native-gallery-migrated-v1').exists(), isTrue);
+        expect(await File('${store.root.path}/native-gallery-migrated-v1').exists(), isFalse);
       });
     },
   );

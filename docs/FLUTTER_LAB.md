@@ -12,7 +12,7 @@ To move an editable drawing between devices, export **Editable TipStroke project
 
 Gallery stacks show up to three overlapping sheets in gallery order, with the first drawing on top.
 
-On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.
+In Drawings, choose **Import → Recover older drawings** to bring projects from the earlier native editor into the Flutter gallery. This scan runs on request. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.
 
 **Import → Photo** uses the photo's dimensions (fitted to the canvas limit where needed) and places editable paint above it. **Import → GIF or video** uses the media's oriented dimensions, opens on the first frame and keeps a local copy of the source. **Gallery options → Gestures and pen** uses the same preferences as the editor.
 

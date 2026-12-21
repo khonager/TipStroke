@@ -46,16 +46,16 @@ There is one [TimelinePanel](../lib/timeline_panel.dart) with several competing 
 
 ## 5. Take conversion out of startup
 
-The native converter **does not reconvert every drawing on every launch**. The gallery awaits several independent checks.
+The gallery now scans for older native drawings only on request. The earlier Flutter drawing and preference probes are separate decisions.
 
 | When | Code and work |
 | --- | --- |
 | Gallery initialization | [GalleryStore.initialize](../lib/gallery_store.dart) checks for an earlier single Flutter drawing, `sketch.bin` or its backup, and the `original-lab-sketch` destination or discard record. This predates the gallery and is separate from Kotlin. |
-| Before listing projects | [GalleryPage._migrateDrawings](../lib/gallery_page.dart) checks `native-gallery-migrated-v1`. A completed run returns there. First or failed runs can enumerate originals, stage copies and retry pending organization. A native launch route can also open a staged copy. |
+| Import → Recover older drawings | [GalleryPage](../lib/gallery_page.dart) checks for existing copies in Drawings, Trash, the vault and deletion records. It resumes incomplete organization, preserves sources and supports retry. The native launch route still opens a specific staged copy. |
 | Preferences load | [Gallery width](../lib/gallery_layout.dart), [tips and input mappings](../lib/brush_preferences.dart), [swatches](../lib/color_tools.dart) and [canvas presets](../lib/canvas_presets.dart) have separate native lookups when keys or completion flags are missing. Some can recur when no native data exists. |
 | Apple launch and historical playback | [AppDelegate](../ios/Runner/AppDelegate.swift) checks for a stale staging cache and registers native handlers. [Progress recording](../lib/progress_recording.dart) has separate historical replay paths. |
 
-Measure cold launch to interactive gallery and drawing, with empty, migrated and interrupted libraries. Count actual file reads and host calls. Move old recovery into an explicit gallery import action, and retire startup probes and native preference lookups together. Test direct upgrades, cancelled recovery, damaged projects, duplicate imports, trash, vault and stacks. Never resurrect deliberately discarded copies. Keep originals intact. Current editable `.tipstroke` exchange uses [native_import.dart](../lib/native_import.dart) and [native_package.dart](../lib/native_package.dart). Preserve modern files, revision fallbacks and backup recovery.
+Measure cold launch to interactive gallery and drawing, with empty, migrated and interrupted libraries. Count actual file reads and host calls. Review remaining startup probes and native preference lookups separately. Test direct upgrades, cancelled recovery, damaged projects, duplicate imports, trash, vault and stacks. Never resurrect deliberately discarded copies. Keep originals intact. Current editable `.tipstroke` exchange uses [native_import.dart](../lib/native_import.dart) and [native_package.dart](../lib/native_package.dart). Preserve modern files, revision fallbacks and backup recovery.
 
 ## 6. Reduce what ships, then archive the reference code
 
