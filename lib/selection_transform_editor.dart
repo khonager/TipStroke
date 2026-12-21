@@ -576,6 +576,11 @@ class TransformControls extends StatelessWidget {
           tool.fitToCanvas,
         ),
         ('Reset transform', Icons.restore, tool.reset),
+        (
+          tool.smooth ? 'Use nearest neighbor' : 'Use bilinear filtering',
+          tool.smooth ? Icons.grid_on : Icons.blur_on,
+          () => tool.smooth = !tool.smooth,
+        ),
       ];
       void update(VoidCallback change) {
         tool.edit(change);
@@ -636,9 +641,7 @@ class TransformControls extends StatelessWidget {
               ),
               PopupMenuButton<int>(
                 tooltip: 'Transform options',
-                onSelected: (i) => i == actions.length
-                    ? update(() => tool.smooth = !tool.smooth)
-                    : update(actions[i].$3),
+                onSelected: (i) => update(actions[i].$3),
                 itemBuilder: (_) => [
                   for (final (i, action) in actions.indexed)
                     PopupMenuItem(
@@ -651,11 +654,6 @@ class TransformControls extends StatelessWidget {
                         ],
                       ),
                     ),
-                  CheckedPopupMenuItem(
-                    value: actions.length,
-                    checked: tool.smooth,
-                    child: const Text('Bilinear'),
-                  ),
                 ],
               ),
               IconButton(

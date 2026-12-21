@@ -40,6 +40,15 @@ void main() {
     }
 
     await open();
+    final transform = t.widget<TransformControls>(find.byType(TransformControls)).tool;
+    for (final smooth in [false, true]) {
+      await tap(find.byTooltip('Transform options'));
+      final action = find.text(smooth ? 'Use nearest neighbor' : 'Use bilinear filtering');
+      expect(t.getTopLeft(action).dx, t.getTopLeft(find.text('Reset transform')).dx);
+      await tap(action);
+      expect(transform.smooth, !smooth);
+      expect(s.undoCount, count);
+    }
     expect(s.region!.bounds.width, lessThan(12));
     final finger = await t.startGesture(view.screen(32, 40));
     for (var i = 1; i <= 10; i++) {
