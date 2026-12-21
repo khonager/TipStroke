@@ -266,6 +266,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   @override
   void dispose() {
     _expiryTimer?.cancel();
+    _startupProgressTimer?.cancel();
     _saved.cancel();
     _lifecycle.dispose();
     _backHover?.cancel();
@@ -287,6 +288,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   bool migrationFailed = false;
   String? error;
   Timer? _expiryTimer;
+  Timer? _startupProgressTimer;
   late final AppLifecycleListener _lifecycle;
   late final StreamSubscription<void> _saved;
 
@@ -344,6 +346,12 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   @override
   void initState() {
     super.initState();
+    // Avoid flashing the generic indicator during a quick startup. Native
+    // drawing copies still show their named progress as soon as they start.
+    _startupProgressTimer = Timer(const Duration(milliseconds: 250), () {
+      _startupProgressTimer = null;
+      if (busy) setState(() {});
+    });
     _saved = SketchStore.saves.asyncMap(_refreshCovers).listen(null);
     _lifecycle = AppLifecycleListener(onResume: () {
       _expireTrash();
@@ -407,6 +415,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     } catch (e) {
       error = _message(e);
     } finally {
+      _startupProgressTimer?.cancel();
+      _startupProgressTimer = null;
       _finishAction();
     }
   }
@@ -1435,7 +1445,9 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                   title: Text('Copying ${progress.current} of ${progress.total}'),
                   subtitle: Text(progress.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
-              ] else if (busy && (ModalRoute.isCurrentOf(context) ?? true))
+              ] else if (busy &&
+                  _startupProgressTimer == null &&
+                  (ModalRoute.isCurrentOf(context) ?? true))
                 const LinearProgressIndicator(),
               if (error != null)
                 MaterialBanner(

@@ -43,9 +43,25 @@ PYTHON
         }
         read_report() { adb exec-out run-as "$pkg" cat files/codec-smoke.txt 2>/dev/null; }
         read_scene() {
-            # Pull the binary through adb sync and propagate errors from the device.
-            adb shell -T "run-as '$pkg' cat files/brush-scene.argb > /data/local/tmp/tipstroke-brush-scene.argb"
-            adb pull /data/local/tmp/tipstroke-brush-scene.argb "$out/brush-scene.argb"
+            # A transient adb error here must not lose a completed codec run.
+            # Verify the exact scene size before passing it on to comparison.
+            local remote=/data/local/tmp/tipstroke-brush-scene.argb
+            local partial="$out/brush-scene.argb.partial"
+            local attempt
+            rm -f "$out/brush-scene.argb" "$partial"
+            for attempt in 1 2 3; do
+                rm -f "$partial"
+                if adb shell -T "run-as '$pkg' cat files/brush-scene.argb > '$remote'" &&
+                    adb pull "$remote" "$partial" &&
+                    [[ $(wc -c < "$partial") -eq $((256 * 416 * 4)) ]]; then
+                    mv "$partial" "$out/brush-scene.argb" || return 1
+                    return 0
+                fi
+                echo "Android brush scene transfer failed (attempt $attempt/3)." >&2
+                if [[ "$attempt" != 3 ]]; then sleep 1; fi
+            done
+            rm -f "$partial"
+            return 1
         }
         diagnostics() { adb logcat -d -s AndroidRuntime:E flutter:I MediaCodec:E > "$out/runtime.log"; }
         ;;
@@ -128,8 +144,11 @@ for node in ET.parse(sys.stdin).iter("node"):
             adb exec-out cat "$movie_path" > "$out/exported.mp4"
             cmp "$out/source.mp4" "$out/exported.mp4"
         fi
-        read_scene
-        test "$(wc -c < "$out/brush-scene.argb")" -eq $((256 * 416 * 4))
+        if ! read_scene || [[ $(wc -c < "$out/brush-scene.argb") -ne $((256 * 416 * 4)) ]]; then
+            echo "Unable to retrieve a complete $1 brush scene." >&2
+            diagnostics || true
+            exit 1
+        fi
         cat "$out/report.txt"
         exit 0
     fi

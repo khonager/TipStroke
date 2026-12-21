@@ -2672,7 +2672,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             }
           }
           picker = TipGroupPicker(
-            key: expanded ? const ValueKey('expanded-tip-library') : ValueKey(groupKey),
+            key: ValueKey(expanded ? 'expanded-tip-library' : 'compact-tip-picker'),
             navigation: _tipNavigation,
             timeline: timelineVisible ? _timelineKey : null,
             anchor: anchor, panel: _groupPanel,
