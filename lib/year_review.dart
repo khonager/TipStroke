@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+
 import 'tip_icon.dart';
 import 'brush_preferences.dart';
 import 'gallery_inspection.dart';
 import 'gallery_sort.dart';
 import 'gallery_store.dart';
+import 'gallery_facts.dart';
 import 'sketch.dart' show DrawingTool;
 import 'studio_activity.dart';
 
@@ -36,8 +38,7 @@ Future<void> showYearReview(
             tipKey(entry.key, false): entry.value,
           tipKey(DrawingTool.eraser, true): 'Round eraser',
           for (final b in prefs.brushes) tipKey(b, false): b.name,
-          for (final b in prefs.brushes)
-            tipKey(b, true): b.name,
+          for (final b in prefs.brushes) tipKey(b, true): b.name,
         },
       ),
     ),
@@ -59,6 +60,7 @@ class YearReview extends StatefulWidget {
 }
 
 class _YearReviewState extends State<YearReview> {
+  final _inspector = GalleryInspector(metadata: true, storage: true);
   final now = DateTime.now();
   late final years = <int>{
     now.year,
@@ -215,6 +217,14 @@ class _YearReviewState extends State<YearReview> {
                                     : 'Your busiest month was ${MaterialLocalizations.of(context).formatMonthYear(DateTime(year, peak))} with ${months[peak]} ${months[peak] == 1 ? "project" : "projects"}.',
                               ),
                             ),
+                            if (art.isNotEmpty)
+                              SliverToBoxAdapter(
+                                child: _YearFacts(
+                                  key: ValueKey(year),
+                                  inspector: _inspector,
+                                  projects: art,
+                                ),
+                              ),
                             SliverGrid.builder(
                               gridDelegate:
                                   const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -334,4 +344,75 @@ class _YearReviewState extends State<YearReview> {
       ),
     );
   }
+}
+
+/// A snapshot of the projects still in the gallery, grouped by creation year.
+/// Do not attribute later edits or disk usage to the original year.
+class _YearFacts extends StatefulWidget {
+  const _YearFacts({
+    super.key,
+    required this.inspector,
+    required this.projects,
+  });
+  final GalleryInspector inspector;
+  final List<GalleryProject> projects;
+
+  @override
+  State<_YearFacts> createState() => _YearFactsState();
+}
+
+class _YearFactsState extends State<_YearFacts> {
+  Future<List<GalleryFacts>>? _data;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 12),
+      title: const Text('Project details'),
+      subtitle: const Text('Current contents of these projects'),
+      onExpansionChanged: (open) {
+        if (open && _data == null) {
+          final read = Future.wait(widget.projects.map(widget.inspector.read));
+          setState(() {
+            _data = read;
+          });
+        }
+      },
+      children: [
+        FutureBuilder<List<GalleryFacts>>(
+          future: _data,
+          builder: (_, snapshot) {
+            final facts = snapshot.data;
+            if (facts == null) return const LinearProgressIndicator();
+            final bytes = facts.fold<int>(
+              0,
+              (n, item) => n + (item.bytes ?? 0),
+            );
+            final empty = facts
+                .where((item) => item.content == DrawingContent.empty)
+                .length;
+            final layers = facts.fold<int>(
+              0,
+              (n, item) => n + (item.layers ?? 0),
+            );
+            final missing = facts
+                .where((item) => item.content == null || item.bytes == null)
+                .length;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${GalleryFacts.size(bytes)} on disk · $layers ${layers == 1 ? "layer" : "layers"}',
+                ),
+                Text('$empty empty ${empty == 1 ? "project" : "projects"}'),
+                if (missing > 0) Text('Partial totals · $missing unavailable'),
+              ],
+            );
+          },
+        ),
+      ],
+    ),
+  );
 }

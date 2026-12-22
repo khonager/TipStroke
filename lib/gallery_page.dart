@@ -1,5 +1,7 @@
 import 'dart:async' show StreamSubscription, Timer;
 import 'gallery_sort.dart';
+import 'gallery_facts.dart';
+import 'gallery_info.dart';
 import 'year_review.dart';
 import 'file_drag.dart';
 import 'file_drops.dart';
@@ -100,7 +102,28 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   var _index = GalleryIndex();
   GalleryView? _sortDraft;
   GalleryIndex? _previewIndex;
-  bool get sorting => _sortDraft != null;
+  Set<GalleryField>? _infoDraft;
+  bool get editingView => _sortDraft != null || _infoDraft != null;
+  Set<GalleryField> get _infoFields => _infoDraft ?? layout.fields;
+  GalleryInspector? _inspector;
+  List<GalleryProject>? _inspected;
+  GalleryInspector _cardInspector(Set<GalleryField> fields) {
+    final metadata = fields.any((v) => !defaultGalleryFields.contains(v) && v != GalleryField.storage);
+    final storage = fields.contains(GalleryField.storage);
+    if (!identical(_inspected, projects) || _inspector?.metadata != metadata ||
+        _inspector?.storage != storage) {
+      _inspected = projects;
+      _inspector = GalleryInspector(metadata: metadata, storage: storage);
+    }
+    return _inspector!;
+  }
+
+  Future<void> _applyInfo() => _perform(() async {
+    layout.fields = _infoDraft!;
+    await layout.save();
+    _infoDraft = null;
+  }, reloadGallery: false);
+
   GalleryView get _shownView => _sortDraft ?? layout.view;
   GalleryIndex get _shownIndex => _previewIndex ?? _index;
 
@@ -268,12 +291,14 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   Offset? _dragPoint;
   ({String id, Offset origin})? _heldDrawing;
   ({int start, Set<String> before, bool add})? _sweep;
+  ({String source, GalleryMasonryDelegate grid, List<String> cells})? _dragLayout;
   final _dropHighlight = ValueNotifier<({String id, bool group, bool after})?>(null);
   void _stopDragScroll() {
     _sweep = null;
     dragScroller?.stopAutoScroll();
     dragScroller = null;
     _dragPoint = null;
+    _dragLayout = null;
     _dropHighlight.value = null;
   }
 
@@ -307,7 +332,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   // Returning from an editor already refreshes the list. Also handle saves
   // from another open surface and changes made while the app was suspended.
   Future<void> _refreshCovers([String? file]) async {
-    if (!mounted || !initialized || busy || reordering || sorting ||
+    if (!mounted || !initialized || busy || reordering || editingView ||
         ModalRoute.of(context)?.isCurrent == false) return;
     final before = projects;
     try {
@@ -320,7 +345,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
         final updated = await store.refresh(before[index]);
         next = List.of(before)..[index] = updated;
       }
-      if (!mounted || busy || reordering || sorting || !identical(before, projects)) return;
+      if (!mounted || busy || reordering || editingView || !identical(before, projects)) return;
       setState(() => projects = next);
     } on FileSystemException catch (e) {
       // A project may have moved while its metadata was being read.
@@ -425,7 +450,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   Future<void> _takeProject() async {
     final channel = widget.incomingProjects;
-    if (channel == null || !initialized || busy || reordering || sorting || !_incoming) return;
+    if (channel == null || !initialized || busy || reordering || editingView || !_incoming) return;
     _incoming = false;
     setState(() => busy = true);
     final String? path;
@@ -597,7 +622,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   }
 
   Future<void> _receiveFiles(List<DroppedFile> files) async {
-    if (!initialized || busy || trash || selecting || reordering || sorting || inSamples) {
+    if (!initialized || busy || trash || selecting || reordering || editingView || inSamples) {
       throw const FormatException('Return to Drawings to import files.');
     }
     await _perform(() async {
@@ -1038,9 +1063,10 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   }, reloadGallery: false);
 
   void _back() {
-    if (sorting) {
+    if (editingView) {
       setState(() {
         _sortDraft = null;
+        _infoDraft = null;
         _previewIndex = null;
       });
       _takeProject();
@@ -1109,7 +1135,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
         visibleDrawings.isNotEmpty && visibleDrawings.every(selected.contains);
     return PopScope<void>(
       canPop:
-          !selecting && !reordering && !sorting && !trash && stack == null,
+          !selecting && !reordering && !editingView && !trash && stack == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !busy) _back();
       },
@@ -1119,7 +1145,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           titleSpacing: titleGap,
           actionsPadding: right > edges.safe.right
               ? EdgeInsets.only(right: right - edges.safe.right) : null,
-          title: sorting ? SingleChildScrollView(
+          title: _infoDraft != null ? const Text('Drawing info', maxLines: 1, overflow: TextOverflow.ellipsis)
+              : editingView ? SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: FilterChip(
               label: const Text('Group by category'),
@@ -1146,8 +1173,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
             overflow: TextOverflow.ellipsis,
           ),
           automaticallyImplyLeading: false,
-          leading: sorting ? IconButton(
-            tooltip: 'Cancel sorting',
+          leading: editingView ? IconButton(
+            tooltip: _infoDraft != null ? 'Cancel drawing info' : 'Cancel sorting',
             onPressed: busy ? null : _back,
             icon: const TipIcon(Icons.close),
           ) : selecting || reordering || trash || stack != null
@@ -1161,8 +1188,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                   icon: TipIcon(reordering ? Icons.close : Icons.arrow_back),
                 ))
               : null,
-          actions: sorting ? [
-            TextButton(onPressed: busy ? null : _applySort, child: const Text('Apply')),
+          actions: editingView ? [
+            TextButton(onPressed: busy ? null : _infoDraft != null ? _applyInfo : _applySort, child: const Text('Apply')),
           ] : [
             if (inSamples)
               IconButton(
@@ -1316,6 +1343,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     _perform(samples.restore, reloadGallery: false);
                   } else if (s == 'review') {
                     _perform(() => showYearReview(context, store, projects), reloadGallery: false);
+                  } else if (s == 'info') {
+                    setState(() => _infoDraft = layout.fields);
                   } else if (s == 'sort') {
                     _sort();
                   } else if (s == 'reorder') {
@@ -1332,6 +1361,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     const PopupMenuItem(value: 'unstack', child: Text('Unstack')),
                   ],
                   const PopupMenuItem(value: 'sort', child: Text('Sort and group')),
+                  const PopupMenuItem(value: 'info', child: Text('Drawing info')),
                   PopupMenuItem(
                     value: 'reorder',
                     child: const Text('Reorder'),
@@ -1354,10 +1384,18 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           ],
         ),
         body: SafeArea(child: VaultPull(
-          enabled: initialized && !busy && !trash && !selecting && !reordering && !sorting && stack == null && VaultShield.of(context) != null,
+          enabled: initialized && !busy && !trash && !selecting && !reordering && !editingView && stack == null && VaultShield.of(context) != null,
           open: _openVault,
           child: Column(
             children: [
+              if (_infoDraft case final fields?)
+                AbsorbPointer(
+                  absorbing: busy,
+                  child: GalleryInfoBar(
+                    fields: fields,
+                    preview: (next) => setState(() => _infoDraft = next),
+                  ),
+                ),
               if (_sortDraft case final view?)
                 AbsorbPointer(
                   absorbing: busy,

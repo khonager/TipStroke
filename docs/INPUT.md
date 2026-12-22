@@ -1,5 +1,9 @@
 # Input
 
+## Editor orientation
+
+The default orientation policy is the system policy. Opening a drawing leaves the native rotation channel idle. The Flutter gesture preference `rotateInApp` defaults to false. Turning on **Rotate in TipStroke** subscribes to physical turns on drawing routes. That subscription holds the native window steady and rotates only the controls. The temporary screen lock also holds the window and freezes the current control angle. Unlocking returns to the latest physical angle if enabled or releases the subscription to the system. Closing the editor releases it in either case. `rotationLocked` independently controls two-finger artwork rotation.
+
 ## Fine adjustments
 
 Start dragging a slider along its track, then pull your finger or pen away from the track without lifting. Slide parallel to the track to make smaller changes. Move closer to speed up again. Lift to keep the value. On a vertical slider, pull sideways. In a scrolling panel, start along the track so the panel stays still.

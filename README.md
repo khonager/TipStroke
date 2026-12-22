@@ -126,9 +126,17 @@ for the controls and supported features. iOS integration follows separately.
 
 TipStroke starts in **Your drawings**. Create a named canvas up to 8192×8192, or reopen a local project with its paint tiles, image sources, transforms, layer ordering, and opacity intact. Projects autosave every 30 seconds, when the app backgrounds, and before returning to the gallery.
 
+In **Gallery options → Drawing info**, select the fields shown on your cards. Name and date start on. Content, file size, layer count, dimensions and frame or page count are optional. **Empty** means the saved project has no artwork or media on any page or frame. **Hidden artwork** flags paint or photos on hidden layers, even when the preview looks blank. Unreadable projects are marked **Unknown**. File size includes project media, backups and progress files. Choose **Sort and group → File size** to put the largest projects first.
+
+**Year in review → Artwork → Project details** shows the current size, layers and empty project count for drawings created in the selected year. Tip strokes are counted locally by year. The gallery collects no new stroke history or session timing.
+
+While dragging in **Reorder**, the cards move aside to show the landing position. The checkmark saves the new order. Cancel restores the original.
+
 Long-press a drawing or stack and drag it to reorder the gallery. Drop a drawing in the center of another drawing to create a stack, or in the center of an existing stack to add it. Open a stack to reorder its drawings, rename it, move drawings back out, or unstack everything. Gallery organization is local metadata and never rewrites the drawing packages.
 
 Use **Export** in the editor to save PNG, JPEG, or WebP at canvas size, 50%, or 25%. PNG and WebP can preserve a transparent background; JPEG always composites onto white.
+
+Screen orientation follows the device settings by default. Turn on **Settings → Gestures and pen → Rotate in TipStroke** to rotate the editor controls even when system auto-rotate is off. **Canvas actions → Lock screen rotation** temporarily holds the current view. The two-finger canvas rotation setting is independent.
 
 Open **Settings** from the gallery to assign one-finger drag/hold and two-/three-finger taps. One-finger actions include canvas navigation, tile-local smudging, and color picking; tap actions include undo, redo, or disabled. Hold delay, smudge strength, and canvas rotation lock are configurable and stored locally.
 

@@ -876,6 +876,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           );
       final result = await BrushPreferences.load(support);
       if (!mounted) return;
+      if (result.gestures.rotateInApp) EditorDisplay.setAppRotation(context, true);
       setState(() {
         brushPrefs = result;
         doc.tips = result.tips;
@@ -2452,6 +2453,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         finger = brushPrefs!.finger;
         doc.smudgeStrength = brushPrefs!.gestures.smudge;
       });
+      EditorDisplay.setAppRotation(context, brushPrefs!.gestures.rotateInApp);
       stylusHost.setDrawingFocus(brushPrefs!.gestures.focusedDrawing);
       await _saveBrushPreferences();
     } else if (v == 'layers') {

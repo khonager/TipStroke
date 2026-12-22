@@ -59,6 +59,10 @@ void main() {
           },
         ),
       );
+      EditorDisplay.setAppRotation(
+        t.element(find.byType(StationaryViewport).first), true,
+      );
+      await t.pump();
       for (var i = 0; i < 120 && view.canvas.evaluate().isEmpty; i++) {
         await view.cycle();
       }

@@ -47,6 +47,10 @@ void main() {
           ),
         ),
       );
+      EditorDisplay.setAppRotation(
+        t.element(find.byType(StationaryViewport).first), true,
+      );
+      await t.pump();
       final tip = find.byKey(const ValueKey('tip-button-category:Pens & Pencils'));
       final timeline = find.byType(TimelinePanel);
       for (

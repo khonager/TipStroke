@@ -1,3 +1,4 @@
+import 'gallery_facts.dart';
 import 'gallery_sort.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -20,6 +21,7 @@ class GalleryLayout {
       value is num && value.isFinite && value >= 0 && value <= 1
           ? value.toDouble() : null;
   GalleryView view = manualView;
+  Set<GalleryField> fields = defaultGalleryFields;
 
   Future<void> load() async {
     final file = File('${root.path}/organization.json');
@@ -31,6 +33,11 @@ class GalleryLayout {
     previewSize = _size(data?['previewSize']);
     stackPreviewSizes.clear();
     trashPreviewSize = _size(data?['trashPreviewSize']);
+    final saved = data?['fields'];
+    fields = saved is List ? {
+      for (final field in GalleryField.values)
+        if (saved.contains(field.name)) field,
+    } : defaultGalleryFields;
     if (data == null) return;
     view = (
       sort: GallerySort.values.asNameMap()[data['sort']] ?? GallerySort.manual,
@@ -72,6 +79,7 @@ class GalleryLayout {
     final staging = File('${root.path}/organization.json.tmp');
     await staging.writeAsString(
       jsonEncode({
+        'fields': [for (final field in fields) field.name],
         'sort': view.sort.name,
         'descending': view.descending,
         'grouped': view.grouped,

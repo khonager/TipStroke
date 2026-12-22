@@ -1,4 +1,5 @@
 import 'support/arrange.dart';
+import 'support/pending_io.dart';
 
 import 'dart:convert';
 import 'dart:io';
@@ -533,6 +534,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Done'));
     await tester.pumpAndSettle();
+    await finishIO(tester, prefs.drained);
     final reopened = (await tester.runAsync(() => BrushPreferences.load(dir)))!;
     expect(reopened.categories.keys, ['Fine tips', 'Paint']);
     expect(reopened.dockCategories, ['Paint']);

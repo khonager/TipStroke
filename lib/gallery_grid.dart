@@ -60,33 +60,71 @@ extension _GalleryGrid on _GalleryPageState {
   }
 
   ({String id, bool group, bool after})? _cardAt(Offset global, String source) {
+    // Use the slots from lift-off as targets. When a tall image moves,
+    // the preview must not change its own hit target under a still finger.
+    if (_dragLayout case final original?) {
+      final box = _gridKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !_gridScroll.hasClients) return null;
+      final point = box.globalToLocal(global);
+      final scroll = _gridScroll.position.pixels;
+      final anchor = original.grid.anchorAt(point, scroll);
+      if (anchor == null) return null;
+      final slot = original.grid.tileBounds(anchor.index, scroll);
+      if (!slot.inflate(original.grid.gap / 2).contains(point)) return null;
+      final id = original.cells[anchor.index];
+      if (id.isEmpty) return null;
+      if (id == SampleLibrary.stackId) {
+        if (!reordering && layout.view.sort != GallerySort.manual) return null;
+        final last = original.cells.lastWhere((v) => v.isNotEmpty && v != id);
+        if (layout.view.grouped && _index.category(last) != _index.category(source)) return null;
+        return (id: last, group: false, after: true);
+      }
+      return _slotTarget(source, id, point - slot.topLeft, slot.size);
+    }
     final hit = HitTestResult();
     WidgetsBinding.instance.hitTestInView(hit, global, View.of(context).viewId);
     for (final entry in hit.path.whereType<BoxHitTestEntry>()) {
       if (entry.target case final RenderMetaData box) {
         if (box.metaData case final _GalleryCardId key) {
           if (key.end) return (id: key.value, group: false, after: true);
-          final p = entry.localPosition, size = box.size;
-          final group = Rect.fromLTRB(
-            size.width * .22,
-            size.height * .18,
-            size.width * .78,
-            size.height * .82,
-          );
-          final grouping = !reordering && stack == null && !layout.stacks.containsKey(source) && group.contains(p);
-          if (!grouping && ((!reordering && layout.view.sort != GallerySort.manual) ||
-              (layout.view.grouped && _index.category(source) != _index.category(key.value)))) return null;
-          return (
-            id: key.value,
-            group: grouping,
-            after: reordering && group.contains(p)
-                ? _draftOrder!.indexOf(source) < _draftOrder!.indexOf(key.value)
-                : p.dy > size.height / 2 || p.dx > size.width / 2,
-          );
+          return _slotTarget(source, key.value, entry.localPosition, box.size);
         }
       }
     }
     return null;
+  }
+
+  ({String id, bool group, bool after})? _slotTarget(
+    String source, String id, Offset p, Size size,
+  ) {
+    final group = Rect.fromLTRB(
+      size.width * .22,
+      size.height * .18,
+      size.width * .78,
+      size.height * .82,
+    );
+    final grouping = !reordering && stack == null && !layout.stacks.containsKey(source) && group.contains(p);
+    if (!grouping && ((!reordering && layout.view.sort != GallerySort.manual) ||
+        (layout.view.grouped && _index.category(source) != _index.category(id)))) return null;
+    return (
+      id: id,
+      group: grouping,
+      after: reordering && group.contains(p)
+          ? _draftOrder!.indexOf(source) < _draftOrder!.indexOf(id)
+          : p.dy > size.height / 2 || p.dx > size.width / 2,
+    );
+  }
+
+  List<String> _previewOrder(List<String> ids) {
+    final target = _dropHighlight.value;
+    final source = _dragLayout?.source;
+    if (source == null || target == null || target.group) return ids;
+    final from = ids.indexOf(source), to = ids.indexOf(target.id);
+    if (from < 0 || to < 0 || from == to) return ids;
+    final next = List.of(ids);
+    final slot = to + (target.after ? 1 : 0) - (from < to ? 1 : 0);
+    next.insert(slot, next.removeAt(from));
+    return next;
   }
 
   void _updateDragTarget(String source) {
@@ -108,12 +146,22 @@ extension _GalleryGrid on _GalleryPageState {
     List<String> ids,
     Map<String, GalleryProject> byId,
     DisplayEdges edges,
+  ) => ListenableBuilder(
+    listenable: _dropHighlight,
+    builder: (context, _) => _drawingGrid(ids, byId, edges),
+  );
+
+  Widget _drawingGrid(
+    List<String> ids,
+    Map<String, GalleryProject> byId,
+    DisplayEdges edges,
   ) => LayoutBuilder(
     builder: (context, c) {
       final headers = <int, GalleryCategory>{};
       final cells = <String>[];
       GalleryCategory? last;
-      final displayed = showSamples ? [...ids, SampleLibrary.stackId] : ids;
+      final order = _previewOrder(ids);
+      final displayed = showSamples ? [...order, SampleLibrary.stackId] : order;
       for (final id in displayed) {
         if (!trash && !inSamples && _shownView.grouped && last != _shownIndex.category(id)) {
           last = _shownIndex.category(id);
@@ -143,12 +191,18 @@ extension _GalleryGrid on _GalleryPageState {
           if (parent != null) (piles[parent] ??= []).add(byId[id]!);
         }
       }
+      final fields = inSamples ? defaultGalleryFields : _infoFields;
+      final details = DrawingFactsLabel.lines(fields);
+      final lines = details.length + fields.where(defaultGalleryFields.contains).length;
+      final scaler = MediaQuery.textScalerOf(context);
       final masonry = GalleryMasonryDelegate.forViewport(
         c,
         preferredWidth: layout.cardWidth,
         scaledCaption: MediaQuery.textScalerOf(context).scale(36),
         headers: headers.keys.toSet(),
-        requireCaption: inSamples,
+        requireCaption: inSamples || details.isNotEmpty,
+        extraCaption: math.max(0, lines - 2) * scaler.scale(19),
+        imagesOnly: fields.isEmpty,
         artworkRatios: cells.map((id) {
           if (id == SampleLibrary.stackId) return SampleDrawing.values.first.ratio;
           if (inSamples) return samples.opened[id]?.aspectRatio ?? samples.entries[id]!.ratio;
@@ -176,6 +230,11 @@ extension _GalleryGrid on _GalleryPageState {
         ),
         gridDelegate: masonry,
         itemCount: cells.length,
+        findChildIndexCallback: (key) {
+          if (key is! ValueKey<String> || !key.value.startsWith('drop-')) return null;
+          final index = cells.indexOf(key.value.substring(5));
+          return index < 0 ? null : index;
+        },
         itemBuilder: (context, index) {
           if (headers[index] case final group?) {
             return Padding(
@@ -228,6 +287,8 @@ extension _GalleryGrid on _GalleryPageState {
                   if (VaultShield.of(context) != null) ('vault', 'Move to vault'),
                   ('delete', 'Move to Trash'),
                 ];
+          final title = fields.contains(GalleryField.name);
+          final date = fields.contains(GalleryField.modified);
           Widget face;
           // Small overview cards can share decoded thumbnails at a few sizes.
           final pixelEdge = pixelWidth / math.min(1, masonry.ratios[index]);
@@ -282,6 +343,50 @@ extension _GalleryGrid on _GalleryPageState {
               ),
             ]);
           }
+          final actions = <Widget>[
+            if (selecting)
+              Checkbox(
+                value: checked,
+                onChanged: busy ? null : (_) => toggle(),
+              )
+            else if (trash && project != null)
+              IconButton(
+                tooltip: 'Restore $name',
+                icon: const TipIcon(Icons.restore_from_trash),
+                onPressed: busy
+                    ? null
+                    : () => _action(project, 'restore'),
+              )
+            else if (!reordering && !editingView)
+              PopupMenuButton<String>(
+                tooltip: 'Options for $name',
+                enabled: !busy,
+                onSelected: (v) {
+                  if (sampleStack) {
+                    _deleteSamples();
+                  } else if (sample != null) {
+                    _saveSample(sample);
+                  } else if (project == null) {
+                    _stackAction(id, v);
+                  } else {
+                    _action(project, v);
+                  }
+                },
+                itemBuilder: (_) => [
+                  for (final (value, label) in opts)
+                    PopupMenuItem(value: value, child: Text(label)),
+                ],
+              ),
+          ];
+          final imageOnly = fields.isEmpty;
+          if (imageOnly && masonry.widestCard >= 112 && actions.isNotEmpty && !selecting && !trash) {
+            face = Stack(fit: StackFit.expand, children: [
+              face,
+              Align(alignment: AlignmentDirectional.topEnd, child: Material(
+                color: Colors.black54, shape: const CircleBorder(), child:actions.single,
+              )),
+            ]);
+          }
           Widget card = Material(
             key: ValueKey(id),
             color: Colors.transparent,
@@ -311,7 +416,7 @@ extension _GalleryGrid on _GalleryPageState {
                               ),
                   ),
                 ),
-                if (showCaption) SizedBox(
+                if (showCaption && !imageOnly) SizedBox(
                   height: masonry.caption,
                   child: Row(
                     children: [
@@ -324,12 +429,12 @@ extension _GalleryGrid on _GalleryPageState {
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
+                                if (title || project == null) Text(
                                   name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                Text(
+                                if (date || project == null) Text(
                                   sampleStack
                                       ? _drawingCount(samples.entries.length)
                                       : sample != null
@@ -345,44 +450,18 @@ extension _GalleryGrid on _GalleryPageState {
                                   overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
+                                if (project != null && details.isNotEmpty)
+                                  DrawingFactsLabel(
+                                    inspector: _cardInspector(fields),
+                                    project: project,
+                                    rows: details,
+                                  ),
                               ],
                             ),
                           ),
                         ),
                       ),
-                      if (selecting)
-                        Checkbox(
-                          value: checked,
-                          onChanged: busy ? null : (_) => toggle(),
-                        )
-                      else if (trash && project != null)
-                        IconButton(
-                          tooltip: 'Restore $name',
-                          icon: const TipIcon(Icons.restore_from_trash),
-                          onPressed: busy
-                              ? null
-                              : () => _action(project, 'restore'),
-                        )
-                      else if (!reordering && !sorting)
-                        PopupMenuButton<String>(
-                          tooltip: 'Options for $name',
-                          enabled: !busy,
-                          onSelected: (v) {
-                            if (sampleStack) {
-                              _deleteSamples();
-                            } else if (sample != null) {
-                              _saveSample(sample);
-                            } else if (project == null) {
-                              _stackAction(id, v);
-                            } else {
-                              _action(project, v);
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            for (final (value, label) in opts)
-                              PopupMenuItem(value: value, child: Text(label)),
-                          ],
-                        ),
+                      ...actions,
                     ],
                   ),
                 ),
@@ -415,7 +494,7 @@ extension _GalleryGrid on _GalleryPageState {
               },
             );
           }
-          if (sorting) return IgnorePointer(child: card);
+          if (editingView) return IgnorePointer(child: card);
           // A drag to the pinned last card still moves a drawing to the end
           // of the user's list. Samples can never receive a personal drawing.
           if (sampleStack && ids.isNotEmpty && layout.view == manualView) {
@@ -443,6 +522,7 @@ extension _GalleryGrid on _GalleryPageState {
               maxSimultaneousDrags: 1,
               onDragStarted: () {
                 _stopDragScroll();
+                _dragLayout = (source: id, grid: masonry, cells: cells);
                 dragScroller = EdgeDraggingAutoScroller(
                   Scrollable.of(context),
                   velocityScalar: 9,
@@ -468,37 +548,35 @@ extension _GalleryGrid on _GalleryPageState {
                 return Offset.zero;
               },
               feedback: Builder(
-                builder: (_) => Transform.translate(
+                builder: (context) => Transform.translate(
                   offset: -grabPoint,
                   child: SizedBox.fromSize(
                     key: const ValueKey('gallery-drag-preview'),
                     size: dragSize,
-                    child: Opacity(opacity: .72, child: card),
+                    child: Material(
+                      elevation: 6,
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(4),
+                      clipBehavior: Clip.antiAlias,
+                      child: card,
+                    ),
                   ),
                 ),
               ),
-              childWhenDragging: Opacity(opacity: .4, child: card),
-              child: ValueListenableBuilder(
-                valueListenable: _dropHighlight,
+              childWhenDragging: Opacity(
+                key: const ValueKey('gallery-placement'),
+                opacity: .48,
+                child: card,
+              ),
+              child: DecoratedBox(
+                key: ValueKey('drop-indicator-$id'),
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  border: _dropHighlight.value?.id == id && _dropHighlight.value!.group
+                      ? Border.all(width: 3, color: Theme.of(context).colorScheme.primary)
+                      : null,
+                ),
                 child: reordering ? ArrangeWiggle(index: index, child: card) : card,
-                builder: (_, target, child) {
-                  Border? border;
-                  if (target != null && target.id == id) {
-                    final side = BorderSide(
-                      width: 3,
-                      color: Theme.of(context).colorScheme.primary,
-                    );
-                    border = target.group
-                        ? Border.fromBorderSide(side)
-                        : target.after ? Border(bottom: side) : Border(top: side);
-                  }
-                  return DecoratedBox(
-                    key: ValueKey('drop-indicator-$id'),
-                    position: DecorationPosition.foreground,
-                    decoration: BoxDecoration(border: border),
-                    child: child,
-                  );
-                },
               ),
             ),
           );
@@ -554,7 +632,7 @@ extension _GalleryGrid on _GalleryPageState {
         builder: (_, _, _) => grid,
       );
       final pinch = GalleryPinch(
-        enabled: !busy && !selecting && !reordering && !sorting,
+        enabled: !busy && !selecting && !reordering && !editingView,
         cache: inspectionCache,
         onStart: (focus) => _startZoom(masonry, focus),
         onScale: _scaleGrid,

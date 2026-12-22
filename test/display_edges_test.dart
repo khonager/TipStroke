@@ -190,6 +190,10 @@ void main() {
           ),
         ),
       );
+      EditorDisplay.setAppRotation(
+        t.element(find.byType(StationaryViewport).first), true,
+      );
+      await t.pump();
       for (var turn = 0; turn < 4; turn++) {
         rotation.add(turn);
         await t.pump();

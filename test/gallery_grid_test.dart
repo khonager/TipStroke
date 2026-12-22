@@ -477,8 +477,12 @@ void main() {
         );
         return (indicator.decoration as BoxDecoration).border! as Border;
       }
-      expect(dropBorder().top.width, 3);
-      expect(dropBorder().bottom, BorderSide.none);
+      final placed = find.byKey(const ValueKey('gallery-placement'));
+      final nextSlot = find.byKey(ValueKey('drop-${projects[1].id}'));
+      expect(t.getTopLeft(placed).dx, lessThan(t.getTopLeft(nextSlot).dx));
+      expect((t.widget<DecoratedBox>(
+        find.byKey(ValueKey('drop-indicator-${projects[1].id}')),
+      ).decoration as BoxDecoration).border, isNull);
       final preview = find.byKey(const ValueKey('gallery-drag-preview'));
       expect(t.getSize(preview), cardBounds.size);
       expect(t.getTopLeft(preview), cardBounds.topLeft + target - start);
@@ -490,14 +494,15 @@ void main() {
         find.descendant(of: preview, matching: find.byType(Image)),
         findsOneWidget,
       );
-      await drag.moveTo(t.getBottomRight(find.byKey(ValueKey('drop-${projects[1].id}'))) - const Offset(5, 5));
+      await drag.moveTo(cardBounds.center);
       await t.pump();
-      expect(dropBorder().bottom.width, 3);
-      expect(dropBorder().top, BorderSide.none);
+      expect(t.getTopLeft(placed).dx, greaterThan(t.getTopLeft(nextSlot).dx));
       await drag.moveTo(target);
       await t.pump();
+      final landing = t.getRect(placed);
       await drag.up();
       await ready();
+      expect(t.getRect(find.byKey(ValueKey('drop-${projects[0].id}'))), landing);
       expect(
         t.getTopLeft(find.text('Page 0')).dx,
         lessThan(t.getTopLeft(find.text('Page 1')).dx),

@@ -50,6 +50,14 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Gestures and pen'));
     await t.pumpAndSettle();
+    final inApp = find.text('Rotate in TipStroke');
+    await t.ensureVisible(inApp);
+    await t.pumpAndSettle();
+    expect(options.rotateInApp, isFalse);
+    await t.tap(inApp);
+    await t.pumpAndSettle();
+    expect((GestureOptions()..restore(options.toJson())).rotateInApp, isTrue);
+    expect(options.rotationLocked, isFalse);
     final system = find.text('Use iPadOS Pencil actions');
     await t.scrollUntilVisible(system, 160, scrollable: find.byType(Scrollable).first);
     await t.pumpAndSettle();

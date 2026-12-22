@@ -32,11 +32,12 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
     Set<int> headers = const {},
     double? previewSize,
     bool requireCaption = false,
+    bool imagesOnly = false,
     double extraCaption = 0,
   }) {
     final width = bounds.maxWidth;
     final usualGap = width < 600 || bounds.maxHeight < 500 ? 8.0 : 16.0;
-    final fullCaption = math.max(48.0, scaledCaption + 6) + extraCaption;
+    final fullCaption = imagesOnly ? 0.0 : math.max(48.0, scaledCaption + 6) + extraCaption;
     final ratios = [for (final ratio in artworkRatios) ratio.clamp(.5, 3.2)];
     int columnsFor(double cardWidth, double gap) => cardWidth <= 0
         ? 1

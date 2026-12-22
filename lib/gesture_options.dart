@@ -56,6 +56,7 @@ class GestureOptions {
   double smudge = .45;
   bool returnOnEmptyErase = true;
   bool oneStrokeEraser = false;
+  bool rotateInApp = false;
   bool rejectPalm = true, hover = true, rotationLocked = false;
   Map<String, dynamic> toJson() => {
     'focusedDrawing': focusedDrawing,
@@ -74,6 +75,7 @@ class GestureOptions {
     'holdMs': holdMs,
     'fillAnimationMs': fillAnimationMs,
     'smudge': smudge,
+    'rotateInApp': rotateInApp,
     'rotationLocked': rotationLocked,
     'rejectPalm': rejectPalm,
     'returnOnEmptyErase': returnOnEmptyErase,
@@ -110,6 +112,7 @@ class GestureOptions {
       fillAnimationMs = v.clamp(0, 25000);
     }
     if (json['smudge'] case final num v) smudge = v.toDouble().clamp(0, 1);
+    if (json['rotateInApp'] case final bool v) rotateInApp = v;
     if (json['rotationLocked'] case final bool v) rotationLocked = v;
     if (json['rejectPalm'] case final bool v) rejectPalm = v;
     if (json['returnOnEmptyErase'] case final bool v) returnOnEmptyErase = v;

@@ -38,6 +38,10 @@ void main() {
           ),
         ),
       );
+      EditorDisplay.setAppRotation(
+        tester.element(find.byType(StationaryViewport).first), true,
+      );
+      await tester.pump();
       Finder slot(String name) => find.byKey(ValueKey('tip-button-category:$name'));
       for (int i = 0; i < 120 && slot('Pens & Pencils').evaluate().isEmpty; i++) {
         await view.cycle();

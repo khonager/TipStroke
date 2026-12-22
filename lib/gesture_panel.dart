@@ -185,6 +185,15 @@ Future<void> showGestureSettings(
             action('One-finger hold', g.hold, (v) => g.hold = v),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
+              title: const Text('Rotate in TipStroke'),
+              subtitle: const Text(
+                'Turn the drawing controls even when system auto-rotate is off. Leave off to follow your device.',
+              ),
+              value: g.rotateInApp,
+              onChanged: (v) => setState(() => g.rotateInApp = v),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
               title: const Text('Lock canvas rotation'),
               value: g.rotationLocked,
               onChanged: (v) => setState(() => g.rotationLocked = v),

@@ -222,6 +222,14 @@ void main() {
       await view.cycle();
     }
     await tester.pumpAndSettle();
+    // A native sensor subscription overrides the host rotation policy.
+    expect(rotations.hasListener, isFalse);
+    rotations.add(1);
+    await tester.pumpAndSettle();
+    expect(EditorDisplay.turnsOf(tester.element(view.canvas)), 0);
+    EditorDisplay.setAppRotation(tester.element(view.canvas), true);
+    await tester.pumpAndSettle();
+    expect(rotations.hasListener, isTrue);
     final dynamic paper = view.paper;
     final canvas = tester.getCenter(view.canvas);
     final left = await tester.startGesture(canvas - const Offset(45, 0));

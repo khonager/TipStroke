@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show DisplayFeature;
@@ -76,24 +77,30 @@ class EditorDisplay extends StatelessWidget {
   static void toggleRotationLock(BuildContext context) =>
       context.findAncestorStateOfType<_EditorOrientationState>()?.toggle();
 
+  static void setAppRotation(BuildContext context, bool enabled) => context
+      .findAncestorStateOfType<_EditorOrientationState>()
+      ?.setAppRotation(enabled);
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
     valueListenable: active,
-    // Keep listening while locked so unlocking uses the latest physical turn.
-    builder: (context, editing, _) => StreamBuilder<int>(
-      stream: editing ? rotation ?? deviceTurns : null,
-      builder: (context, snapshot) => _EditorOrientation(
-        deviceTurn: editing ? (snapshot.data ?? 0) % 4 : null,
-        child: child,
-      ),
+    builder: (context, editing, _) => _EditorOrientation(
+      editing: editing,
+      turns: rotation ?? deviceTurns,
+      child: child,
     ),
   );
 }
 
 class _EditorOrientation extends StatefulWidget {
-  const _EditorOrientation({required this.deviceTurn, required this.child});
+  const _EditorOrientation({
+    required this.editing,
+    required this.turns,
+    required this.child,
+  });
 
-  final int? deviceTurn;
+  final bool editing;
+  final Stream<int> turns;
   final Widget child;
 
   @override
@@ -101,24 +108,68 @@ class _EditorOrientation extends StatefulWidget {
 }
 
 class _EditorOrientationState extends State<_EditorOrientation> {
+  StreamSubscription<int>? _subscription;
+  bool _rotateInApp = false;
+  int _deviceTurn = 0;
   int? lockedTurns;
   bool get locked => lockedTurns != null;
 
+  // Listening freezes the host window on both platforms. Leave it entirely
+  // under OS control unless the artist opts in or locks the current view.
+  void _sync() {
+    if (!widget.editing || (!_rotateInApp && !locked)) {
+      _subscription?.cancel();
+      _subscription = null;
+      _deviceTurn = 0;
+      return;
+    }
+    _subscription ??= widget.turns.listen((turn) {
+      _deviceTurn = turn % 4;
+      if (mounted && !locked && _rotateInApp) setState(() {});
+    });
+  }
+
+  void setAppRotation(bool enabled) {
+    if (!widget.editing || _rotateInApp == enabled) return;
+    setState(() {
+      _rotateInApp = enabled;
+      lockedTurns = null;
+      _sync();
+    });
+  }
+
   void toggle() {
-    if (widget.deviceTurn == null) return;
-    setState(() => lockedTurns = locked ? null : widget.deviceTurn);
+    if (!widget.editing) return;
+    setState(() {
+      lockedTurns = locked ? null : _deviceTurn;
+      _sync();
+    });
   }
 
   @override
   void didUpdateWidget(_EditorOrientation oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.deviceTurn == null) lockedTurns = null;
+    if (!widget.editing) {
+      lockedTurns = null;
+      _rotateInApp = false;
+    }
+    if (widget.turns != oldWidget.turns) {
+      _subscription?.cancel();
+      _subscription = null;
+    }
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final turns = lockedTurns ?? widget.deviceTurn ?? 0;
+    final turns = lockedTurns ?? (_rotateInApp ? _deviceTurn : 0);
     return _DisplayRotation(
       turns: turns,
       fixedMedia: media,
@@ -189,7 +240,11 @@ class UprightPanel extends StatelessWidget {
 
 /// Aligns the face of a button while its slot stays on the same part of the glass.
 class UprightControl extends StatelessWidget {
-  const UprightControl({super.key, required this.child, this.rotateLayout = false});
+  const UprightControl({
+    super.key,
+    required this.child,
+    this.rotateLayout = false,
+  });
   final bool rotateLayout;
   final Widget child;
 
