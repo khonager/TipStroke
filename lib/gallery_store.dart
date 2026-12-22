@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'page_book.dart';
 import 'gallery_manifest.dart';
-import 'native_import.dart' show isNativeDrawingId;
 
 class GalleryProject {
   GalleryProject(
@@ -155,73 +154,6 @@ class GalleryStore {
       await initializeDrawing(File('${dir.path}/sketch.bin'));
   });
 
-  String nativeCopyId(String sourceId) {
-    if (!isNativeDrawingId(sourceId)) {
-      throw const FormatException('Invalid drawing ID.');
-    }
-    return 'native-$sourceId';
-  }
-
-  Future<GalleryProject?> nativeCopy(
-    String sourceId, {
-    bool trash = false,
-  }) async {
-    final id = nativeCopyId(sourceId);
-    final folder = Directory('${(trash ? _trash : _projects).path}/$id');
-    return await folder.exists() ? readProject(folder) : null;
-  }
-
-  Future<Set<String>> copiedNativeIds() async {
-    final ids = <String>{};
-    for (final folder in [_projects, _trash, _vault]) {
-      await for (final entry in folder.list(followLinks: false)) {
-        if (entry is! Directory) continue;
-        final name = entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
-        if (name.startsWith('native-')) ids.add(name.substring(7));
-      }
-    }
-    if (await _discardedCopies.exists()) {
-      await for (final marker in _discardedCopies.list(followLinks: false)) {
-        final id = marker.uri.pathSegments.last;
-        if (marker is File && id.startsWith('native-')) ids.add(id.substring(7));
-      }
-    }
-    return ids;
-  }
-
-  Future<GalleryProject?> reusableNativeCopy(String sourceId) async {
-    final id = nativeCopyId(sourceId);
-    if (await Directory('${_vault.path}/$id').exists()) {
-      throw const FormatException('An editable copy already exists.');
-    }
-    if (await Directory('${_trash.path}/$id').exists()) {
-      throw const FormatException('Restore the editable copy from Trash.');
-    }
-    return nativeCopy(sourceId);
-  }
-
-  Future<GalleryProject> createNativeCopy(
-    String sourceId,
-    String name,
-    Future<void> Function(File) initializeDrawing,
-  ) async {
-    final id = nativeCopyId(sourceId);
-    final existing = await reusableNativeCopy(sourceId);
-    if (existing != null) return existing;
-    try {
-      return await _stage(
-        name,
-        id,
-        (dir) => initializeDrawing(File('${dir.path}/sketch.bin')),
-      );
-    } on FileSystemException {
-      // Another host activity can win the atomic directory rename.
-      final existing = await nativeCopy(sourceId);
-      if (existing != null) return existing;
-      rethrow;
-    }
-  }
-
   Future<GalleryProject> _stage(
     String name,
     String id,
@@ -335,7 +267,7 @@ class GalleryStore {
       }
       // Never delete migration sources or automatically re-import their
       // discarded editable copies on a subsequent cold start.
-      if (id == 'original-lab-sketch' || id.startsWith('native-')) {
+      if (id == 'original-lab-sketch') {
         await _discardedCopies.create(recursive: true);
         await _discarded(id).create();
       }

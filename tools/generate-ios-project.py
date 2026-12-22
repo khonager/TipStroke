@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the Xcode project with its local Kotlin framework integration; usable from Linux and macOS."""
+"""Generate the shared Flutter host project on Linux or macOS."""
 import hashlib
 import json
 from pathlib import Path
@@ -51,7 +51,7 @@ main_group = obj("main-group", "PBXGroup", children=groups + [products], sourceT
 common = dict(IPHONEOS_DEPLOYMENT_TARGET="16.0", SDKROOT="iphoneos", SWIFT_VERSION="5.0",
               CLANG_ENABLE_MODULES="YES", CLANG_ENABLE_OBJC_ARC="YES", TARGETED_DEVICE_FAMILY="1,2",
               ENABLE_USER_SCRIPT_SANDBOXING="NO", SWIFT_STRICT_CONCURRENCY="minimal",
-              FRAMEWORK_SEARCH_PATHS=["$(inherited)", "$(SRCROOT)/../legacy/core/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"])
+              FRAMEWORK_SEARCH_PATHS=["$(inherited)"])
 
 
 def configurations(name, settings):
@@ -75,33 +75,16 @@ app_settings = dict(PRODUCT_BUNDLE_IDENTIFIER="de.khonager.tipstroke", PRODUCT_N
                     MARKETING_VERSION="$(FLUTTER_BUILD_NAME)", ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",
                     SUPPORTED_PLATFORMS="iphoneos iphonesimulator", SUPPORTS_MACCATALYST="NO",
                     SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD="NO", LD_RUNPATH_SEARCH_PATHS="$(inherited) @executable_path/Frameworks")
-app_settings["OTHER_LDFLAGS"] = ["$(inherited)", "-framework", "TipStrokeCore", "-lsqlite3"]
 app_config = configurations("app", app_settings)
-kotlin_phase = obj("compile-kotlin", "PBXShellScriptBuildPhase", buildActionMask=2147483647,
-                   files=[], inputPaths=[], outputPaths=[], alwaysOutOfDate=1,
-                   name="Build legacy drawing formats and replay", runOnlyForDeploymentPostprocessing=0,
-                   shellPath="/bin/sh", shellScript='sh "$SRCROOT/../tools/build-ios-shared.sh"\n')
 asset_phase = obj("prepare-assets", "PBXShellScriptBuildPhase", buildActionMask=2147483647, files=[],
                   inputPaths=["$(SRCROOT)/../android/app/src/main/res/drawable-nodpi/tipstroke_launcher.png"],
                   outputPaths=["$(SRCROOT)/Runner/Assets.xcassets/AppIcon.appiconset/AppIcon.png"],
                   name="Prepare app icon", runOnlyForDeploymentPostprocessing=0, shellPath="/bin/sh",
                   shellScript='sh "$SRCROOT/../tools/prepare-ios-assets.sh"\n')
 
-zip_package = obj("zip-package", "XCRemoteSwiftPackageReference",
-                  repositoryURL="https://github.com/weichsel/ZIPFoundation.git",
-                  requirement={"kind": "exactVersion", "version": "0.9.20"})
-zip_product = obj("zip-product", "XCSwiftPackageProductDependency", package=zip_package, productName="ZIPFoundation")
-zip_build = obj("zip-build", "PBXBuildFile", productRef=zip_product)
-
-webp_package = obj("webp-package", "XCRemoteSwiftPackageReference",
-                   repositoryURL="https://github.com/SDWebImage/libwebp-Xcode.git",
-                   requirement={"kind": "exactVersion", "version": "1.6.0"})
-webp_product = obj("webp-product", "XCSwiftPackageProductDependency", package=webp_package, productName="libwebp")
-webp_build = obj("webp-build", "PBXBuildFile", productRef=webp_product)
-
 def phases(name, include_resources=False):
     return [obj(name + "sources", "PBXSourcesBuildPhase", buildActionMask=2147483647, files=sources[name], runOnlyForDeploymentPostprocessing=0),
-            obj(name + "frameworks", "PBXFrameworksBuildPhase", buildActionMask=2147483647, files=[zip_build, webp_build] if name == "Runner" else [], runOnlyForDeploymentPostprocessing=0),
+            obj(name + "frameworks", "PBXFrameworksBuildPhase", buildActionMask=2147483647, files=[], runOnlyForDeploymentPostprocessing=0),
             obj(name + "resources", "PBXResourcesBuildPhase", buildActionMask=2147483647, files=resources if include_resources else [], runOnlyForDeploymentPostprocessing=0)]
 
 def flutter_phase(command):
@@ -110,7 +93,7 @@ def flutter_phase(command):
                runOnlyForDeploymentPostprocessing=0, shellPath="/bin/sh",
                shellScript=f'/bin/sh "$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh" {command}\n')
 
-app = obj("app-target", "PBXNativeTarget", buildConfigurationList=app_config, buildPhases=[flutter_phase("build"), kotlin_phase, asset_phase] + phases("Runner", True) + [flutter_phase("embed_and_thin")], buildRules=[], dependencies=[], name="Runner", productName="TipStroke", packageProductDependencies=[zip_product, webp_product], productReference=app_product, productType="com.apple.product-type.application")
+app = obj("app-target", "PBXNativeTarget", buildConfigurationList=app_config, buildPhases=[flutter_phase("build"), asset_phase] + phases("Runner", True) + [flutter_phase("embed_and_thin")], buildRules=[], dependencies=[], name="Runner", productName="TipStroke", packageProductDependencies=[], productReference=app_product, productType="com.apple.product-type.application")
 targets = [app]
 for name, product, kind in [("TipStrokeTests", unit_product, "unit-test"), ("TipStrokeUITests", ui_product, "ui-testing")]:
     proxy = obj(name + "proxy", "PBXContainerItemProxy", containerPortal=key("project"), proxyType=1, remoteGlobalIDString=app, remoteInfo="Runner")
@@ -121,7 +104,7 @@ for name, product, kind in [("TipStrokeTests", unit_product, "unit-test"), ("Tip
     else:
         settings.update(TEST_TARGET_NAME="Runner")
     targets.append(obj(name + "target", "PBXNativeTarget", buildConfigurationList=configurations(name, settings), buildPhases=phases(name), buildRules=[], dependencies=[dependency], name=name, productName=name, productReference=product, productType="com.apple.product-type.bundle." + kind))
-project = obj("project", "PBXProject", attributes={"LastUpgradeCheck": "1600", "TargetAttributes": {app: {"CreatedOnToolsVersion": "16.0"}}}, buildConfigurationList=project_config, compatibilityVersion="Xcode 14.0", developmentRegion="en", hasScannedForEncodings=0, knownRegions=["en", "Base"], mainGroup=main_group, packageReferences=[zip_package, webp_package], productRefGroup=products, projectDirPath="", projectRoot="", targets=targets)
+project = obj("project", "PBXProject", attributes={"LastUpgradeCheck": "1600", "TargetAttributes": {app: {"CreatedOnToolsVersion": "16.0"}}}, buildConfigurationList=project_config, compatibilityVersion="Xcode 14.0", developmentRegion="en", hasScannedForEncodings=0, knownRegions=["en", "Base"], mainGroup=main_group, packageReferences=[], productRefGroup=products, projectDirPath="", projectRoot="", targets=targets)
 
 def serialize(value, level=0):
     tab = "\t" * level

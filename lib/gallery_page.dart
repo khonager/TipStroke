@@ -28,7 +28,6 @@ import 'gallery_masonry.dart';
 import 'gallery_thumbnail.dart';
 import 'gallery_export.dart';
 import 'gallery_layout.dart';
-import 'legacy_gallery.dart';
 import 'new_drawing_dialog.dart';
 import 'vector_art.dart';
 import 'media_import.dart';
@@ -37,8 +36,6 @@ import 'brush_preferences.dart';
 import 'gesture_panel.dart';
 import 'sketch.dart';
 import 'native_import.dart';
-import 'native_replay_files.dart';
-import 'copy_paint_layer.dart';
 import 'native_package_picker.dart';
 import 'sketch_store.dart';
 part 'gallery_grid.dart';
@@ -50,13 +47,11 @@ class GalleryPage extends StatefulWidget {
     this.openIcons,
     this.supportDirectory,
     this.incomingProjects,
-    this.initialRoute = '/',
   });
   final Widget Function(GalleryProject project) editor;
   final ValueChanged<BuildContext>? openIcons;
   final Directory? supportDirectory;
   final MethodChannel? incomingProjects;
-  final String initialRoute;
   @override
   State<GalleryPage> createState() => _GalleryPageState();
 }
@@ -284,8 +279,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   final selected = <String>{};
   var projects = <GalleryProject>[];
   var busy = true, trash = false, initialized = false;
-  ({int current, int total, String name})? copyProgress;
-  bool recoveryFailed = false;
   String? error;
   Timer? _expiryTimer;
   Timer? _startupProgressTimer;
@@ -346,8 +339,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   @override
   void initState() {
     super.initState();
-    // Avoid flashing the generic indicator during a quick startup. Native
-    // drawing copies still show their named progress as soon as they start.
+    // Avoid flashing the generic indicator during a quick startup.
     _startupProgressTimer = Timer(const Duration(milliseconds: 250), () {
       _startupProgressTimer = null;
       if (busy) setState(() {});
@@ -393,18 +385,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       projects = await store.list();
       await _index.prepare(projects, layout.view);
       initialized = true;
-      final id = nativeDrawingIdFromRoute(widget.initialRoute);
-      if (id != null && mounted) {
-        if (Platform.isIOS) {
-          final cache = await getTemporaryDirectory();
-          await _import(
-            Directory('${cache.path}/tipstroke-native-copy/$id'),
-            staged: true,
-          );
-        } else {
-          await _import(Directory('${support.path}/drawings/$id'), sourceId: id);
-        }
-      }
     } catch (e) {
       error = _message(e);
     } finally {
@@ -469,7 +449,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     setState(() {
       busy = true;
       error = null;
-      recoveryFailed = false;
     });
     try {
       await action();
@@ -666,65 +645,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     await prefs.save();
   });
 
-  Future<GalleryProject> _copyNative(
-    Directory dir, {
-    bool staged = false,
-    String? sourceId,
-    bool migrating = false,
-  }) async {
-    try {
-      sourceId ??= await readNativeDrawingId(dir);
-      if (sourceId != null) {
-        final existing = await store.reusableNativeCopy(sourceId);
-        if (existing != null) {
-          if (await hasNativeReplay(dir)) await retainNativeReplay(dir, existing.directory);
-          return existing;
-        }
-      }
-      DateTime? modified;
-      final source = await importEditableNativeCopy(dir, onModified: (date) => modified = date);
-      final title = _importTitle(source.name, 'Untitled drawing');
-      Future<void> save(File file) async {
-        await persistImportedMedia(source.sketch, file.parent);
-        if (source.sketch.pendingVideoSources.isNotEmpty) {
-          source.sketch.videoDirectory = file.parent;
-        }
-        if (migrating) await File('${file.parent.path}/migration-layout.pending').create();
-        await _saveNewSketch(file, source.sketch);
-        if (modified != null) await file.setLastModified(modified!);
-      }
-
-      return sourceId == null
-          ? await store.create(title, initializeDrawing: save)
-          : await store.createNativeCopy(sourceId, title, save);
-    } finally {
-      if (staged) {
-        try {
-          await dir.delete(recursive: true);
-        } on FileSystemException {
-          // iOS may already have purged the temporary copy.
-        }
-      }
-    }
-  }
-
-  Future<void> _import(Directory dir, {bool staged = false, String? sourceId}) async {
-    final copy = await _copyNative(dir, staged: staged, sourceId: sourceId);
-    if (copy.id.startsWith('native-') && !layout.order.contains(copy.id) &&
-        !layout.membership.containsKey(copy.id)) {
-      final original = copy.id.substring('native-'.length);
-      final order = await LegacyGallery(support).organizationFor(original, copy.name);
-      final drawing = order.drawings.where((item) => item.id == original).firstOrNull;
-      if (drawing != null) {
-        organizeLegacyDrawing(layout, copy.id, drawing, order.stacks);
-        await layout.save();
-      }
-    }
-    await _open(copy);
-    projects = await store.list();
-    await _index.prepare(projects, layout.view);
-  }
-
   Future<void> _importPackage() => _perform(() => _importPackageFile(null));
 
   Future<void> _importPackageFile(File? incoming, {bool dropped = false}) async {
@@ -785,61 +705,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Imported ${copied.length} drawings.')),
       );
-    }
-  }
-
-  Future<void> _recoverDrawings() => _perform(() async {
-    try {
-      await _recoverNativeCopies();
-    } catch (_) {
-      recoveryFailed = true;
-      rethrow;
-    }
-  });
-
-  // Scan only on an explicit request. Existing and discarded copies are
-  // identified per drawing, so a failed batch can be resumed safely.
-  Future<void> _recoverNativeCopies() async {
-    final legacy = LegacyGallery(support);
-    final library = await legacy.list();
-    final copied = await store.copiedNativeIds();
-    final batch = <({String id, String name, String? stackId})>[];
-    for (final drawing in library.drawings) {
-      final id = store.nativeCopyId(drawing.id);
-      if (!copied.contains(drawing.id) ||
-          await File('${store.root.path}/projects/$id/migration-layout.pending').exists()) {
-        batch.add(drawing);
-      }
-    }
-    String? failure;
-    try {
-      for (final (index, drawing) in batch.indexed) {
-        if (!mounted) return;
-        setState(() => copyProgress = (current: index + 1, total: batch.length, name: drawing.name));
-        try {
-          var project = await store.nativeCopy(drawing.id);
-          if (project == null) {
-            final source = await legacy.open(drawing.id);
-            project = await _copyNative(source.directory, staged: source.staged,
-                sourceId: drawing.id, migrating: true);
-          }
-          organizeLegacyDrawing(layout, project.id, drawing, library.stacks);
-          await layout.save();
-          await File('${project.directory.path}/migration-layout.pending').delete();
-        } catch (e) {
-          failure ??= 'Could not recover ${drawing.name}. ${_message(e)}';
-        }
-      }
-      if (failure != null) throw FormatException(failure);
-      if (!mounted) return;
-      final count = batch.length;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(count == 0
-            ? 'No older drawings to recover.'
-            : 'Recovered $count ${count == 1 ? 'drawing' : 'drawings'}.'),
-      ));
-    } finally {
-      if (mounted) setState(() => copyProgress = null);
     }
   }
 
@@ -1297,8 +1162,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       _fromClip();
                     case 'package':
                       _importPackage();
-                    case 'recover':
-                      _recoverDrawings();
                   }
                 },
                 itemBuilder: (_) => const [
@@ -1324,14 +1187,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       contentPadding: EdgeInsets.zero,
                       leading: TipIcon(Icons.folder_open_outlined),
                       title: Text('TipStroke project'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'recover',
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: TipIcon(Icons.restore),
-                      title: Text('Recover older drawings'),
                     ),
                   ),
                 ],
@@ -1459,13 +1314,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           open: _openVault,
           child: Column(
             children: [
-              if (copyProgress case final progress?) ...[
-                LinearProgressIndicator(value: (progress.current - 1) / progress.total),
-                ListTile(
-                  title: Text('Copying ${progress.current} of ${progress.total}'),
-                  subtitle: Text(progress.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                ),
-              ] else if (busy &&
+              if (busy &&
                   _startupProgressTimer == null &&
                   (ModalRoute.isCurrentOf(context) ?? true))
                 const LinearProgressIndicator(),
@@ -1476,12 +1325,10 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     TextButton(
                       onPressed: busy
                           ? null
-                          : recoveryFailed
-                          ? _recoverDrawings
                           : initialized
                           ? () => setState(() => error = null)
                           : _initialize,
-                      child: Text(initialized && !recoveryFailed ? 'Dismiss' : 'Retry'),
+                      child: Text(initialized ? 'Dismiss' : 'Retry'),
                     ),
                   ],
                 ),

@@ -66,60 +66,6 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     private ContentResolver resolver;
     private Context context;
     private ExecutorService worker;
-    // Access only on the serial media worker. The standalone lab omits the original editor.
-    private java.io.Closeable legacyReplay;
-    private File replaySource;
-
-    private void closeReplay() {
-        if (legacyReplay == null) return;
-        try {
-            legacyReplay.close();
-        } catch (IOException error) {
-            android.util.Log.w("TipStroke", "Closing drawing progress", error);
-        } finally {
-            legacyReplay = null;
-            replaySource = null;
-        }
-    }
-
-    private void legacyReplay(MethodCall call, MethodChannel.Result result) {
-        worker.execute(() -> {
-            try {
-                String path = call.argument("path");
-                File file = new File(path).getCanonicalFile();
-                if (!file.toPath().startsWith(context.getFilesDir().getCanonicalFile().toPath()) ||
-                        !file.getParentFile().getName().equals("native-replay") ||
-                        !(file.getName().equals("process.tsr") || file.getName().equals("process-portable.tsr"))) {
-                    throw new IOException("Invalid drawing progress file.");
-                }
-                Object value = null;
-                if (call.method.equals("closeLegacyReplay")) {
-                    if (file.equals(replaySource)) closeReplay();
-                } else {
-                    if (!file.equals(replaySource)) {
-                        closeReplay();
-                        Class<?> type = Class.forName("dev.tipstroke.drawing.android.LegacyRecordingBridge");
-                        legacyReplay = (java.io.Closeable) type.getConstructor(File.class, File.class)
-                                .newInstance(file, context.getCacheDir());
-                        replaySource = file;
-                    }
-                    if (call.method.equals("legacyReplayInfo")) {
-                        value = legacyReplay.getClass().getMethod("info").invoke(legacyReplay);
-                    } else {
-                        Integer index = call.argument("index"), edge = call.argument("edge");
-                        value = legacyReplay.getClass().getMethod("frame", int.class, int.class)
-                                .invoke(legacyReplay, index, edge);
-                    }
-                }
-                Object response = value;
-                ui.post(() -> result.success(response));
-            } catch (Exception error) {
-                closeReplay();
-                Throwable cause = error.getCause() == null ? error : error.getCause();
-                ui.post(() -> result.error("legacy_replay", cause.getMessage(), null));
-            }
-        });
-    }
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private static final int EXPORT_DOCUMENT = 0x5453;
@@ -210,7 +156,6 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
 
     @Override public void onDetachedFromEngine(FlutterPluginBinding binding) {
         channel.setMethodCallHandler(null);
-        worker.execute(this::closeReplay);
         worker.shutdown();
     }
 
@@ -236,11 +181,6 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
                     return;
                 default: result.notImplemented(); return;
             }
-        }
-        if (call.method.equals("legacyReplayInfo") || call.method.equals("legacyReplayFrame") ||
-                call.method.equals("closeLegacyReplay")) {
-            legacyReplay(call, result);
-            return;
         }
         if (call.method.equals("setVaultActive")) {
             vaultActive = Boolean.TRUE.equals(call.arguments);
@@ -346,48 +286,6 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
             } catch (PackageManager.NameNotFoundException e) {
                 result.error("package_info", e.getMessage(), null);
             }
-            return;
-        }
-        if (call.method.equals("legacyBrushLibrary")) {
-            Map<String, Object> saved = new HashMap<>();
-            Map<String, ?> shelf = context.getSharedPreferences("brush-shelf", Context.MODE_PRIVATE).getAll();
-            saved.put("favorites", shelf.get("favorites"));
-            File library = new File(context.getFilesDir(), "brush-library.json");
-            File backup = new File(library.getPath() + ".bak");
-            Map<String, ?> groups = context.getSharedPreferences("brush-categories", Context.MODE_PRIVATE).getAll();
-            saved.put("categories", groups.get("categories"));
-            saved.put("defaultGroupsAdded", groups.get("defaultGroupsAdded"));
-            saved.put("path", backup.isFile() ? backup.getPath() : library.getPath());
-            saved.put("libraryOrder", context.getSharedPreferences("tip-library-order", Context.MODE_PRIVATE).getAll().get("ids"));
-            if (Boolean.TRUE.equals(call.argument("readTuning"))) {
-                saved.put("androidTuning", context.getSharedPreferences("brush-settings", Context.MODE_PRIVATE).getAll());
-                saved.put("eraserId", context.getSharedPreferences("tip-picker", Context.MODE_PRIVATE).getAll().get("eraser"));
-            }
-            result.success(saved);
-            return;
-        }
-        if (call.method.equals("legacyArtistColors")) {
-            Map<String, ?> shelf = context.getSharedPreferences("color-shelf", Context.MODE_PRIVATE).getAll();
-            Map<String, Object> values = new HashMap<>();
-            values.put("palette", shelf.get("saved"));
-            values.put("slots", shelf.get("slots"));
-            values.put("recentSource", shelf.get("recent"));
-            values.put("recentHex", context.getSharedPreferences("color-history", Context.MODE_PRIVATE).getAll().get("recent"));
-            result.success(values);
-            return;
-        }
-        if (call.method.equals("legacyGalleryCardWidth")) {
-            Object width = context.getSharedPreferences("gallery-layout", Context.MODE_PRIVATE).getAll().get("card-width");
-            result.success(width instanceof Integer ? width : null);
-            return;
-        }
-        if (call.method.equals("legacyCanvasPresets")) {
-            Map<String, ?> values = context.getSharedPreferences("canvas-presets", Context.MODE_PRIVATE).getAll();
-            Map<String, Object> saved = new HashMap<>();
-            if (values.get("saved") instanceof String) saved.put("custom", values.get("saved"));
-            if (values.get("favorites") instanceof String) saved.put("favorites", values.get("favorites"));
-            if (values.get("default-id") instanceof String) saved.put("default", values.get("default-id"));
-            result.success(saved);
             return;
         }
         if (call.method.equals("canvasLayerBytes")) {

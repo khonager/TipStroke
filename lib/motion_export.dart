@@ -440,19 +440,16 @@ ClipSource progressSource(
 Future<Uint8List> renderProgressFrame(
   ProgressRecording recording, int index, int width, int height,
 ) async {
-  final android = recording.androidSource(index);
-  final doc = android == null ? await recording.frame(index) : null;
-  final sourceWidth = android?.width ?? doc!.width;
-  final sourceHeight = android?.height ?? doc!.height;
+  final doc = await recording.frame(index);
+  final sourceWidth = doc.width;
+  final sourceHeight = doc.height;
   final scale = math.min(width / sourceWidth, height / sourceHeight);
   final w = (sourceWidth * scale).round().clamp(1, width);
   final h = (sourceHeight * scale).round().clamp(1, height);
-  final pixels = android == null
-      ? await renderClipFrame(doc!, w, h)
-      : await android.rgba(index, w, h);
+  final pixels = await renderClipFrame(doc, w, h);
   if (w == width && h == height) return pixels;
   final output = Uint8List(width * height * 4);
-  final paper = doc?.effectiveBackground ?? 0xffffffff;
+  final paper = doc.effectiveBackground;
   final rgba = ((paper & 0xffffff) << 8) | (paper >>> 24);
   final color = ByteData(4)..setUint32(0, rgba);
   Uint32List.view(output.buffer).fillRange(0, width * height, color.getUint32(0, Endian.host));

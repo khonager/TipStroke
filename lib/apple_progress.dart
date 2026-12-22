@@ -54,6 +54,11 @@ class AppleProgress {
     throw const FormatException('Invalid Apple drawing progress.');
   }
 
+  void releaseFrame() {
+    _last = null;
+    _cursor = -1;
+  }
+
   Future<Sketch> frame(int index) async {
     RangeError.checkValidIndex(index, this, 'frame', count);
     final forward = _cursor <= index;

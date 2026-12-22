@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/copy_paint_layer.dart';
+import 'package:ink_lab/native_import.dart';
 import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
@@ -195,7 +196,8 @@ Future<void> _checkNativePhotoCopy(Directory directory) async {
     ],
   });
   await manifest.writeAsString(metadata);
-  final copied = await importEditableNativeCopy(native);
+  final copied = await importNativeDrawing(native);
+  prepareImageCopyForPainting(copied.sketch, newCopy: true);
   final store = SketchStore(File('${directory.path}/photo-copy'));
   await store.save(copied.sketch);
   final editor = Sketch();

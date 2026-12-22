@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -26,8 +24,6 @@ if (releaseSigningValues.any { it != null } && releaseSigningValues.any { it == 
 android {
     namespace = "dev.tipstroke.app"
     compileSdk = maxOf(36, flutter.compileSdkVersion)
-    // Only the format models are shared with the KMP build. No native editor module.
-    sourceSets["main"].java.srcDirs("src/compat/kotlin", "../../legacy/core/src/commonMain/kotlin")
     ndkVersion = flutter.ndkVersion
     defaultConfig {
         applicationId = "dev.tipstroke.app"
@@ -49,7 +45,6 @@ android {
     testOptions { unitTests.isIncludeAndroidResources = true }
     buildTypes {
         getByName("release") {
-            // The installed replay bridge is looked up by name from the media plugin.
             isMinifyEnabled = false
             isShrinkResources = false
         }
@@ -75,18 +70,7 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-        optIn.addAll("kotlin.uuid.ExperimentalUuidApi", "kotlin.time.ExperimentalTime")
     }
 }
 
 flutter { source = "../.." }
-
-dependencies {
-    val versions = Properties()
-    rootProject.file("../legacy/gradle.properties").inputStream().use { versions.load(it) }
-    val inkVersion = versions.getProperty("inkVersion")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    implementation("androidx.ink:ink-brush:$inkVersion")
-    implementation("androidx.ink:ink-strokes:$inkVersion")
-    implementation("androidx.ink:ink-rendering:$inkVersion")
-}

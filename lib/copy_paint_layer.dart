@@ -1,23 +1,7 @@
-import 'dart:io';
-import 'native_import.dart';
 import 'sketch.dart';
 
-/// Native gallery handoff shared by the Android and iOS hosts.
-Future<({String name, Sketch sketch, String? notice})> importEditableNativeCopy(
-  Directory directory, {
-  void Function(DateTime?)? onModified,
-}) async {
-  final drawing = await importNativeDrawing(directory, onModified: onModified);
-  return (
-    name: drawing.name,
-    sketch: drawing.sketch,
-    notice: prepareImageCopyForPainting(drawing.sketch, newCopy: true).notice,
-  );
-}
-
-/// Selected drawing layer for a new native copy or a first mark in an older
-/// image-bearing project. The interchange decoder retains the exact native
-/// selection, including image, effect, and dormant image layers.
+/// Find an editable paint layer when importing an image or starting to draw
+/// on an image layer in a saved Flutter project.
 ({bool available, String? notice}) prepareImageCopyForPainting(
   Sketch doc, {
   bool newCopy = false,

@@ -31,19 +31,6 @@ void main() {
         activations.add(call.arguments as bool);
       if (call.method == 'setDrawingFocus')
         focusChanges.add(call.arguments as bool?);
-      if (call.method == 'legacyDrawingPreferences') {
-        return {
-          'focusedDrawing': false,
-          'holdToolPicker': false,
-          'imageSnapAngle': 30,
-          'smudge': .8,
-          'holdMs': 620,
-          'drag': 'redo',
-          'three': 'none',
-          'rotationLocked': true,
-        };
-      }
-      if (call.method == 'legacyButtons') return {'secondary': 'redo'};
       return null;
     });
   });
@@ -135,12 +122,8 @@ void main() {
   }
 
   test(
-    'legacy Android button mapping fills only missing shared preferences',
+    'saved Flutter stylus shortcuts override defaults',
     () async {
-      expect(
-        (await BrushPreferences.load(dir)).gestures.secondary,
-        PenShortcut.redo,
-      );
       await File('${dir.path}/brushes.json').writeAsString(
         jsonEncode({
           'gestures': {'secondary': 'none'},
@@ -153,7 +136,13 @@ void main() {
     },
   );
 
-  test('native drawing settings fill only missing shared choices', () async {
+  test('older Flutter gesture preferences continue to load', () async {
+    await File('${dir.path}/brushes.json').writeAsString(jsonEncode({
+      'gestures': {
+        'focusedDrawing': false, 'imageSnapAngle': 30, 'smudge': .8,
+        'holdMs': 620, 'drag': 'redo', 'three': 'none', 'rotationLocked': true,
+      },
+    }));
     final initial = (await BrushPreferences.load(dir)).gestures;
     expect(initial.focusedDrawing, isFalse);
     expect(initial.imageSnapAngle, 30);
@@ -170,7 +159,7 @@ void main() {
     final saved = (await BrushPreferences.load(dir)).gestures;
     expect(saved.focusedDrawing, isTrue);
     expect(saved.smudge, .2);
-    expect(saved.holdMs, 620);
+    expect(saved.holdMs, GestureOptions().holdMs);
     await File(
       '${dir.path}/brushes.json',
     ).writeAsString(jsonEncode({'finger': false}));

@@ -8,14 +8,11 @@ Opening a `.tipstroke` attachment imports an independent editable copy through t
 
 The host stages a temporary file off the UI thread when the gallery is ready. If another drawing is open, return to Drawings to finish importing. A single imported project opens immediately. If a chat app omits the system chooser, save the attachment and use **Drawings → Import → TipStroke project**.
 
-## Automatic gallery upgrade
+## Gallery upgrades and package layout
 
-In Drawings, choose **Import → Recover older drawings** to bring projects from the earlier native editor into the Flutter gallery. This scan runs on request. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device. The gallery stages each project under a temporary directory, then publishes it under its stable native source ID. A pending layout marker allows an interrupted stack assignment to resume. After every project succeeds, a completion file in `flutter-ink-lab` ends the migration.
+[Flutter upgrades](NATIVE_RETIREMENT.md) preserve previous Flutter drawings and settings. The gallery never scans another editor's files. Earlier native formats below describe the historical package schema. Current Flutter exchange retains supported data and recording sidecars. Native-only Android recording commands require the archived renderer.
 
-When a legacy photo differs in size from its manifest, migration fits its first frame to the saved dimensions in the editable copy so poses and masks retain their coordinates. Partial mask tiles receive transparent padding. Matching assets retain their encoded bytes.
-
-
-The current local representation is a versioned directory package, not a serialized Kotlin object graph:
+The editable package has a versioned directory layout.
 
 ```text
 manifest.json
@@ -284,7 +281,7 @@ A gesture changes the camera while fingers move. Finishing in a different quarte
 
 ### Flutter editable copies
 
-Opening a native drawing in Flutter creates a separate project. Layer and frame IDs, the selected cel, exposure, shared backgrounds, image transforms, and page orientation survive editable package exchange. A one-frame animation retains its timing. Flutter reads the selected raster cel from its frame directory, with a fallback to ordinary layer tiles for older exchange writers.
+Importing an editable package in Flutter creates a separate project. Layer and frame IDs, the selected cel, exposure, shared backgrounds, image transforms, and page orientation survive editable package exchange. A one-frame animation retains its timing. Flutter reads the selected raster cel from its frame directory, with a fallback to ordinary layer tiles for older exchange writers.
 
 Native drawing-process recordings and undo history stay with the original project. Flutter starts a new recording from the imported artwork. Exporting the edited copy as `.tipstroke` carries the artwork and timeline. Use drawing-progress video or frame-sequence export to share a Flutter recording.
 
@@ -294,7 +291,7 @@ A shared raster layer may carry an opaque ARGB integer in `linkedColor`. Each ce
 
 ## Local gallery history
 
-Future legacy upgrades and individual project package imports preserve a valid native modifiedAtMillis as the initial sketch modification time. Kotlin had no separate creation timestamp, so that edit is the earliest known date for these imports. A local created marker keeps that initial time across later edits. Existing drawings without this marker fall back to the earlier of the name file and artwork timestamps. The opened marker tracks entry into the editor separately. Duplication starts a fresh history. Sort direction, field and category grouping are optional organization.json fields and leave the manual order intact.
+Individual project package imports preserve a valid native modifiedAtMillis as the initial sketch modification time. Kotlin had no separate creation timestamp, so that edit is the earliest known date for these imports. A local created marker keeps that initial time across later edits. Existing drawings without this marker fall back to the earlier of the name file and artwork timestamps. The opened marker tracks entry into the editor separately. Duplication starts a fresh history. Sort direction, field and category grouping are optional organization.json fields and leave the manual order intact.
 
 ## Media and drawing timing
 

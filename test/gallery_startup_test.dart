@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -16,13 +15,13 @@ void main() {
         ))!;
         addTearDown(() => root.delete(recursive: true));
 
-        final width = Completer<int>();
+        var reads = 0;
         const channel = MethodChannel('dev.tipstroke/media');
         final messenger =
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
         messenger.setMockMethodCallHandler(channel, (call) {
-          expect(call.method, 'legacyGalleryCardWidth');
-          return width.future;
+          reads++;
+          return Future.value(320);
         });
         addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
@@ -42,7 +41,6 @@ void main() {
           expect(tester.widget<LinearProgressIndicator>(bar).value, isNull);
         }
 
-        width.complete(156);
         for (var i = 0; i < 100; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 10)),
@@ -54,6 +52,7 @@ void main() {
         expect(find.byTooltip('Gallery options'), findsOneWidget);
         await tester.pump(const Duration(milliseconds: 300));
         expect(bar, findsNothing);
+        expect(reads, 0);
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );

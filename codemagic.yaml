@@ -6,12 +6,6 @@ workflows:
     environment:
       flutter: 3.50.1
       xcode: "27.0"
-      java: 17
-    cache:
-      cache_paths:
-        - ~/.gradle/caches
-        - ~/.gradle/wrapper
-        - ~/.konan
     triggering:
       events:
         - push
@@ -29,9 +23,6 @@ workflows:
         script: |
           python3 tools/generate-ios-project.py
           git diff --exit-code -- ios/Runner.xcodeproj
-      - name: Test shared Kotlin on Apple Silicon
-        script: |
-          legacy/gradlew -p legacy -Ptipstroke.appleOnly=true :core:iosSimulatorArm64Test
       - name: Test on iPhone and iPad
         script: ./tipstroke ios-test
       - name: Build unsigned device app
@@ -61,7 +52,6 @@ workflows:
     environment:
       flutter: 3.50.1
       xcode: "27.0"
-      java: 17
       ios_signing:
         distribution_type: app_store
         bundle_identifier: de.khonager.tipstroke
@@ -70,9 +60,6 @@ workflows:
         script: |
           python3 tools/generate-ios-project.py
           git diff --exit-code -- ios/Runner.xcodeproj
-      - name: Test shared Kotlin on Apple Silicon
-        script: |
-          legacy/gradlew -p legacy -Ptipstroke.appleOnly=true :core:iosSimulatorArm64Test
       - name: Test on iPhone and iPad
         script: ./tipstroke ios-test
       - name: Apply signing profiles

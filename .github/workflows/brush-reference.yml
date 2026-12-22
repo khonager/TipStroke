@@ -3,7 +3,6 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - 'android/app/src/compat/**'
       - 'legacy/gradle.properties'
       - 'legacy/paint/**'
       - 'legacy/drawing-android/src/main/cpp/**'

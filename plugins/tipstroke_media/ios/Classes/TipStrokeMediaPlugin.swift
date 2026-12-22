@@ -182,65 +182,6 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin, UIDocumentPick
             }
             return
         }
-        if call.method == "legacyBrushLibrary" {
-            let defaults = UserDefaults.standard
-            var saved = [String: Any]()
-            saved["favorites"] = defaults.stringArray(forKey: "tip.pins")
-            if let groups = defaults.string(forKey: "tip.groups.v2") {
-                saved["categories"] = groups
-                saved["defaultGroupsAdded"] = true
-            } else if let groups = defaults.dictionary(forKey: "tip.groups") {
-                saved["categories"] = groups.keys.sorted().map { ["name": $0, "tips": groups[$0] as? [String] ?? []] as [String: Any] }
-            }
-            saved["path"] = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-                .appendingPathComponent("TipStroke/brush-library.json").path
-            saved["libraryOrder"] = defaults.stringArray(forKey: "tip.libraryOrder")
-            if (call.arguments as? [String: Any])?["readTuning"] as? Bool == true {
-                let pen = defaults.string(forKey: "brush.id")
-                saved["penId"] = pen
-                saved["eraserId"] = defaults.string(forKey: "tip.eraser")
-                var pens = [String: String](), erasers = [String: String]()
-                for (key, value) in defaults.dictionaryRepresentation() {
-                    if key.hasPrefix("tip.tuning."), let value = value as? String {
-                        pens[String(key.dropFirst("tip.tuning.".count))] = value
-                    } else if key.hasPrefix("tip.eraserTuning."), let value = value as? String {
-                        erasers[String(key.dropFirst("tip.eraserTuning.".count))] = value
-                    }
-                }
-                if let pen, let data = defaults.string(forKey: "brush.data") { pens[pen] = data }
-                saved["penPackages"] = pens
-                saved["eraserPackages"] = erasers
-                saved["penSize"] = defaults.object(forKey: "brush.size")
-                saved["penOpacity"] = defaults.object(forKey: "brush.opacity")
-            }
-            result(saved)
-            return
-        }
-        if call.method == "legacyArtistColors" {
-            let defaults = UserDefaults.standard
-            var values = [String: Any]()
-            values["palette"] = defaults.string(forKey: "colors.saved")
-            values["recentChannels"] = defaults.string(forKey: "colors.recent")
-            values["slots"] = defaults.object(forKey: "colors.slots")
-            values["recentSource"] = defaults.object(forKey: "colors.sourceRecent")
-            result(values)
-            return
-        }
-        if call.method == "legacyGalleryCardWidth" {
-            result(UserDefaults.standard.object(forKey: "gallery.width") as? Int)
-            return
-        }
-        if call.method == "legacyCanvasPresets" {
-            let defaults = UserDefaults.standard
-            var saved = [String: Any]()
-            saved["custom"] = defaults.string(forKey: "canvas.saved")
-            saved["default"] = defaults.string(forKey: "canvas.default")
-            if let pins = defaults.string(forKey: "canvas.favorites") {
-                saved["favorites"] = pins.split(separator: "|").map(String.init)
-            }
-            result(saved)
-            return
-        }
         if call.method == "canvasLayerBytes" {
             let bytes = min(UInt64(512 / 3 * 256 * 256 * 4), ProcessInfo.processInfo.physicalMemory / 128)
             result(Int64(bytes))

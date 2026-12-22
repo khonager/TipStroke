@@ -36,15 +36,12 @@ case "${1:-help}" in
     ;;
   check)
     flutter test
-    legacy_gradle :core:jvmTest :drawing-android:testDebugUnitTest
-    legacy_gradle :drawing-android:lintDebug
     flutter build apk --debug --no-pub
     android/gradlew -p android :app:lintDebug
     python3 tools/check-flutter-apk.py --debug build/app/outputs/flutter-apk/app-debug.apk
     ;;
   clean)
     flutter clean
-    legacy_gradle clean
     ;;
   help|--help|-h)
     printf '%s\n' \
@@ -52,7 +49,7 @@ case "${1:-help}" in
       '  ./tipstroke build    Build the shared editor Android debug APK' \
       '  ./tipstroke install  Install it on a connected Android phone or emulator' \
       '  ./tipstroke ios      Build the shared iOS simulator app (macOS/Xcode)' \
-      '  ./tipstroke ios-test [iPhone|iPad|both]  Test the shared iOS app and native regressions' \
+      '  ./tipstroke ios-test [iPhone|iPad|both]  Test the shared iOS app and scene host' \
       '  ./tipstroke linux    Run the native Flutter desktop app' \
       '  ./tipstroke laptop   Build and run the Android app in the Linux emulator' \
       '  ./tipstroke emulator-setup  Create the Android tablet emulator (one time)' \

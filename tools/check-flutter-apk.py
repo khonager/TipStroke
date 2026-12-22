@@ -33,10 +33,10 @@ def check_apk(apk, debug=False):
             b"Lio/flutter/embedding/android/FlutterActivity;",
             b"Ldev/tipstroke/app/MainActivity;",
             b"Ldev/tipstroke/media/StylusActivity;",
-            b"Ldev/tipstroke/drawing/android/LegacyRecordingBridge;",
             b"Ldev/tipstroke/drawing/android/LocalDiagnostics;",
         }
         excluded = {
+            b"Ldev/tipstroke/drawing/android/LegacyRecordingBridge;",
             b"Ldev/tipstroke/drawing/android/DrawingSurface;",
             b"Ldev/tipstroke/drawing/android/RasterCanvasView;",
             b"Ldev/tipstroke/drawing/android/ProcessRecorder;",
@@ -47,10 +47,10 @@ def check_apk(apk, debug=False):
                 dex = archive.read(name)
                 for item in defined_classes(dex):
                     required.discard(item)
-                    if item in excluded:
+                    if item in excluded or item.startswith((b"Ldev/tipstroke/core/", b"Landroidx/ink/")):
                         raise ValueError(f"Original editor class in APK: {item.decode()}")
-            elif name.endswith("/libtipstroke_pixels.so"):
-                raise ValueError(f"Original editor eraser in APK: {name}")
+            elif name.endswith(("/libtipstroke_pixels.so", "/libink.so")):
+                raise ValueError(f"Original editor native library in APK: {name}")
         if required:
             missing = ", ".join(sorted(item.decode() for item in required))
             raise ValueError(f"The Android host is missing class definitions: {missing}")

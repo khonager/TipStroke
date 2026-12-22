@@ -1,6 +1,5 @@
 import 'starter_tip_groups.dart';
 import 'studio_activity.dart';
-import 'stylus_input.dart';
 
 import 'dart:convert';
 import 'dart:io';
@@ -26,7 +25,6 @@ class BrushPreferences {
   final File file;
   final List<LibraryBrush> brushes;
   final favorites = <String>{}, custom = <String>{};
-  bool _importedNativeLibrary = false, _checkedNativeTuning = false;
   final _ownedDefaults = <String>{};
   bool ownsDefault(LibraryBrush brush) => _ownedDefaults.contains(brush.id);
 
@@ -300,17 +298,6 @@ class BrushPreferences {
     gestures.drag = enabled ? FingerDrag.draw : FingerDrag.navigate;
   }
 
-  static List? _nativeList(Object? value) {
-    if (value is String) {
-      try {
-        value = jsonDecode(value);
-      } on FormatException {
-        return null;
-      }
-    }
-    return value is List ? value : null;
-  }
-
   String _id() =>
       'user-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(0x7fffffff)}';
 
@@ -480,152 +467,6 @@ class BrushPreferences {
 
   static final _pendingWrites = <String, Future<void>>{};
 
-  // Decode textures on a worker. A damaged legacy file must not prevent the
-  // editor from opening its existing shared brushes.
-  static List<({LibraryBrush brush, bool owned})>? _readNativeLibrary(
-    String path,
-  ) {
-    final file = File(path);
-    if (file.lengthSync() > 32 * 1024 * 1024) return null;
-    final entries = jsonDecode(file.readAsStringSync());
-    if (entries is! List || entries.length > 200) return null;
-    final tips = <({LibraryBrush brush, bool owned})>[];
-    for (final entry in entries) {
-      final data = Map<String, dynamic>.from(entry as Map);
-      final owned = data.remove('ownsDefault') == true;
-      final reset = data.remove('resetPreset');
-      final current = LibraryBrush.fromPackage(data);
-      if (reset is Map<String, dynamic>) {
-        if (reset['id'] != current.id) return null;
-        final baseline = LibraryBrush.fromPackage({
-          ...reset,
-          for (final key in ['name', 'author', 'description']) key: data[key],
-        })..restore(current.preferences());
-        tips.add((brush: baseline, owned: owned));
-      } else {
-        tips.add((brush: current, owned: owned));
-      }
-    }
-    return tips;
-  }
-
-  Future<void> _importNativeFile(String path) async {
-    try {
-      if (!await File(path).exists()) return;
-      final entries = await Isolate.run(() => _readNativeLibrary(path));
-      if (entries == null) return;
-      final known = brushes.map((b) => b.id).toSet();
-      final incoming = entries.where((e) => known.add(e.brush.id)).toList();
-      if (custom.length + incoming.length > 200) return;
-      for (final entry in incoming) {
-        brushes.add(entry.brush);
-        custom.add(entry.brush.id);
-        if (entry.owned) _ownedDefaults.add(entry.brush.id);
-      }
-      _importedNativeLibrary = true;
-    } on FormatException {
-      return;
-    } on FileSystemException {
-      return;
-    } on TypeError {
-      return;
-    }
-  }
-
-  static void _restoreNativeTip(
-    LibraryBrush tip,
-    Object? package,
-    Map? tuning,
-    String prefix,
-  ) {
-    if (package is String) {
-      try {
-        final packed = LibraryBrush.fromPackage(
-          jsonDecode(package) as Map<String, dynamic>,
-        );
-        if (packed.id == tip.id) tip.restore(packed.preferences());
-      } on FormatException {
-        // Independently saved adjustments can still be restored.
-      } on TypeError {
-        // Ignore obsolete packages with incompatible field types.
-      }
-    }
-    if (tuning == null) return;
-    const numeric = {
-      'size': 'size',
-      'opacity': 'opacity',
-      'hardness': 'hardness',
-      'pencil_point_size': 'pointSize',
-      'pencil_grain': 'grain',
-      'pencil_tilt_sensitivity': 'tiltSensitivity',
-      'pencil_shade_size': 'shadeSize',
-      'pencil_shade_opacity': 'shadeOpacity',
-      'pencil_shade_start': 'shadeStart',
-      'pencil_shade_transition': 'shadeTransition',
-      'pressure_size_start': 'minWidth',
-      'pressure_size_exponent': 'widthExponent',
-      'pressure_opacity_start': 'minOpacity',
-      'pressure_opacity_exponent': 'opacityExponent',
-      'speed_taper_amount': 'speedTaper',
-    };
-    tip.restore({
-      for (final e in numeric.entries)
-        if (tuning[prefix + e.key] is num) e.value: tuning[prefix + e.key],
-      if (tuning['${prefix}pressure_size'] == false) 'minWidth': 1,
-      if (tuning['${prefix}pressure_opacity'] == false) 'minOpacity': 1,
-      if (tuning['${prefix}speed_taper'] == false) 'speedTaper': 0,
-      if (tuning['${prefix}pencil_tilt_mode'] is String)
-        'gradualTilt': tuning['${prefix}pencil_tilt_mode'] == 'GRADUAL',
-    });
-  }
-
-  void _restoreNativeTuning(Map legacy, Map prefs) {
-    final android = legacy['androidTuning'] as Map?;
-    final pens = legacy['penPackages'] as Map?,
-        erasers = legacy['eraserPackages'] as Map?;
-    final sharedPens = prefs['presets'] as Map? ?? const {};
-    final sharedErasers = prefs['eraserTips'] as Map? ?? const {};
-    for (final brush in brushes) {
-      final id = brush.id;
-      if (!sharedPens.containsKey(id)) {
-        _restoreNativeTip(
-          brush,
-          pens?[id] ?? android?['preset_$id'],
-          android,
-          'brush_${id}_',
-        );
-        if (id == legacy['penId'])
-          brush.restore({
-            'size': legacy['penSize'],
-            'opacity': legacy['penOpacity'],
-          });
-      }
-      if (!sharedErasers.containsKey(id) &&
-          (erasers?[id] != null || id == legacy['eraserId'])) {
-        final eraser = LibraryBrush.fromPackage(brush.package());
-        _restoreNativeTip(eraser, erasers?[id], android, 'eraser_');
-        _eraserTips[id] = eraser;
-      }
-    }
-    String? available(Object? id) =>
-        brushes.any((brush) => brush.id == id) ? id as String : null;
-    if (!prefs.containsKey('penId')) penId = available(legacy['penId']);
-    if (!prefs.containsKey('eraserId'))
-      eraserId = available(legacy['eraserId']);
-    final saved = prefs['tipAdjustments'] as Map? ?? const {};
-    if (!saved.containsKey('screenSize') && android?['size_unit'] is String) {
-      tips.useScreenSize = android!['size_unit'] == 'SCREEN_DP';
-    }
-    final size = android?['eraser_size'], opacity = android?['eraser_opacity'];
-    if (size is num && size.isFinite)
-      tips.sizes.putIfAbsent('eraser', () => size.toDouble().clamp(1, 65536));
-    if (opacity is num && opacity.isFinite)
-      tips.opacities.putIfAbsent(
-        'eraser',
-        () => opacity.toDouble().clamp(.05, 1),
-      );
-  }
-
   PixelTip? pixelTool(LibraryBrush? brush) =>
       brush == null || custom.contains(brush.id)
       ? null
@@ -660,19 +501,16 @@ class BrushPreferences {
     }
   }
 
-  static (BrushPreferences, Map<String, dynamic>, Map<String, dynamic>)
+  static (BrushPreferences, Map<String, dynamic>)
   _readSaved(File file, String catalog, Uint8List experimental) {
     final result = BrushPreferences(file, LibraryBrush.parse(catalog));
-    Map<String, dynamic> savedGestures = {};
     Map<String, dynamic> prefs = {};
     if (file.existsSync()) {
       prefs = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       if (prefs['finger'] case final bool finger) {
         result.finger = finger;
-        savedGestures['drag'] = result.gestures.drag.name;
       }
       if (prefs['gestures'] case final Map<String, dynamic> saved) {
-        savedGestures.addAll(saved);
         result.gestures.restore(saved);
       }
       if (prefs['layerPreviews'] case final Map<String, dynamic> saved) {
@@ -816,7 +654,7 @@ class BrushPreferences {
       result._addPixelTools();
       result._addExperimental(experimental);
     }
-    return (result, prefs, savedGestures);
+    return (result, prefs);
   }
 
   static Future<BrushPreferences> load(Directory directory) async {
@@ -826,72 +664,12 @@ class BrushPreferences {
     final experimental = await _experimentalPack();
     final file = File('${directory.path}/brushes.json');
     await _pendingWrites[file.absolute.path];
-    final (result, prefs, savedGestures) = await Isolate.run(
+    final (result, prefs) = await Isolate.run(
       () => _readSaved(file, source, experimental),
     );
     result.activity = await StudioActivity.open(directory);
-    final readTuning = prefs['checkedNativeTuning'] != true;
-    result._checkedNativeTuning = !readTuning;
-    result._importedNativeLibrary = prefs['importedNativeLibrary'] == true;
-    if (readTuning ||
-        !result._importedNativeLibrary ||
-        !prefs.containsKey('favorites') ||
-        !prefs.containsKey('libraryOrder') ||
-        !prefs.containsKey('categories')) {
-      Map<dynamic, dynamic>? legacy;
-      try {
-        legacy = await const MethodChannel('dev.tipstroke/media')
-            .invokeMapMethod('legacyBrushLibrary', {'readTuning': readTuning});
-      } on MissingPluginException {
-        // The standalone editor has no native library.
-      } on PlatformException {
-        // A host preference read can be retried on the next open.
-      }
-      if (!result._importedNativeLibrary && legacy?['path'] is String) {
-        await result._importNativeFile(legacy!['path'] as String);
-      }
-      if (readTuning && legacy != null) {
-        result._restoreNativeTuning(legacy, prefs);
-        result._checkedNativeTuning = true;
-      }
-      if (!prefs.containsKey('categories')) {
-        final categories = _nativeList(legacy?['categories']);
-        if (categories is List) {
-          for (final item in categories.take(64).whereType<Map>()) {
-            final name = item['name'], members = item['tips'];
-            if (name is! String ||
-                name.trim().isEmpty ||
-                name.trim().length > 80 ||
-                members is! List)
-              continue;
-            result.category(name);
-            result.categories[name.trim()]!.addAll(
-              members.whereType<String>().take(200),
-            );
-            if (item['showInDock'] == false)
-              result.hiddenDockCategories.add(name.trim());
-          }
-        }
-      }
-      Iterable<String> ids(String key) {
-        final value = _nativeList(legacy?[key]);
-        if (value == null) return const [];
-        return value
-            .whereType<String>()
-            .where((id) => id.isNotEmpty)
-            .toSet()
-            .take(200);
-      }
-
-      if (!prefs.containsKey('favorites')) {
-        result.favorites.addAll(
-          legacy?['favorites'] == null
-              ? const ['pencil-v1', 'ink-v1', 'airbrush-v1']
-              : ids('favorites'),
-        );
-      }
-      if (!prefs.containsKey('libraryOrder'))
-        result._libraryOrder.addAll(ids('libraryOrder'));
+    if (!prefs.containsKey('favorites')) {
+      result.favorites.addAll(const ['pencil-v1', 'ink-v1', 'airbrush-v1']);
     }
     if (prefs['starterTipGroupsAdded'] != true) {
       // Existing names, membership, visibility and order belong to the artist.
@@ -899,38 +677,6 @@ class BrushPreferences {
         if (result.categories.length >= 64) break;
         if (!result.hasCategory(name)) result.addStarterGroup(name);
       }
-    }
-    if (!savedGestures.containsKey('primary') ||
-        !savedGestures.containsKey('secondary')) {
-      final legacy = await StylusHost.legacyButtonMappings();
-      result.gestures.restore({
-        for (final key in ['primary', 'secondary'])
-          if (!savedGestures.containsKey(key) && legacy.containsKey(key))
-            key: legacy[key],
-      });
-    }
-    const nativeDrawingKeys = [
-      'drag',
-      'hold',
-      'two',
-      'three',
-      'focusedDrawing',
-      'rotationLocked',
-      'hover',
-      'holdMs',
-      'fillAnimationMs',
-      'smudge',
-      'imageSnapping',
-      'imageSnapAngle',
-      'imageSnapStrength',
-    ];
-    if (nativeDrawingKeys.any((key) => !savedGestures.containsKey(key))) {
-      final legacy = await StylusHost.legacyDrawingPreferences();
-      result.gestures.restore({
-        for (final key in nativeDrawingKeys)
-          if (!savedGestures.containsKey(key) && legacy.containsKey(key))
-            key: legacy[key],
-      });
     }
     return result;
   }
@@ -969,8 +715,6 @@ class BrushPreferences {
       'eraserTips': {
         for (final e in _eraserTips.entries) e.key: e.value.preferences(),
       },
-      if (_importedNativeLibrary) 'importedNativeLibrary': true,
-      if (_checkedNativeTuning) 'checkedNativeTuning': true,
       'ownedDefaults': _ownedDefaults.toList(),
       'custom': [
         for (final b in brushes)

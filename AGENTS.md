@@ -32,8 +32,8 @@ For editor layout changes, run `./tipstroke test test/tablet_panels_test.dart` a
 - `lib/`, `test/` and `plugins/`: shared Dart gallery, drawing surface, project storage, native interchange and device plugin adapters.
 - `legacy/core/` (`:core`): Kotlin Multiplatform document/layer/brush models, transforms, tile math, drawing contracts, undo concepts (`commonMain` / `commonTest`; JVM and iOS targets).
 - `legacy/drawing-android/` (reference tests only): stylus routing, Jetpack Ink authoring, sparse Android bitmap tiles, compositing, gestures.
-- `android/app/` launches the Flutter app and compiles historical replay support.
-- `ios/Runner/` launches Flutter and the Apple plugins. The host links `TipStrokeCore.framework` for legacy project and replay compatibility. See [iOS builds](docs/IOS.md).
+- `android/app/` hosts Flutter with input, media, file exchange and local diagnostics.
+- `ios/Runner/` hosts Flutter and Apple device plugins. [iOS builds](docs/IOS.md) use Xcode and CocoaPods.
 
 ## Commands
 
@@ -61,6 +61,6 @@ For editable stroke or material brush work, read `docs/EDITABLE_STROKES.md` on `
 
 ## Shared feature development
 
-- Use existing Kotlin document contracts when working on legacy interchange. Preserve each original native drawing when opening its editable Flutter copy.
+- Keep `legacy/` outside shipping build inputs. Preserve Flutter drawings, earlier Flutter settings, backup recovery and editable `.tipstroke` exchange.
 - Limit platform adapters to device capabilities and OS integration. Exercise the shared document and renderer in Flutter tests and verify installation, persistence, real file exchange and native plugins on each mobile host.
-- Apple CI uses JDK 17, Xcode 27.0 on Codemagic and GitHub Actions, and `-Ptipstroke.appleOnly=true`; no Android SDK is needed for that build path.
+- Apple CI uses Xcode 27.0 on Codemagic and GitHub Actions. Keep Android and Kotlin toolchains out of Apple app jobs.

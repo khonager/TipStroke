@@ -1,18 +1,5 @@
-name: Native drawing to Flutter
+name: Archived native editor interoperability
 on:
-  push:
-    branches: [unstable]
-    paths:
-      - 'android/app/src/compat/**'
-      - 'legacy/gradle.properties'
-      - 'pubspec.*'
-      - 'lib/**'
-      - 'plugins/**'
-      - 'assets/**'
-      - 'test/**'
-      - 'tool/**'
-      - 'legacy/drawing-android/src/**'
-      - '.github/workflows/flutter-native-project-import.yml'
   workflow_dispatch:
 
 permissions:

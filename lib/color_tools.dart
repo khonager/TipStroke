@@ -195,7 +195,6 @@ class ArtistColors {
     final json = await _file!.exists()
         ? jsonDecode(await _file!.readAsString()) as Map
         : <String, dynamic>{};
-    final migrated = await _restoreNativeColors(json);
     slots = (json['slots'] is int ? json['slots'] as int : 4).clamp(2, 16);
     drawingCount =
         (json['drawingCount'] is int ? json['drawingCount'] as int : 3).clamp(
@@ -218,59 +217,6 @@ class ArtistColors {
             .take(limit),
       );
     }
-    if (migrated) {
-      _save();
-      await flush();
-    }
-  }
-
-  Future<bool> _restoreNativeColors(Map json) async {
-    if (['palette', 'recent', 'slots', 'recentSource'].every(json.containsKey))
-      return false;
-    const channel = MethodChannel('dev.tipstroke/media');
-    final Map<String, dynamic>? native;
-    try {
-      native = await channel.invokeMapMethod<String, dynamic>(
-        'legacyArtistColors',
-      );
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    }
-    if (native == null || !native.values.any((v) => v != null)) return false;
-    List<int> channels(String value) {
-      final colors = <int>[];
-      for (final swatch in value.split(';')) {
-        final parts = swatch.split(',').map(double.tryParse).toList();
-        if (parts.length != 4 ||
-            parts.any((n) => n == null || !n.isFinite || n < 0 || n > 1))
-          continue;
-        final rgba = parts.map((n) => (n! * 255).round()).toList();
-        colors.add(rgba[3] << 24 | rgba[0] << 16 | rgba[1] << 8 | rgba[2]);
-      }
-      return colors;
-    }
-
-    if (native['palette'] case final String palette)
-      json.putIfAbsent('palette', () => channels(palette));
-    if (native['recentChannels'] case final String recent)
-      json.putIfAbsent('recent', () => channels(recent));
-    if (native['recentHex'] case final String recent) {
-      json.putIfAbsent(
-        'recent',
-        () => recent
-            .split(',')
-            .map((color) => int.tryParse(color, radix: 16))
-            .whereType<int>()
-            .toList(),
-      );
-    }
-    if (native['slots'] case final int slots)
-      json.putIfAbsent('slots', () => slots);
-    if (native['recentSource'] case final bool source)
-      json.putIfAbsent('recentSource', () => source);
-    return true;
   }
 
   void record(int color) {

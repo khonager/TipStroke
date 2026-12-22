@@ -4,14 +4,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
-    show compute, defaultTargetPlatform, TargetPlatform, ValueNotifier;
-import 'package:flutter/services.dart' show MethodChannel;
+    show compute, ValueNotifier;
 
 import 'sketch.dart';
 import 'progress_archive.dart';
 import 'progress_settings.dart';
 import 'apple_progress.dart';
-import 'android_progress.dart';
 import 'native_replay_files.dart';
 import 'sketch_store.dart';
 
@@ -135,10 +133,7 @@ class ProgressRecording {
   final int budget, queueBudget, actionLimit;
   int _width = 0, _height = 0, bytes = 0, _queued = 0, _pendingBytes = 0;
   AppleProgress? _original;
-  AndroidProgress? _android;
-  AndroidProgress? androidSource(int index) =>
-      index >= 0 && index < (_android?.count ?? 0) ? _android : null;
-  // Closing the replay dialog must not close an in-flight native frame reader.
+  // Retain decoded frames until an in-flight export finishes.
   int _exportReaders = 0;
   bool _closeRequested = false;
   void holdForExport() => _exportReaders++;
@@ -149,12 +144,12 @@ class ProgressRecording {
 
   Future<void> closePlayback() async {
     _closeRequested = true;
-    if (_exportReaders == 0) await _android?.close();
+    if (_exportReaders == 0) _original?.releaseFrame();
   }
 
   String? originalIssue;
-  int get replayBytes => bytes + (_original?.bytes ?? _android?.bytes ?? 0);
-  int get count => _ids.length + (_original?.count ?? _android?.count ?? 0);
+  int get replayBytes => bytes + (_original?.bytes ?? 0);
+  int get count => _ids.length + (_original?.count ?? 0);
   String? stopped;
   Future<void> _tail = Future.value();
   Future<void> get drained async {
@@ -192,7 +187,6 @@ class ProgressRecording {
     await store.resumeArchive();
     _width = doc.width;
     _height = doc.height;
-    await _openOriginal();
     final newIssue = await _readInventory();
     if (newIssue) await _persistReason();
     final resume = const {
@@ -220,13 +214,13 @@ class ProgressRecording {
 
   Future<void> prepareOriginalPlayback() async {
     _closeRequested = false;
-    await _openOriginal(convertAndroid: true);
+    await _openOriginal();
     _updateWarning();
   }
 
-  Future<void> _openOriginal({bool convertAndroid = false}) async {
+  Future<void> _openOriginal() async {
     try {
-      if (_original != null || _android != null) return;
+      if (_original != null) return;
       final project = directory.parent;
       final retained = Directory('${project.path}/$nativeReplayFolder');
       AppleProgress? original;
@@ -239,29 +233,15 @@ class ProgressRecording {
       } on FormatException {
         issue = 'Earlier drawing progress could not be opened.';
       }
-      if (original == null &&
-          convertAndroid &&
-          defaultTargetPlatform == TargetPlatform.iOS &&
-          (await File('${retained.path}/process.tsr').exists() ||
-              await File('${retained.path}/process-portable.tsr').exists())) {
-        await const MethodChannel('dev.tipstroke/legacy-gallery')
-            .invokeMethod<bool>('prepareAndroidReplay', project.path);
-        original = await AppleProgress.open(
-          Directory('${project.path}/android-replay-cache-v1'),
-        );
-      }
-      if (original == null &&
-          convertAndroid &&
-          defaultTargetPlatform == TargetPlatform.android) {
-        _android = await AndroidProgress.open(retained);
-      }
-      originalIssue =
-          _android?.note ??
-          (original == null && _android == null ? issue : null);
+      // Earlier Flutter builds may have stored decoded frames next to the project.
+      original ??= await AppleProgress.open(
+        Directory('${project.path}/android-replay-cache-v1'),
+      );
+      originalIssue = original == null ? issue : null;
       _original = original;
       if (_width == 0) {
-        _width = original?.width ?? _android?.width ?? 0;
-        _height = original?.height ?? _android?.height ?? 0;
+        _width = original?.width ?? 0;
+        _height = original?.height ?? 0;
       }
     } on Exception {
       originalIssue = 'Earlier drawing progress could not be opened.';
@@ -405,9 +385,7 @@ class ProgressRecording {
   Future<Sketch> frame(int index) async {
     if (index < 0 || index >= count)
       throw RangeError.index(index, this, 'frame', null, count);
-    final android = androidSource(index);
-    if (android != null) return android.frame(index);
-    final prefix = _original?.count ?? _android?.count ?? 0;
+    final prefix = _original?.count ?? 0;
     if (index < prefix) return _original!.frame(index);
     final doc = Sketch();
     // Use a separate reader to keep the writer's known revision and identity cache intact.

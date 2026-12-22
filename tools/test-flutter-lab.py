@@ -1,11 +1,9 @@
 """Upgrade an installed Flutter lab, open its ink, then draw and reopen a new project."""
 from io import BytesIO
 from pathlib import Path
-import json
 import re
 import subprocess
 import time
-from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 
 from PIL import Image
@@ -146,56 +144,6 @@ adb("shell", "am", "force-stop", PACKAGE)
 
 measure_large_brush(PACKAGE, adb, launch, find, unified=True)
 
-# Seed the old native preference format on this disposable CI emulator.
-adb("shell", "am", "force-stop", PACKAGE)
-adb("root")
-adb("wait-for-device")
-app_path = "/data/user/0/" + PACKAGE
-prefs_path = app_path + "/shared_prefs"
-paper_path = prefs_path + "/canvas-presets.xml"
-owner = adb("shell", "stat", "-c", "%u:%g", app_path).strip()
-with TemporaryDirectory() as directory:
-    local = Path(directory) / "canvas-presets.xml"
-    existing = adb("shell", "sh", "-c", "'if test -f " + paper_path + "; then cat " + paper_path + "; fi'").strip()
-    prefs = ET.fromstring(existing) if existing else ET.Element("map")
-    for key, value in {
-        "saved": json.dumps([{"id": "migration-paper", "name": "Studio postcard", "width": 1280, "height": 960}]),
-        "favorites": json.dumps(["migration-paper"]),
-    }.items():
-        entry = prefs.find(f"string[@name='{key}']")
-        if entry is None:
-            entry = ET.SubElement(prefs, "string", name=key)
-        entry.text = value
-    local.write_bytes(ET.tostring(prefs))
-    adb("shell", "mkdir", "-p", prefs_path)
-    adb("push", str(local), paper_path)
-    adb("shell", "chown", owner, prefs_path, paper_path)
-    adb("shell", "restorecon", "-RF", prefs_path)
-
-    # Use the original editor's on-disk brush format on the upgrade fixture.
-    packages = Path(__file__).resolve().parents[1] / "assets/brushes/android_presets.json"
-    tip = dict(json.loads(packages.read_text())[0], id="custom-upgrade-test", name="Postcard nib")
-    library = Path(directory) / "brush-library.json"
-    library.write_text(json.dumps([dict(tip, ownsDefault=True)]))
-    native_library = app_path + "/files/brush-library.json"
-    adb("push", str(library), native_library)
-    adb("shell", "chown", owner, native_library)
-    adb("shell", "restorecon", native_library)
-
-# Place a known legacy document and recording in the old sandbox before the update.
-original = app_path + "/files/drawings/upgrade-fixture"
-fixture = Path(__file__).resolve().parents[1] / "test/fixtures/recording/v1.tsr"
-with TemporaryDirectory() as directory:
-    manifest = Path(directory) / "manifest.json"
-    manifest.write_text(json.dumps({"id": "upgrade-fixture", "schemaVersion": 14,
-        "name": "Upgrade fixture", "widthPx": 256, "heightPx": 256,
-        "selectedLayerId": "ink", "layers": [{"id": "ink", "name": "Ink", "kind": "raster"}]}))
-    adb("shell", "mkdir", "-p", original)
-    adb("push", str(manifest), original + "/manifest.json")
-    adb("push", str(fixture), original + "/process.tsr")
-    adb("shell", "chown", "-R", owner, app_path + "/files/drawings")
-    adb("shell", "restorecon", "-RF", original)
-
 # Verify the new release opens both generations of user data.
 adb("install", "-r", "TipStroke-Flutter-Lab.apk")
 launch()
@@ -217,9 +165,7 @@ adb("shell", "input", "stylus", "keyevent", "KEYCODE_PAGE_UP")
 find("Tips", identifier="editor-current-tip", tap=True)
 find("Open tip library", tap=True)
 find("Search tips", tap=True)
-find("Filter tips", tap=True)
-find("Custom", tap=True)
-find("Postcard nib")
+find("Pencil")
 find("Close search", tap=True)
 find("Collapse library", tap=True)
 find("Tips", identifier="editor-current-tip", tap=True)
@@ -303,7 +249,6 @@ adb("shell", "input", "keyevent", "BACK")
 find("New drawing", tap=True)
 find("Choose your paper")
 find("From image")
-find("Studio postcard")
 find("Create")
 Path("flutter-paper-chooser.png").write_bytes(
     subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=30)
@@ -313,9 +258,7 @@ measure_large_brush(PACKAGE, adb, launch, find, unified=True)
 
 adb("shell", "am", "force-stop", PACKAGE)
 launch()
-find("Import", tap=True)
-find("Recover older drawings", tap=True)
-find("Upgrade fixture", tap=True, scroll_gallery=True)
+find("Lab sketch", tap=True, scroll_gallery=True)
 find("Tips", identifier="editor-current-tip")
 draw(stylus=True)
 find("Undo")
@@ -324,13 +267,13 @@ find("Replay drawing progress", tap=True, scroll_gallery=True)
 find("Drawing progress replay")
 replay_tree = adb("shell", "cat", "/sdcard/lab-ui.xml")
 steps = re.search(r"1 / (\d+) steps", replay_tree)
-assert steps and int(steps.group(1)) >= 4, "Missing original actions ahead of Flutter progress"
+assert steps and int(steps.group(1)) >= 1, "Missing Flutter progress"
 find("Play", tap=True)
 find("Play")
 find("Close", tap=True)
 
 adb("shell", "input", "keyevent", "BACK")
-find("Upgrade fixture", scroll_gallery=True)
+find("Lab sketch", scroll_gallery=True)
 find("Gallery options", tap=True)
 find("Select drawings", tap=True)
 find("Select visible drawings", tap=True)
@@ -357,6 +300,7 @@ else:
 adb("shell", "am", "force-stop", PACKAGE)
 launch()
 find("Settings", tap=True)
+find("About and privacy", tap=True)
 find("Crash and debug log", tap=True)
 find("TIPSTROKE LOCAL DIAGNOSTICS")
 find("Close", tap=True)

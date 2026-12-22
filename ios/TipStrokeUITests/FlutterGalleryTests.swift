@@ -45,10 +45,6 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertTrue(create.waitForExistence(timeout: 8))
         XCTAssertTrue(item("Choose your paper").exists, app.debugDescription)
         XCTAssertTrue(item("From image").isHittable, app.debugDescription)
-        let migratedPaper = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS %@", "Studio postcard")
-        ).firstMatch
-        XCTAssertTrue(migratedPaper.waitForExistence(timeout: 8), app.debugDescription)
         keep(app.screenshot(), "Stacked paper canvas sizes")
         create.tap()
         let pen = item("editor-current-tip")
@@ -217,21 +213,19 @@ final class FlutterGalleryTests: XCTestCase {
 
         item("Back").tap()
         XCTAssertTrue(item("Import").waitForExistence(timeout: 12), app.debugDescription)
-        item("Import").tap()
-        item("Recover older drawings").tap()
-        let migrated = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Upgrade fixture")).firstMatch
-        XCTAssertTrue(migrated.waitForExistence(timeout: 12), app.debugDescription)
-        migrated.tap()
+        item("New drawing").tap()
+        XCTAssertTrue(create.waitForExistence(timeout: 8))
+        create.tap()
         // A pushed Flutter screen can paint before XCTest refreshes its
         // accessibility snapshot on iPad. Verify the canvas receives input.
         XCTAssertTrue(pen.waitForExistence(timeout: 8), app.debugDescription)
         let beforeCopyStroke = try countDarkCenterPixels(canvasScreenshot { $0 == 0 })
         start.press(forDuration: 0.12, thenDragTo: end)
         let drawnCopy = try canvasScreenshot { $0 > beforeCopyStroke + 100 }
-        keep(drawnCopy, "Editing the copied drawing")
+        keep(drawnCopy, "Editing the second drawing")
         XCTAssertGreaterThan(try countDarkCenterPixels(drawnCopy) - beforeCopyStroke, 100)
         back.tap()
-        // Back flushes the edited copy asynchronously. Wait for navigation to
+        // Back flushes the second drawing asynchronously. Wait for navigation to
         // finish before killing the process, just as for the original drawing.
         XCTAssertTrue(item("New drawing").waitForExistence(timeout: 12), app.debugDescription)
         app.terminate()
@@ -259,6 +253,7 @@ final class FlutterGalleryTests: XCTestCase {
         let gear = item("Settings")
         XCTAssertTrue(gear.waitForExistence(timeout: 25), app.debugDescription)
         gear.tap()
+        item("About and privacy").tap()
         let log = item("Crash and debug log")
         XCTAssertTrue(log.waitForExistence(timeout: 8), app.debugDescription)
         log.tap()

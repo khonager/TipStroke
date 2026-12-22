@@ -1,8 +1,8 @@
 plugins { id("com.android.library"); kotlin("android") }
 
 android {
-    // Reference tests compile the same compatibility sources as the shipping host.
-    sourceSets["main"].java.srcDir("../../android/app/src/compat/kotlin")
+    // The local diagnostic log is the only shared device utility.
+    sourceSets["main"].java.srcDir("../../android/app/src/main/kotlin/dev/tipstroke/drawing/android")
     sourceSets["test"].resources.srcDir("../../test/fixtures")
     namespace = "dev.tipstroke.drawing.android"
     compileSdk = 36

@@ -11,7 +11,6 @@ import 'package:ink_lab/gallery_layout.dart';
 import 'package:ink_lab/gallery_inspection.dart';
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/gallery_thumbnail.dart';
-import 'package:ink_lab/legacy_gallery.dart';
 import 'package:ink_lab/new_drawing_dialog.dart';
 import 'package:ink_lab/paper_size_browser.dart';
 import 'package:ink_lab/sketch.dart';
@@ -26,7 +25,7 @@ void main() {
   tearDown(() => root.delete(recursive: true));
 
   test(
-    'gallery inherits native card size until the shared size is saved',
+    'gallery reads only the Flutter grid size',
     () async {
       const channel = MethodChannel('dev.tipstroke/media');
       final messenger =
@@ -40,14 +39,15 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final layout = GalleryLayout(root);
       await layout.load();
-      expect(layout.cardWidth, 320);
+      expect(layout.cardWidth, 156);
+      layout.cardWidth = 320;
       layout.previewSize = .6;
       await layout.save();
       final reopened = GalleryLayout(root);
       await reopened.load();
       expect(reopened.cardWidth, 320);
       expect(reopened.previewSize, .6);
-      expect(reads, 1);
+      expect(reads, 0);
     },
   );
 
@@ -190,63 +190,6 @@ void main() {
       reopened.visibleIds(items, null),
       unorderedEquals([a.id, b.id, c.id]),
     );
-  });
-
-  test('selected legacy drawings keep stack names and order', () async {
-    final source = Directory('${root.path}/drawings');
-    for (final (id, name) in [
-      ('one', 'First'),
-      ('two', 'Second'),
-      ('three', 'Other'),
-    ]) {
-      final directory = await Directory(
-        '${source.path}/$id',
-      ).create(recursive: true);
-      await File(
-        '${directory.path}/manifest.json',
-      ).writeAsString(jsonEncode({'id': id, 'name': name}));
-    }
-    await File('${source.path}/gallery.json').writeAsString(
-      jsonEncode({
-        'items': [
-          {
-            'kind': 'stack',
-            'id': 'album',
-            'name': 'Album',
-            'drawingIds': ['two', 'one'],
-          },
-          {'kind': 'drawing', 'id': 'three'},
-        ],
-      }),
-    );
-    final legacy = LegacyGallery(root);
-    final library = await legacy.list();
-    expect(library.drawings.map((item) => item.id), ['two', 'one', 'three']);
-    final store = GalleryStore(Directory('${root.path}/shared'));
-    await store.initialize();
-    final layout = GalleryLayout(store.root);
-    for (final item in library.drawings) {
-      final copy = await store.createNativeCopy(
-        item.id,
-        item.name,
-        (_) async {},
-      );
-      organizeLegacyDrawing(layout, copy.id, item, library.stacks);
-    }
-    await layout.save();
-    final reopened = GalleryLayout(store.root);
-    await reopened.load();
-    final projects = await store.list();
-    expect(reopened.stacks, {'native-stack-album': 'Album'});
-    expect(reopened.visibleIds(projects, null), [
-      'native-stack-album',
-      'native-three',
-    ]);
-    expect(reopened.visibleIds(projects, 'native-stack-album'), [
-      'native-two',
-      'native-one',
-    ]);
-    expect(await Directory('${source.path}/one').exists(), isTrue);
   });
 
   test(

@@ -8,8 +8,7 @@ void main() {
       tester.platformDispatcher.defaultRouteNameTestValue = route;
       addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
       await tester.pumpWidget(const InkLab());
-      final gallery = tester.widget<GalleryPage>(find.byType(GalleryPage));
-      expect(gallery.initialRoute, route);
+      expect(find.byType(GalleryPage), findsOneWidget);
       expect(find.text('Drawings'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

@@ -19,5 +19,3 @@ jobs:
       - uses: ./.github/actions/setup-flutter
       - name: Test shared Flutter editor
         run: ./tipstroke test --no-pub
-      - name: Test legacy formats
-        run: ./tipstroke legacy-test

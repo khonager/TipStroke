@@ -17,11 +17,11 @@ flutter pub get
 flutter run
 ```
 
-Use `flutter devices` and `flutter run -d <device-id>` to choose a target. Run `flutter test` for the shared suite. The entry point is [lib/main.dart](lib/main.dart). [Native compatibility sources](legacy/README.md) remain available for older drawings.
+Use `flutter devices` and `flutter run -d <device-id>` to choose a target. Run `flutter test` for the shared suite. The entry point is [lib/main.dart](lib/main.dart). [Original editor sources](legacy/README.md) are archived separately.
 
 ## Install
 
-To try the shared editor on Android, open **TipStroke → Development → Other versions → App versions** in Core and choose a Flutter version. On iPhone or iPad, existing testers can select the migration build in TestFlight.
+For tablet testing, use the signed [Android dev build](https://github.com/khonager/TipStroke/releases/tag/dev) or the current TestFlight build on iOS.
 
 Tap **Get it on Obtainium** above on an Android device to add TipStroke from its [GitHub releases](https://github.com/khonager/TipStroke/releases). Obtainium will then install new signed APKs as releases are published. You can also download the latest APK directly from the releases page.
 
@@ -31,11 +31,11 @@ Open the **Samples** stack in Drawings to try [all eight editable projects](docs
 
 ## Editing an existing drawing
 
-In Drawings, choose **Import → Recover older drawings** to bring projects from the earlier native editor into the Flutter gallery. This scan runs on request. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.
+Flutter updates preserve existing projects, including previously converted copies in Drawings, Trash and the vault. To import an editable file, use **Import → TipStroke project**. The app leaves earlier native installations' drawings untouched. Playback of historical Android recordings available only as `.tsr` has been retired.
 
 An editable `.tipstroke` export from the selection toolbar preserves the selected drawings' organization, including stack names and drawing order.
 
-Use **Import → Photo** to start a canvas with a paint layer above the photo. **GIF or video** starts a canvas with the clip attached. **Gallery options → Gestures and pen** opens the same controls you can use while drawing.
+Use **Import → Photo** to start a canvas with a paint layer above the photo. **GIF or video** starts a canvas with the clip attached. **Settings → Gestures and pen** opens the same controls you can use while drawing.
 
 To reposition a selection, drag it, lift, and try another position. Tap the canvas, tap **Select** again, or choose another drawing tool to place it. One undo restores the entire move. [Shared editor controls and migration notes](docs/FLUTTER_LAB.md)
 
@@ -92,7 +92,7 @@ The iOS commands use Xcode, CocoaPods and `ios/Runner.xcworkspace` on macOS. [Sh
 
 ### GitHub releases
 
-Android CI runs Flutter and legacy tests separately from the debug APK build on pull requests and pushes to `stable` and `unstable`. Numbered stable releases require both test suites to pass. Development builds can ship with failing tests. Check Android CI for results. Each push to `unstable` independently builds, lints, verifies and publishes a signed `TipStroke-dev.apk` to the rolling [dev prerelease](https://github.com/khonager/TipStroke/releases/tag/dev). Dev builds need no version edit or tag. They use the same signing key and package ID as stable builds, with an automatically increasing internal Android version code.
+Android CI runs Flutter tests separately from the debug APK build on pull requests and pushes to `stable` and `unstable`. Numbered stable releases require the shared test suite to pass. Development builds can ship with failing tests. Check Android CI for results. Each push to `unstable` independently builds, lints, verifies and publishes a signed `TipStroke-dev.apk` to the rolling [dev prerelease](https://github.com/khonager/TipStroke/releases/tag/dev). Dev builds need no version edit or tag. They use the same signing key and package ID as stable builds, with an automatically increasing internal Android version code.
 
 To publish a numbered stable release from `stable`:
 

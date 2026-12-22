@@ -15,19 +15,6 @@ final _tileName = RegExp(r'^(\d+)_(\d+)\.png$');
 
 bool isNativeDrawingId(String id) => _id.hasMatch(id);
 
-String? nativeDrawingIdFromRoute(String route) {
-  const prefix = '/native-copy/';
-  if (!route.startsWith(prefix)) return null;
-  final id = route.substring(prefix.length);
-  return isNativeDrawingId(id) ? id : null;
-}
-
-Future<String?> readNativeDrawingId(Directory directory) async {
-  final manifest = await _readJson(File('${directory.path}/manifest.json'));
-  final id = manifest['id'];
-  return id is String && isNativeDrawingId(id) ? id : null;
-}
-
 Future<Map<String, dynamic>> _readJson(File f) async {
   if (await f.length() > 8 * 1024 * 1024) {
     throw const FormatException('Native project metadata is too large.');
@@ -36,40 +23,6 @@ Future<Map<String, dynamic>> _readJson(File f) async {
   if (value is! Map<String, dynamic>)
     throw const FormatException('Invalid native project metadata.');
   return value;
-}
-
-Future<Directory> nativeDrawingDirectory(Directory support, String id) async {
-  if (!isNativeDrawingId(id)) throw const FormatException('Invalid drawing ID.');
-  final directory = Directory('${support.path}/drawings/$id');
-  // Kotlin saved by renaming the previous revision before publishing its replacement.
-  if (await directory.exists()) return directory;
-  return Directory('${support.path}/drawings/.$id.backup');
-}
-
-Future<Map<String, String>> nativeDrawingNames(Directory support) async {
-  final root = Directory('${support.path}/drawings');
-  final names = <String, String>{};
-  if (!await root.exists()) return names;
-  final backup = RegExp(r'^\.([a-zA-Z0-9_-]+)\.backup$');
-  await for (final entry in root.list(followLinks: false)) {
-    if (entry is! Directory) continue;
-    final folder = entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
-    final id = backup.firstMatch(folder)?.group(1) ?? folder;
-    if (!isNativeDrawingId(id) || names.containsKey(id)) continue;
-    final source = await nativeDrawingDirectory(support, id);
-    final manifest = File('${source.path}/manifest.json');
-    if (!await manifest.exists()) continue;
-    names[id] = id;
-    try {
-      final data = await _readJson(manifest);
-      if (data['name'] case final String name) names[id] = name;
-    } on FormatException {
-      // Keep damaged projects in the batch so migration reports and retries them.
-    } on FileSystemException {
-      // Other drawings can still be migrated.
-    }
-  }
-  return names;
 }
 
 /// Read editable artwork and retain any native replay alongside its source.

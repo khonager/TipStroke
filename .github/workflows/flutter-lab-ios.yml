@@ -10,7 +10,6 @@ on:
       - 'test/**'
       - 'tool/**'
       - 'ios/**'
-      - 'legacy/core/**'
       - 'android/app/src/main/res/**'
       - 'tools/prepare-ios-flutter-host.sh'
       - 'tools/test-ios-simulator.sh'
@@ -42,21 +41,6 @@ jobs:
     timeout-minutes: ${{ matrix.check == 'device' && 60 || 90 }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/unstable' }}
-      - name: Identify the Apple toolchain
-        id: apple-toolchain
-        run: echo "build=$(xcodebuild -version | awk '/Build version/{print $3}')" >> "$GITHUB_OUTPUT"
-      - name: Reuse Kotlin/Native compiler dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.konan/dependencies
-          key: ios-konan-${{ runner.arch }}-${{ steps.apple-toolchain.outputs.build }}-${{ hashFiles('legacy/build.gradle.kts', 'legacy/gradle/wrapper/gradle-wrapper.properties') }}
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.50.1
@@ -70,8 +54,7 @@ jobs:
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith(os.environ["SIMULATOR_FAMILY"]) and d["isAvailable"]))')
           bash tools/test-ios-simulator.sh "$device" build/ios-flutter build/ios-flutter-test.xcresult \
-            -only-testing:TipStrokeTests/ProcessReplayTests/testLegacyAndroidBrushCommandReplaysAcrossScrub \
-            -only-testing:TipStrokeTests/ProjectExchangeTests/testStageEditableFlutterCopy \
+            -only-testing:TipStrokeTests/SceneLaunchTests \
             -only-testing:TipStrokeUITests/FlutterGalleryTests
           cat > "$RUNNER_TEMP/check-export.swift" <<'SWIFT'
           import Foundation
@@ -111,12 +94,11 @@ jobs:
                   assert any(n.endswith('.png') and '/tiles/' in n for n in archive.namelist()), 'Expected editable painted tiles'
           print('Verified editable package integrity in Files')
           container = Path(sys.argv[1])
-          assert not list(container.glob('Library/Caches/tipstroke-native-copy/*')), 'Imported copy still occupies the cache'
           projects = container / 'Library/Application Support/flutter-ink-lab/projects'
           sketches = list(projects.glob('*/sketch.bin'))
           if len(sketches) != 2:
               found = sorted(str(path.relative_to(container)) for path in container.rglob('sketch.bin'))
-              raise AssertionError(f'Expected a new drawing and a separate editable native copy in the gallery, found {len(sketches)}. All sketch paths: {found}')
+              raise AssertionError(f'Expected two editable Flutter drawings in the gallery, found {len(sketches)}. All sketch paths: {found}')
           ink_projects = set()
           for sketch in sketches:
               data = json.loads(sketch.read_text())
@@ -125,8 +107,8 @@ jobs:
               names = [name for layer in data['layers'] for name in layer['tiles'].values()]
               if any(any(zlib.decompress((blobs / name).read_bytes())) for name in names):
                   ink_projects.add(sketch.parent.name)
-          assert len(ink_projects) == 2, 'The new drawing and native copy must both save ink'
-          assert any(name.startswith("native-") for name in ink_projects), 'Expected a native copy with saved ink'
+          assert len(ink_projects) == 2, 'Both Flutter drawings must save ink'
+          assert all(not name.startswith("native-") for name in ink_projects), 'Unexpected migrated project'
           PY
       - name: Archive the embedded editor for iPhone and iPad without signing
         if: matrix.check == 'device'
@@ -135,6 +117,7 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath build/ios-flutter \
             -archivePath build/TipStrokeFlutter.xcarchive CODE_SIGNING_ALLOWED=NO
           app=build/TipStrokeFlutter.xcarchive/Products/Applications/TipStroke.app
+          test ! -e "$app/Frameworks/TipStrokeCore.framework"
           test -s "$app/Frameworks/Flutter.framework/Flutter"
           test -s "$app/Frameworks/App.framework/App"
           xcrun lipo "$app/Frameworks/App.framework/App" -verify_arch arm64

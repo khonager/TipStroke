@@ -3,7 +3,6 @@ package dev.tipstroke.media;
 import android.content.Intent;
 import android.graphics.Rect;
 import android.content.pm.ActivityInfo;
-import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.PowerManager;
 import android.util.Log;
@@ -114,21 +113,6 @@ public class StylusActivity extends FlutterActivity {
                     setDrawingFocus((Boolean) call.arguments);
                     result.success(null);
                     break;
-                case "legacyDrawingPreferences":
-                    result.success(legacyDrawingPreferences());
-                    break;
-                case "legacyButtons":
-                    SharedPreferences prefs = getSharedPreferences("gesture-settings", MODE_PRIVATE);
-                    Map<String, String> actions = new HashMap<>();
-                    for (String button : new String[]{"primary", "secondary"}) {
-                        Object action = prefs.getAll().get("stylus_" + button);
-                        if ("TOGGLE_ERASER".equals(action)) actions.put(button, "eraser");
-                        else if ("UNDO".equals(action)) actions.put(button, "undo");
-                        else if ("REDO".equals(action)) actions.put(button, "redo");
-                        else if ("DISABLED".equals(action)) actions.put(button, "none");
-                    }
-                    result.success(actions);
-                    break;
                 default: result.notImplemented();
             }
         });
@@ -211,36 +195,6 @@ public class StylusActivity extends FlutterActivity {
         restoreRefreshRate();
         penButtons.clearKeys();
         super.cleanUpFlutterEngine(engine);
-    }
-
-    private Map<String, Object> legacyDrawingPreferences() {
-        Map<String, ?> gestures = getSharedPreferences("gesture-settings", MODE_PRIVATE).getAll();
-        Map<String, Object> saved = new HashMap<>();
-        String[][] keys = {
-            {"focusedDrawing", "hide_navigation_bar"}, {"rotationLocked", "rotation_locked"},
-            {"hover", "show_stylus_hover_preview"}, {"holdMs", "hold_delay"},
-            {"fillAnimationMs", "fill_animation_ms"}, {"smudge", "smudge_strength"},
-            {"imageSnapping", "image_snapping"}, {"imageSnapAngle", "image_snap_angle"},
-            {"imageSnapStrength", "image_snap_strength"}
-        };
-        for (String[] key : keys) {
-            Object value = gestures.get(key[1]);
-            if (value instanceof Float) value = ((Float) value).doubleValue();
-            if (value instanceof Boolean || value instanceof Number) saved.put(key[0], value);
-        }
-        for (String[] key : new String[][]{{"drag", "one_drag"}, {"hold", "one_hold"},
-                {"two", "two_tap"}, {"three", "three_tap"}}) {
-            Object action = gestures.get(key[1]);
-            if (!(action instanceof String)) continue;
-            String name = ((String) action).toLowerCase(java.util.Locale.ROOT);
-            if (name.equals("pick_color")) name = "pick";
-            if (name.equals("disabled") && !key[0].equals("drag")) name = "none";
-            saved.put(key[0], name);
-        }
-        SharedPreferences drawing = getSharedPreferences("drawing-ui", MODE_PRIVATE);
-        if (drawing.contains("hold-tool-picker"))
-            saved.put("holdToolPicker", drawing.getBoolean("hold-tool-picker", true));
-        return saved;
     }
 
     // null is the gallery; false is a canvas with navigation controls visible.

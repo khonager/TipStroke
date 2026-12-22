@@ -39,7 +39,6 @@ jobs:
       - uses: ./.github/actions/setup-flutter
       - name: Build, lint and verify the shared debug APK
         run: |
-          legacy/gradlew -p legacy :drawing-android:lintDebug :core:compileCommonMainKotlinMetadata
           flutter build apk --debug --no-pub
           android/gradlew -p android :app:lintDebug
           python3 tools/check-flutter-apk.py --debug build/app/outputs/flutter-apk/app-debug.apk

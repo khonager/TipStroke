@@ -237,7 +237,7 @@ void main() {
     expect(full.height, closeTo(2 * upright.height, 3));
     expect(mark(1.5), full);
   });
-  test('a fresh chooser starts with native favorites and respects an empty native list', () async {
+  test('a fresh chooser uses Flutter favorites and respects an empty saved list', () async {
     final directory = Directory.systemTemp.createTempSync(
       'tip-fresh-favorites',
     );
@@ -245,147 +245,20 @@ void main() {
     const channel = MethodChannel('dev.tipstroke/media');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final legacy = <String, Object>{};
-    messenger.setMockMethodCallHandler(channel, (_) async => legacy);
+    var reads = 0;
+    messenger.setMockMethodCallHandler(channel, (_) async { reads++; return null; });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     expect((await BrushPreferences.load(directory)).favorites.toList(), [
       'pencil-v1',
       'ink-v1',
       'airbrush-v1',
     ]);
-    legacy['favorites'] = '[]';
+    final prefs = await BrushPreferences.load(directory);
+    prefs.favorites.clear();
+    await prefs.save();
+    expect(reads, 0);
     expect((await BrushPreferences.load(directory)).favorites, isEmpty);
   });
-
-  test('native favorites and gallery order keep their order and respect shared choices', () async {
-    final dir = Directory.systemTemp.createTempSync(
-      'tipstroke-native-tip-order',
-    );
-    addTearDown(() => dir.deleteSync(recursive: true));
-    const channel = MethodChannel('dev.tipstroke/media');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final ids = brushes.take(3).map((b) => b.id).toList().reversed.toList();
-    final values = <String, Object>{
-      'favorites': jsonEncode([ids.last, ids.first, ids.last]),
-      'libraryOrder': ids,
-    };
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      expect(call.method, 'legacyBrushLibrary');
-      return values;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final first = await BrushPreferences.load(dir);
-    expect(first.favorites.toList(), [ids.last, ids.first]);
-    expect(first.brushesIn(null).take(3).map((b) => b.id), ids);
-    first.favorites.clear();
-    await first.save();
-    values['libraryOrder'] = ids.reversed.toList();
-    final reopened = await BrushPreferences.load(dir);
-    expect(reopened.favorites, isEmpty);
-    expect(reopened.brushesIn(null).take(3).map((b) => b.id), ids);
-  });
-
-  test(
-    'native custom brushes retain metadata, reset and deletion across reopen',
-    () async {
-      final dir = Directory.systemTemp.createTempSync(
-        'tipstroke-native-library',
-      );
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final native = File('${dir.path}/native.json');
-      final baseline = {
-        ...brushes.first.package(),
-        'id': 'custom-native',
-        'size': 11.0,
-      };
-      final current = {
-        ...baseline,
-        'size': 38.0,
-        'name': 'My nib',
-        'author': 'Artist',
-      };
-      final nativeJson = jsonEncode([
-        {...current, 'ownsDefault': true, 'resetPreset': baseline},
-      ]);
-      native.writeAsStringSync(nativeJson);
-      const channel = MethodChannel('dev.tipstroke/media');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        channel,
-        (call) async => {'path': native.path},
-      );
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
-      final imported = await BrushPreferences.load(dir);
-      final tip = imported.brushesIn('/custom').single;
-      expect(tip.size, 38);
-      expect(tip.name, 'My nib');
-      expect(tip.source['author'], 'Artist');
-      expect(imported.ownsDefault(tip), isTrue);
-      await imported.save();
-      final reopened = await BrushPreferences.load(dir);
-      final restored = reopened.brushesIn('/custom').single;
-      expect(restored.size, 38);
-      restored.reset();
-      expect(restored.size, 11);
-      expect(reopened.deleteCustom(restored.id), isTrue);
-      await reopened.save();
-      expect((await BrushPreferences.load(dir)).custom, isEmpty);
-      expect(native.readAsStringSync(), nativeJson);
-    },
-  );
-
-  test(
-    'native category membership, visibility and order survive reopening',
-    () async {
-      final dir = Directory.systemTemp.createTempSync(
-        'tipstroke-native-groups',
-      );
-      addTearDown(() => dir.deleteSync(recursive: true));
-      const channel = MethodChannel('dev.tipstroke/media');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        channel,
-        (call) async => {
-          'categories': jsonEncode([
-            {
-              'name': 'Inking',
-              'tips': ['ink-v1'],
-            },
-            {
-              'name': 'Study',
-              'tips': ['pencil-v1'],
-              'showInDock': false,
-            },
-          ]),
-          'defaultGroupsAdded': true,
-        },
-      );
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final prefs = await BrushPreferences.load(dir);
-      expect(prefs.categories.keys.take(2), ['Inking', 'Study']);
-      expect(prefs.dockCategories.first, 'Inking');
-      expect(prefs.dockCategories, isNot(contains('Study')));
-      prefs.renameCategory('Study', 'Graphite');
-      expect(prefs.hiddenDockCategories, contains('Graphite'));
-      prefs.moveCategory('Graphite', -1);
-      await prefs.save();
-      final restored = await BrushPreferences.load(dir);
-      expect(restored.categories.keys.take(2), ['Graphite', 'Inking']);
-      expect(restored.dockCategories.first, 'Inking');
-      expect(restored.dockCategories, isNot(contains('Graphite')));
-      expect(
-        restored
-            .brushesIn(BrushPreferences.categorySection('Graphite'))
-            .single
-            .id,
-        'pencil-v1',
-      );
-    },
-  );
 
   test(
     'legacy slots disappear without resetting the edited groups on upgrade',
@@ -415,67 +288,6 @@ void main() {
       final saved = jsonDecode(reopened.file.readAsStringSync()) as Map;
       expect(saved, isNot(contains('pins')));
       expect(saved, isNot(contains('pinHistory')));
-    },
-  );
-
-  test(
-    'native brush tuning preserves pen and eraser curves independently',
-    () async {
-      final directory = Directory.systemTemp.createTempSync('tipstroke-tuning');
-      addTearDown(() => directory.deleteSync(recursive: true));
-      final ink = brushes.singleWhere((b) => b.id == 'ink-v1').package();
-      final native = <String, dynamic>{
-        'penId': 'ink-v1',
-        'eraserId': 'ink-v1',
-        'penPackages': {
-          'ink-v1': jsonEncode({...ink, 'size': 39}),
-        },
-        'eraserPackages': {
-          'ink-v1': jsonEncode({...ink, 'size': 91, 'opacity': .45}),
-        },
-      };
-      const channel = MethodChannel('dev.tipstroke/media');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(channel, (call) async => native);
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final apple = await BrushPreferences.load(directory);
-      expect(apple.penTip!.size, 39);
-      expect(apple.eraserTip!.size, 91);
-      expect(apple.eraserTip!.opacity, .45);
-
-      native.remove('penPackages');
-      native.remove('eraserPackages');
-      native['androidTuning'] = {
-        'size_unit': 'SCREEN_DP',
-        'brush_ink-v1_size': 74.0,
-        'brush_ink-v1_pressure_size': false,
-        'brush_ink-v1_pressure_opacity_start': .32,
-        'brush_ink-v1_speed_taper': false,
-        'eraser_size': 23,
-        'eraser_opacity': .7,
-        'brush_pencil-v1_pencil_tilt_mode': 'GRADUAL',
-        'brush_pencil-v1_pencil_grain': .23,
-      };
-      final android = await BrushPreferences.load(directory);
-      expect(android.penTip!.size, 74);
-      expect(android.penTip!.minWidth, 1);
-      expect(android.penTip!.minOpacity, .32);
-      expect(android.penTip!.speedTaper, 0);
-      final pencil = android.brushes.singleWhere((b) => b.id == 'pencil-v1');
-      expect(pencil.gradualTilt, isTrue);
-      expect(pencil.pencilGrain, .23);
-      expect(android.eraserTip!.size, 23);
-      expect(android.eraserTip!.opacity, .7);
-      expect(android.tips.useScreenSize, isTrue);
-      android.penTip!.size = 19;
-      android.eraserId = null;
-      android.tips.useScreenSize = false;
-      await android.save();
-      final reopened = await BrushPreferences.load(directory);
-      expect(reopened.penTip!.size, 19);
-      expect(reopened.eraserId, isNull);
-      expect(reopened.tips.useScreenSize, isFalse);
     },
   );
 

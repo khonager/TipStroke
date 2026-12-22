@@ -221,7 +221,6 @@ void main() {
       data['animation'] = {};
       await file.writeAsString(jsonEncode(data));
       await expectLater(importNativeDrawing(directory), throwsFormatException);
-      expect(nativeDrawingIdFromRoute('/native-copy/../../another'), isNull);
     },
   );
 }

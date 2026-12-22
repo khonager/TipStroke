@@ -126,25 +126,7 @@ class StylusHost {
     }
   }
 
-  static Future<Map<String, dynamic>> legacyDrawingPreferences() async {
-    try {
-      return await channel.invokeMapMethod<String, dynamic>(
-            'legacyDrawingPreferences',
-          ) ??
-          {};
-    } on MissingPluginException {
-      return {};
-    }
-  }
 
-  static Future<Map<String, dynamic>> legacyButtonMappings() async {
-    try {
-      return await channel.invokeMapMethod<String, dynamic>('legacyButtons') ??
-          {};
-    } on MissingPluginException {
-      return {};
-    }
-  }
 }
 
 enum StylusDelivery { pointer, androidKey, androidButton }

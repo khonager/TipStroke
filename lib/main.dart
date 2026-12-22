@@ -138,7 +138,6 @@ class _InkLabState extends State<InkLab> {
       incomingProjects: Platform.isAndroid || Platform.isIOS
           ? const MethodChannel('dev.tipstroke/incoming-projects')
           : null,
-      initialRoute: WidgetsBinding.instance.platformDispatcher.defaultRouteName,
       editor: (project) => project.book != null
           ? BookEditor(book: project.book!, title: project.name)
           : DrawingPage(
@@ -157,8 +156,7 @@ class _InkLabState extends State<InkLab> {
           child: EditorDisplay(active: _drawingRoutes.active, child: child!),
         ),
         theme: tipStrokeTheme(),
-        // Both mobile hosts can launch the editor with a native-copy route.
-        // Give that request to the one gallery instead of expanding URL segments.
+        // Files arrive through the project channel. Always start in one gallery.
         onGenerateInitialRoutes: (_) => [
           MaterialPageRoute<void>(
             settings: const RouteSettings(name: '/'),

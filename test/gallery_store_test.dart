@@ -134,29 +134,24 @@ void main() {
     expect(await Directory('${root.path}/projects').list().toList(), isEmpty);
   });
 
-  test('identified legacy copies are reused without restoring Trash', () async {
+  test('previously converted projects keep their Flutter edits and location', () async {
     await gallery.initialize();
-    Future<void> write(File file) => file.writeAsString('source');
-    final copy = await gallery.createNativeCopy('source-id', 'Copy', write);
-    await copy.sketchFile.writeAsString('edited');
-    final same = await GalleryStore(
-      root,
-    ).createNativeCopy('source-id', 'Copy', write);
-    expect(same.id, copy.id);
-    expect(await same.sketchFile.readAsString(), 'edited');
-    expect(await gallery.copiedNativeIds(), {'source-id'});
-    final hidden = await gallery.moveVault(same, intoVault: true);
-    expect(await gallery.copiedNativeIds(), {'source-id'});
-    await expectLater(gallery.reusableNativeCopy('source-id'), throwsFormatException);
-    expect(await gallery.list(), isEmpty);
-    final restored = await gallery.moveVault(hidden, intoVault: false);
-    await gallery.move(restored, toTrash: true);
-    expect(await gallery.copiedNativeIds(), {'source-id'});
-    await expectLater(
-      gallery.createNativeCopy('source-id', 'Copy', write),
-      throwsFormatException,
-    );
-    expect(await gallery.list(), isEmpty);
-    expect((await gallery.list(trash: true)).single.id, copy.id);
+    final initial = await gallery.create('Copy');
+    await initial.sketchFile.writeAsString('edited');
+    const id = 'native-source-id';
+    await initial.directory.rename('${root.path}/projects/$id');
+    final reopened = GalleryStore(root);
+    await reopened.initialize();
+    final copy = (await reopened.list()).single;
+    expect(copy.id, id);
+    expect(await copy.sketchFile.readAsString(), 'edited');
+    final hidden = await reopened.moveVault(copy, intoVault: true);
+    await reopened.initialize();
+    expect(await reopened.list(), isEmpty);
+    final restored = await reopened.moveVault(hidden, intoVault: false);
+    await reopened.move(restored, toTrash: true);
+    await reopened.initialize();
+    expect(await reopened.list(), isEmpty);
+    expect((await reopened.list(trash: true)).single.id, id);
   });
 }

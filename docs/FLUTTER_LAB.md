@@ -1,8 +1,8 @@
-# Flutter migration build
+# Flutter editor
 
-The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. In Core, open **TipStroke → Development → Other versions**, choose the newest **0.1.0-flutter** entry in **App versions**, and tap **Install**. A sketch from the single-canvas prototype appears as **Lab sketch**.
+The shared Flutter gallery runs on both mobile hosts. Upgrade over the existing installation to retain your projects.
 
-In Gallery, open **Settings → Export destination** for **Ask every time**, **Photos** (iOS) or **Gallery** (Android), and **Files**. Canvas actions also opens this setting. Ask every time is the default for images, GIFs and MP4s. In the development build, the motion export progress shows the destination and completed frame count. When exporting several drawings as images or movies, Photos and Gallery receive separate assets. Choosing Files saves a ZIP. Editable drawings and ZIPs go through the Files picker. If the photo library denies access, Save to Files keeps the encoded export available.
+In Gallery, open **Settings → Files and sharing → Export destination** for **Ask every time**, **Photos** (iOS) or **Gallery** (Android), and **Files**. Canvas actions also opens this setting. Ask every time is the default for images, GIFs and MP4s. In the development build, the motion export progress shows the destination and completed frame count. When exporting several drawings as images or movies, Photos and Gallery receive separate assets. Choosing Files saves a ZIP. Editable drawings and ZIPs go through the Files picker. If the photo library denies access, Save to Files keeps the encoded export available.
 
 In the brush library, hold and drag a brush to reorder it. **Create tip** and **Duplicate and edit** open [Tip Studio](BRUSH_LIBRARY.md). Choose a **Stroke style** to change how the tip paints. Pencil has separate point size, grain and shading angles. For a stamp tip, use the image and drawing icons under **Stamp shape** and **Grain** to change its source. **Done** keeps your changes and **Cancel** restores your previous tip.
 
@@ -12,7 +12,7 @@ To move an editable drawing between devices, export **Editable TipStroke project
 
 Gallery stacks show up to three overlapping sheets in gallery order, with the first drawing on top.
 
-In Drawings, choose **Import → Recover older drawings** to bring projects from the earlier native editor into the Flutter gallery. This scan runs on request. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.
+Flutter updates preserve existing projects, including previously converted copies in Drawings, Trash and the vault. To import an editable file, use **Import → TipStroke project**. The app leaves earlier native installations' drawings untouched. Playback of historical Android recordings available only as `.tsr` has been retired.
 
 **Import → Photo** uses the photo's dimensions (fitted to the canvas limit where needed) and places editable paint above it. **Import → GIF or video** uses the media's oriented dimensions, opens on the first frame and keeps a local copy of the source. **Gallery options → Gestures and pen** uses the same preferences as the editor.
 
@@ -59,7 +59,7 @@ Dart now handles the brush math on both platforms. Legacy Jetpack Ink preview pr
 
 On macOS with Flutter 3.50.1, CocoaPods, JDK 17 and Xcode installed, run `./tipstroke ios` to build the embedded editor and `./tipstroke ios-test` to exercise it on the iPhone and iPad simulators. To run from Xcode, prepare the host with `tools/prepare-ios-flutter-host.sh`, then open `ios/Runner.xcworkspace` and select the **Runner** scheme. The workspace links the engine, app assets and plugin registrant into the existing app bundle.
 
-The **Embedded Flutter editor on iPhone** workflow exercises the same native gallery entry on the simulator, creates a drawing, checks the ink after terminating and reopening the app, and examines the saved tile data. Its result bundle includes before-and-after screenshots.
+The **Embedded Flutter editor on iPhone** workflow exercises the same Flutter gallery entry on the simulator, creates a drawing, checks the ink after terminating and reopening the app, and examines the saved tile data. Its result bundle includes before-and-after screenshots.
 
 ## Measuring this migration
 

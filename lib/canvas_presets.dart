@@ -13,7 +13,6 @@ class CanvasPresets {
   final File file;
   final custom = <DrawingPreset>[];
   final favorites = <String>[];
-  bool _importedNative = false;
   String defaultName = 'Max one-layer square';
 
   static Future<int?> layerMemoryAllowance() async {
@@ -86,7 +85,6 @@ class CanvasPresets {
     final data = await file.exists()
         ? jsonDecode(await file.readAsString())
         : const [];
-    _importedNative = data is Map && data['importedNative'] == true;
     final entries = data is Map ? data['custom'] ?? const [] : data;
     if (entries is! List) throw const FormatException('Invalid canvas presets');
     for (final entry in entries) {
@@ -116,97 +114,12 @@ class CanvasPresets {
       if (pinned is List)
         favorites.addAll(pinned.whereType<String>().toSet().take(8));
     }
-    if (!_importedNative) {
-      await _importNative(
-        keepDefault: data is Map && data['default'] is String,
-        keepFavorites: data is Map && data['favorites'] is List,
-      );
-    }
-  }
-
-  Future<void> _importNative({
-    required bool keepDefault,
-    required bool keepFavorites,
-  }) async {
-    const channel = MethodChannel('dev.tipstroke/media');
-    final Map<String, dynamic>? native;
-    try {
-      native = await channel.invokeMapMethod<String, dynamic>(
-        'legacyCanvasPresets',
-      );
-    } on MissingPluginException {
-      return;
-    } on PlatformException {
-      return;
-    }
-    if (native == null || native.isEmpty) return;
-
-    List list(Object? value) {
-      if (value is String) {
-        try {
-          value = jsonDecode(value);
-        } on FormatException {
-          return const [];
-        }
-      }
-      return value is List ? value : const [];
-    }
-
-    final names = {
-      'screen': 'Screen size',
-      'max-square': 'Max one-layer square',
-      for (final sizes in _sizes.values)
-        for (final e in sizes.entries) e.key: e.value.name,
-    };
-    final used = {...names.values, for (final p in custom) p.name};
-    for (final item in list(native['custom'])) {
-      if (item case {
-        'id': String id,
-        'name': String raw,
-        'width': int w,
-        'height': int h,
-      }) {
-        final label = raw.trim();
-        if (id.isEmpty ||
-            names.containsKey(id) ||
-            label.isEmpty ||
-            w < 16 ||
-            h < 16 ||
-            w > 8192 ||
-            h > 8192)
-          continue;
-        var name = label;
-        var serial = 1;
-        while (used.contains(name) &&
-            !custom.contains((name: name, width: w, height: h))) {
-          name = serial == 1 ? '$label ($w × $h)' : '$label ($w × $h, $serial)';
-          serial++;
-        }
-        if (used.add(name)) custom.add((name: name, width: w, height: h));
-        names[id] = name;
-      }
-    }
-    if (!keepFavorites) {
-      for (final id in list(native['favorites'])) {
-        final name = names[id];
-        if (name != null && !favorites.contains(name)) favorites.add(name);
-        if (favorites.length == 8) break;
-      }
-    }
-    if (!keepDefault) defaultName = names[native['default']] ?? defaultName;
-    _importedNative = true;
-    try {
-      await save();
-    } on FileSystemException {
-      // The chooser can still use the imported sizes. A later save retries.
-    }
   }
 
   Future<void> save() async {
     final staged = File('${file.path}.tmp');
     await staged.writeAsString(
       jsonEncode({
-        if (_importedNative) 'importedNative': true,
         'custom': [
           for (final p in custom)
             {'name': p.name, 'width': p.width, 'height': p.height},

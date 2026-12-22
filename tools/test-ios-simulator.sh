@@ -14,26 +14,7 @@ build_args=(-workspace ios/Runner.xcworkspace -scheme Runner -configuration Debu
 xcodebuild build-for-testing -quiet "${build_args[@]}"
 echo "Booting the simulator for installation"
 xcrun simctl bootstatus "$device" -b
-app_id=de.khonager.tipstroke
 xcrun simctl install "$device" "$derived/Build/Products/Debug-iphonesimulator/TipStroke.app"
-container=$(xcrun simctl get_app_container "$device" "$app_id" data)
-domain="$container/Library/Preferences/$app_id"
-mkdir -p "$container/Library/Preferences"
-saved='[{"id":"migration-paper","name":"Studio postcard","width":1280,"height":960}]'
-xcrun simctl spawn "$device" defaults write "$domain" canvas.saved -string "$saved"
-xcrun simctl spawn "$device" defaults write "$domain" canvas.favorites -string migration-paper
-[[ "$(xcrun simctl spawn "$device" defaults read "$domain" canvas.saved)" == "$saved" ]]
-[[ "$(xcrun simctl spawn "$device" defaults read "$domain" canvas.favorites)" == migration-paper ]]
-# Seed an original UIKit revision in the existing application sandbox.
-doc=817E2620-A68E-41C9-8151-A2E87CD84F50
-rev=61A96C31-62D1-45B7-AE1E-76BDA195CB27
-layer=34724320-5447-45A8-A158-330B91EFB44F
-original="$container/Library/Application Support/TipStroke/$doc"
-mkdir -p "$original/$rev"
-printf '%s' "$rev" > "$original/current"
-cat > "$original/$rev/manifest.json" <<JSON
-{"format":"dev.tipstroke.ios.raster","schemaVersion":4,"id":"$doc","name":"Upgrade fixture","width":512,"height":512,"modified":0,"selectedLayer":"$layer","layers":[{"id":"$layer","name":"Ink","visible":true,"opacity":1,"tiles":[]}]}
-JSON
 # Drive the sensor from outside the sandboxed UI test process.
 # Enroll after installation, immediately before running the tests.
 sensor=com.apple.BiometricKit.enrollmentChanged
