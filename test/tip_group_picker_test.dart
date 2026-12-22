@@ -119,14 +119,14 @@ void main() {
     expect(prefs.categories.containsKey('Sketching'), isTrue);
     await tap(menu);
     await tap(find.text('Edit groups'));
-    final check = find.widgetWithText(CheckboxListTile, 'Sketching');
+    final check = find.byKey(const ValueKey('include-in-Sketching'));
     await t.scrollUntilVisible(
       check,
       150,
       scrollable: find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(ReorderableListView),
         matching: find.byType(Scrollable),
-      ),
+      ).first,
     );
     await t.pumpAndSettle();
     await tap(check);
@@ -199,8 +199,10 @@ void main() {
       if (picker.evaluate().isEmpty) await tap(ink);
       await tap(expand);
       await tap(pins);
+      expect(find.byType(Dialog),findsNothing);
+      expect(find.byKey(const ValueKey('expanded-Pens & Pencils-ink-v1')),findsOneWidget);
       await tap(find.text('Unpin all'));
-      await tap(find.text('Cancel'));
+      await tap(find.byTooltip('Cancel'));
       expect(prefs.pinnedAutomatic, isEmpty);
       expect(prefs.hiddenDockCategories, isEmpty);
       await tap(pins);
@@ -209,8 +211,8 @@ void main() {
       expect(prefs.toolbarGroups, isEmpty);
       expect(prefs.dockCategories, isEmpty);
       expect(prefs.categories.keys, orderedEquals(oldGroups));
-      await tap(find.bySemanticsIdentifier('editor-current-tip'));
-      await tap(expand);
+      expect(picker, findsOneWidget);
+      expect(find.byTooltip('Collapse library'),findsOneWidget);
       await tap(find.byKey(const ValueKey('expanded-Pens & Pencils-ink-v1')));
       expect(picker, findsOneWidget);
       expect(prefs.categoryDefaults['Pens & Pencils'], 'ink-v1');
@@ -222,9 +224,9 @@ void main() {
         experimental,
         180,
         scrollable: find.descendant(
-          of: find.byType(AlertDialog),
+          of: find.byType(ReorderableListView),
           matching: find.byType(Scrollable),
-        ),
+        ).first,
       );
       await t.pumpAndSettle();
       await tap(experimental);

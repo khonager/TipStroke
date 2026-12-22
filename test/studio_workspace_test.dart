@@ -6,6 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_exchange.dart';
+import 'package:ink_lab/brush_preferences.dart';
+import 'package:ink_lab/brush_lab.dart';
 import 'package:ink_lab/brush_library_panel.dart';
 import 'package:ink_lab/brush_specimen.dart';
 import 'package:ink_lab/editor_chrome.dart';
@@ -92,6 +94,7 @@ void main() {
       (_) {},
       () {},
       color: 0xffff5110,
+      library: BrushPreferences(File('unused'),[brush]),
     );
     await t.pumpAndSettle();
     final pad = find.byType(StudioSurface);
@@ -105,6 +108,16 @@ void main() {
     await t.pump();
     await t.dragFrom(t.getCenter(pad), const Offset(120, -40));
     await t.pump();
+    final padState=t.state(pad);
+    await t.tap(find.byTooltip('Compare tips'));
+    for(var i=0;i<120 && find.byType(BrushLab).evaluate().isEmpty;i++){
+      await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:20)));
+      await t.pump();
+    }
+    expect(t.widget<BrushLab>(find.byType(BrushLab)).tips.first.name,endsWith(' · Draft'));
+    await t.tap(find.byTooltip('Back to editing'));
+    await t.pumpAndSettle();
+    expect(t.state(pad),same(padState));
     for (final size in const [Size(390, 844), Size(844, 390), Size(320, 530)]) {
       t.view.physicalSize = size;
       await t.pumpAndSettle();

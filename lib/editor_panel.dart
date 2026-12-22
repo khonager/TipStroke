@@ -74,6 +74,7 @@ Future<T?> showEditorPanel<T>(
   BuildContext? anchor,
   required Size size,
   bool ownChrome = false,
+  bool fitWidth = false,
   required WidgetBuilder builder,
 }) {
   final scope = (anchor ?? context)
@@ -96,6 +97,7 @@ Future<T?> showEditorPanel<T>(
       final panel = EditorPanel(
         anchor: anchor,
         size: size,
+        fitWidth: fitWidth,
         child: ownChrome ? content : ChromeIsland(child: content),
       );
       if (scope == null) return panel;
@@ -163,11 +165,13 @@ class EditorPanel extends StatefulWidget {
     super.key,
     this.anchor,
     required this.size,
+    this.fitWidth = false,
     required this.child,
   });
 
   final BuildContext? anchor;
   final Size size;
+  final bool fitWidth;
   final Widget child;
 
   @override
@@ -259,6 +263,7 @@ class _EditorPanelState extends State<EditorPanel> {
           area,
           point != null && viewport.inflate(gap).overlaps(point) ? point : null,
           widget.size,
+          widget.fitWidth,
         ),
         child: widget.child,
       );
@@ -267,13 +272,14 @@ class _EditorPanelState extends State<EditorPanel> {
 }
 
 class _PanelLayout extends SingleChildLayoutDelegate {
-  _PanelLayout(this.area, this.anchor, Size preferred)
+  _PanelLayout(this.area, this.anchor, Size preferred, this.fitWidth)
     : width = math.min(preferred.width, area.width),
       height = math.min(preferred.height, area.height);
 
   final Rect area;
   final Rect? anchor;
   final double width, height;
+  final bool fitWidth;
   static const _gap = 6.0;
 
   double get _below => area.bottom - anchor!.bottom - _gap;
@@ -294,7 +300,7 @@ class _PanelLayout extends SingleChildLayoutDelegate {
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints.tightFor(width: width).copyWith(
+      BoxConstraints(minWidth:fitWidth ? 0 : width,maxWidth:width).copyWith(
         maxHeight: _opensVertically
             ? math.min(height, math.max(_below, _above))
             : height,
@@ -324,6 +330,7 @@ class _PanelLayout extends SingleChildLayoutDelegate {
   bool shouldRelayout(_PanelLayout old) =>
       area != old.area ||
       anchor != old.anchor ||
+      fitWidth != old.fitWidth ||
       width != old.width ||
       height != old.height;
 }

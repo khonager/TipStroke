@@ -16,7 +16,7 @@ class TipGroupData {
     required this.rename,
     required this.move,
     required this.manage,
-    required this.pins,
+    required this.changed,
     required this.toggle,
   });
   final BrushPreferences library;
@@ -29,153 +29,17 @@ class TipGroupData {
   final Map<String, LibraryBrush> visible;
   final bool names;
   final Map<String, int> pages;
-  final VoidCallback toggleNames, adjust, pins, toggle;
-  final Widget manage;
+  final VoidCallback toggleNames, adjust, changed, toggle;
+  final Widget Function(ValueChanged<TipLibraryEdit>) manage;
   final void Function(String, LibraryBrush) select;
   final void Function(String, String) rename;
   final void Function(String, String, String, String?) move;
 }
 
-/// Stage changes so cancelling also undoes a bulk clear.
-Future<bool> editToolbarPins(
-  BuildContext context,
-  BrushPreferences prefs,
-) async {
-  final hidden = {...prefs.hiddenDockCategories};
-  final automatic = {...prefs.pinnedAutomatic};
-  final names = prefs.categories.keys.toList();
-  final apply = await showDialog<bool>(
-    context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, update) => AlertDialog(
-        title: const Text('Toolbar pins'),
-        contentPadding: const EdgeInsets.only(top: 12),
-        content: SizedBox(
-          width: 380,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24),
-                child: Text(
-                  'Each pinned group shows its last selected tip. The current tip is always available.',
-                ),
-              ),
-              for (final name in names)
-                CheckboxListTile(
-                  key: ValueKey('toolbar-pin-$name'),
-                  title: Text(name),
-                  value: !hidden.contains(name),
-                  onChanged: (value) => update(() {
-                    if (value == true) {
-                      hidden.remove(name);
-                    } else {
-                      hidden.add(name);
-                    }
-                  }),
-                ),
-              const Divider(),
-              const ListTile(
-                title: Text('Automatic groups'),
-                subtitle: Text('Empty groups appear when they have tips.'),
-              ),
-              for (final id in BrushPreferences.automatic.keys)
-                CheckboxListTile(
-                  key: ValueKey('toolbar-pin-$id'),
-                  title: Text(prefs.groupLabel(id)),
-                  value: automatic.contains(id),
-                  onChanged: (v) => update(() {
-                    if (v == true) {
-                      automatic.add(id);
-                    } else {
-                      automatic.remove(id);
-                    }
-                  }),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => update(() {
-              automatic.clear();
-              hidden.addAll(names);
-            }),
-            child: const Text('Unpin all'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Apply'),
-          ),
-        ],
-      ),
-    ),
-  );
-  if (apply != true) return false;
-  prefs.pinnedAutomatic
-    ..clear()
-    ..addAll(automatic);
-  prefs.hiddenDockCategories
-    ..clear()
-    ..addAll(hidden);
-  return true;
-}
-
-Future<void> _renameGroup(
-  BuildContext context,
-  TipGroupData data,
-  String name,
-) async {
-  var next = name;
-  String? error;
-  await showDialog<void>(
-    context: context,
-    builder: (dialog) => StatefulBuilder(
-      builder: (context, refresh) {
-        void save() {
-          try {
-            if (next.trim() != name) data.rename(name, next.trim());
-            Navigator.pop(dialog);
-          } on FormatException catch (e) {
-            refresh(() => error = e.message);
-          }
-        }
-
-        return AlertDialog(
-          title: const Text('Rename group'),
-          content: TextFormField(
-            initialValue: name,
-            autofocus: true,
-            maxLength: 80,
-            decoration: InputDecoration(
-              labelText: 'Group name',
-              errorText: error,
-              errorMaxLines: 3,
-            ),
-            onChanged: (v) => next = v,
-            onFieldSubmitted: (_) => save(),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(onPressed: save, child: const Text('Save')),
-          ],
-        );
-      },
-    ),
-  );
-}
-
 typedef _MoveTip = ({String group, String id});
 
-class _ExpandedGroups extends StatefulWidget {
-  const _ExpandedGroups({
+class ExpandedTipGroups extends StatefulWidget {
+  const ExpandedTipGroups({
     required this.picker,
     required this.navigation,
     required this.infoAbove,
@@ -189,12 +53,13 @@ class _ExpandedGroups extends StatefulWidget {
   final double rowTop;
   final Size compact, viewport;
   @override
-  State<_ExpandedGroups> createState() => _ExpandedGroupsState();
+  State<ExpandedTipGroups> createState() => _ExpandedGroupsState();
 }
 
-class _ExpandedGroupsState extends State<_ExpandedGroups> {
+class _ExpandedGroupsState extends State<ExpandedTipGroups> {
+  final edit = _GroupEditor();
   TipGroupData get data => widget.picker.groupData;
-  List<String> get groups => data.rows.keys.toList();
+  List<String> get groups => edit.rows(data);
   late int opening = groups.indexOf(data.activeRow);
   late double initialTop = widget.rowTop;
   double get destination => opening * widget.compact.height - initialTop;
@@ -205,7 +70,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
   );
 
   @override
-  void didUpdateWidget(_ExpandedGroups oldWidget) {
+  void didUpdateWidget(ExpandedTipGroups oldWidget) {
     super.didUpdateWidget(oldWidget);
     final navigate = widget.navigation != oldWidget.navigation;
     if (!navigate &&
@@ -214,6 +79,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
         widget.viewport == oldWidget.viewport)
       return;
     if (navigate) {
+      edit.reset();
       section = '';
       searching = false;
       query.clear();
@@ -256,7 +122,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
   };
   Timer? autoScroll;
   Offset? dragPoint;
-  final tracks = <int, ScrollController>{};
+  final tracks = <String, ScrollController>{};
 
   @override
   void dispose() {
@@ -268,6 +134,12 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
     query.dispose();
     super.dispose();
   }
+
+  void organize(TipLibraryEdit mode) {
+    setState(() => edit.start(mode, data, widget.picker.active));
+  }
+
+  void update(VoidCallback change) => setState(change);
 
   void stopScrolling() {
     autoScroll?.cancel();
@@ -299,7 +171,9 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
       final row =
           ((scroll.offset + p.dy - initialPadding) / widget.compact.height)
               .floor();
-      if (tracks[row] case final c?) step(c, p.dx, box.size.width);
+      if (row >= 0 && row < groups.length) {
+        if (tracks[groups[row]] case final c?) step(c, p.dx, box.size.width);
+      }
     });
   }
 
@@ -315,8 +189,11 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
   }
 
   Widget tile(String name, LibraryBrush brush) {
-    final selected = data.activeRow == name && widget.picker.active == brush.id;
-    final labels = data.names || searching;
+    final picking = edit.choosingTips;
+    final selected = picking
+        ? edit.chosen.contains(brush.id)
+        : data.activeRow == name && widget.picker.active == brush.id;
+    final labels = data.names || searching || picking;
     final sample = widget.picker.preview(brush, labels ? 23 : 28);
     final content = Material(
       color: const Color(0xff212227),
@@ -330,6 +207,10 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
       child: InkWell(
         key: ValueKey('expanded-$name-${brush.id}'),
         onTap: () {
+          if (edit.mode != null) {
+            setState(() => edit.toggle(data, name, brush.id));
+            return;
+          }
           if (selected) {
             data.adjust();
             return;
@@ -361,7 +242,10 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
       button: true,
       child: Padding(padding: const EdgeInsets.all(3), child: content),
     );
-    if (searching || !data.library.categories.containsKey(name)) return child;
+    if (edit.mode != null ||
+        searching ||
+        !data.library.categories.containsKey(name))
+      return child;
     // In the same group the destination tile denotes its final index, so
     // adjacent tips can trade places in either direction.
     bool forward(_MoveTip move) {
@@ -423,7 +307,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
   }
 
   Widget row(int index, String name, double width) {
-    final ids = data.rows[name]!;
+    final ids = edit.tips(data, name);
     final tips = ids.map((id) => data.visible[id]).nonNulls.toList();
     final cell = (widget.compact.width - 14) / 3;
     final int cols = tips.isEmpty
@@ -434,7 +318,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
       math.max(0, (tips.length - 1) ~/ 6),
     );
     final track = tracks.putIfAbsent(
-      index,
+      name,
       () => ScrollController(
         initialScrollOffset: page * 3 * cell,
         keepScrollOffset: false,
@@ -493,9 +377,7 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                 children: [
                   Expanded(
                     child: InkWell(
-                      onTap: !data.library.categories.containsKey(name)
-                          ? null
-                          : () => _renameGroup(context, data, name),
+                      onTap: () => setState(() => edit.tapName(data, name)),
                       child: Container(
                         alignment: Alignment.centerLeft,
                         padding: const EdgeInsets.only(left: 7),
@@ -515,14 +397,17 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                     ),
                   ),
                   if (arrows) ...[arrow(-1), arrow(1)],
+                  ...edit.controls(this, name, index),
                 ],
               ),
             ),
             Expanded(
               child: tips.isEmpty
-                  ? const Center(
+                  ? Center(
                       child: Text(
-                        'Drop tips here',
+                        BrushPreferences.automatic.containsKey(name)
+                            ? 'Appears when tips are available'
+                            : 'Drop tips here',
                         style: TextStyle(color: Colors.white60),
                       ),
                     )
@@ -561,36 +446,38 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
   Widget build(BuildContext context) {
     final names = groups;
     final selected = data.visible[widget.picker.active];
-    final info = Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      alignment: Alignment.centerLeft,
-      child: Row(
-        children: [
-          Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                selected?.name ?? '',
-                maxLines: 2,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
+    final info = edit.mode != null
+        ? edit.footer(this)
+        : Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.centerLeft,
+            child: Row(
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      selected?.name ?? '',
+                      maxLines: 2,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                if (selected != null && widget.compact.width > 210) ...[
+                  const SizedBox(width: 10),
+                  Text(
+                    selected.style.label,
+                    style: const TextStyle(fontSize: 12, color: Colors.white60),
+                  ),
+                ],
+              ],
             ),
-          ),
-          if (selected != null && widget.compact.width > 210) ...[
-            const SizedBox(width: 10),
-            Text(
-              selected.style.label,
-              style: const TextStyle(fontSize: 12, color: Colors.white60),
-            ),
-          ],
-        ],
-      ),
-    );
+          );
     final filter = query.text.trim().toLowerCase();
     final results = <String, String>{};
     if (searching) {
@@ -629,97 +516,105 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                   child: SizedBox(
                     width: math.max(240, constraints.maxWidth),
                     height: 48,
-                    child: Row(
-                      children: [
-                        IconButton(
-                          tooltip: 'Collapse library',
-                          icon: const TipIcon(Icons.chevron_left),
-                          onPressed: data.toggle,
-                        ),
-                        if (searching) ...[
-                          Expanded(
-                            child: TextField(
-                              controller: query,
-                              autofocus: true,
-                              style: const TextStyle(color: Colors.white),
-                              decoration: const InputDecoration(
-                                hintText: 'Search tips',
-                                hintStyle: TextStyle(color: Colors.white60),
+                    child: edit.mode != null
+                        ? edit.header(this)
+                        : Row(
+                            children: [
+                              IconButton(
+                                tooltip: 'Collapse library',
+                                icon: const TipIcon(Icons.chevron_left),
+                                onPressed: data.toggle,
                               ),
-                              onChanged: (_) => setState(() {}),
-                            ),
-                          ),
-                          PopupMenuButton<String>(
-                            tooltip: 'Filter tips',
-                            initialValue: section,
-                            icon: TipIcon(
-                              Icons.filter_list,
-                              color: section.isEmpty
-                                  ? Colors.white
-                                  : canvasAccent,
-                            ),
-                            onSelected: (value) =>
-                                setState(() => section = value),
-                            itemBuilder: (_) => [
-                              for (final entry in filters.entries)
-                                CheckedPopupMenuItem(
-                                  value: entry.key,
-                                  checked: section == entry.key,
-                                  child: Text(entry.value),
-                                ),
-                            ],
-                          ),
-                          IconButton(
-                            tooltip: 'Close search',
-                            onPressed: () => setState(() {
-                              section = '';
-                              searching = false;
-                              query.clear();
-                            }),
-                            icon: const TipIcon(Icons.close),
-                          ),
-                        ] else ...[
-                          Expanded(
-                            child: LayoutBuilder(
-                              builder: (_, c) => c.maxWidth < 60
-                                  ? const SizedBox.shrink()
-                                  : Text(
-                                      data.erasing
-                                          ? 'Eraser tips'
-                                          : 'Tip library',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.bold,
+                              if (searching) ...[
+                                Expanded(
+                                  child: TextField(
+                                    controller: query,
+                                    autofocus: true,
+                                    style: const TextStyle(color: Colors.white),
+                                    decoration: const InputDecoration(
+                                      hintText: 'Search tips',
+                                      hintStyle: TextStyle(
+                                        color: Colors.white60,
                                       ),
                                     ),
-                            ),
+                                    onChanged: (_) => setState(() {}),
+                                  ),
+                                ),
+                                PopupMenuButton<String>(
+                                  tooltip: 'Filter tips',
+                                  initialValue: section,
+                                  icon: TipIcon(
+                                    Icons.filter_list,
+                                    color: section.isEmpty
+                                        ? Colors.white
+                                        : canvasAccent,
+                                  ),
+                                  onSelected: (value) =>
+                                      setState(() => section = value),
+                                  itemBuilder: (_) => [
+                                    for (final entry in filters.entries)
+                                      CheckedPopupMenuItem(
+                                        value: entry.key,
+                                        checked: section == entry.key,
+                                        child: Text(entry.value),
+                                      ),
+                                  ],
+                                ),
+                                IconButton(
+                                  tooltip: 'Close search',
+                                  onPressed: () => setState(() {
+                                    section = '';
+                                    searching = false;
+                                    query.clear();
+                                  }),
+                                  icon: const TipIcon(Icons.close),
+                                ),
+                              ] else ...[
+                                Expanded(
+                                  child: LayoutBuilder(
+                                    builder: (_, c) => c.maxWidth < 60
+                                        ? const SizedBox.shrink()
+                                        : Text(
+                                            data.erasing
+                                                ? 'Eraser tips'
+                                                : 'Tip library',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Show tip names',
+                                  onPressed: data.toggleNames,
+                                  icon: Text(
+                                    'Aa',
+                                    style: TextStyle(
+                                      color: data.names
+                                          ? canvasAccent
+                                          : Colors.white,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Search tips',
+                                  onPressed: () =>
+                                      setState(() => searching = true),
+                                  icon: const TipIcon(Icons.search),
+                                ),
+                                IconButton(
+                                  tooltip: 'Toolbar pins',
+                                  onPressed: () =>
+                                      organize(TipLibraryEdit.pins),
+                                  icon: const TipIcon(Icons.push_pin_outlined),
+                                ),
+                                data.manage(organize),
+                              ],
+                            ],
                           ),
-                          IconButton(
-                            tooltip: 'Show tip names',
-                            onPressed: data.toggleNames,
-                            icon: Text(
-                              'Aa',
-                              style: TextStyle(
-                                color: data.names ? canvasAccent : Colors.white,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Search tips',
-                            onPressed: () => setState(() => searching = true),
-                            icon: const TipIcon(Icons.search),
-                          ),
-                          IconButton(
-                            tooltip: 'Toolbar pins',
-                            onPressed: data.pins,
-                            icon: const TipIcon(Icons.push_pin_outlined),
-                          ),
-                          data.manage,
-                        ],
-                      ],
-                    ),
                   ),
                 ),
               ),
@@ -740,19 +635,26 @@ class _ExpandedGroupsState extends State<_ExpandedGroups> {
                     fit: StackFit.expand,
                     children: [
                       Offstage(
-                        offstage: searching,
-                        child: ListView.builder(
+                        offstage: searching || edit.choosingTips,
+                        child: ReorderableListView.builder(
                           key: flow,
-                          controller: scroll,
+                          scrollController: scroll,
+                          buildDefaultDragHandles: false,
+                          onReorderItem: (from, to) =>
+                              setState(() => edit.move(from, to)),
                           itemExtent: widget.compact.height,
                           padding: EdgeInsets.only(
                             top: initialPadding,
                             bottom: bottom,
                           ),
                           itemCount: names.length,
-                          itemBuilder: (_, i) => row(i, names[i], c.maxWidth),
+                          itemBuilder: (_, i) => KeyedSubtree(
+                            key: ValueKey('group-row-${names[i]}'),
+                            child: row(i, names[i], c.maxWidth),
+                          ),
                         ),
                       ),
+                      if (edit.choosingTips) edit.grid(this),
                       if (searching)
                         if (results.isEmpty)
                           const Center(

@@ -4,25 +4,75 @@ import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/color_tools.dart';
 import 'package:ink_lab/tip_library_actions.dart';
+import 'package:ink_lab/tip_group_picker.dart';
 
 Widget libraryMenu({
   required BrushPreferences library,
   required LibraryBrush active,
   String? initialCategory,
   ValueChanged<LibraryBrush>? onTipSaved,
-}) => TipLibraryMenu(
-  library: library,
-  tip: active,
-  row: initialCategory ?? '',
-  erasing: false,
-  color: 0xff222222,
-  artistColors: ArtistColors(),
-  onInkSelected: null,
-  onSaved: (tip) {
-    onTipSaved?.call(tip);
-    library.save();
+}) => StatefulBuilder(
+  builder: (context, refresh) {
+    final rows = library.groupRows();
+    final current = initialCategory ?? rows.keys.firstOrNull ?? '';
+    return ExpandedTipGroups(
+      navigation: 0,
+      infoAbove: false,
+      rowTop: 0,
+      compact: const Size(280, 172),
+      viewport: const Size(600, 600),
+      picker: TipGroupPicker(
+        anchor: GlobalKey(),
+        panel: GlobalKey(),
+        strip: GlobalKey(),
+        scroll: ScrollController(),
+        vertical: true,
+        turns: 0,
+        name: current,
+        tips: [active],
+        active: active.id,
+        page: 0,
+        onPage: (_) {},
+        onSelect: (_) {},
+        revision: 0,
+        groupData: TipGroupData(
+          library: library,
+          erasing: false,
+          pixelSettings: (size: 1, opacity: 1),
+          rows: rows,
+          activeRow: current,
+          visible: {for (final b in library.brushesIn(null)) b.id: b},
+          names: false,
+          pages: {},
+          toggleNames: () {},
+          select: (_, _) {},
+          adjust: () {},
+          rename: library.renameCategory,
+          move: (_, _, _, _) {},
+          toggle: () {},
+          changed: () {
+            refresh(() {});
+            library.save();
+          },
+          manage: (organize) => TipLibraryMenu(
+            organize: organize,
+            library: library,
+            tip: active,
+            row: initialCategory ?? '',
+            erasing: false,
+            color: 0xff222222,
+            artistColors: ArtistColors(),
+            onInkSelected: null,
+            onSaved: (tip) {
+              onTipSaved?.call(tip);
+              library.save();
+            },
+            changed: () => refresh(() {}),
+          ),
+        ),
+      ),
+    );
   },
-  changed: () {},
 );
 
 Future<void> libraryAction(WidgetTester t, String label) async {

@@ -108,7 +108,7 @@ void main() {
     await libraryAction(t, 'Hide tip');
     expect(p.isHidden(selected), isTrue);
     await libraryAction(t, 'Hidden tips');
-    await t.tap(find.widgetWithText(CheckboxListTile, selected.name));
+    await t.tap(find.byKey(ValueKey('expanded--${selected.id}')).last);
     await t.pump();
     await t.tap(find.text('Show tips'));
     await t.pumpAndSettle();

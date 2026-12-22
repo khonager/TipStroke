@@ -2447,7 +2447,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       await showExportSettings(context);
     } else if (v == 'gestures' && brushPrefs != null) {
       await showGestureSettings(surface.currentContext ?? context, brushPrefs!.gestures, doc.tips,
-          progressRoot: recording?.settingsRoot);
+          progressRoot: recording?.settingsRoot, initial: SettingsSection.gestures);
       await recording?.reloadSettings();
       if (!mounted) return;
       setState(() {
@@ -2661,7 +2661,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             });
             _saveBrushPreferences();
           },
-          manage: TipLibraryMenu(
+          manage: (organize) => TipLibraryMenu(
+            organize: organize,
             library: prefs,
             tip: visible[id]!,
             row: prefs.categories.containsKey(activeRow) ? activeRow : '',
@@ -2709,11 +2710,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               });
             },
           ),
-          pins: () async {
-            if (await editToolbarPins(context, prefs) && mounted) {
-              _dismissGroup();
-              await _saveBrushPreferences();
-            }
+          changed: () {
+            // Keep the expanded picker mounted even if its old slot disappears.
+            setState(() {
+              if (erasing) return;
+              final slots = prefs.toolbarGroups;
+              final next = slots[activeRow]?.id == id ? activeRow :
+                  slots.entries.where((e) => e.value.id == id).firstOrNull?.key;
+              _openGroup = next == null ? 'current' : BrushPreferences.categorySection(next);
+              if (next != null) _activeCategory = next;
+            });
+            _saveBrushPreferences();
           },
           toggle: () {
             if (expanded && anchor.currentContext != null) {
@@ -5533,7 +5540,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _schedule();
   }
 
-  void abort() {
+  void abort({bool preservePolygon = false}) {
     _cancelStrokeErase();
     _deskDown = null;
     _processing.clear();
@@ -5573,7 +5580,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     draft = null;
     selectionModifiers.clear();
     selectionEnd = null;
-    polygonCorners.clear();
+    if (!preservePolygon) polygonCorners.clear();
     lasso.clear();
     moving = false;
     stylus = false;
@@ -5858,7 +5865,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       } else {
         quickFit.cancel();
       }
-      abort();
+      // A pinch cancels only the in-flight tap. Accepted vertices already
+      // belong to the document coordinate system and survive camera changes.
+      abort(preservePolygon: true);
       navigating = true;
       setState(() {});
       return;

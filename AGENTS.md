@@ -5,7 +5,7 @@ TipStroke is a local-first drawing app for Android and iOS. Optimize for “open
 ## Non-negotiables
 
 - The shared mobile editor in `lib/` owns the gallery, input interpretation, brush engine, editable document and user-facing controls. Implement product changes and regressions here once for both hosts. Keep per-sample drawing out of widget rebuilds.
-- The Flutter gallery automatically migrates original Jetpack Ink and UIKit drawings. Keep their source files intact. Permanent paint lives in sparse raster tiles.
+- Keep the Flutter gallery and its existing projects intact during upgrades. Support Flutter-to-Flutter preference upgrades. Do not reintroduce Kotlin or Swift gallery conversion. Permanent paint lives in sparse raster tiles.
 - `:core` stays free of Android, Compose, Bitmap, MotionEvent, and Jetpack Ink types.
 - Raster tile sizes belong to each storage format (128 px in Flutter, 256 px in the native format). Never copy a full canvas/layer per stroke, redraw all tiles per sample, block the input thread on I/O, or keep unlimited history.
 - Layer/document IDs and schema versions are stable extension points for future vector layers, masks, and animation. Do not implement those features speculatively.
@@ -23,7 +23,7 @@ Use the current Flutter editor and gallery as the visual reference unless the us
 
 Apply this visual standard to design previews as well as new and revised UI across the app. In the editor, compare floating controls directly with the tip toolbar, Export and Layers. Keep the same subtle, lighter outline around every filled floating surface, including the animation timeline, in every size and state. Reuse the default `ChromeIsland` surface and border together so opacity, corner treatment and edge contrast stay consistent. Keep icons consistent in size and stroke weight, and use `canvasAccent` for coral selection highlights. Check that the outline remains visible and unclipped over both light and dark artwork.
 
-Review new controls next to the existing ones on the rendered screen. Check contrast and opacity over both light and dark artwork, and check placement and accessibility on narrow and wide layouts and with large text. Keep the canvas dominant.
+Review new controls next to the existing ones on the rendered screen. Check contrast and opacity over both light and dark artwork, and check placement and accessibility on narrow and wide layouts and with large text. Keep the canvas dominant. Selection, pinning and ordering happen in the original view with its real previews and scroll position. Avoid separate management dialogs or substitute lists.
 
 For editor layout changes, run `./tipstroke test test/tablet_panels_test.dart` and extend it for new panels. Check portrait and landscape host windows through all four physical turns, including large text and a centered Android caption. Compare the rendered bounds of each open panel and its settings against the tip dock, header and other controls. Verify the actions remain tappable and the caption leaves no unused strip when the header fits around it.
 

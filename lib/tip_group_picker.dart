@@ -5,6 +5,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'brush_catalog.dart';
+import 'brush_exchange.dart' show maxBrushPackMembers;
+import 'starter_tip_groups.dart';
 import 'brush_preferences.dart';
 import 'brush_specimen.dart';
 import 'editor_chrome.dart';
@@ -12,6 +14,7 @@ import 'tip_icon.dart';
 import 'pixel_tip_preview.dart';
 
 part 'expanded_tip_groups.dart';
+part 'tip_group_editing.dart';
 
 /// Observe taps without capturing pen strokes or entering the canvas gesture arena.
 class TipTapObserver extends StatefulWidget {
@@ -150,6 +153,7 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
   double? timelineTop;
   Size? measuredSize;
   int navigation = -1;
+  String? rename;
   @override
   void initState() {
     super.initState();
@@ -159,6 +163,8 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
   @override
   void didUpdateWidget(covariant TipGroupPicker oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.groupData.activeRow != oldWidget.groupData.activeRow)
+      rename = null;
     if (!widget.expanded &&
         widget.groupData.activeRow != oldWidget.groupData.activeRow) {
       // Keep the existing group until the target slot has been measured, so
@@ -367,7 +373,7 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
                       borderRadius: BorderRadius.circular(15),
                       clipBehavior: Clip.antiAlias,
                       child: wide
-                          ? _ExpandedGroups(
+                          ? ExpandedTipGroups(
                               picker: widget,
                               navigation: navigation,
                               infoAbove: infoAbove,
@@ -392,6 +398,16 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
 
   Widget compactGroup(BuildContext context, bool reduceMotion) {
     final picker = outgoing ?? widget;
+    void saveName() {
+      try {
+        picker.groupData.rename(picker.name, rename!.trim());
+        setState(() => rename = null);
+      } on FormatException catch (e) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+
     final pages = _CompactTipPages(
       key: ValueKey(picker.groupData.activeRow),
       picker: picker,
@@ -403,33 +419,52 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
           child: Row(
             children: [
               const SizedBox(width: 14),
-              Expanded(
-                child: InkWell(
-                  onTap: !picker.groupData.named
-                      ? null
-                      : () => _renameGroup(
-                          context,
-                          picker.groupData,
-                          picker.name,
-                        ),
-                  child: Text(
-                    picker.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 16,
+              if (rename != null) ...[
+                Expanded(
+                  child: TextFormField(
+                    autofocus: true,
+                    initialValue: picker.name,
+                    maxLength: 80,
+                    decoration: const InputDecoration(counterText: ''),
+                    onChanged: (v) => rename = v,
+                    onFieldSubmitted: (_) => saveName(),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Cancel',
+                  icon: const TipIcon(Icons.close),
+                  onPressed: () => setState(() => rename = null),
+                ),
+                IconButton(
+                  tooltip: 'Save',
+                  icon: const TipIcon(Icons.check),
+                  onPressed: saveName,
+                ),
+              ] else ...[
+                Expanded(
+                  child: InkWell(
+                    onTap: !picker.groupData.named
+                        ? null
+                        : () => setState(() => rename = picker.name),
+                    child: Text(
+                      picker.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              IconButton(
-                tooltip: 'Open tip library',
-                color: Colors.white,
-                icon: const TipIcon(Icons.chevron_right),
-                onPressed: picker.groupData.toggle,
-              ),
+                IconButton(
+                  tooltip: 'Open tip library',
+                  color: Colors.white,
+                  icon: const TipIcon(Icons.chevron_right),
+                  onPressed: picker.groupData.toggle,
+                ),
+              ],
             ],
           ),
         ),

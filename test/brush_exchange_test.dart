@@ -370,25 +370,13 @@ void main() {
         await tester.tap(find.byTooltip('Choose tips in /share'));
         await tester.pump(const Duration(milliseconds: 500));
         await tester.pump(const Duration(milliseconds: 500));
-        final dialog = find.byType(AlertDialog);
-        await tester.enterText(
-          find.descendant(of: dialog, matching: find.byType(TextField)),
-          stock.first.name,
-        );
+        expect(find.byType(Dialog), findsNothing);
+        await tester.enterText(find.byType(TextField),stock.first.name);
         await tester.pump();
-        await tester.tap(
-          find.descendant(
-            of: dialog,
-            matching: find.widgetWithText(CheckboxListTile, stock.first.name),
-          ),
-        );
+        await tester.tap(find.byKey(ValueKey('expanded-/share-${stock.first.id}')));
         await tester.pump();
         expect(prefs.categories['/share'], isEmpty);
-        await tester.tap(
-          accept
-              ? find.widgetWithText(FilledButton, 'Done')
-              : find.widgetWithText(TextButton, 'Cancel'),
-        );
+        await tester.tap(accept?find.text('Done'):find.byTooltip('Cancel'));
         for (var i = 0; i < 80; i++) {
           await tester.pump(const Duration(milliseconds: 40));
           await tester.runAsync(
@@ -457,26 +445,27 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Finder category(String name) => find.widgetWithText(CheckboxListTile, name);
+    Finder category(String name) => find.byKey(ValueKey('include-in-$name'));
     await open(stock[1]);
     expect(
-      tester.widget<CheckboxListTile>(category('Studio')).onChanged,
+      tester.widget<Checkbox>(category('Studio')).onChanged,
       isNull,
     );
     await done();
     await open(stock.first);
-    expect(tester.widget<CheckboxListTile>(category('Studio')).value, isTrue);
+    expect(tester.widget<Checkbox>(category('Studio')).value, isTrue);
     await tester.tap(category('Studio'));
     await tester.pump();
-    expect(members.length, maxBrushPackMembers - 1);
+    expect(members.length, maxBrushPackMembers);
     await done();
+    expect(members.length, maxBrushPackMembers - 1);
     await open(stock[1]);
     await tester.tap(category('Studio'));
     await tester.pump();
     await tester.tap(category('Inks'));
     await tester.pump();
-    expect(tester.widget<CheckboxListTile>(category('Studio')).value, isTrue);
-    expect(tester.widget<CheckboxListTile>(category('Inks')).value, isTrue);
+    expect(tester.widget<Checkbox>(category('Studio')).value, isTrue);
+    expect(tester.widget<Checkbox>(category('Inks')).value, isTrue);
     await done();
     for (var i = 0; i < 100; i++) {
       await tester.runAsync(

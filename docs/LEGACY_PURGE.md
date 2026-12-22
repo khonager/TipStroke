@@ -1,5 +1,7 @@
 # TipStroke cleanup before release
 
+**Approved changes** · Keep selection and sorting in the original view with the same previews. Use Settings sections, full color controls with expandable history, and comparison inside Tip Studio. Preserve Flutter drawings, settings upgrades and editable file exchange. Retire the separate native migration routes.
+
 Quick adjustments and full-screen Tip Studio are now separate. The first removal is the old tip shelf. The last removal is native replay, once users can recover older work independently. Sections below record the audit baseline and status of each change.
 
 I traced the Flutter routes at `35223a1`, checked the Android and Apple build inputs, and inspected the signed universal Android dev APK from `5185190`. All 189 Dart files in `lib/` are reachable through imports, exports or parts from `main.dart`. That tells us where to look for duplicate behavior inside live files. It does not show which code survives compilation.

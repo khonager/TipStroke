@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'fine_slider.dart';
+import 'color_tools.dart';
 import 'package:path_parsing/path_parsing.dart';
 import 'editor_chrome.dart';
 import 'export_destination.dart';
@@ -444,44 +445,17 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> hexColor() async {
-    var hex = (color.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0');
-    final value = await showDialog<int>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) {
-          final valid = RegExp(r'^[a-fA-F0-9]{6}$').hasMatch(hex);
-          return AlertDialog(
-            title: const Text('Ink color'),
-            content: TextFormField(
-              initialValue: hex,
-              decoration: const InputDecoration(
-                labelText: 'Hex color',
-                prefixText: '#',
-              ),
-              autofocus: true,
-              onChanged: (s) => set(() => hex = s.trim().replaceFirst('#', '')),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: valid
-                    ? () => Navigator.pop(ctx, int.parse(hex, radix: 16))
-                    : null,
-                child: const Text('Apply'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (value != null && mounted) {
-      setState(() => color = Color(0xff000000 | value));
-      restyle();
-    }
+  final _colors = ArtistColors()..palette.addAll(const [
+    0xff171c29, 0xffffffff, 0xffec6052, 0xffffac36,
+    0xff18996a, 0xff146ce3, 0xff873dd7, 0xfff34693,
+  ]);
+
+  Future<void> pickColor(BuildContext anchor) async {
+    final value = await chooseArtistColor(context,color.toARGB32(),_colors,anchor:anchor);
+    if(value == null || !mounted) return;
+    setState(()=>color=Color(value));
+    _colors.record(value);
+    restyle();
   }
 
   void restyle({bool changeMode = false}) {
@@ -695,44 +669,13 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
     );
   }
 
-  Widget colorButton() => PopupMenuButton<Color>(
-    tooltip: 'Ink color',
-    enabled: idle,
-    onSelected: (v) {
-      if (v == Colors.transparent) {
-        hexColor();
-        return;
-      }
-      setState(() => color = v);
-      restyle();
-    },
-    itemBuilder: (_) => [
-      const PopupMenuItem(value: Colors.transparent, child: Text('Hex color…')),
-      for (final c in [
-        0xff171c29,
-        0xffffffff,
-        0xffec6052,
-        0xffffac36,
-        0xff18996a,
-        0xff146ce3,
-        0xff873dd7,
-        0xfff34693,
-      ])
-        PopupMenuItem(
-          value: Color(c),
-          child: Container(height: 32, color: Color(c)),
-        ),
-    ],
-    child: Container(
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.grey),
-      ),
-    ),
-  );
+  Widget colorButton() => Builder(builder:(ctx)=>IconButton(
+    tooltip:'Ink color',
+    onPressed:idle?()=>pickColor(ctx):null,
+    icon:Container(width:32,height:32,decoration:BoxDecoration(
+      color:color,shape:BoxShape.circle,border:Border.all(color:Colors.grey),
+    )),
+  ));
 
   Widget files() => PopupMenuButton<String>(
     tooltip: 'Vector files',

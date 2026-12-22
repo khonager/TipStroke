@@ -1,4 +1,5 @@
 import 'color_tools.dart';
+import 'brush_lab.dart';
 import 'sketch.dart' show Sketch;
 import 'brush_preferences.dart';
 import 'brush_template_picker.dart';
@@ -76,6 +77,8 @@ Future<bool> tuneLibraryBrush(
   }
   bool replaceDefault = false;
   double? hoverTilt;
+  BrushLab? comparison;
+  bool openingComparison=false;
   var title = brush.name;
   var author = brush.source['author'] as String? ?? '';
   var description = brush.source['description'] as String? ?? '';
@@ -86,6 +89,27 @@ Future<bool> tuneLibraryBrush(
     transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
     pageBuilder: (context, _, _) => StatefulBuilder(
       builder: (context, setState) {
+        Future<void> compare() async {
+          if (shelf == null || openingComparison) return;
+          openingComparison = true;
+          try {
+            final defaults = await shelf.factoryShelf();
+            if (!context.mounted) return;
+            final soft = defaults.brushes.firstWhere((b)=>b.id=='jetpack-soft-v1');
+            final draft = LibraryBrush.fromPackage(brush.package())..restore(brush.preferences());
+            setState(()=>comparison=BrushLab(
+              soft:BrushProbe.library(soft,title:'Soft · Original'),
+              initial:draft.id,
+              tips:[
+                BrushProbe.library(draft,title:'${title.trim()} · Draft',pixel:shelf.pixelTool(draft)),
+                for(final tip in shelf.brushesIn(null))
+                  if (!identical(tip,brush)) BrushProbe.library(tip,pixel:shelf.pixelTool(tip))
+                  else BrushProbe.library(LibraryBrush.fromPackage(tip.package())..restore(previous),title:'${tip.name} · Saved',pixel:shelf.pixelTool(tip)),
+              ],
+              backToEditing:()=>setState(()=>comparison=null),
+            ));
+          } finally { openingComparison=false; }
+        }
         final pixel = brush.style == TipStyle.pixel;
         final inks = suggestedInks(brush);
         final recipes = configurations(brush);
@@ -742,7 +766,11 @@ Future<bool> tuneLibraryBrush(
                       ),
           ],
         );
-        return Scaffold(
+        return PopScope<bool>(
+          canPop:comparison==null,
+          onPopInvokedWithResult:(popped,_){if(!popped && comparison!=null)setState(()=>comparison=null);},
+          child:Stack(fit:StackFit.expand,children:[
+            Offstage(offstage:comparison!=null,child:Scaffold(
           key: const ValueKey('tip-studio'),
           body: SafeArea(
             child: Column(children: [
@@ -757,6 +785,8 @@ Future<bool> tuneLibraryBrush(
                       maxLines: 1, overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.titleLarge)),
+                  if(shelf!=null) IconButton(
+                    tooltip:'Compare tips',icon:const TipIcon(Icons.compare),onPressed:compare),
                   FilledButton(
                     onPressed: editMetadata && title.trim().isEmpty
                         ? null : () => Navigator.pop(context, true),
@@ -792,7 +822,9 @@ Future<bool> tuneLibraryBrush(
               })),
             ]),
           ),
-        );
+        )),
+        if(comparison case final lab?)lab,
+        ]));
       },
     ),
   ));

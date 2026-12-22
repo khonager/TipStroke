@@ -19,6 +19,8 @@ void main() {
     ));
     await t.tap(find.text('Open'));
     await t.pumpAndSettle();
+    await t.tap(find.text('About and privacy'));
+    await t.pumpAndSettle();
     final policy = find.text('Privacy policy');
     await t.scrollUntilVisible(policy, 160, scrollable: find.byType(Scrollable).first);
     await t.pumpAndSettle();
@@ -45,6 +47,8 @@ void main() {
       ))),
     ));
     await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Gestures and pen'));
     await t.pumpAndSettle();
     final system = find.text('Use iPadOS Pencil actions');
     await t.scrollUntilVisible(system, 160, scrollable: find.byType(Scrollable).first);
@@ -75,6 +79,8 @@ void main() {
       ),
     );
     await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Drawing'));
     await tester.pumpAndSettle();
     final slider = find.byWidgetPredicate(
       (w) => w is Slider && w.divisions == 99,

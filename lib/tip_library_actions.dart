@@ -4,11 +4,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 
-import 'arrange.dart';
-
 import 'package:flutter/services.dart' show rootBundle;
 
-import 'brush_lab.dart';
 import 'brush_catalog.dart';
 import 'brush_library_panel.dart';
 import 'color_tools.dart';
@@ -17,67 +14,16 @@ import 'brush_preferences.dart';
 import 'brush_performance.dart';
 import 'brush_performance_dialog.dart';
 import 'export_destination.dart';
-import 'starter_tip_groups.dart';
+import 'tip_group_picker.dart';
 import 'tip_icon.dart';
 
 /// Library management lives in the expanded picker.
 mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
   BrushPreferences get shelf;
-  String? get group;
-  set group(String? value);
-  Future<void> action(Future<void> Function() run);
-  String? get selectedCategory => BrushPreferences.categoryName(group);
   String? error;
   bool busy = false;
-  String authorOf(LibraryBrush brush) {
-    final author = brush.source['author'] as String? ?? '';
-    return author.isEmpty && !shelf.custom.contains(brush.id)
-        ? 'TipStroke'
-        : author;
-  }
-
-  static const _formerNames = {
-    'jetpack-round-v1': 'jetpack round',
-    'jetpack-soft-v1': 'jetpack soft',
-    'jetpack-stamp-v1': 'jetpack stamp',
-    'jetpack-graphite-v1': 'jetpack graphite',
-  };
-
-  bool matches(LibraryBrush brush, String query) =>
-      (_formerNames[brush.id]?.contains(query) ?? false) ||
-      brush.name.toLowerCase().contains(query) ||
-      authorOf(brush).toLowerCase().contains(query);
-
   bool favoritesFull(LibraryBrush brush) =>
       shelf.favorites.length >= 200 && !shelf.favorites.contains(brush.id);
-  Future<String?> name(String title, String initial, int limit) async {
-    String input = initial;
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: TextFormField(
-          initialValue: initial,
-          autofocus: true,
-          maxLength: limit,
-          onChanged: (v) => input = v,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (input.trim().isNotEmpty) Navigator.pop(ctx, input.trim());
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<LibraryBrush?> editInStudio(
     LibraryBrush base, {
     required bool duplicate,
@@ -119,340 +65,6 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
       return current;
     }
     return brush;
-  }
-
-  Future<void> editMembership(LibraryBrush brush) async {
-    await showDialog<void>(
-      context: context,
-      builder: (dialog) => StatefulBuilder(
-        builder: (dialog, refresh) => AlertDialog(
-          title: Text('Categories for ${brush.name}'),
-          content: SizedBox(
-            width: 360,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                if (shelf.categories.isEmpty)
-                  const Text(
-                    'Create a group using Manage tip groups in the library.',
-                  ),
-                for (final entry in shelf.categories.entries)
-                  CheckboxListTile(
-                    title: Text(entry.key),
-                    value: entry.value.contains(brush.id),
-                    onChanged:
-                        !entry.value.contains(brush.id) &&
-                            entry.value.length >= maxBrushPackMembers
-                        ? null
-                        : (include) async {
-                            refresh(() {
-                              if (include == true) {
-                                entry.value.add(brush.id);
-                              } else {
-                                entry.value.remove(brush.id);
-                              }
-                            });
-                            setState(() {});
-                            try {
-                              await shelf.save();
-                            } catch (e) {
-                              if (mounted) setState(() => error = e.toString());
-                            }
-                          },
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('Done'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> createCategory({bool open = false}) async {
-    final title = await name('New category', '', 80);
-    if (title == null) return;
-    if (shelf.hasCategory(title)) {
-      throw const FormatException('A category already uses this name.');
-    }
-    shelf.category(title);
-    if (open) group = BrushPreferences.categorySection(title);
-  }
-
-  final arrangeHost = GlobalKey<ArrangeHostState>();
-  final _categoryArrange = GlobalKey<ArrangeHostState>();
-
-  Future<void> arrangeCategories() async {
-    final ordered =
-        await (_categoryArrange.currentState ?? arrangeHost.currentState!)
-            .start<String>(
-              title: 'Arrange categories',
-              items: shelf.categories.keys.toList(),
-              label: (name) => Text(name),
-              leading: (_) => const TipIcon(Icons.folder_outlined),
-            );
-    if (!mounted || ordered == null) return;
-    for (final (index, name) in ordered.indexed) {
-      shelf.moveCategory(
-        name,
-        index - shelf.categories.keys.toList().indexOf(name),
-      );
-    }
-  }
-
-  Future<void> addStarterGroup() async {
-    final template = await showDialog<String>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('Add a default group'),
-        children: [
-          for (final entry in starterTipGroups.entries)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, entry.key),
-              child: Text(
-                shelf.hasCategory(entry.key)
-                    ? '${entry.key} (copy)'
-                    : entry.key,
-              ),
-            ),
-        ],
-      ),
-    );
-    if (template != null) shelf.addStarterGroup(template);
-  }
-
-  Future<void> manageCategories() => showDialog<void>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, update) {
-        final names = shelf.categories.keys.toList();
-        Future<void> change(Future<void> Function() operation) async {
-          final saved = action(operation);
-          update(() {});
-          await saved;
-          if (ctx.mounted) update(() {});
-        }
-
-        return Dialog(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480, maxHeight: 540),
-            child: ArrangeHost(
-              key: _categoryArrange,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    title: const Text('Tip categories'),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (names.length > 1)
-                          IconButton(
-                            tooltip: 'Arrange categories',
-                            icon: const TipIcon(Icons.reorder),
-                            onPressed: busy
-                                ? null
-                                : () => change(arrangeCategories),
-                          ),
-                        IconButton(
-                          tooltip: 'Create category',
-                          icon: const TipIcon(Icons.create_new_folder_outlined),
-                          onPressed: busy || names.length >= 64
-                              ? null
-                              : () => change(() => createCategory()),
-                        ),
-                        IconButton(
-                          tooltip: 'Done',
-                          icon: const TipIcon(Icons.check),
-                          onPressed: busy ? null : () => Navigator.pop(ctx),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      TextButton.icon(
-                        icon: const TipIcon(Icons.add),
-                        label: const Text('Add a default group'),
-                        onPressed: busy || names.length >= 64
-                            ? null
-                            : () => change(addStarterGroup),
-                      ),
-                    ],
-                  ),
-                  if (error != null) Text(error!),
-                  if (names.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text('No tip categories.'),
-                    ),
-                  if (names.isNotEmpty)
-                    Flexible(
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: names.length,
-                        itemBuilder: (_, index) {
-                          final category = names[index];
-                          return ListTile(
-                            key: ValueKey(category),
-                            title: Text(category),
-                            subtitle: Wrap(
-                              children: [
-                                for (final (key, label, icon, enabled) in [
-                                  (
-                                    'members',
-                                    'Choose tips in $category',
-                                    Icons.checklist,
-                                    true,
-                                  ),
-                                  (
-                                    'rename',
-                                    'Rename $category',
-                                    Icons.edit_outlined,
-                                    true,
-                                  ),
-                                  (
-                                    'remove',
-                                    'Remove $category',
-                                    Icons.delete_outline,
-                                    true,
-                                  ),
-                                ])
-                                  IconButton(
-                                    tooltip: label,
-                                    icon: TipIcon(icon),
-                                    onPressed: busy || !enabled
-                                        ? null
-                                        : () => change(
-                                            () => editCategory(key, category),
-                                          ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    ),
-  );
-
-  Future<void> editCategory(String command, String category) async {
-    final members = shelf.categories[category]!;
-    switch (command) {
-      case 'rename':
-        final next = await name('Rename category', category, 80);
-        if (next != null) {
-          shelf.renameCategory(category, next);
-          if (selectedCategory == category)
-            group = BrushPreferences.categorySection(next.trim());
-        }
-      case 'arrange':
-        await arrangeCategories();
-      case 'remove':
-        final remove = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text('Remove $category?'),
-            content: const Text(
-              'The tips in this category stay in your library.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Remove'),
-              ),
-            ],
-          ),
-        );
-        if (remove == true) {
-          shelf.categories.remove(category);
-          shelf.categoryDefaults.remove(category);
-          shelf.hiddenDockCategories.remove(category);
-          if (selectedCategory == category) group = null;
-        }
-      case 'members':
-        final draft = {...members};
-        final brushes = shelf.brushesIn(null);
-        var filter = '';
-        final apply = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => StatefulBuilder(
-            builder: (ctx, update) => AlertDialog(
-              title: Text('Tips in $category'),
-              content: SizedBox(
-                width: 360,
-                height: 320,
-                child: Column(
-                  children: [
-                    TextField(
-                      decoration: const InputDecoration(
-                        labelText: 'Search tips',
-                        prefixIcon: TipIcon(Icons.search),
-                      ),
-                      onChanged: (value) =>
-                          update(() => filter = value.trim().toLowerCase()),
-                    ),
-                    Expanded(
-                      child: ListView(
-                        children: [
-                          for (final brush in brushes)
-                            if (matches(brush, filter))
-                              CheckboxListTile(
-                                title: Text(brush.name),
-                                value: draft.contains(brush.id),
-                                onChanged:
-                                    !draft.contains(brush.id) &&
-                                        draft.length >= maxBrushPackMembers
-                                    ? null
-                                    : (on) => update(() {
-                                        if (on == true) {
-                                          draft.add(brush.id);
-                                        } else {
-                                          draft.remove(brush.id);
-                                        }
-                                      }),
-                              ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Done'),
-                ),
-              ],
-            ),
-          ),
-        );
-        if (apply == true) {
-          members
-            ..clear()
-            ..addAll(draft);
-        }
-    }
   }
 
   Future<BrushPack?> pickPack() async {
@@ -509,6 +121,7 @@ class TipLibraryMenu extends StatefulWidget {
     required this.tip,
     required this.row,
     required this.changed,
+    required this.organize,
     required this.erasing,
     required this.color,
     required this.artistColors,
@@ -524,6 +137,7 @@ class TipLibraryMenu extends StatefulWidget {
   final ValueChanged<LibraryBrush> onSaved;
   final String row;
   final VoidCallback changed;
+  final ValueChanged<TipLibraryEdit> organize;
   final bool erasing;
 
   @override
@@ -534,10 +148,6 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
     with TipLibraryActions<TipLibraryMenu> {
   @override
   BrushPreferences get shelf => widget.library;
-  @override
-  String? group;
-
-  @override
   Future<void> action(Future<void> Function() run) async {
     if (busy) return;
     setState(() {
@@ -582,18 +192,7 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           await action(() async => shelf.setHidden(tip, true));
           refresh = true;
         case 'restore':
-          final hidden = shelf.brushesIn(BrushPreferences.hiddenSection);
-          final restore = await showDialog<Set<String>>(
-            context: context,
-            builder: (context) => _RestoreTips(hidden),
-          );
-          if (restore == null || !mounted) return;
-          await action(() async {
-            for (final brush in hidden) {
-              if (restore.contains(brush.id)) shelf.setHidden(brush, false);
-            }
-          });
-          refresh = true;
+          widget.organize(TipLibraryEdit.restore);
         case 'delete':
           final confirmed = await showDialog<bool>(
             context: context,
@@ -624,30 +223,10 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             for (final b in shelf.brushesIn(null))
               BrushProbe.library(b, pixel: shelf.pixelTool(b)),
           ], scope: 'Visible tips');
-        case 'lab':
-          final defaults = await shelf.factoryShelf();
-          if (!mounted) return;
-          final soft = defaults.brushes.firstWhere(
-            (b) => b.id == 'jetpack-soft-v1',
-          );
-          await Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => BrushLab(
-                soft: BrushProbe.library(soft, title: 'Soft · Original'),
-                initial: tip.id,
-                tips: [
-                  for (final b in shelf.brushesIn(null))
-                    BrushProbe.library(b, pixel: shelf.pixelTool(b)),
-                ],
-              ),
-            ),
-          );
         case 'groups':
-          await manageCategories();
-          refresh = true;
+          widget.organize(TipLibraryEdit.groups);
         case 'membership':
-          await editMembership(tip);
-          refresh = true;
+          widget.organize(TipLibraryEdit.membership);
         case 'edit':
         case 'duplicate':
           final edited = await editInStudio(
@@ -757,7 +336,6 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             child: const Text('Delete tip'),
           ),
         const PopupMenuDivider(),
-        const PopupMenuItem(value: 'lab', child: Text('Tip Lab')),
         const PopupMenuItem(value: 'visible', child: Text('Test visible tips')),
         const PopupMenuItem(value: 'test', child: Text('Test tip performance')),
         const PopupMenuItem(
@@ -767,51 +345,4 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
       ],
     );
   }
-}
-
-class _RestoreTips extends StatefulWidget {
-  const _RestoreTips(this.hidden);
-  final List<LibraryBrush> hidden;
-
-  @override
-  State<_RestoreTips> createState() => _RestoreTipsState();
-}
-
-class _RestoreTipsState extends State<_RestoreTips> {
-  final chosen = <String>{};
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Hidden tips'),
-    contentPadding: const EdgeInsets.symmetric(vertical: 8),
-    content: SizedBox(
-      width: 340,
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          for (final b in widget.hidden)
-            CheckboxListTile(
-              title: Text(b.name),
-              value: chosen.contains(b.id),
-              onChanged: (v) => setState(() {
-                if (v == true) {
-                  chosen.add(b.id);
-                } else {
-                  chosen.remove(b.id);
-                }
-              }),
-            ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: chosen.isEmpty ? null : () => Navigator.pop(context, chosen),
-        child: const Text('Show tips'),
-      ),
-    ],
-  );
 }

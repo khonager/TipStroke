@@ -32,9 +32,22 @@ void main() {
       find.widgetWithText(CheckedPopupMenuItem<SelectionShape>, 'Polygon'),
     );
     await t.pumpAndSettle();
-    for (final (x, y) in [
-      (60.0, 70.0),
-      (120.0, 70.0),
+    await t.tapAt(view.screen(60,70));await t.pump();
+    await t.tapAt(view.screen(120,70));await t.pump();
+    final vertices=List<Offset>.of(view.paper.polygonCorners as List<Offset>);
+    final oldZoom=view.paper.zoom as double;
+    final a = await t.startGesture(view.screen(80,115));
+    final b = await t.startGesture(view.screen(165,115));
+    await a.moveBy(const Offset(-35,-16));
+    await b.moveBy(const Offset(35,12));
+    await t.pump(const Duration(milliseconds: 350));
+    await b.up();
+    await a.up();
+    await t.pumpAndSettle();
+    expect(view.paper.zoom,greaterThan(oldZoom));
+    expect(vertices,hasLength(2));
+    expect(view.paper.polygonCorners,vertices);
+    for (final (x,y) in [
       (90.0, 150.0),
       (60.0, 70.0),
     ]) {

@@ -28,7 +28,9 @@ class BrushLab extends StatefulWidget {
     this.initial,
     this.experiment,
     this.reviewActions,
+    this.backToEditing,
   });
+  final VoidCallback? backToEditing;
   final BrushProbe soft;
   final List<BrushProbe> tips;
   final String? initial;
@@ -268,7 +270,9 @@ class _BrushLabState extends State<BrushLab> {
         'Tip Lab · $path · $paper · 384×240 · $size px · $painted samples';
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Tip Lab'),
+        leading: widget.backToEditing==null ? null : IconButton(
+          tooltip:'Back to editing',icon:const TipIcon(Icons.chevron_left),onPressed:widget.backToEditing),
+        title: Text(widget.backToEditing==null ? 'Tip Lab' : 'Compare'),
         actions: [
           IconButton(
             tooltip: 'Clear',

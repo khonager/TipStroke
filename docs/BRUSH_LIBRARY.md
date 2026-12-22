@@ -49,7 +49,7 @@ Round replaces Direct round and Stabilized round as the default. Use Tip Studio 
 
 ### Editable starter groups
 
-In the expanded Tip library, open the folder and choose **Manage tip groups** to create, rename and arrange groups or choose their tips. Use the pin icon to change toolbar shortcuts. The starting collection includes Pens & Pencils, Light & Fire, Airbrushes, Digital, Manga, Textures & Stamps, Nature & Weather, and Glass & Bubbles. Each uses the same controls as a group you create.
+In the expanded Tip library, open the folder and choose **Manage tip groups** to create, rename and arrange groups or choose their tips. Use the pin icon to pin rows, unpin them or drag their handles. Preview strokes remain visible until you apply or cancel. The starting collection includes Pens & Pencils, Light & Fire, Airbrushes, Digital, Manga, Textures & Stamps, Nature & Weather, and Glass & Bubbles. Each uses the same controls as a group you create.
 
 An upgrade adds missing groups once and keeps existing groups in their original order. Removing a group leaves its tips in the library. **Add a default group** restores a fresh copy without replacing your edits.
 
@@ -65,7 +65,7 @@ The folder menu applies to the selected tip and group. Use **Edit groups** to in
 
 In Search, open **Filter tips** to narrow results to Favorites, Custom or Experimental. A matching tip appears once even when several groups contain it. Closing search restores the previous rows.
 
-Open the folder and choose **Hide tip**. Use **Hidden tips** to select tips and tap **Show tips** to restore them with their settings, favorites and groups. You can delete custom tips after confirmation. The folder also opens **Tip Lab**, **Test visible tips**, **Test tip performance** and **Test default tips**.
+Open the folder and choose **Hide tip**. Use **Hidden tips** to select tips and tap **Show tips** to restore them with their settings, favorites and groups. You can delete custom tips after confirmation. Use **Compare tips** in Tip Studio to test a draft against a saved tip and return to the same test pad. The folder also opens **Test visible tips**, **Test tip performance** and **Test default tips**.
 
 ### Experimental
 

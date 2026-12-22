@@ -448,6 +448,12 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Gestures and pen'));
     await t.pumpAndSettle();
+    expect(find.text('One-finger drag'), findsOneWidget);
+    expect(find.text('Tip size unit'),findsNothing);
+    await t.tap(find.byTooltip('All settings'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Drawing'));
+    await t.pumpAndSettle();
     expect(find.text('Screen size (dp)'), findsOneWidget);
     await t.tap(find.text('Tip size unit'));
     await t.pumpAndSettle();

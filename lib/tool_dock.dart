@@ -18,7 +18,6 @@ enum DrawingAction {
   colorPush;
 
   String get label => TrayTool.values.byName(name).label;
-  bool get isPointerTool => this == hand || this == laser;
 }
 
 enum TrayTool {

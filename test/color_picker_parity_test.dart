@@ -98,6 +98,10 @@ void main() {
       await t.pumpAndSettle();
       await t.enterText(hex, value);
       t.testTextInput.hide();
+      if (button.evaluate().isEmpty) {
+        await t.tap(find.byTooltip('Expand color history'));
+        await t.pumpAndSettle();
+      }
       await t.ensureVisible(button);
       await t.tap(button);
       await t.pumpAndSettle();
@@ -323,6 +327,8 @@ void main() {
       expect(value('R'), '0');
       expect(value('G'), '255');
       await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.tap(find.byTooltip('Expand color history'));
+      await tester.pumpAndSettle();
       final remove = find.byTooltip('Remove #0000FF from palette');
       await tester.ensureVisible(remove);
       await tester.tap(remove);
@@ -349,6 +355,8 @@ void main() {
       ),
     ));
     await t.tap(find.text('Open picker'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Expand color history'));
     await t.pumpAndSettle();
     final surface = find.byType(HsvSurface);
     for (final mode in ['Wheel', 'Harmony', 'Classic']) {

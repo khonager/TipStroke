@@ -16,113 +16,184 @@ Future<void> showProgressSettings(
   Directory? root,
   ProgressRecording? recording,
 }) async {
-  final drawing = recording != null;
   final initial = recording?.settings ?? await ProgressSettings.read(root!);
   if (!context.mounted) return;
-  const inherit = -2;
-  var limit = initial.limitMB ?? (drawing ? inherit : 0);
-  var warn =
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => _ProgressControls(
+      initial: initial,
+      root: root,
+      recording: recording,
+      done: () => Navigator.pop(ctx),
+    ),
+  );
+}
+
+class ProgressDefaults extends StatefulWidget {
+  const ProgressDefaults({super.key, required this.root, required this.done});
+  final Directory root;
+  final VoidCallback done;
+  @override
+  State<ProgressDefaults> createState() => _ProgressDefaultsState();
+}
+
+class _ProgressDefaultsState extends State<ProgressDefaults> {
+  late final initial = ProgressSettings.read(widget.root);
+  @override
+  Widget build(BuildContext context) => FutureBuilder<ProgressSettings>(
+    future: initial,
+    builder: (context, result) {
+      if (result.hasError)
+        return const Text('Could not read recording settings.');
+      if (!result.hasData) return const LinearProgressIndicator();
+      return _ProgressControls(
+        root: widget.root,
+        initial: result.requireData,
+        done: widget.done,
+        inline: true,
+      );
+    },
+  );
+}
+
+class _ProgressControls extends StatefulWidget {
+  const _ProgressControls({
+    required this.initial,
+    this.root,
+    this.recording,
+    required this.done,
+    this.inline = false,
+  });
+  final ProgressSettings initial;
+  final Directory? root;
+  final ProgressRecording? recording;
+  final VoidCallback done;
+  final bool inline;
+  @override
+  State<_ProgressControls> createState() => _ProgressControlsState();
+}
+
+class _ProgressControlsState extends State<_ProgressControls> {
+  bool get drawing => widget.recording != null;
+  ProgressSettings get initial => widget.initial;
+  static const inherit = -2;
+  late int limit = initial.limitMB ?? (drawing ? inherit : 0);
+  late int warn =
       initial.warnMB ?? (drawing ? inherit : ProgressSettings.defaultWarning);
   var saving = false;
   String? error;
-  await showDialog<void>(
-    context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, update) {
-        final defaults = recording?.defaults;
-        final effective = limit == inherit ? defaults?.limitMB ?? 0 : limit;
-        return AlertDialog(
-          scrollable: true,
-          title: Text(drawing ? 'This drawing' : 'Drawing progress defaults'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Recording'),
-              DropdownButton<int>(
-                isExpanded: true,
-                value: limit,
-                items: [
-                  if (drawing)
-                    DropdownMenuItem(
-                      value: inherit,
-                      child: Text(
-                        'Default · ${recordingLabel(defaults?.limitMB ?? 0)}',
-                      ),
-                    ),
-                  for (final n in [
-                    0,
-                    ...ProgressSettings.sizes,
-                    ProgressSettings.off,
-                  ])
-                    DropdownMenuItem(value: n, child: Text(recordingLabel(n))),
-                ],
-                onChanged: saving ? null : (v) => update(() => limit = v!),
-              ),
-              if (effective != ProgressSettings.off) ...[
-                const SizedBox(height: 12),
-                const Text('Warn at'),
-                DropdownButton<int>(
-                  isExpanded: true,
-                  value: warn,
-                  items: [
-                    if (drawing)
-                      DropdownMenuItem(
-                        value: inherit,
-                        child: Text(
-                          'Default · ${defaults?.warnMB ?? ProgressSettings.defaultWarning} MB',
-                        ),
-                      ),
-                    for (final n in ProgressSettings.sizes)
-                      DropdownMenuItem(value: n, child: Text('$n MB')),
-                  ],
-                  onChanged: saving ? null : (v) => update(() => warn = v!),
+
+  @override
+  Widget build(BuildContext context) {
+    final recording = widget.recording;
+    final root = widget.root;
+    final update = setState;
+    final defaults = recording?.defaults;
+    final effective = limit == inherit ? defaults?.limitMB ?? 0 : limit;
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Recording'),
+        DropdownButton<int>(
+          isExpanded: true,
+          value: limit,
+          items: [
+            if (drawing)
+              DropdownMenuItem(
+                value: inherit,
+                child: Text(
+                  'Default · ${recordingLabel(defaults?.limitMB ?? 0)}',
                 ),
-              ],
-              const SizedBox(height: 12),
-              Text(switch (effective) {
-                ProgressSettings.off =>
-                  'Existing steps stay saved. New edits won’t be recorded.',
-                0 => 'Recording continues after a warning. Rapid edits may be combined if memory is low.',
-                _ => 'Recording pauses after the step that reaches the limit. Existing steps stay saved.',
-              }),
-              if (error != null) Text(error!),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: saving ? null : () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      update(() => saving = true);
-                      try {
-                        final settings = ProgressSettings(
-                          limitMB: limit == inherit ? null : limit,
-                          warnMB: warn == inherit ? null : warn,
-                        );
-                        if (recording != null) {
-                          await recording.configure(settings);
-                        } else {
-                          await settings.save(root!);
-                        }
-                        if (context.mounted) Navigator.pop(context);
-                      } on Exception {
-                        if (context.mounted)
-                          update(() {
-                            error = 'Could not save recording settings.';
-                            saving = false;
-                          });
-                      }
-                    },
-              child: const Text('Save'),
-            ),
+              ),
+            for (final n in [
+              0,
+              ...ProgressSettings.sizes,
+              ProgressSettings.off,
+            ])
+              DropdownMenuItem(value: n, child: Text(recordingLabel(n))),
           ],
-        );
-      },
-    ),
-  );
+          onChanged: saving ? null : (v) => update(() => limit = v!),
+        ),
+        if (effective != ProgressSettings.off) ...[
+          const SizedBox(height: 12),
+          const Text('Warn at'),
+          DropdownButton<int>(
+            isExpanded: true,
+            value: warn,
+            items: [
+              if (drawing)
+                DropdownMenuItem(
+                  value: inherit,
+                  child: Text(
+                    'Default · ${defaults?.warnMB ?? ProgressSettings.defaultWarning} MB',
+                  ),
+                ),
+              for (final n in ProgressSettings.sizes)
+                DropdownMenuItem(value: n, child: Text('$n MB')),
+            ],
+            onChanged: saving ? null : (v) => update(() => warn = v!),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Text(switch (effective) {
+          ProgressSettings.off =>
+            'Existing steps stay saved. New edits won’t be recorded.',
+          0 => 'Recording continues after a warning. Rapid edits may be combined if memory is low.',
+          _ => 'Recording pauses after the step that reaches the limit. Existing steps stay saved.',
+        }),
+        if (error != null) Text(error!),
+      ],
+    );
+    final actions = <Widget>[
+      TextButton(
+        onPressed: saving ? null : widget.done,
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: saving
+            ? null
+            : () async {
+                update(() => saving = true);
+                try {
+                  final settings = ProgressSettings(
+                    limitMB: limit == inherit ? null : limit,
+                    warnMB: warn == inherit ? null : warn,
+                  );
+                  if (recording != null) {
+                    await recording.configure(settings);
+                  } else {
+                    await settings.save(root!);
+                  }
+                  if (context.mounted) widget.done();
+                } on Exception {
+                  if (context.mounted)
+                    update(() {
+                      error = 'Could not save recording settings.';
+                      saving = false;
+                    });
+                }
+              },
+        child: const Text('Save'),
+      ),
+    ];
+    if (widget.inline)
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            content,
+            const SizedBox(height: 12),
+            Row(mainAxisAlignment: MainAxisAlignment.end, children: actions),
+          ],
+        ),
+      );
+    return AlertDialog(
+      scrollable: true,
+      title: Text(drawing ? 'This drawing' : 'Drawing progress defaults'),
+      content: content,
+      actions: actions,
+    );
+  }
 }
