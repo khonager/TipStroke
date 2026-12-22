@@ -15,15 +15,17 @@ enum PlaybackMode {
   }
 }
 
+typedef RepeatSection = ({int first, int last, int passes, int start, int span});
+
 class _Frame {
   _Frame(this.id, [this.exposure = 1]);
   final String id;
   int exposure;
+  ({String end, int passes})? repeat;
   int? sourceTimeUs, durationUs;
 }
 
 extension SketchTimeline on Sketch {
-  bool get onionPreview => _onionPreview;
   int get onionBefore => _onionBefore;
   int get onionAfter => _onionAfter;
   double get onionOpacity => _onionOpacity;
@@ -75,9 +77,11 @@ extension SketchTimeline on Sketch {
     required int fps,
     required PlaybackMode mode,
     required int selected,
+    Object? repeats,
   }) {
     final metadata = {
       'animationEnabled': true,
+      if (repeats != null) 'repeats': repeats,
       'frames': [
         for (final f in frames) {'id': f.id, 'exposure': f.exposure},
       ],
@@ -226,8 +230,90 @@ extension SketchTimeline on Sketch {
   PlaybackMode get playbackMode => _playbackMode;
   List<int> get _exposureEnds {
     if (_frameEndTicks case final ends?) return ends;
+    _repeatSections.clear();
     var tick = 0;
-    return _frameEndTicks = [for (final frame in _frames) tick += frame.exposure];
+    final ends = <int>[];
+    Map<String,int>? indices;
+    var last = -1, start = 0, first = 0, passes = 1;
+    for (final (i,frame) in _frames.indexed) {
+      final repeat=frame.repeat;
+      if (_videoEdit == null && i>last && repeat!=null) {
+        indices ??= {for(final (j,f) in _frames.indexed) f.id:j};
+        final end=indices[repeat.end];
+        // An edit can remove an endpoint. Undo restores the original pair.
+        if(end!=null && end>i) {
+          first=i;
+          last=end;
+          passes=repeat.passes;
+          start=tick;
+        }
+      }
+      tick+=frame.exposure;
+      if(i==last){
+        final span=tick-start;
+        _repeatSections.add((first:first,last:last,passes:passes,start:start,span:span));
+        tick+=span*(passes-1);
+      }
+      ends.add(tick);
+    }
+    return _frameEndTicks=ends;
+  }
+
+  // Repeats extend playback time, without adding cels or moving sound clips.
+  RepeatSection? repeatAt(int index) {
+    _exposureEnds;
+    for(final section in _repeatSections) {
+      if(section.first>index)break;
+      if(section.last>=index)return section;
+    }
+    return null;
+  }
+
+  bool setSectionRepeat(int first,int last,int passes) {
+    if(_videoEdit!=null || first<0 || last>=frameCount || first>=last || passes<1 || passes>99)return false;
+    _exposureEnds;
+    for(final section in _repeatSections){
+      if(first<=section.last && last>=section.first && (first!=section.first || last!=section.last))return false;
+    }
+    final start=_frames[first];
+    var next=passes==1 ? null : (end:frameId(last),passes:passes);
+    if(start.repeat==next)return false;
+    void swap(){
+      final old=start.repeat;
+      start.repeat=next;
+      next=old;
+      _frameEndTicks=null;
+    }
+    swap();
+    _remember(1,swap);
+    return true;
+  }
+
+  Iterable<int> get playbackFrames sync* {
+    _exposureEnds;
+    var i=0;
+    for(final s in _repeatSections){
+      while(i<s.first){yield i++;}
+      for(var pass=0;pass<s.passes;pass++){
+        for(var f=s.first;f<=s.last;f++){yield f;}
+      }
+      i=s.last+1;
+    }
+    while(i<frameCount){yield i++;}
+  }
+
+  int get playbackFrameCount {
+    _exposureEnds;
+    return frameCount+_repeatSections.fold<int>(0,(n,s)=>n+(s.passes-1)*(s.last-s.first+1));
+  }
+
+  int sourceTick(int position) {
+    _exposureEnds;
+    for(final s in _repeatSections){
+      if(position<s.start)break;
+      if(position<s.start+s.span*s.passes)return s.start+(position-s.start)%s.span;
+    }
+    return position;
   }
 
   int get totalTicks => _exposureEnds.last;
@@ -239,7 +325,7 @@ extension SketchTimeline on Sketch {
   int playbackPosition(int tick) => playbackMode.position(tick, totalTicks);
 
   int frameAtPlaybackTick(int tick) {
-    final position = playbackPosition(tick);
+    final position = sourceTick(playbackPosition(tick));
     final ends = _exposureEnds;
     var low = 0, high = ends.length - 1;
     while (low < high) {
@@ -576,7 +662,14 @@ extension SketchTimeline on Sketch {
         _layers.any((l) => l.backgroundTiles != null);
   }
 
+  List<Map<String,dynamic>> get _savedRepeats {
+    _exposureEnds;
+    return [for(final s in _repeatSections)
+      {'first':frameId(s.first),'last':frameId(s.last),'passes':s.passes}];
+  }
+
   Map<String, dynamic> get _timelineMetadata => {
+    if (_savedRepeats case final rows when rows.isNotEmpty) 'repeats': rows,
     if (sounds.isNotEmpty) 'sounds': [for (final s in sounds) s.json],
     if (_explicitTimeline) 'animationEnabled': true,
     if (guides.takes.isNotEmpty) 'motionGuides': [for (final take in guides.takes) take.json],
@@ -646,6 +739,20 @@ extension SketchTimeline on Sketch {
       frame.sourceTimeUs = start as int?;
       frame.durationUs = duration as int?;
       frames.add(frame);
+    }
+    if (data?['repeats'] case final rows?) {
+      if (rows is! List || rows.length>frames.length~/2) throw const FormatException('Invalid repeat sections');
+      final indices={for(final (i,f) in frames.indexed) f.id:i};
+      var previous=-1;
+      for(final row in rows) {
+        if(row is! Map)throw const FormatException('Invalid repeat section');
+        final first=indices[row['first']],last=indices[row['last']],passes=row['passes'];
+        if(first==null || last==null || first<=previous || first>=last || passes is! int || passes<2 || passes>99) {
+          throw const FormatException('Invalid repeat section');
+        }
+        frames[first].repeat=(end:frames[last].id,passes:passes);
+        previous=last;
+      }
     }
     final fps = data?['fps'] ?? 12, selected = data?['selected'] ?? 0;
     if (frames.isEmpty ||

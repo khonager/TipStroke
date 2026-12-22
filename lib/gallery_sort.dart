@@ -124,11 +124,16 @@ Map<String, _Info> _inspect(({GalleryView view, List<_Input> files}) request) {
           if (edit != null) {
             value = edit.durationUs;
           } else if (frames.length > 1) {
+            final repeats = {for(final r in timeline?['repeats'] as List? ?? const []) r['first']:r};
+            var passes=1;
+            String? end;
             for (final f in frames) {
-              value +=
-                  (f['durationUs'] ??
-                          f['exposure'] * 1000000 / timeline!['fps'])
-                      as num;
+              if(repeats[f['id']] case final r?) {
+                passes=r['passes'];
+                end=r['last'];
+              }
+              value += passes*((f['durationUs'] ?? f['exposure'] * 1000000 / timeline!['fps']) as num);
+              if(f['id']==end)passes=1;
             }
           }
         }

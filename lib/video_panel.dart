@@ -1,5 +1,4 @@
 import 'quick_fit_pinch.dart';
-import 'arrange.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -291,33 +290,6 @@ class _ClipToolsState extends State<_ClipTools> {
     _notify();
   }
 
-  final _arrange = GlobalKey<ArrangeHostState>();
-
-  Future<void> _arrangeTrack(VideoEdit edit) async {
-
-    final overlay = edit.isOverlay(selected);
-    final track = [
-      for (final (i, clip) in edit.clips.indexed)
-        if (edit.isOverlay(i) == overlay) clip,
-    ];
-    final current = edit.clips[selected];
-    final order = await _arrange.currentState!.start<VideoClip>(
-      title: overlay ? 'Arrange overlays' : 'Arrange clips',
-      items: track,
-      label: (clip) => Text('${edit.clips.indexOf(clip) + 1}. ${clip.name}'),
-      leading: (clip) => TipIcon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
-    );
-    if (!mounted || doc.videoEdit != edit || order == null ||
-        order.indexed.every((pair) => track[pair.$1] == pair.$2)) return;
-    final next = List.of(edit.clips);
-    var index = 0;
-    for (var i = 0; i < next.length; i++) {
-      if (edit.isOverlay(i) == overlay) next[i] = order[index++];
-    }
-    _commit(edit.normalized(next), select: next.indexOf(current),
-        seekToSelection: !overlay);
-  }
-
   void _history({required bool redo}) {
 
     final selectedId = doc.videoEdit?.clips[selected].id;
@@ -428,10 +400,7 @@ class _ClipToolsState extends State<_ClipTools> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      ArrangeHost(key: _arrange, child: _controls(context));
-
-  Widget _controls(BuildContext context) {
+  Widget build(BuildContext context) {
     final edit = doc.videoEdit;
     final clip = edit == null
         ? null
@@ -501,13 +470,6 @@ class _ClipToolsState extends State<_ClipTools> {
                 TextButton(
                   onPressed: () => _imageDuration(edit),
                   child: const Text('Image duration'),
-                ),
-              if (edit.clips.indexed.where((pair) =>
-                  edit.isOverlay(pair.$1) == edit.isOverlay(selected)).length > 1)
-                IconButton(
-                  tooltip: edit.isOverlay(selected) ? 'Arrange overlays' : 'Arrange clips',
-                  onPressed: () => _arrangeTrack(edit),
-                  icon: const TipIcon(Icons.reorder),
                 ),
               if (edit.isOverlay(selected))
                 PopupMenuButton<int>(

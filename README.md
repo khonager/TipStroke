@@ -178,6 +178,8 @@ still depends on the artwork and device.
 
 ### Video and audio in the timeline
 
+To repeat a section of a drawn animation, hold the first frame, then hold the last. Tap **Repeat** above the frames, choose the total number of passes and confirm. Choose one pass to clear it. A section plays its original frames with their holds, so editing one changes every pass. Audio stays in place. Source-timed video keeps its own timing.
+
 **Canvas actions → Video clips** opens the bottom timeline or imports the first clip. Tap a clip in **Layers** to select it in the timeline. Tap the waveform to switch between **Drawing
 frames**, **Video clips** and **Audio clips**. Use **Record audio** or **Import
 audio** to add a sound at the playhead. On narrow screens these actions are also

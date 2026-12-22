@@ -2,6 +2,8 @@
 
 ## Opening shared projects
 
+Animation metadata can contain a `repeats` array. Each entry references the inclusive first and last frame IDs (`first`, `last`) and a total `passes` count from 2 through 99. Without this field, each source frame plays once per traversal. Sections do not overlap. Audio keeps its absolute timing.
+
 Opening a `.tipstroke` attachment imports an independent editable copy through the gallery’s existing package reader. Android accepts View and Share content URIs. Chat apps can report a generic binary or ZIP type and hide the filename in the URI, so Android may also offer TipStroke for unrelated files. The host checks the display name when available and Flutter validates the package. iOS registers the `dev.tipstroke.project` document type and handles file URLs on scene launch and resume.
 
 The host stages a temporary file off the UI thread when the gallery is ready. If another drawing is open, return to Drawings to finish importing. A single imported project opens immediately. If a chat app omits the system chooser, save the attachment and use **Drawings → Import → TipStroke project**.

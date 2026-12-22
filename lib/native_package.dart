@@ -311,6 +311,7 @@ void _addNativeDrawing(
         _ => 'LOOP',
       },
       'selectedIndex': selected,
+      if (timeline['repeats'] != null) 'repeats': timeline['repeats'],
       'frames': frames,
       'backgroundLayerIds': [
         for (final l in image.layers)

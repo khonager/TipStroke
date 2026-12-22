@@ -107,16 +107,19 @@ class _Pills extends CustomPainter {
     final path = Path();
     final height = compact ? 6.0 : 3.0;
     final total = doc.totalTicks;
-    final count = compact && doc.frameCount * 3 < size.width
-        ? doc.frameCount
+    final count = compact && doc.playbackFrameCount * 3 < size.width
+        ? doc.playbackFrameCount
         : 1;
     final gap = count == 1 ? 0.0 : 2.0;
     final unit = (size.width - gap * (count - 1)) / total;
+    final sequence=doc.playbackFrames.iterator;
+    var tick=0;
     for (int i = 0; i < count; i++) {
-      final start = count == 1 ? 0.0 : doc.tickAtFrame(i) * unit + gap * i;
+      final start = count == 1 ? 0.0 : tick * unit + gap * i;
+      if(count>1 && sequence.moveNext()) tick+=doc.frameExposure(sequence.current);
       final end = count == 1
           ? size.width
-          : doc.tickAtFrame(i + 1) * unit + gap * i;
+          : tick * unit + gap * i;
       path.addRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(start, (size.height - height) / 2, end - start, height),

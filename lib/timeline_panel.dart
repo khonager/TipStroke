@@ -151,6 +151,7 @@ class TimelinePanelState extends State<TimelinePanel>
   (int, int)? get _selection =>
       _singleOpen ? (doc.selectedFrame, doc.selectedFrame) : _range;
   int? _endpoint;
+  int? _repeatCount;
   int? _durationPreview, _fpsPreview, _liveFps;
   int _initialRate = 0;
   (int, int) _savedOnion = (1, 1);
@@ -177,6 +178,7 @@ class TimelinePanelState extends State<TimelinePanel>
 
   void _clearSelection() {
     _singleOpen = false;
+    _repeatCount = null;
     _range = null;
     _endpoint = null;
     _durationPreview = null;
@@ -184,6 +186,7 @@ class TimelinePanelState extends State<TimelinePanel>
 
   void _markEndpoint(int index) {
     final anchor = _endpoint;
+    _repeatCount = null;
     setState(() {
       _loop = null;
       _endpoint = anchor == null ? index : null;
@@ -378,6 +381,26 @@ class TimelinePanelState extends State<TimelinePanel>
     final count = last - first + 1;
     final hold = doc.frameHoldTicks(first);
     final busy = loadingDrawing || draggedFrame != null;
+    final section=doc.repeatAt(first);
+    final existing=section!=null && (count==1 || section.first==first && section.last==last) ? section : null;
+    final repeatFirst=existing?.first ?? first, repeatLast=existing?.last ?? last;
+    final passes=existing?.passes ?? 1;
+    if(_repeatCount case final draft?) {
+      return SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(mainAxisSize:MainAxisSize.min,children:[
+        IconButton(tooltip:'Cancel repeat',icon:const TipIcon(Icons.close),onPressed:()=>setState(()=>_repeatCount=null)),
+        IconButton(tooltip:'Fewer passes',icon:const TipIcon(Icons.remove),onPressed:draft<=1?null:()=>setState(()=>_repeatCount=draft-1)),
+        Text(draft==1?'Play once':'Repeat ×$draft',style:const TextStyle(color:canvasAccent)),
+        IconButton(tooltip:'More passes',icon:const TipIcon(Icons.add),onPressed:draft>=99?null:()=>setState(()=>_repeatCount=draft+1)),
+        IconButton(tooltip:'Apply repeat',icon:const TipIcon(Icons.check),onPressed:(){
+          if(draft==passes){dismissFrameMenu();return;}
+          if(doc.setSectionRepeat(repeatFirst,repeatLast,draft)){
+            _commit(true);
+          }else{
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Repeat sections cannot overlap.')));
+          }
+        }),
+      ]));
+    }
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -405,6 +428,13 @@ class TimelinePanelState extends State<TimelinePanel>
                 '×${_durationPreview ?? hold}',
                 style: const TextStyle(color: canvasAccent),
               ),
+            ),
+          if(_endpoint==null && doc.videoEdit==null && (count>1 || existing!=null))
+            TextButton.icon(
+              key:const ValueKey('repeat-section'),
+              icon:const TipIcon(Icons.repeat,size:18),
+              label:Text(passes==1?'Repeat':'Repeat ×$passes'),
+              onPressed:busy?null:()=>setState(()=>_repeatCount=existing?.passes ?? 2),
             ),
           IconButton(
             tooltip: count == 1 ? 'Delete frame' : 'Delete $count frames',
@@ -1237,6 +1267,12 @@ class TimelinePanelState extends State<TimelinePanel>
             child: Stack(
               children: [
                 Center(child: preview()),
+                if (doc.repeatAt(i) case final section? when section.first==i && width>=38)
+                  Positioned(top:2,left:2,child:DecoratedBox(
+                    decoration:BoxDecoration(color:canvasDesk,borderRadius:BorderRadius.circular(4)),
+                    child:Padding(padding:const EdgeInsets.symmetric(horizontal:3),child:Text('↻ ×${section.passes}',
+                      style:const TextStyle(color:canvasAccent,fontSize:10))),
+                  )),
                 if (width > chipWidth)
                   Positioned(
                     left: 5, right: 5, bottom: 3,
@@ -1248,7 +1284,7 @@ class TimelinePanelState extends State<TimelinePanel>
                       child: ValueListenableBuilder<int?>(
                         valueListenable: _playhead,
                         builder: (_, __, ___) {
-                          final tick = _scrubberPosition - doc.tickAtFrame(i);
+                          final tick = doc.sourceTick(_scrubberPosition.floor()) - doc.tickAtFrame(i);
                           return Align(
                             alignment: Alignment(2 * ((tick + .5) / hold).clamp(0, 1) - 1, 0),
                             child: Container(width: 2, color: canvasAccent),
@@ -1333,6 +1369,7 @@ class TimelinePanelState extends State<TimelinePanel>
                       widget.change();
                     } else {
                       setState(() {
+                        _repeatCount = null;
                         _endpoint = null;
                         _range = null;
                         _singleOpen = true;
@@ -2095,6 +2132,9 @@ class TimelinePanelState extends State<TimelinePanel>
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // Keep both the frame strip and the transport anchored to the
+                // bottom. Only the temporary selection tools grow upward.
+                if (actions != null) Center(child:actions),
                 if (doc.revealArmed)
                   const Text('Draw one stroke to record its reveal.'),
                 AnimatedBuilder(
@@ -2156,31 +2196,8 @@ class TimelinePanelState extends State<TimelinePanel>
                     children: [
                       if(doc.sounds.isEmpty)const SizedBox(height: 2)else
                         _SoundMarks(doc.sounds,_end),
-                      Row(
-                        children: [
-                          Expanded(child: coverage == null ? strip : frames),
-                          if (inline && actions != null)
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: bounds.maxWidth * .5,
-                              ),
-                              child: actions,
-                            ),
-                        ],
-                      ),
-                      if (!inline && (actions != null || showTime))
-                        Row(
-                          children: [
-                            if (showTime) Expanded(child: railWidget()),
-                            if (actions != null)
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: bounds.maxWidth * (showTime ? .68 : 1),
-                                ),
-                                child: actions,
-                              ),
-                          ],
-                        ),
+                      coverage == null ? strip : frames,
+                      if (!inline && showTime) railWidget(),
                     ],
                   )),
               ],

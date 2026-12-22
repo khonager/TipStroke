@@ -582,15 +582,9 @@ void main() {
     await seek(400000);
     final selected=state.selectedVideoId;
     expect(selected,edit.clips.last.id);
-    await t.pumpWidget(MaterialApp(home:Builder(builder:(ctx)=>Scaffold(
-      body: TextButton(onPressed:()=>showClipTools(ctx,doc,dir,(){},clipId:selected),child: const Text('Open')),
-    ))));
-    await t.tap(find.text('Open'));
-    await t.pumpAndSettle();
-    for (final index in [1, 2]) {
-      final arrange = find.byTooltip('Arrange overlays');
-      await t.ensureVisible(arrange);
-      await t.tap(arrange);
+    for(final index in [1,2]){
+      await t.tap(find.byTooltip('Clip options')); await t.pumpAndSettle();
+      await t.tap(find.text('Arrange overlays'));
       await t.pump();
       await t.pump(const Duration(milliseconds: 350));
       await dragRow(t, 0, 1);
@@ -601,6 +595,11 @@ void main() {
       expect(doc.videoEdit!.startUs(index), 350000);
     }
 
+    await t.pumpWidget(MaterialApp(home:Builder(builder:(ctx)=>Scaffold(
+      body: TextButton(onPressed:()=>showClipTools(ctx,doc,dir,(){},clipId:selected),child: const Text('Open')),
+    ))));
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
     Future<void> durationDialog() async {
       await t.ensureVisible(find.text('Image duration'));
       await t.tap(find.text('Image duration'));

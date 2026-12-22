@@ -276,6 +276,7 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
     sketch.configureImportedTimeline(
       frames,
       fps: animation['fps'] as int? ?? 12,
+      repeats: animation['repeats'],
       mode: mode,
       selected: selectedFrame,
     );

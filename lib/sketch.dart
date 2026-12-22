@@ -378,6 +378,7 @@ class Sketch {
   _LiveRecording? _live;
   final _frames = [_Frame('frame-1')];
   List<int>? _frameEndTicks;
+  final _repeatSections = <RepeatSection>[];
   int _selectedFrame = 0, _frameSerial = 1, _fps = 12;
   PlaybackMode _playbackMode = PlaybackMode.loop;
   // Snapshots share immutable, committed tile buffers with the editor.
@@ -821,6 +822,7 @@ class Sketch {
     void swap() {
       final old = _videoEdit, oldPos = _videoPositionUs;
       _videoEdit = edit;
+      _frameEndTicks = null;
       _videoPositionUs = pos;
       if (attachSequence) {
         if (edit == null) {

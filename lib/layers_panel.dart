@@ -531,25 +531,21 @@ class _LayerControlsState extends State<_LayerControls>
     if (mounted) setState(() {});
   }
 
-  final _arrange = GlobalKey<ArrangeHostState>();
+  List<List<int>>? _order;
 
-  Future<void> _arrangeLayers() async {
+  void _arrangeLayers() {
     final units = <List<int>>[];
     for (var i = doc.layerCount - 1; i >= 0; i--) {
       if (doc.layerGroup(i) == null || _startsGroup(i)) units.add([]);
       units.last.add(i);
     }
-    final order = await _arrange.currentState!.start<List<int>>(
-      title: 'Arrange layers',
-      items: units,
-      label: (unit) => Text(unit.map(doc.layerName).join(' · '),
-          maxLines: 2, overflow: TextOverflow.ellipsis),
-      leading: (unit) => unit.length > 1
-          ? const TipIcon(Icons.folder_outlined)
-          : LayerArtworkThumbnail(doc: doc, index: unit.first, size: layerThumbnailSize, cache: thumbnails),
-    );
-    if (!mounted || order == null) return;
-    if (doc.arrangeLayers(order.expand((unit) => unit).toList().reversed.toList())) {
+    setState(() => _order = units);
+  }
+
+  void _endArrange(bool save) {
+    final order=_order!;
+    setState(()=>_order=null);
+    if(save && doc.arrangeLayers(order.expand((unit)=>unit).toList().reversed.toList())){
       update(true);
       revealActive();
     }
@@ -812,7 +808,7 @@ class _LayerControlsState extends State<_LayerControls>
     final collapsed = _collapsed.contains(doc.layerGroup(i));
     if (collapsed && !_startsGroup(i)) return const SizedBox.shrink();
     return Column(
-      key: _rowKeys.putIfAbsent(id, GlobalKey.new),
+      key: _order==null ? _rowKeys.putIfAbsent(id, GlobalKey.new) : null,
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1911,7 +1907,43 @@ class _LayerControlsState extends State<_LayerControls>
         (index: edit?.indexAt(doc.videoPositionUs) ?? 0, media: true),
     ];
     Widget entry(int i) => entries[i].media ? (picking ? const SizedBox.shrink() : mediaRow(entries[i].index)) : paintRow(entries[i].index);
-    final contents = Column(
+    final order = _order;
+    final contents = order!=null ? Column(mainAxisSize:MainAxisSize.min,children:[
+      Row(children:[
+        actionIcon('Cancel arranging',const TipIcon(Icons.close),()=>_endArrange(false)),
+        const Expanded(child:Text('Arrange layers',textAlign:TextAlign.center)),
+        actionIcon('Save order',const TipIcon(Icons.check),()=>_endArrange(true)),
+      ]),
+      Flexible(child:ReorderableListView.builder(
+        buildDefaultDragHandles:false,shrinkWrap:true,scrollController:scroll,padding:EdgeInsets.zero,
+        itemCount:order.length,
+        onReorderItem: (a, b) => setState(() => order.insert(b, order.removeAt(a))),,
+        itemBuilder:(_,index){
+          final unit=order[index];
+          return Stack(
+            key: ValueKey(doc.layerId(unit.first)),
+            alignment: Alignment.centerRight,
+            children: [
+              IgnorePointer(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                for (final i in unit) ...[
+                  for (final media in anchors[doc.layerId(i)] ?? const <int>[])
+                    mediaRow(media),
+                  row(i),
+                ],
+              ])),
+              ReorderableDragStartListener(
+                index: index,
+                child: Container(
+                  key: ValueKey('drag-$index'), width: 48, height: 48,
+                  decoration: BoxDecoration(color: canvasControlSurface, borderRadius: BorderRadius.circular(12)),
+                  child: const TipIcon(Icons.drag_handle),
+                ),
+              ),
+            ],
+          );
+        },
+      )),
+    ]) : Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (!cramped) ...[header, actions, ...feedback],
@@ -1948,8 +1980,8 @@ class _LayerControlsState extends State<_LayerControls>
         ),
       ),
       child: PopScope(
-        canPop: !importing && !picking,
-        onPopInvokedWithResult: (popped, _) { if (!popped && _clipping != null) _finishClip(); },
+        canPop: !importing && !picking && order==null,
+        onPopInvokedWithResult: (popped, _) { if (!popped && _clipping != null) _finishClip(); if(!popped && _order!=null)_endArrange(false); },
         child: AbsorbPointer(absorbing: importing, child: contents),
       ),
     );
@@ -1957,7 +1989,7 @@ class _LayerControlsState extends State<_LayerControls>
       clipper: _OpacityClip(_opacityTrack),
       child: ChromeIsland(
         key: const ValueKey('layers-palette'),
-        child: ArrangeHost(key: _arrange, child: panel),
+        child: panel,
       ),
     );
   }

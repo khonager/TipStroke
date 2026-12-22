@@ -432,7 +432,8 @@ void main() {
         of: find.byKey(const ValueKey('layers-palette')),
         matching: find.byTooltip('Save order'),
       ), findsOneWidget);
-      await dragRow(t, 0, 1);
+      // Drop past the midpoint of the two-row group.
+      await dragRow(t, 0, 1, pastCenter: const Offset(0, 40));
       expect(doc.layerId(2), top);
       await t.tap(find.byTooltip(save ? 'Save order' : 'Cancel arranging'));
       await t.pumpAndSettle();

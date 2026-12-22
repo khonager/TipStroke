@@ -370,16 +370,18 @@ ClipSource timelineSource(
     ), copy.galleryRotationQuarterTurns);
   }
   final order = [
-    for (var i = 0; i < copy.frameCount; i++)
+    for (final i in copy.playbackFrames)
       (frame: i, ticks: copy.frameExposure(i)),
   ];
   if (copy.playbackMode == PlaybackMode.pingPong) {
     // Playback reverses on ticks, including the rest of each endpoint's hold.
     // Keep identical consecutive frames together for the encoders.
-    for (var i = copy.frameCount - 1; i >= 0; i--) {
+    final last=order.length-1;
+    for (var k = last; k >= 0; k--) {
+      final i=order[k].frame;
       var ticks = copy.frameExposure(i);
-      if (i == copy.frameCount - 1) ticks--;
-      if (i == 0) ticks--;
+      if (k == last) ticks--;
+      if (k == 0) ticks--;
       if (ticks <= 0) continue;
       if (order.last.frame == i) {
         order.last = (frame: i, ticks: order.last.ticks + ticks);

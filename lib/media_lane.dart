@@ -22,6 +22,8 @@ mixin _MediaEditing on State<TimelinePanel> {
       : _lane!;
   bool get audio => lane == _Lane.sound;
   final _chosen = <String>{};
+  List<TimedClip>? _ordering;
+  VideoEdit? _beforeOrder;
   bool _multiple = false, _working = false;
   int? _cursor, _audioTailStart;
   AudioRecorder? _recorder;
@@ -60,6 +62,8 @@ mixin _MediaEditing on State<TimelinePanel> {
 
   void _finishEdit() {
     _chosen.clear();
+    _ordering = null;
+    _beforeOrder = null;
     _multiple = false;
     _cursor = null;
   }
@@ -239,6 +243,13 @@ mixin _MediaEditing on State<TimelinePanel> {
           _switch(_Lane.drawing);
           widget.change();
         }
+        return;
+      }
+      if (action == 'order' && s!=null && before!=null && !audio) {
+        setState((){
+          _beforeOrder=before;
+          _ordering=list.where((e)=>e.overlay==s.overlay).toList();
+        });
         return;
       }
       if (action == 'advanced') {
@@ -473,7 +484,51 @@ mixin _MediaEditing on State<TimelinePanel> {
     onChangeEnd: (_) => widget.change(),
   );
 
+  void _endOrder(bool save){
+    final order=_ordering!;
+    final edit=_beforeOrder;
+    setState((){_ordering=null;_beforeOrder=null;});
+    if(!save || edit==null || doc.videoEdit!=edit)return;
+    final overlay=order.first.overlay;
+    final clips=List.of(edit.clips);
+    var n=0;
+    for(var i=0;i<clips.length;i++){
+      if(edit.isOverlay(i)==overlay)clips[i]=order[n++].clip;
+    }
+    if(clips.indexed.every((e)=>edit.clips[e.$1]==e.$2))return;
+    final next=edit.normalized(clips);
+    final index=clips.indexWhere((c)=>_chosen.contains(c.id));
+    doc.setVideoEdit(next,positionUs:overlay || index<0?doc.videoPositionUs:next.startUs(index));
+    widget.change();
+  }
+
   Widget _clipRow(Widget playButton, Widget expandButton, Widget actions) {
+    if(_ordering case final order?){
+      return Column(mainAxisSize:MainAxisSize.min,children:[
+        Row(children:[
+          IconButton(tooltip:'Cancel arranging',onPressed:()=>_endOrder(false),icon:const TipIcon(Icons.close)),
+          Expanded(child:Text(order.first.overlay?'Arrange overlays':'Arrange clips',textAlign:TextAlign.center)),
+          IconButton(tooltip:'Save order',onPressed:()=>_endOrder(true),icon:const TipIcon(Icons.check)),
+        ]),
+        SizedBox(height:62,child:ReorderableListView.builder(
+          scrollDirection:Axis.horizontal,buildDefaultDragHandles:false,
+          itemCount:order.length,padding:const EdgeInsets.symmetric(horizontal:6),
+          onReorderItem:(from,to)=>setState(()=>order.insert(to,order.removeAt(from))),
+          itemBuilder:(_,i){
+            final item=order[i];
+            return ReorderableDragStartListener(key:ValueKey(item.clip.id),index:i,
+              child:Container(key:ValueKey('drag-$i'),width:120,margin:const EdgeInsets.fromLTRB(2,0,2,6),
+                clipBehavior:Clip.antiAlias,decoration:BoxDecoration(borderRadius:BorderRadius.circular(9),
+                  border:Border.all(width:2,color:_chosen.contains(item.clip.id)?canvasAccent:Colors.white24)),
+                child:Stack(fit:StackFit.expand,children:[
+                  _Still(doc,item,0),
+                  Align(alignment:Alignment.bottomCenter,child:ColoredBox(color:Colors.black54,
+                    child:Row(children:[const TipIcon(Icons.drag_indicator,size:17),Expanded(child:Text(item.clip.name,maxLines:1,overflow:TextOverflow.ellipsis))]))),
+                ])));
+          },
+        )),
+      ]);
+    }
     final list = _items;
     final selected = list.where((e) => _chosen.contains(e.clip.id)).toList();
     final current = selected.firstOrNull;
@@ -600,6 +655,8 @@ mixin _MediaEditing on State<TimelinePanel> {
                             child: Text('Reset edits'),
                           ),
                         ],
+                        if (!audio && list.where((s)=>s.overlay==current.overlay).length>1)
+                          PopupMenuItem(value:'order',child:Text(current.overlay?'Arrange overlays':'Arrange clips')),
                         if (!audio)
                           const PopupMenuItem(
                             value: 'appendDrawing',

@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Animation** · [Section repeat tests](../test/repeat_section_test.dart) cover held frames, editing, export, storage and stable preview positions on narrow and wide layouts. Temporary tools open above the frames. Reorder layers in their panel and clips on their strip using real previews.
+
 **Inline editing** · Pins, order, group membership and hidden tips use the full library previews. The color history folds away and Settings opens by section. Tip Studio compares the unsaved draft directly. A pinch preserves polygon vertices. Check [the group tests](../test/tip_group_picker_test.dart) and [the Studio tests](../test/studio_workspace_test.dart) after changing picker routes.
 
 **Before release** · [Cleanup plan and route audit](LEGACY_PURGE.md) covers the editor, gallery, settings and both hosts. Full-screen Tip Studio and quick adjustments now have [rotation and stroke replay tests](../test/studio_workspace_test.dart). Drawing and erasing share the grouped library. Only groups can be pinned. Canvas actions, Layers and media imports now lead to the same bottom timeline. Review the remaining recovery and settings choices before removing legacy dependencies. Preserve original drawings.
