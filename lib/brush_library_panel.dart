@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'fine_slider.dart';
 import 'tip_icon.dart';
+import 'tip_engine_picker.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'brush_catalog.dart';
 import 'brush_performance.dart';
@@ -36,14 +37,14 @@ Future<bool> tuneLibraryBrush(
   final previous = brush.preferences(), previousFinger = finger;
   final shelf = library ?? templates;
   final variants = tipFamilies[brush.id];
-  final family = <String, Map<String, dynamic>>{
+  final family = <String, LibraryBrush>{
     if (shelf != null && variants != null && !shelf.custom.contains(brush.id))
       for (final tip in shelf.brushes)
         if ((tip.id == brush.id || variants.contains(tip.id)) &&
             !shelf.custom.contains(tip.id) && !shelf.isHidden(tip))
-          tip.name: LibraryBrush.fromPackage(tip.source).preferences(),
+          tip.name: LibraryBrush.fromPackage(tip.source),
   };
-  final drafts = <TipStyle, Map<String, dynamic>>{};
+  var drafts = <TipStyle, Map<String, dynamic>>{};
   int revision = 0;
   bool animate = false;
   String? active;
@@ -101,10 +102,10 @@ Future<bool> tuneLibraryBrush(
               soft:BrushProbe.library(soft,title:'Soft · Original'),
               initial:draft.id,
               tips:[
-                BrushProbe.library(draft,title:'${title.trim()} · Draft',pixel:shelf.pixelTool(draft)),
+                BrushProbe.library(draft,title:'${title.trim()} · Draft'),
                 for(final tip in shelf.brushesIn(null))
-                  if (!identical(tip,brush)) BrushProbe.library(tip,pixel:shelf.pixelTool(tip))
-                  else BrushProbe.library(LibraryBrush.fromPackage(tip.package())..restore(previous),title:'${tip.name} · Saved',pixel:shelf.pixelTool(tip)),
+                  if (!identical(tip,brush)) BrushProbe.library(tip)
+                  else BrushProbe.library(LibraryBrush.fromPackage(tip.package())..restore(previous),title:'${tip.name} · Saved'),
               ],
               backToEditing:()=>setState(()=>comparison=null),
             ));
@@ -113,6 +114,9 @@ Future<bool> tuneLibraryBrush(
         final pixel = brush.style == TipStyle.pixel;
         final inks = suggestedInks(brush);
         final recipes = configurations(brush);
+        // Keep related factory variants together, but don't offer an unrelated
+        // family after switching engines or starting from a different template.
+        final showFamily = family.values.any((tip) => tip.style == brush.style);
         void update(VoidCallback change, {String? recipe}) {
           setState(() {
             animate = recipe != null;
@@ -236,30 +240,19 @@ Future<bool> tuneLibraryBrush(
                             final source = await pickBrushTemplate(context, templates);
                             if (source == null || !context.mounted) return;
                             update(() {
-                              drafts.clear();
+                              drafts = {};
                               brush.restore(source.preferences());
                             }, recipe: source.id);
                           },
                         ),
-                      DropdownButtonFormField<TipStyle>(
-                        key: ValueKey(brush.style),
-                        initialValue: brush.style,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Stroke style'),
-                        items: [
-                          for (final style in TipStyle.values)
-                            DropdownMenuItem(value: style, child: Text(style.label)),
-                        ],
-                        onChanged: (style) {
-                          if (style == null || style == brush.style) return;
-                          update(() {
-                            drafts[brush.style] = brush.preferences();
-                            brush.changeStyle(style, draft: drafts[style]);
-                          });
-                        },
+                      TipEnginePicker(
+                        key: ObjectKey(drafts),
+                        brush: brush,
+                        onChanged: (style) => update(() {
+                          drafts[brush.style] = brush.preferences();
+                          brush.changeStyle(style, draft: drafts[style]);
+                        }),
                       ),
-                      const SizedBox(height: 6),
-                      Text(brush.style.hint, style: Theme.of(context).textTheme.bodySmall),
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
@@ -304,7 +297,7 @@ Future<bool> tuneLibraryBrush(
                           brush.name,
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
-                      if (recipes.isNotEmpty || family.isNotEmpty || library != null) ...[
+                      if (recipes.isNotEmpty || showFamily || library != null) ...[
                         Row(children: [
                           const Expanded(child: Text('Configurations')),
                           if (library != null)
@@ -327,12 +320,12 @@ Future<bool> tuneLibraryBrush(
                                 ),
                               ),
                             for (final entry in family.entries)
-                              if (!recipes.containsKey(entry.key))
+                              if (showFamily && !recipes.containsKey(entry.key))
                                 ChoiceChip(
                                   label: Text(entry.key),
                                   selected: active == entry.key,
                                   onSelected: (_) => update(
-                                    () => brush.restore(entry.value),
+                                    () => brush.restore(entry.value.preferences()),
                                     recipe: entry.key,
                                   ),
                                 ),
@@ -758,7 +751,7 @@ Future<bool> tuneLibraryBrush(
                         ),
                       OutlinedButton(
                         onPressed: () => update(() {
-                          drafts.clear();
+                          drafts = {};
                           brush.reset();
                           replaceDefault = false;
                         }),

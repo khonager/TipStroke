@@ -282,13 +282,29 @@ class BrushPreferences {
         : _eraserFor(editorPen?.id);
   }
 
+  // A drawing tip and its eraser always own separate editable settings.
+  // Until an eraser is explicitly picked, follow the stock pixel pen.
+  LibraryBrush? eraserForPen(LibraryBrush? pen) =>
+      eraserId == null && pixelTool(pen) != null ? _eraserFor(pen!.id) : editorEraser;
+
+  LibraryBrush eraserPreview(LibraryBrush pen) => _eraserTips[pen.id] ?? pen;
+
   LibraryBrush? _eraserFor(String? id) {
     final base = brushes.where((b) => b.id == id).firstOrNull;
     return base == null
         ? null
         : _eraserTips.putIfAbsent(
             base.id,
-            () => LibraryBrush.fromPackage(base.package()),
+            () {
+              final tip = LibraryBrush.fromPackage(base.package());
+              if (pixelTool(base) != null) {
+                tip.restore({
+                  'size': tips.sizes['eraser.pixel'],
+                  'opacity': tips.opacities['eraser.pixel'],
+                });
+              }
+              return tip;
+            },
           );
   }
 
@@ -467,10 +483,25 @@ class BrushPreferences {
 
   static final _pendingWrites = <String, Future<void>>{};
 
+  bool _stockPixelId(LibraryBrush brush) =>
+      !custom.contains(brush.id) && PixelTip.values.any((tip) => tip.id == brush.id);
+
   PixelTip? pixelTool(LibraryBrush? brush) =>
-      brush == null || custom.contains(brush.id)
-      ? null
-      : PixelTip.values.where((tip) => tip.id == brush.id).firstOrNull;
+      brush != null && brush.pixelMode != null && _stockPixelId(brush)
+      ? PixelTip.forBrush(brush)
+      : null;
+
+  // Keep the shared dock values for the three stock pixel tips. Each tip
+  // keeps its own mode and stabilization. Copies have independent controls.
+  void sharePixelControls(LibraryBrush? active) {
+    if (active == null || pixelTool(active) == null) return;
+    for (final other in brushes) {
+      if (other != active && pixelTool(other) != null) {
+        other.size = active.size;
+        other.opacity = active.opacity;
+      }
+    }
+  }
 
   Future<BrushPreferences> factoryShelf() async {
     final catalog = await rootBundle.loadString(
@@ -607,7 +638,9 @@ class BrushPreferences {
       final erasers = prefs['eraserTips'] as Map<String, dynamic>? ?? {};
       final saved = prefs['presets'] as Map<String, dynamic>? ?? {};
       for (final brush in result.brushes) {
-        final values = result.pixelTool(brush) == null ? saved[brush.id] : null;
+        // Older builds wrote placeholder presets for stock pixel tools.
+        final values = prefs['editablePixelTips'] == true || !result._stockPixelId(brush)
+            ? saved[brush.id] : null;
         if (values is Map<String, dynamic>) {
           // Upgrade only retired factory variants. A custom outline or a
           // deliberately edited stamp retains its own behavior.
@@ -702,6 +735,7 @@ class BrushPreferences {
   Future<void> save() {
     final snapshot = <String, dynamic>{
       'soapBubble': true,
+      'editablePixelTips': true,
       'finger': finger,
       'gestures': gestures.toJson(),
       'layerPreviews': {

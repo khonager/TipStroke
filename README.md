@@ -42,9 +42,9 @@ To reposition a selection, drag it, lift, and try another position. Tap the canv
 ## Tip Studio
 
 In the shared editor, open **Library → Create tip** or choose **Duplicate and edit**
-on a brush. Switch stroke styles, draw on the test pad and test performance
+on a tip. Open **Tip Engine** to compare six types of marks. Draw on the test pad and test performance
 before saving. See [Tip Studio](docs/BRUSH_LIBRARY.md) for how to keep variants
-and [stroke styles](docs/BRUSH_ENGINE.md) for examples.
+and [tip engines](docs/BRUSH_ENGINE.md) for examples.
 
 ## Linux
 

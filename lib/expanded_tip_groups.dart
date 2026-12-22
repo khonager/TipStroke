@@ -5,7 +5,6 @@ class TipGroupData {
     required this.rows,
     required this.erasing,
     required this.library,
-    required this.pixelSettings,
     required this.activeRow,
     required this.visible,
     required this.names,
@@ -20,7 +19,6 @@ class TipGroupData {
     required this.toggle,
   });
   final BrushPreferences library;
-  final ({double size, double opacity}) pixelSettings;
   // An empty key denotes visible tips with no group.
   final Map<String, Set<String>> rows;
   final String activeRow;
@@ -470,9 +468,13 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                 ),
                 if (selected != null && widget.compact.width > 210) ...[
                   const SizedBox(width: 10),
-                  Text(
-                    selected.style.label,
-                    style: const TextStyle(fontSize: 12, color: Colors.white60),
+                  Flexible(
+                    child: Text(
+                      TipEngine.describe(selected.style),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 2,
+                      style: const TextStyle(fontSize: 12, color: Colors.white60),
+                    ),
                   ),
                 ],
               ],
@@ -490,7 +492,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
           final brush = data.visible[id];
           if (brush == null || allowed?.contains(id) == false) continue;
           final author = brush.source['author'] ?? '';
-          if (!'${data.library.groupLabel(name)} ${brush.name} ${brush.style.label} $author'
+          if (!'${data.library.groupLabel(name)} ${brush.name} ${TipEngine.describe(brush.style)} $author'
               .toLowerCase()
               .contains(filter))
             continue;

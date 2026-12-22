@@ -106,7 +106,9 @@ Future<bool> showQuickTipAdjustments(
                           for (final entry in recipes.entries)
                             ChoiceChip(
                               label: Text(entry.key),
-                              selected: entry.key == preset,
+                              selected: brush.pixelMode != null
+                                  ? brush.pixelMode == entry.value['pixelMode']
+                                  : entry.key == preset,
                               showCheckmark: false,
                               onSelected: (_) => apply(
                                 () => brush.restore({

@@ -33,18 +33,21 @@ Changing the style leaves the reset preset intact until the owner explicitly
 replaces that default. Brush exchange writes only the selected style in its
 compatible package version.
 
-The Pixel style stores `pixelMode` (pencil, line or dither) on an INK package. The built-in IDs retain their shared dock controls. User IDs dispatch to the same grid renderer with per-brush settings. Older readers that ignore this field may draw custom pixel tips as ordinary ink. [Template tests](../test/studio_templates_test.dart) compare sample pixels and saved settings for every factory brush.
+[Tip Engine](../lib/tip_engine_picker.dart) groups the eleven saved styles into six choices. The two ink renderers are modes of Ink and the five specialized renderers are modes of Effects. This grouping changes only presentation. The [engine tests](../test/tip_engine_test.dart) check that every style is reachable, mode edits survive switching, and stock pixel edits reopen correctly.
+
+The Pixel engine stores `pixelMode` (pencil, line or dither) on an INK package. The editor equips a library tip for every stock pixel ID, including on small drawings. The renderer follows its current mode. Stock pixel tips share dock size and opacity. Copies and erasers have their own settings. The Flutter preferences flag `editablePixelTips` distinguishes saved edits from placeholder presets written by earlier versions. Older readers that ignore this field may draw custom pixel tips as ordinary ink. [Template tests](../test/studio_templates_test.dart) compare sample pixels and saved settings for every factory brush.
 
 | Desired mark | Starting point | Built-in examples |
 | --- | --- | --- |
-| Continuous pressure line, or repeated solid, graphite or soft particles with adjustable buildup | Ink | Jetpack Round, Stamp, Graphite and Soft |
+| Continuous pressure line, or repeated solid, graphite or soft particles with adjustable buildup | Ink → Custom nib | Jetpack Round, Stamp, Graphite and Soft |
 | Imported shape, repeating paper pattern, scatter or varying stamp orientation | Shape & grain | Manga tones and hatching, Calligraphy |
 | Upright point transitioning into broad side shading with paper tooth | Pencil | Pencil |
 | Single-coverage soft shading | Airbrush | Airbrush, Hard airbrush |
-| Continuous solid strokes with pressure taper | Solid line | Ink |
-| Round translucent tip with reflected highlights and a tinted rim | Soap bubble | Bubbles |
-| Closed glossy contour shaded at lift | Bubble outline | Custom tips |
-| Continuous pressure-sensitive glass ribbon | Liquid glass | Liquid Glass |
+| Continuous solid strokes with pressure taper | Ink → Solid line | Ink |
+| Directional strands or rising flames | Effects → Fur or Fire | Fur, Fire |
+| Round translucent tip with reflected highlights and a tinted rim | Effects → Soap bubble | Bubbles |
+| Closed glossy contour shaded at lift | Effects → Bubble outline | Custom tips |
+| Continuous pressure-sensitive glass ribbon | Effects → Liquid glass | Liquid Glass |
 | Grid-aligned cells with no antialiasing | Pixel | Pixel pencil, Pixel line, Dither |
 
 Choose by the intended mark for both shipped and user-created brushes.

@@ -2,16 +2,16 @@
 
 ## Fur and Fire
 
-Find **Fur** and **Fire** in Experimental, or choose either stroke style in Create tip. [Compare the tablet strokes](fur-fire-tablet.webp) on light and dark paper. The final row shows the older Fire stamp.
+Find **Fur** and **Fire** in Experimental, or choose **Tip Engine → Effects** in Create tip. [Compare the tablet strokes](fur-fire-tablet.webp) on light and dark paper. The final row shows the older Fire stamp.
 
 - Start with **Fox** and stroke in the direction the hair grows. Press to widen the coat. Layer **Velvet** for dense short fur, **Silk** for long guard hairs or **Wool** for curls. Tune length, density, curl, thickness and tone variation. A tap leaves an upright tuft.
 - Draw the base of **Bonfire** across the page. Fire rises toward the top of the document. **Blue gas** burns low and **Wildfire** reaches higher. Change height, density, turbulence, width and sparks. All three recipes follow the color picker, including their glow.
 
-The **All** view groups related factory tips under Pencil, Ink, Airbrush, Calligraphy, Manga dots, Manga hatching, Glass and Fire. Open the main tip and swipe through Configurations to load a variant's factory settings. These can change the stroke style. Search by the original name for an independently tuned version. Saved pins, favorites, custom groups and custom tips remain independent. New docks use Stamp in the former Hard airbrush slot.
+The **All** view groups related factory tips under Pencil, Ink, Airbrush, Calligraphy, Manga dots, Manga hatching, Glass and Fire. Open the main tip and swipe through Configurations to load a variant's factory settings. Some family presets also change the engine. Search by the original name for an independently tuned version. Saved pins, favorites, custom groups and custom tips remain independent. New docks use Stamp in the former Hard airbrush slot.
 
 ## Configurations
 
-In Tip Studio, swipe the configuration row and tap a recipe. The test pad replays with the new settings while visible sliders animate to their values. Adjust a slider to customize, select Original to return to the opening settings or Cancel to discard edits. Done applies to the current tip. Save as new tip keeps the original and creates an independent copy in Custom that you can pin and share. Other custom tips of the same stroke style appear after Original and apply their full settings.
+In Tip Studio, swipe the configuration row and tap a recipe. The test pad replays with the new settings while visible sliders animate to their values. Adjust a slider to customize, select Original to return to the opening settings or Cancel to discard edits. Done applies to the current tip. Save as new tip keeps the original and creates an independent copy in Custom that you can pin and share. Other custom tips of the same engine and mode appear after Original and apply their full settings.
 
 Pencil, Airbrush, shape and grain, line and ink tips have starting recipes. Experimental → Glass offers Clear glass, Soap, Water, Chrome and Gel. Change body opacity, rim, highlights, reflection width, lighting and curvature independently.
 
@@ -30,18 +30,20 @@ Creating, duplicating and editing a tip opens a full-screen workspace. Tap the s
 Tap the adjustment icon between Size and Opacity for presets and a few controls specific to the current tip. Changes here apply immediately. The undo arrow restores the settings from when the panel opened. **Open Tip Studio** continues from those values. **Cancel** in Studio restores the settings you entered with.
 
 Open **Library → Create tip** to start with a blank **Shape & grain** tip.
-Tap **Start from tip** to search factory defaults and custom brushes by name. This replaces the draft settings while keeping the new tip’s name and description. Use **Duplicate and edit** in the library to start from a tuned preset. **Stroke style**
-switches between Pixel, Solid line, Ink, Shape & grain, Pencil, Airbrush, Fur, Fire, Soap bubble, Bubble outline and Liquid glass.
-See [Brush engine](BRUSH_ENGINE.md) for examples. The test pad replays your
-strokes as you change settings. **Test brush performance** measures the current
-draft, including its size.
+Tap **Start from tip** to search factory defaults and custom brushes by name. This replaces the draft settings while keeping the new tip’s name and description. Use **Duplicate and edit** in the library to start from a tuned preset.
 
-Size, opacity and pressure controls carry across styles. Switch back during
-the same edit to recover a style's texture, spacing and other specific settings.
-**Done** saves the active style. **Cancel** restores the previous tip.
-**Reset brush** clears the session drafts and restores the tip's default.
-Duplicate a tip before saving if you want to keep two variants in the library.
-Choose **Pixel** and select Pixel pencil, Pixel line or Dither under Configurations. Each custom copy has its own 1–32 px size, opacity and stabilization. The three built-in pixel tools still share dock settings.
+**Tip Engine** changes how the current tip makes a mark. Tap the row to compare six sample strokes with short explanations. Choosing one replays your drawing on the test pad. **Configurations** are settings you can try on the same tip.
+
+| Engine | What to use it for |
+| --- | --- |
+| Ink | Choose **Solid line** for smooth pressure lines or **Custom nib** for texture, shape and buildup. The tip named Ink starts with Solid line. |
+| Pencil | Tilt from a graphite point to broad shading. |
+| Airbrush | Blend a soft edge with even coverage across a pass. |
+| Shape & grain | Repeat a shape or texture, including your own stamp images. |
+| Pixel | Choose **Pixel pencil**, **Pixel line** or **Dither** in Configurations. All three use whole pixels. |
+| Effects | Choose Fire, Fur, Soap bubble, Bubble outline or Liquid glass. |
+
+Size, opacity and pressure controls carry across engines where applicable. Switch back during the same edit to recover a mode's texture, spacing and other specific settings. **Done** saves the active mode. **Cancel** restores the previous tip. **Reset tip** clears the session drafts and restores the tip's default. Use **Save as new tip** to keep both versions. **Test tip performance** measures the current draft, including its size.
 
 ### Drawing tips
 
@@ -125,9 +127,9 @@ The folder icon beside the filters opens all brush categories. Create an empty g
 
 The import icon beside the library filters opens a tip or pack. Importing a named pack opens its category and clears the previous search so its brushes are visible. Large pack decoding runs off the drawing UI thread.
 
-Pixel pencil, Pixel line and Dither are available in the drawing brush library. They use the pixel renderer and can be favorited, categorized, reordered and assigned to dock slots. Previously saved native slot and category references resolve by their original tip IDs.
+Pixel pencil, Pixel line and Dither are in the Digital starter group. Tap the selected tip again in the expanded library to open full-screen Tip Studio. This works for drawing and erasing. Hold a dock tip for Size and Opacity, or tap **Adjust tip** between them for presets, stabilization and **Open Tip Studio**.
 
-Hold the tip to show Size and Opacity. Tap **Adjust tip** between them for quick adjustments. Basic and pixel tools use the controls sheet.
+The three built-in pixel tips share 1–32 px size and opacity while using Pixel. Each remembers its own mode and stabilization. Copies have independent controls. Erasers have separate settings. Switching a stock pixel tip to another engine keeps its library identity and saves the chosen engine. **Reset tip** returns to the factory pixel mode.
 
 The dock and chooser show pixel-rendered samples that reflect shared pixel size and opacity. The library uses the current ink color. The small swatches compress 1–32 px into six thicknesses so each path stays legible. Dither shows three adjoining strokes to reveal its checkerboard. Use the center stamp for actual size at the current zoom.
 

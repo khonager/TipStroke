@@ -38,7 +38,6 @@ Widget libraryMenu({
         groupData: TipGroupData(
           library: library,
           erasing: false,
-          pixelSettings: (size: 1, opacity: 1),
           rows: rows,
           activeRow: current,
           visible: {for (final b in library.brushesIn(null)) b.id: b},

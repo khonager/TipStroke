@@ -864,6 +864,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     doc.tipOpacity = 1;
   }
 
+  // The drawing and catalog load concurrently. A tiny canvas can already
+  // be using a grid tool when its editable tip becomes available.
+  void _resolveDrawingTips(BrushPreferences prefs) {
+    if (doc.pixelTip case final pixel?) {
+      final tip = prefs.brushes.where((b) => b.id == pixel.id &&
+          !prefs.custom.contains(b.id) && !prefs.isHidden(b)).firstOrNull;
+      if (tip != null) doc.libraryBrush = tip;
+      doc.pixelTip = null;
+    }
+    doc.usePixelEraser = prefs.eraserId == null;
+    doc.eraserBrush = prefs.eraserForPen(doc.libraryBrush);
+    doc.size = doc.preferredSize;
+  }
+
   Future<void> _readBrushPreferences() async {
     final previews = layerThumbnails.options;
     final initial = previews.value;
@@ -880,9 +894,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       setState(() {
         brushPrefs = result;
         doc.tips = result.tips;
-        doc.eraserBrush = result.editorEraser;
-        doc.usePixelEraser = result.eraserId == null;
         doc.libraryBrush = result.editorPen;
+        _resolveDrawingTips(result);
         doc.nib =
             InkNib.values.where((n) => n.name == result.penNib).firstOrNull ??
             InkNib.direct;
@@ -967,6 +980,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   void _finishTipAdjustment() {
     _previewTipValue(null);
+    if (doc.tool == DrawingTool.pen) brushPrefs?.sharePixelControls(doc.activeBrush);
     _saveBrushPreferences();
   }
 
@@ -992,11 +1006,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         _activeCategory = category;
       }
     }
-    if (prefs.pixelTool(brush) case final pixel? when !erasing) {
-      await _selectPixelTip(pixel);
-      if (category != null) await _saveBrushPreferences();
-      return;
-    }
     surface.currentState?.abort();
     _changeTool(() {
       if (erasing) {
@@ -1008,6 +1017,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         doc.pixelTip = null;
         prefs.penId = brush.id;
         doc.libraryBrush = brush;
+        doc.eraserBrush = prefs.eraserForPen(brush);
       }
       doc.size = doc.preferredSize;
     });
@@ -1022,7 +1032,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final brush = doc.activeBrush;
     if (brush == null || brushPrefs == null) return;
     surface.currentState?.abort();
-    await tuneLibraryBrush(
+    final saved = await tuneLibraryBrush(
       surface.currentContext ?? context,
       brush,
       finger,
@@ -1039,6 +1049,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       library: brushPrefs,
       canReplaceDefault: doc.tool != DrawingTool.eraser && brushPrefs!.ownsDefault(brush),
     );
+    if (!mounted) return;
+    if (saved && doc.tool == DrawingTool.pen) {
+      brushPrefs!.sharePixelControls(brush);
+      setState(() => doc.eraserBrush = brushPrefs!.eraserForPen(brush));
+    }
     await _saveBrushPreferences();
   }
 
@@ -1182,7 +1197,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       doc.layerMemoryAllowance = await CanvasPresets.layerMemoryAllowance();
       if (parked == null && doc.width <= 128 && doc.height <= 128) {
         doc.choosePixelTip(PixelTip.pencil);
-        doc.usePixelEraser = brushPrefs?.eraserId == null;
+        if (brushPrefs case final prefs?) _resolveDrawingTips(prefs);
       }
       store = opened;
       timelinePreference = await opened.readTimelinePreference();
@@ -1842,23 +1857,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
 
-  Future<void> _selectPixelTip(PixelTip tip) async {
-    if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true)
-      return;
-    if (!mounted) return;
-    surface.currentState?.abort();
-    _changeTool(() {
-      lastDrawingTip = DrawingTool.pen;
-      if (doc.pixelTip == tip) {
-        doc.tool = DrawingTool.pen;
-        doc.size = doc.preferredSize;
-      } else {
-        doc.choosePixelTip(tip);
-        doc.usePixelEraser = brushPrefs?.eraserId == null;
-      }
-    });
-  }
-
   Future<void> _openDrawingTools() async {
     if (_photoSession != null && !await _finishPhotoTransform()) return;
     surface.currentState?.abort();
@@ -1877,8 +1875,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Future<void> _adjustTip({bool fromRail = false, BuildContext? anchor, bool studio = false}) async {
     _finishTransform();
     final active = _activeTrayTool;
-    // Built-in pixel tips and the default eraser use shared settings. Reuse
-    // the same inline controls as a long press, including when already open.
+    // Only non-library tools use the inline fallback controls.
     final inlineTip = _tipDockAvailable &&
         (_drawingTipSelected || _eraserSelected) && doc.activeBrush == null;
     if (!fromRail && (inlineTip || active?.adjustsTip == true)) {
@@ -2591,9 +2588,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         required bool erasing, String? category}) {
       if (prefs == null || visible.isEmpty) return;
       final rows = prefs.groupRows(erasing: erasing);
-      final eraser = doc.eraserBrush;
-      final previews = erasing && eraser != null && visible.containsKey(eraser.id)
-          ? {...visible, eraser.id: eraser}
+      final previews = erasing
+          ? visible.map((key, tip) => MapEntry(key, prefs.eraserPreview(tip)))
           : visible;
       if (!visible.containsKey(id)) id = visible.keys.first;
       final preferred = category ?? (erasing ? _eraserCategory : _activeCategory);
@@ -2626,7 +2622,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         header: tablet ? _canvasHeader : null,
         expanded: expanded,
         groupData: TipGroupData(
-          library: prefs, erasing: erasing, pixelSettings: doc.pixelPreviewSettings(erasing: erasing),
+          library: prefs, erasing: erasing,
           rows: rows, activeRow: activeRow,
           visible: previews, names: _showTipNames,
           pages: pages,
@@ -2664,7 +2660,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           manage: (organize) => TipLibraryMenu(
             organize: organize,
             library: prefs,
-            tip: visible[id]!,
+            tip: previews[id]!,
             row: prefs.categories.containsKey(activeRow) ? activeRow : '',
             erasing: erasing,
             color: erasing ? 0xffffffff : doc.color,
@@ -2693,7 +2689,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 }
                 if (doc.eraserBrush?.id == id) {
                   prefs.eraserId = null;
-                  doc.eraserBrush = prefs.editorEraser;
+                  doc.usePixelEraser = true;
+                  doc.eraserBrush = prefs.eraserForPen(doc.libraryBrush);
                 }
                 doc.size = doc.preferredSize;
                 _saveBrushPreferences();
@@ -2751,7 +2748,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       final current = category == activeCategory;
       final selected = current && _drawingTipSelected;
       if (_openGroup == slot) buildPicker(id: id, anchor: anchor, erasing: false, category: category);
-      final pixel = brush == null ? doc.pixelTip : brushPrefs?.pixelTool(brush);
+      final pixel = brush == null ? doc.pixelTip : null;
       final name =
           pixel?.label ??
           brush?.name ??

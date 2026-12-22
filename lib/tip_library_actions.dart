@@ -105,12 +105,12 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
     if (!mounted) return;
     await showBrushPerformance(context, [
       for (final b in defaults.brushes)
-        BrushProbe.library(b, pixel: defaults.pixelTool(b)),
+        BrushProbe.library(b),
     ], scope: 'Factory defaults');
   }
 
   Future<void> testBrush(LibraryBrush brush) => showBrushPerformance(context, [
-    BrushProbe.library(brush, pixel: shelf.pixelTool(brush)),
+    BrushProbe.library(brush),
   ]);
 }
 
@@ -221,7 +221,7 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
         case 'visible':
           await showBrushPerformance(context, [
             for (final b in shelf.brushesIn(null))
-              BrushProbe.library(b, pixel: shelf.pixelTool(b)),
+              BrushProbe.library(b),
           ], scope: 'Visible tips');
         case 'groups':
           widget.organize(TipLibraryEdit.groups);

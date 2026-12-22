@@ -20,9 +20,9 @@ class _TextureCoverage {
 
 /// The mark a tip makes. Package versions are only used for interchange.
 enum TipStyle {
-  pixel('Pixel', 'Snap to the pixel grid. Choose a freehand, straight or dithered stroke.'),
-  line('Solid line', 'Draw a clean, pressure-sensitive line.'),
-  ink('Ink', 'Use a continuous nib or build up separate particles.'),
+  pixel('Pixel', 'Draw freehand, pull straight lines or dither on the pixel grid.'),
+  line('Solid line', 'Draw a smooth, continuous line that responds to pressure.'),
+  ink('Ink', 'Adjust nib shape, ink texture and how overlapping marks build up.'),
   stamp('Shape & grain', 'Paint with a texture, custom image or scattered marks.'),
   pencil('Pencil', 'Tilt from a fine point to broad graphite shading.'),
   fur('Fur', 'Stroke in the direction of the coat. Layer short strokes for depth.'),

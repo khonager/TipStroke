@@ -98,9 +98,11 @@ void main() {
       );
       await t.pumpAndSettle();
       Future<void> choose(TipStyle style) async {
-        await t.tap(find.byType(DropdownButtonFormField<TipStyle>));
+        await t.tap(find.byKey(const ValueKey('tip-engine')));
         await t.pumpAndSettle();
-        await t.tap(find.text(style.label).last);
+        final choice = find.byKey(ValueKey('tip-engine-${style.name}'));
+        await t.ensureVisible(choice);
+        await t.tap(choice);
         await t.pumpAndSettle();
         expect(brush.style, style);
       }
@@ -146,7 +148,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Tip Studio'), findsOneWidget);
       if (label != 'Shape & grain') {
-        await tester.tap(find.byType(DropdownButtonFormField<TipStyle>));
+        await tester.tap(find.byKey(const ValueKey('tip-engine')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.text(label).last);

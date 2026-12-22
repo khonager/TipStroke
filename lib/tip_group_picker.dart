@@ -5,13 +5,13 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'brush_catalog.dart';
+import 'tip_engine_picker.dart';
 import 'brush_exchange.dart' show maxBrushPackMembers;
 import 'starter_tip_groups.dart';
 import 'brush_preferences.dart';
 import 'brush_specimen.dart';
 import 'editor_chrome.dart';
 import 'tip_icon.dart';
-import 'pixel_tip_preview.dart';
 
 part 'expanded_tip_groups.dart';
 part 'tip_group_editing.dart';
@@ -126,17 +126,8 @@ class TipGroupPicker extends StatefulWidget {
   final ValueChanged<int> onPage;
   final ValueChanged<LibraryBrush> onSelect;
 
-  Widget preview(LibraryBrush brush, double height) {
-    final pixel = groupData.library.pixelTool(brush);
-    if (pixel != null) {
-      return PixelTipPreview(
-        pixel,
-        settings: groupData.pixelSettings,
-        height: height,
-      );
-    }
-    return BrushSpecimen(brush: brush, height: height, revision: revision);
-  }
+  Widget preview(LibraryBrush brush, double height) =>
+      BrushSpecimen(brush: brush, height: height, revision: revision);
 
   @override
   State<TipGroupPicker> createState() => _TipGroupPickerState();

@@ -40,6 +40,17 @@ void main() {
     final adjusted = tester.widget<PixelTipPreview>(dock).settings;
     expect(adjusted.size, greaterThan(1));
     expect(adjusted.opacity, lessThan(1));
+    await tester.tap(find.byKey(const ValueKey('tip-adjust')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick-tip-adjustments')), findsOneWidget);
+    final open = find.text('Open Tip Studio');
+    await tester.ensureVisible(open);
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.text('Tip Engine'), findsOneWidget);
+    expect(find.text('Pixel'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
     await tester.tap(button);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open tip library'));
