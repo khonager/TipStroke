@@ -47,8 +47,8 @@ void main() {
     await tester.ensureVisible(open);
     await tester.tap(open);
     await tester.pumpAndSettle();
-    expect(find.text('Tip Engine'), findsOneWidget);
-    expect(find.text('Pixel'), findsOneWidget);
+    expect(find.text('Tip Engine'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'Pixel pencil'), findsOneWidget);
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     await tester.tap(button);

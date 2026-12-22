@@ -82,6 +82,19 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Flame height'), findsOneWidget);
     expect(find.text('Sparks'), findsOneWidget);
+    if (Platform.environment.containsKey('TIPSTROKE_STUDIO_CAPTURE')) {
+      final image = find.descendant(
+        of: find.byType(BrushSpecimen),
+        matching: find.byType(RawImage),
+      );
+      for (var i = 0; i < 200 && t.widget<RawImage>(image).image == null; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 35)),
+        );
+        await t.pump();
+      }
+      expect(t.widget<RawImage>(image).image, isNotNull);
+    }
     await capture('quick');
     await t.ensureVisible(find.text('Open Tip Studio'));
     await t.tap(find.text('Open Tip Studio'));
@@ -94,7 +107,7 @@ void main() {
       (_) {},
       () {},
       color: 0xffff5110,
-      library: BrushPreferences(File('unused'),[brush]),
+      library: BrushPreferences(File('unused'), [brush]),
     );
     await t.pumpAndSettle();
     final pad = find.byType(StudioSurface);
@@ -108,16 +121,21 @@ void main() {
     await t.pump();
     await t.dragFrom(t.getCenter(pad), const Offset(120, -40));
     await t.pump();
-    final padState=t.state(pad);
+    final padState = t.state(pad);
     await t.tap(find.byTooltip('Compare tips'));
-    for(var i=0;i<120 && find.byType(BrushLab).evaluate().isEmpty;i++){
-      await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:20)));
+    for (var i = 0; i < 120 && find.byType(BrushLab).evaluate().isEmpty; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
       await t.pump();
     }
-    expect(t.widget<BrushLab>(find.byType(BrushLab)).tips.first.name,endsWith(' · Draft'));
+    expect(
+      t.widget<BrushLab>(find.byType(BrushLab)).tips.first.name,
+      endsWith(' · Draft'),
+    );
     await t.tap(find.byTooltip('Back to editing'));
     await t.pumpAndSettle();
-    expect(t.state(pad),same(padState));
+    expect(t.state(pad), same(padState));
     for (final size in const [Size(390, 844), Size(844, 390), Size(320, 530)]) {
       t.view.physicalSize = size;
       await t.pumpAndSettle();
@@ -126,7 +144,15 @@ void main() {
         t.widget<StudioSurface>(pad).doc.revisions.any((value) => value > 0),
         isTrue,
       );
-      if (size.width == 390) await capture('studio-phone');
+      if (size.width == 390) {
+        await capture('studio-phone');
+        await t.tap(find.byKey(const ValueKey('studio-advanced')));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Advanced only'));
+        await t.pumpAndSettle();
+        await capture('studio-advanced');
+        expect(find.text('Size'), findsNothing);
+      }
       expect(t.takeException(), isNull);
     }
     await t.tap(find.text('Cancel'));

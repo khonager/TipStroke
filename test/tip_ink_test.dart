@@ -1,3 +1,5 @@
+import 'support/studio.dart';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -79,7 +81,7 @@ void main() {
         final accent = find.text(
           brush.plume != null ? 'Glow · Auto' : 'Rim · Auto',
         );
-        await tester.ensureVisible(accent);
+        await revealStudio(tester, accent);
         await tester.pumpAndSettle();
         await tester.tap(accent);
         await tester.pumpAndSettle();

@@ -1,3 +1,5 @@
+import 'tip_studio_settings.dart';
+import 'native_graphite_grain.g.dart';
 import 'plume.dart';
 import 'glass_finish.dart';
 import 'dart:convert';
@@ -56,6 +58,7 @@ class LibraryBrush {
   Plume? plume;
 
   void _setTip(Map<String, dynamic> data) {
+    studio = TipStudioSettings.read(data['studio']);
     _engine = data['engine'] as String;
     _version = data['version'] as int;
     _pixelMode = pixelModes.contains(data['pixelMode']) ? data['pixelMode'] as String : null;
@@ -83,7 +86,7 @@ class LibraryBrush {
     separateStamps = canSeparateStamps &&
         (data['separateStamps'] is bool
             ? data['separateStamps'] as bool
-            : ink['particles'] == true);
+            : style == TipStyle.stamp || ink['particles'] == true);
     inkBuildup = ink['accumulate'] == true;
     if (stamp['shapeTexture'] case final Map<String, dynamic> shape) {
       _shapeCoverage = _TextureCoverage.fromText(shape['coverage'] as String);
@@ -92,16 +95,8 @@ class LibraryBrush {
     }
     dynamics = data['stamp'] == null ? null : StampDynamics(stamp);
     shape = stamp['shape'] as String? ?? 'ROUND';
-    grainType = stamp['grain'] as String? ?? 'NONE';
-    grainScale = (stamp['grainScale'] as num? ?? 64).toDouble();
-    grainDepth = (stamp['grainDepth'] as num? ?? 1).toDouble();
-    grainOnCanvas = stamp['grainPlacement'] != 'STAMP';
-    final texture = stamp['grainTexture'] as Map<String, dynamic>?;
-    if (texture != null) {
-      _grainCoverage = _TextureCoverage.fromText(texture['coverage'] as String);
-      maskWidth = texture['width'] as int;
-      maskHeight = texture['height'] as int;
-    }
+    final textureSettings = data['texture'] as Map<String, dynamic>? ?? stamp;
+    applyTexture(textureSettings);
     angle =
         ((stamp['rotationDegrees'] ?? ink['rotationDegrees'] ?? 0) as num) *
         math.pi /
@@ -110,6 +105,20 @@ class LibraryBrush {
         .toDouble();
     flow = ((stamp['flow'] ?? ink['flow'] ?? 1) as num).toDouble();
     tiltSize = ((stamp['tiltSize'] ?? ink['tiltSize'] ?? 0) as num).toDouble();
+  }
+
+  void applyTexture(Map<String, dynamic> textureSettings) {
+    _grainCoverage = null;
+    grainType = textureSettings['grain'] as String? ?? 'NONE';
+    grainScale = (textureSettings['grainScale'] as num? ?? 64).toDouble();
+    grainDepth = (textureSettings['grainDepth'] as num? ?? 1).toDouble();
+    texturePosition = TexturePosition.read(textureSettings['grainPlacement']);
+    final texture = textureSettings['grainTexture'] as Map<String, dynamic>?;
+    if (texture != null) {
+      _grainCoverage = _TextureCoverage.fromText(texture['coverage'] as String);
+      maskWidth = texture['width'] as int;
+      maskHeight = texture['height'] as int;
+    }
   }
 
   factory LibraryBrush.fromPackage(Map<String, dynamic> source) {
@@ -179,18 +188,24 @@ class LibraryBrush {
     if (stamp != null && ink != null ||
         (ink != null) != (source['version'] == 3))
       throw const FormatException('Conflicting tip engines.');
-    for (final tip in [stamp, ink]) {
+    final surface = source['texture'];
+    if (surface != null &&
+        (stamp != null || surface is! Map<String, dynamic>)) {
+      throw const FormatException('Conflicting texture sources.');
+    }
+    for (final tip in [stamp, ink, surface]) {
       if (tip == null) continue;
       if (tip is! Map<String, dynamic>)
         throw const FormatException('Invalid tip source.');
-      for (final (key, min, max) in <(String, double, double)>[
-        ('aspectRatio', .1, 1),
-        ('rotationDegrees', -180, 180),
-        ('flow', .01, 1),
-        ('tiltSize', 0, 3),
-      ]) {
-        check(tip, key, min, max);
-      }
+      if (tip != surface)
+        for (final (key, min, max) in <(String, double, double)>[
+          ('aspectRatio', .1, 1),
+          ('rotationDegrees', -180, 180),
+          ('flow', .01, 1),
+          ('tiltSize', 0, 3),
+        ]) {
+          check(tip, key, min, max);
+        }
       if (tip == ink) {
         check(tip, 'rounding', 0, 1);
         if (!['SOLID', 'GRAPHITE', 'SOFT'].contains(tip['texture']) ||
@@ -200,7 +215,7 @@ class LibraryBrush {
           throw const FormatException('Invalid Ink controls.');
         }
       }
-      if (tip == stamp) {
+      if (tip == stamp || tip == surface) {
         for (final key in ['shapeTexture', 'grainTexture']) {
           if (tip[key] == null) continue;
           final texture = tip[key];
@@ -219,6 +234,22 @@ class LibraryBrush {
               'Tip texture must be 1–256 px per side.',
             );
         }
+        if (tip == surface) {
+          if (![
+                'NONE',
+                'PAPER',
+                'NOISE',
+                'LINES',
+                'IMAGE',
+                'GRAPHITE',
+              ].contains(tip['grain']) ||
+              tip['grain'] == 'IMAGE' && tip['grainTexture'] == null) {
+            throw const FormatException('Missing texture.');
+          }
+          check(tip, 'grainDepth', 0, 1);
+          check(tip, 'grainScale', 2, 512);
+          continue;
+        }
         if (![
               'ROUND',
               'SQUARE',
@@ -230,6 +261,7 @@ class LibraryBrush {
               'NONE',
               'PAPER',
               'NOISE',
+              'GRAPHITE',
               'LINES',
               'IMAGE',
             ].contains(stamp['grain']) ||
@@ -252,12 +284,46 @@ class LibraryBrush {
     );
   }
 
+  Map<String, dynamic> get textureFields => {
+    'grain': grainType,
+    'grainDepth': grainDepth,
+    'grainScale': grainScale,
+    'grainPlacement': texturePosition.code,
+    if (mask != null)
+      'grainTexture': {
+        'width': maskWidth,
+        'height': maskHeight,
+        'coverage': _grainCoverage!.encoded,
+      },
+  };
+  late TipStudioSettings studio;
+  Map<String, dynamic> get _studioFields => {
+    if (studio.fields.isNotEmpty) 'studio': studio.fields,
+    if (style != TipStyle.stamp &&
+        (grainType != 'NONE' ||
+            mask != null ||
+            texturePosition != TexturePosition.canvas ||
+            grainDepth != 1 ||
+            grainScale != 64))
+      'texture': textureFields,
+  };
+
   Map<String, dynamic> package() => {
-    ...(Map.of(source)..remove('stamp')..remove('ink')..remove('bubble')..remove('material')..remove('pixelMode')..remove('plume')..remove('separateStamps')),
+    ...(Map.of(source)
+      ..remove('stamp')
+      ..remove('ink')
+      ..remove('bubble')
+      ..remove('material')
+      ..remove('pixelMode')
+      ..remove('plume')
+      ..remove('separateStamps')
+      ..remove('studio')
+      ..remove('texture')),
     'version': _version,
     'engine': _engine,
     if (pixelMode != null) 'pixelMode': pixelMode,
     ..._placementFields,
+    ..._studioFields,
     if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',
@@ -265,25 +331,18 @@ class LibraryBrush {
     if (finish != null) 'material': finish!.fields,
     if (style == TipStyle.stamp)
       'stamp': {
-        ..._options,
+        ...(Map.of(_options)
+          ..remove('grainTexture')
+          ..remove('shapeTexture')),
         ..._tipValues,
         ...dynamics!.package,
         'shape': shape,
-        'grain': grainType,
-        'grainScale': grainScale,
-        'grainDepth': grainDepth,
-        'grainPlacement': grainOnCanvas ? 'CANVAS' : 'STAMP',
+        ...textureFields,
         if (shapePixels != null)
           'shapeTexture': {
             'width': shapeWidth,
             'height': shapeHeight,
             'coverage': _shapeCoverage!.encoded,
-          },
-        if (mask != null)
-          'grainTexture': {
-            'width': maskWidth,
-            'height': maskHeight,
-            'coverage': _grainCoverage!.encoded,
           },
       },
     if (style == TipStyle.ink)
@@ -328,31 +387,59 @@ class LibraryBrush {
   late String inkTexture;
   late double inkRounding;
   late bool separateStamps, inkBuildup;
-  bool get canSeparateStamps => configurableInk || pencil ||
-      style == TipStyle.line || style == TipStyle.airbrush;
+  bool get canSeparateStamps =>
+      style == TipStyle.stamp ||
+      configurableInk ||
+      pencil ||
+      style == TipStyle.line ||
+      style == TipStyle.airbrush;
 
   Map<String, bool> get _placementFields => {
     // All other custom nibs can use the existing Ink particle flag.
     if (configurableInk && inkTexture == 'SOFT' && !separateStamps)
       'separateStamps': false,
-    if (!configurableInk && separateStamps) 'separateStamps': true,
+    if (style == TipStyle.stamp && !separateStamps) 'separateStamps': false,
+    if (style != TipStyle.stamp && !configurableInk && separateStamps)
+      'separateStamps': true,
   };
 
-  bool get singleCoverageTip => !configurableInk && dynamics == null && (soft || pencil);
+  bool get singleCoverageTip =>
+      !configurableInk && dynamics == null && (soft || pencil);
   bool get buildsUpInk => configurableInk && inkBuildup;
-  bool get usesStamps => dynamics != null || separateStamps;
-  bool get sweepsRoundTip => !usesStamps && (style == TipStyle.airbrush ||
-      style == TipStyle.line || configurableInk && !buildsUpInk &&
-      !graphite && aspect == 1 && inkRounding == 1);
-  bool get glassStroke => style == TipStyle.soap || style == TipStyle.bubble || style == TipStyle.glass;
-  bool get singleCoveragePaint => glassStroke || singleCoverageTip ||
-      style == TipStyle.line && !separateStamps || configurableInk && !buildsUpInk;
-  double get edgeHardness => inkTexture == 'SOFT' ? .04 :
-      soft || dynamics != null ? hardness : 1.0;
+  bool get usesStamps => separateStamps;
+  bool get sweepsRoundTip =>
+      !usesStamps &&
+      (style == TipStyle.airbrush ||
+          style == TipStyle.line ||
+          style == TipStyle.stamp && shape == 'ROUND' && aspect == 1 ||
+          configurableInk &&
+              !buildsUpInk &&
+              !graphite &&
+              aspect == 1 &&
+              inkRounding == 1);
+  bool get glassStroke =>
+      style == TipStyle.soap ||
+      style == TipStyle.bubble ||
+      style == TipStyle.glass;
+  bool get singleCoveragePaint =>
+      glassStroke ||
+      singleCoverageTip ||
+      style == TipStyle.stamp && !separateStamps ||
+      style == TipStyle.line && !separateStamps ||
+      configurableInk && !buildsUpInk;
+  double get edgeHardness => inkTexture == 'SOFT'
+      ? .04
+      : soft || dynamics != null || configurableInk || style == TipStyle.line
+      ? hardness
+      : 1.0;
 
-  double continuousSpacing(double diameter, double pressure, {double speed = 0}) {
+  double continuousSpacing(
+    double diameter,
+    double pressure, {
+    double speed = 0,
+  }) {
     final taper = widthAtSpeed(speed, diameter);
-    if (configurableInk) {
+    if (configurableInk || style == TipStyle.stamp && !separateStamps) {
       // Bound the step by the contact's narrow axis even at full taper.
       return diameter * aspect * (soft ? .06 : .15) * widthAt(pressure) * taper;
     }
@@ -376,7 +463,12 @@ class LibraryBrush {
   late String shape, grainType;
   StampDynamics? dynamics;
   late double grainScale, grainDepth;
-  late bool grainOnCanvas;
+  TexturePosition texturePosition = TexturePosition.canvas;
+  bool get grainOnCanvas => texturePosition == TexturePosition.canvas;
+  set grainOnCanvas(bool v) =>
+      texturePosition = v ? TexturePosition.canvas : TexturePosition.stamp;
+  bool get supportsTexture =>
+      !glassStroke && plume == null && pixelMode == null;
   int maskWidth = 0, maskHeight = 0;
   double size = 10,
       opacity = 1,
@@ -462,6 +554,7 @@ class LibraryBrush {
     'engine': _engine,
     if (pixelMode != null) 'pixelMode': pixelMode,
     ..._placementFields,
+    ..._studioFields,
     if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',
@@ -626,10 +719,23 @@ class LibraryBrush {
   StampGrainTile? _cachedGrain;
 
   StampGrainTile? get stampGrain {
-    if (grainType == 'NONE' || grainDepth == 0) return null;
-    final image = grainType == 'IMAGE' ? mask : null;
-    final width = image == null ? 64 : maskWidth;
-    final height = image == null ? 64 : maskHeight;
+    if (!supportsTexture || grainType == 'NONE' || grainDepth == 0) return null;
+    final native = grainType == 'GRAPHITE';
+    final image = native
+        ? nativeGraphiteGrain
+        : grainType == 'IMAGE'
+        ? mask
+        : null;
+    final width = native
+        ? 256
+        : image == null
+        ? 64
+        : maskWidth;
+    final height = native
+        ? 256
+        : image == null
+        ? 64
+        : maskHeight;
     final settings = (grainType, grainDepth, grainScale, image, width, height);
     if (settings == _grainSettings) return _cachedGrain;
     final Uint8List samples;

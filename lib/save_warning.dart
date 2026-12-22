@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'package:flutter/material.dart';
 
 import 'editor_chrome.dart';
@@ -64,7 +65,7 @@ class SaveWarning extends StatelessWidget {
                           children: [
                             const TipIcon(
                               Icons.warning_amber_rounded,
-                              color: Color(0xffffc568),
+                              color: AppAccents.saveWarning,
                               size: 30,
                             ),
                             const SizedBox(width: 12),

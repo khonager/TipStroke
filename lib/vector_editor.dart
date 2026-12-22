@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -746,7 +747,7 @@ class _VectorPainter extends CustomPainter {
       final rim = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = r * .45
-        ..color = const Color(0xff2168de);
+        ..color = AppAccents.vectorHandle;
       final fill = Paint()..color = Colors.white;
       canvas.drawRect(chosen.path.getBounds(), rim);
       for (final p in chosen.points) {

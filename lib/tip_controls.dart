@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
@@ -13,7 +14,7 @@ import 'editor_chrome.dart';
 import 'editor_panel.dart';
 import 'sketch.dart';
 
-const _accent = Color(0xffed6a5a);
+const _accent = AppAccents.canvasAccent;
 const _foreground = Color(0xfff0eeea);
 const _edge = Color(0xff4a474e);
 

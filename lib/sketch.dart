@@ -1,3 +1,5 @@
+import 'tip_studio_settings.dart';
+
 import 'dart:collection' show MapBase;
 import 'dart:convert';
 import 'dart:io' show File, Directory;
@@ -39,6 +41,7 @@ part 'bubble_tip.dart';
 part 'plume_tip.dart';
 part 'soft_dab.dart';
 part 'continuous_stroke.dart';
+part 'stroke_texture.dart';
 part 'last_stroke.dart';
 part 'undo_branches.dart';
 part 'multi_layer_erase.dart';
@@ -1291,10 +1294,16 @@ class Sketch {
   double strokeSpeed = 0;
   late _Contact _lastContact;
   LibraryBrush? _sweptTip;
+  Offset _pathStart = Offset.zero,
+      _pathSegment = Offset.zero,
+      _pathEnd = Offset.zero;
+  double _pathLength = 0, _pathTravel = 0;
   double _stampTravel = 0, _untilStamp = 0;
   int _stampIndex = 0;
-  bool _pendingTuft = false;
-  bool get _spacedStroke => activeBrush?.usesStamps == true ||
+  bool _pendingStamp = false;
+  ({double direction, double speed})? _pendingContact;
+  bool get _spacedStroke =>
+      activeBrush?.usesStamps == true ||
       (tool == DrawingTool.pen && activeBrush?.plume != null);
   double get _stampSpacing => math.max(
     math.min(1.0, _strokeDiameter * .25),
@@ -2173,6 +2182,8 @@ class Sketch {
       return;
     }
     if (tool == DrawingTool.pen || tool == DrawingTool.pencil) _desk = desk;
+    _pathStart = _pathSegment = _pathEnd = point;
+    _pathLength = _pathTravel = 0;
     _previousSolidDab = null;
     _lastSpray = null;
     if (retainLastStroke && _canCaptureStroke) {
@@ -2187,9 +2198,13 @@ class Sketch {
         ? brush?.singleCoveragePaint == true
         : brush?.singleCoverageTip == true;
     _inkCoverage = tool == DrawingTool.pen && singleCoverage ? {} : null;
-    _sweptTip = singleCoverage && brush?.sweepsRoundTip == true &&
-        labSoftDab == null ? brush : null;
-    _strokeBase = tipOpacity < 1 || singleCoverage ? _before : null;
+    _sweptTip =
+        singleCoverage && brush?.sweepsRoundTip == true && labSoftDab == null
+        ? brush
+        : null;
+    _strokeBase = tipOpacity < 1 || singleCoverage || brush?.stampGrain != null
+        ? _before
+        : null;
     if (tool.filtersPixels) _strokeBase = _before;
     if (!tool.retouches && _imageErase == null) {
       beginPaintInside();
@@ -2219,14 +2234,23 @@ class Sketch {
       }
       return;
     }
-    if (_sweptTip case final tip?) {
-      _connectTip(tip, point, point, pressure, tilt, first: true);
-    } else if (_spacedStroke) {
+    // A path-relative pattern needs the first bearing before it can orient
+    // the initial contact. A stationary tap is resolved at pen-up instead.
+    final waitForBearing =
+        brush?.texturePosition == TexturePosition.path &&
+        brush?.stampGrain != null;
+    if (_spacedStroke) {
       _stampTravel = 0;
       _stampIndex = 0;
       _untilStamp = _stampSpacing;
-      _pendingTuft = tool == DrawingTool.pen && brush?.style == TipStyle.fur;
-      if (!_pendingTuft) _emitStamp(point, pressure, tilt, 0, 0);
+      _pendingStamp =
+          waitForBearing ||
+          tool == DrawingTool.pen && brush?.style == TipStyle.fur;
+      if (!_pendingStamp) _emitStamp(point, pressure, tilt, 0, 0);
+    } else if (waitForBearing) {
+      _pendingContact = (direction: direction, speed: strokeSpeed);
+    } else if (_sweptTip case final tip?) {
+      _connectTip(tip, point, point, pressure, tilt, first: true);
     } else if (tool != DrawingTool.smudge) {
       _dab(point, point, pressure, tilt, direction);
     }
@@ -2249,6 +2273,10 @@ class Sketch {
     final delta = point - previous;
     final distance = delta.distance;
     if (distance < .05) return;
+    _pathSegment = previous;
+    _pathEnd = point;
+    _pathTravel += _pathLength;
+    _pathLength = distance;
     _captureInput(point, pressure, tilt, direction);
     final brush = activeBrush;
     if (tool == DrawingTool.pen && brush?.glassStroke == true) {
@@ -2265,6 +2293,7 @@ class Sketch {
         ? math.max(delta.dx.abs(), delta.dy.abs()).floor().clamp(0, 2048)
         : 2048;
     if (maxSteps == 0) return;
+    if (_pendingContact != null) _paintInitialContact(previous);
     if (_sweptTip case final tip?) {
       _connectTip(tip, previous, point, pressure, tilt);
       _last = point;
@@ -2273,8 +2302,8 @@ class Sketch {
       return;
     }
     if (_spacedStroke) {
-      if (_pendingTuft) {
-        _pendingTuft = false;
+      if (_pendingStamp) {
+        _pendingStamp = false;
         _emitStamp(previous, _pressure, _tilt, delta.direction, 0);
       }
       final increment = math.max(_stampSpacing, distance / 8192);
@@ -2523,15 +2552,24 @@ class Sketch {
           1 +
           .006 * math.sin(pencilCenter.dx * .071 + pencilCenter.dy * .113) +
           .003 * math.sin(pencilCenter.dx * .029 - pencilCenter.dy * .053);
-      radius = math.max(.5, diameter * sizeScale * .18 * brush.pointSize)
-          * pressureSize * taper * variation / (2 * pixelSize);
+      radius =
+          math.max(.5, diameter * sizeScale * .18 * brush.pointSize) *
+          pressureSize *
+          taper *
+          variation /
+          (2 * pixelSize);
     } else {
-      final tiltScale = brush?.configurableInk == true
-          ? 1 + brush!.tiltSize * (tilt / 1.2).clamp(0, 1) : 1.0;
-      radius = math.max(
-        .75,
-        diameter * sizeScale * tiltScale * widthFactor * taper / 2,
-      ) / pixelSize;
+      final tiltScale =
+          brush?.configurableInk == true ||
+              (brush?.dynamics != null && !brush!.usesStamps)
+          ? 1 + brush!.tiltSize * (tilt / 1.2).clamp(0, 1)
+          : 1.0;
+      radius =
+          math.max(
+            .75,
+            diameter * sizeScale * tiltScale * widthFactor * taper / 2,
+          ) /
+          pixelSize;
     }
     // Tilt is measured from upright. Widen the short axis as well so a
     // stroke along the pen's bearing still shows the side of the tip.
@@ -2693,7 +2731,9 @@ class Sketch {
     final grain = pixelSize == 1
         ? baseGrain
         : baseGrain?.filteredForPreview(pixelSize);
-    final stampGrain = grain != null && !brush!.grainOnCanvas;
+    final frame = grain == null ? null : _textureFrame(brush!, copy);
+    final stampGrain =
+        grain != null && brush!.texturePosition == TexturePosition.stamp;
     final grainLeft = stampGrain
         ? (center.dx - radius) * pixelSize + _dabDocumentOrigin.dx
         : 0.0;
@@ -2707,7 +2747,8 @@ class Sketch {
     final sampleY = _dabDocumentOrigin.dy.toInt() + sampleStep ~/ 2;
     // A reduced eraser opacity limits the entire contact. Overlapping stamps
     // must use the pre-stroke alpha, including photo masks and library tips.
-    final accumulateErase = opacity == 1 && brush?.singleCoverageTip != true;
+    final accumulateErase =
+        opacity == 1 && grain == null && brush?.singleCoverageTip != true;
     // The point burnishes the tooth. Light side contact catches mostly
     // the peaks, and firmer pressure gradually fills the valleys.
     final graphiteValley = libraryPencil
@@ -2716,38 +2757,104 @@ class Sketch {
     final erase = tool == DrawingTool.eraser;
     final directErase = erase && unrestricted && layer.linkedColor == null;
     final mask = _photoMask;
-    final pigment = erase ? 0 : strokeColor ?? color;
-    final skipPainted = brush != null && tool == DrawingTool.pen &&
-        unrestricted && pigment >>> 24 == 255;
-    if (skipPainted && selection == null &&
-        layer.linkedColor == null && !square && !oval && !customShape &&
-        !graphite && grain == null && cs == 1 && sn == 0 && stampOpacity == 1 &&
-        minor == radius && wide == radius && radius >= 4 &&
+    final ink = strokeColor ?? color;
+    final pigment = erase
+        ? 0
+        : brush == null || brush.studio.mix == 0
+        ? ink
+        : _tipPigment(
+            brush,
+            pressure,
+            (_pathTravel + _pathLength - (center - _pathEnd).distance) *
+                pixelSize,
+            ink,
+          );
+    final skipPainted =
+        brush != null &&
+        tool == DrawingTool.pen &&
+        unrestricted &&
+        pigment >>> 24 == 255;
+    if (skipPainted &&
+        selection == null &&
+        layer.linkedColor == null &&
+        !square &&
+        !oval &&
+        !customShape &&
+        !graphite &&
+        grain == null &&
+        cs == 1 &&
+        sn == 0 &&
+        stampOpacity == 1 &&
+        minor == radius &&
+        wide == radius &&
+        radius >= 4 &&
         (softInk && _inkCoverage == null ||
-         brush.style == TipStyle.airbrush && !softInk && _inkCoverage != null)) {
-      _softDab(center, radius, baseOpacity, hardness, pigment, softInk,
-          left, top, right, bottom);
+            brush.style == TipStyle.airbrush &&
+                !softInk &&
+                _inkCoverage != null)) {
+      _softDab(
+        center,
+        radius,
+        baseOpacity,
+        hardness,
+        pigment,
+        softInk,
+        left,
+        top,
+        right,
+        bottom,
+      );
       return;
     }
     // A round, untextured Ink dab has constant coverage inside its rim.
     final solidLine = brush?.style == TipStyle.line;
     // A previous cleared disk can only be reused on the same erase target.
-    final solidErase = directErase && baseOpacity == 1 && stampOpacity == 1 &&
+    final solidErase =
+        directErase &&
+        baseOpacity == 1 &&
+        stampOpacity == 1 &&
         _eraseTargets == null;
-    final roundInk = brush != null && (skipPainted || solidErase) &&
-        radius >= 24 && selection == null &&
-        (brush.configurableInk || solidLine) && !graphite && !softInk &&
-        !square && !oval && !customShape && grain == null && hardness == 1 &&
-        minor == radius && wide == radius;
+    final roundInk =
+        brush != null &&
+        (skipPainted || solidErase) &&
+        radius >= 24 &&
+        selection == null &&
+        (brush.configurableInk || solidLine) &&
+        !graphite &&
+        !softInk &&
+        !square &&
+        !oval &&
+        !customShape &&
+        grain == null &&
+        hardness == 1 &&
+        minor == radius &&
+        wide == radius;
     // A fully opaque, binary grain fixed to the paper has an idempotent
     // interior too. The antialiased edge still uses the normal stamp math.
-    final pattern = skipPainted && selection == null && !stampGrain &&
-            pixelSize == 1 && sampleX == 0 && sampleY == 0 &&
-            radius >= 6 && minor == radius && wide == radius &&
-            !square && !oval && !customShape && !graphite && !softInk &&
-            hardness == 1 && baseOpacity == 1 && stampOpacity == 1 &&
-            grain?.binaryGrid == true ? grain : null;
-    final solidInk = pattern != null || roundInk && baseOpacity == 1 && stampOpacity == 1;
+    final pattern =
+        skipPainted &&
+            selection == null &&
+            !stampGrain &&
+            frame == null &&
+            pixelSize == 1 &&
+            sampleX == 0 &&
+            sampleY == 0 &&
+            radius >= 6 &&
+            minor == radius &&
+            wide == radius &&
+            !square &&
+            !oval &&
+            !customShape &&
+            !graphite &&
+            !softInk &&
+            hardness == 1 &&
+            baseOpacity == 1 &&
+            stampOpacity == 1 &&
+            grain?.binaryGrid == true
+        ? grain
+        : null;
+    final solidInk =
+        pattern != null || roundInk && baseOpacity == 1 && stampOpacity == 1;
     final partialInk = roundInk && solidLine && !solidInk;
     final coverage = baseOpacity * stampOpacity;
     // The common case is paint over transparency or over the same color.
@@ -2996,14 +3103,24 @@ class Sketch {
                     ? feather * feather * (3 - 2 * feather)
                     : feather * feather;
               }
-              final shapeCoverage = customShape ? brush.shapeAt(u, v)
-                  : u.abs() > 1 || v.abs() > 1 ? 0.0 : 1.0;
+              final shapeCoverage = customShape
+                  ? brush.shapeAt(u, v)
+                  : u.abs() > 1 || v.abs() > 1
+                  ? 0.0
+                  : 1.0;
               amount *= grain == null
                   ? shapeCoverage
-                  : shapeCoverage * grain.sample(
-                      documentX - grainLeft,
-                      documentY - grainTop,
-                    );
+                  : shapeCoverage *
+                        (frame == null
+                            ? grain.sample(
+                                documentX - grainLeft,
+                                documentY - grainTop,
+                              )
+                            : frame.sample(
+                                grain,
+                                documentX.toDouble(),
+                                documentY.toDouble(),
+                              ));
             }
             if (libraryPencil) {
               final col = (documentX * 50 + 25) ~/ 19 & 255;
@@ -3621,15 +3738,36 @@ class Sketch {
     return before[key]?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
   }
 
-  void _finishTuft() {
-    if (_pendingTuft && _last != null && _before != null) {
-      _emitStamp(_last!, _pressure, _tilt, -math.pi / 2, 0);
+  void _paintInitialContact(Offset point) {
+    final contact = _pendingContact!;
+    _pendingContact = null;
+    final speed = strokeSpeed;
+    strokeSpeed = contact.speed;
+    try {
+      if (_sweptTip case final tip?) {
+        _connectTip(tip, point, point, _pressure, _tilt, first: true);
+      } else {
+        _dab(point, point, _pressure, _tilt, contact.direction);
+      }
+    } finally {
+      strokeSpeed = speed;
     }
-    _pendingTuft = false;
+  }
+
+  void _finishPendingMark() {
+    if (_last != null && _before != null) {
+      if (_pendingContact != null) _paintInitialContact(_last!);
+      if (_pendingStamp) {
+        final fur = activeBrush?.style == TipStyle.fur;
+        _emitStamp(_last!, _pressure, _tilt, fur ? -math.pi / 2 : 0, 0);
+      }
+    }
+    _pendingStamp = false;
+    _pendingContact = null;
   }
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
-    _finishTuft();
+    _finishPendingMark();
     _desk = null;
     if (_capture == null) _closeBubble();
     _glassDepth = null;
@@ -3839,7 +3977,8 @@ class Sketch {
   }
 
   void cancel() {
-    _pendingTuft = false;
+    _pendingContact = null;
+    _pendingStamp = false;
     _desk = null;
     _pendingStroke = null;
     _previewOwner = null;

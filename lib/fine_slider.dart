@@ -14,6 +14,7 @@ class FineSlider extends StatefulWidget {
   const FineSlider({
     super.key,
     this.sliderKey,
+    this.dragOnly = false,
     required double value,
     this.min = 0,
     this.max = 1,
@@ -38,7 +39,8 @@ class FineSlider extends StatefulWidget {
     this.divisions,
     required ValueChanged<RangeValues>? onChanged,
     ValueChanged<RangeValues>? onChangeEnd,
-  }) : values = values,
+  }) : dragOnly = false,
+       values = values,
        rangeChanged = onChanged,
        rangeEnd = onChangeEnd,
        sliderKey = null,
@@ -51,6 +53,7 @@ class FineSlider extends StatefulWidget {
        onChangeStart = null,
        onChangeEnd = null;
 
+  final bool dragOnly;
   final Key? sliderKey;
   final double min, max;
   final double? value;
@@ -150,6 +153,9 @@ class _FineSliderState extends State<FineSlider> {
     child: widget.values == null
         ? Slider(
             key: widget.sliderKey,
+            allowedInteraction: widget.dragOnly
+                ? SliderInteraction.slideOnly
+                : null,
             value: widget.value!,
             min: widget.min,
             max: widget.max,

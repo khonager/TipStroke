@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -159,3 +160,7 @@ Future<BrushSource> _fitSource(ui.Image image) async {
     picture.dispose();
   }
 }
+
+final _encodedTextures = Expando<String>();
+String encodeTexture(BrushSource source) =>
+    _encodedTextures[source.coverage] ??= base64Encode(source.coverage);

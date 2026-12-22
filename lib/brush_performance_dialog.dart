@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -318,7 +319,7 @@ class _Gauge extends CustomPainter {
     canvas.save();
     canvas.scale(size.width / 64);
     const center = Offset(32, 34);
-    const colors = [Color(0xff29b47a), Color(0xfff19839), Color(0xffec5252)];
+    const colors = [AppAccents.performanceGood, AppAccents.performanceBusy, AppAccents.performanceSlow];
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 8;

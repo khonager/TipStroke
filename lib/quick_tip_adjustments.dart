@@ -5,7 +5,7 @@ import 'brush_configurations.dart';
 import 'brush_specimen.dart';
 import 'editor_chrome.dart';
 import 'editor_panel.dart';
-import 'fine_slider.dart';
+import 'studio_controls.dart';
 import 'tip_icon.dart';
 
 /// Changes go directly to the equipped tip. Opening Studio starts a new edit
@@ -19,6 +19,9 @@ Future<bool> showQuickTipAdjustments(
   ValueChanged<int>? selectInk,
 }) async {
   final original = brush.preferences();
+  final history = StudioHistory();
+  StudioSnapshot snapshot() =>
+      (brush: brush.preferences(), color: color, finger: false);
   var revision = 0;
   String? preset;
   return await showEditorPanel<bool>(
@@ -28,36 +31,28 @@ Future<bool> showQuickTipAdjustments(
         builder: (context) => StatefulBuilder(
           builder: (context, refresh) {
             void apply(VoidCallback edit, [String? name]) {
+              final before = snapshot();
               refresh(() {
                 edit();
+                history.record(before, snapshot());
                 revision++;
                 preset = name;
               });
               changed();
             }
 
-            Widget slider(
-              String label,
-              double value,
-              ValueChanged<double> set, {
-              double min = 0,
-              double max = 1,
-            }) => Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: Text(label)),
-                    Text('${(value * 100).round()}%'),
-                  ],
-                ),
-                FineSlider(
-                  min: min,
-                  max: max,
-                  value: value.clamp(min, max),
-                  onChanged: (v) => apply(() => set(v)),
-                ),
-              ],
-            );
+            void step(bool redo) {
+              final entry = history.step(snapshot(), redo);
+              refresh(() {
+                brush.restore(entry.brush);
+                if (color != entry.color) selectInk?.call(color = entry.color);
+                preset = null;
+                revision++;
+              });
+              changed();
+            }
+
+            final controls = studioSliders(brush);
             final recipes = configurations(brush);
             final inks = suggestedInks(brush);
             return SingleChildScrollView(
@@ -76,9 +71,10 @@ Future<bool> showQuickTipAdjustments(
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
+                      SettingHistoryButtons(history, step),
                       IconButton(
                         tooltip: 'Restore adjustments',
-                        icon: const TipIcon(Icons.undo),
+                        icon: const TipIcon(Icons.restart_alt),
                         onPressed: revision == 0
                             ? null
                             : () => apply(() => brush.restore(original)),
@@ -121,60 +117,22 @@ Future<bool> showQuickTipAdjustments(
                         ],
                       ),
                     ),
-                  if (brush.plume case final plume?) ...[
-                    slider(
-                      plume.fire ? 'Flame height' : 'Hair length',
-                      plume.length,
-                      (v) => plume.length = v,
-                      min: .2,
-                      max: 2,
-                    ),
-                    slider(
-                      plume.fire ? 'Sparks' : 'Tone variation',
-                      plume.variation,
-                      (v) => plume.variation = v,
-                    ),
-                  ] else if (brush.finish case final f?) ...[
-                    slider('Body opacity', f.body, (v) => f.body = v),
-                    slider(
-                      'Stabilization',
-                      brush.stabilization,
-                      (v) => brush.stabilization = v,
-                    ),
-                  ] else ...[
-                    if (brush.pencil)
-                      slider(
-                        'Graphite grain',
-                        brush.pencilGrain,
-                        (v) => brush.pencilGrain = v,
-                      )
-                    else if (brush.style == TipStyle.airbrush)
-                      slider(
-                        'Edge hardness',
-                        brush.hardness,
-                        (v) => brush.hardness = v,
-                      )
-                    else if (brush.dynamics != null)
-                      slider(
-                        'Spacing',
-                        brush.spacing,
-                        (v) => brush.spacing = v,
-                        min: .001,
-                        max: 2,
-                      )
-                    else if (brush.pixelMode == null)
-                      slider(
-                        'Light-pressure size',
-                        brush.minWidth,
-                        (v) => brush.minWidth = v,
-                        min: .01,
+                  for (final id in quickPins(brush))
+                    if (controls[id] case final c?) ...[
+                      Row(
+                        children: [
+                          Expanded(child: Text(c.label)),
+                          Text(c.format(c.value)),
+                        ],
                       ),
-                    slider(
-                      'Stabilization',
-                      brush.stabilization,
-                      (v) => brush.stabilization = v,
-                    ),
-                  ],
+                      StudioRange(
+                        c,
+                        key: ValueKey('quick-$id'),
+                        change: (v) => apply(() => c.set(v)),
+                        begin: () => history.begin(snapshot()),
+                        end: history.end,
+                      ),
+                    ],
                   if (selectInk != null && inks.isNotEmpty)
                     Wrap(
                       children: [
@@ -182,7 +140,7 @@ Future<bool> showQuickTipAdjustments(
                           IconButton(
                             tooltip: entry.value,
                             onPressed: () {
-                              refresh(() => color = entry.key);
+                              apply(() => color = entry.key);
                               selectInk(color);
                             },
                             icon: CircleAvatar(

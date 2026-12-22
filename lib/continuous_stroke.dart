@@ -30,6 +30,7 @@ extension _ContinuousStroke on Sketch {
     final start = first ? end : _lastContact;
     _lastContact = end;
     void paint() {
+      final grain = brush.stampGrain?.filteredForPreview(_dabPixelSize);
       final copies = _imageErase == null ? aids.mirrorCopies : 1;
       for (var copy = 0; copy < copies; copy++) {
         final a = copy == 0 ? from : aids.copyPoint(from, copy, documentSize);
@@ -41,6 +42,14 @@ extension _ContinuousStroke on Sketch {
           end,
           brush.edgeHardness,
           brush.inkTexture == 'SOFT',
+          grain,
+          grain == null ? null : _textureFrame(brush, copy),
+          _tipPigment(
+            brush,
+            pressure,
+            first ? 0 : (_pathTravel + _pathLength) * _dabPixelSize,
+            color,
+          ),
         );
       }
     }
@@ -59,6 +68,9 @@ extension _ContinuousStroke on Sketch {
     _Contact end,
     double hardness,
     bool gaussian,
+    StampGrainTile? texture,
+    _TextureFrame? frame,
+    int pigment,
   ) {
     final r0 = start.radius, r1 = end.radius, dr = r1 - r0;
     final radius = math.max(r0, r1) + .5;
@@ -108,7 +120,7 @@ extension _ContinuousStroke on Sketch {
         layer.linkedColor == null &&
         !_layers.any((l) => l.reference);
     final erasing = tool == DrawingTool.eraser;
-    final mask = _inkCoverage, base = _strokeBase!, pigment = color;
+    final mask = _inkCoverage, base = _strokeBase!;
     // A standalone photo mask uses a one-pixel scratch document.
     final w = _photoMask?.width ?? width, h = _photoMask?.height ?? height;
     final selection = region;
@@ -186,6 +198,11 @@ extension _ContinuousStroke on Sketch {
             if (d >= r) continue;
             final f = (r - d) / (r * (1 - hardness));
             amount *= f * f;
+          }
+          if (texture != null) {
+            final px = x * _dabPixelSize + _dabDocumentOrigin.dx;
+            final py = y * _dabPixelSize + _dabDocumentOrigin.dy;
+            amount *= frame?.sample(texture, px, py) ?? texture.sample(px, py);
           }
           final level = (255 * amount).round();
           if (level <= previous) continue;

@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'save_warning.dart';
 import 'file_drops.dart';
 import 'fill_gap_dialog.dart';
@@ -6880,11 +6881,11 @@ class _CanvasPainter extends CustomPainter {
     final path = selection;
     if (path != null) {
       final outline = path;
-      canvas.drawPath(outline, Paint()..color = const Color(0x193b82f6));
+      canvas.drawPath(outline, Paint()..color = AppAccents.selectionFill);
       canvas.drawPath(
         outline,
         Paint()
-          ..color = const Color(0xff356cc0)
+          ..color = AppAccents.selectionEdge
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5 / scale,
       );
@@ -6893,7 +6894,7 @@ class _CanvasPainter extends CustomPainter {
       canvas.drawCircle(
         polygonCorners[i],
         (i == 0 ? 5 : 3) / scale,
-        Paint()..color = const Color(0xff356cc0),
+        Paint()..color = AppAccents.selectionEdge,
       );
     }
     canvas.restore();

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'brush_catalog.dart';
-import 'tip_engine_picker.dart';
 import 'brush_preferences.dart';
 import 'brush_specimen.dart';
 import 'tip_icon.dart';
@@ -69,8 +68,8 @@ Future<LibraryBrush?> pickBrushTemplate(
                   title: Text(b.name),
                   subtitle: Text(
                     factory.brushes.contains(b)
-                        ? TipEngine.describe(b.style)
-                        : 'Custom · ${TipEngine.describe(b.style)}',
+                        ? b.style.label
+                        : 'Custom · ${b.style.label}',
                   ),
                   onTap: () => Navigator.pop(context, b),
                 );

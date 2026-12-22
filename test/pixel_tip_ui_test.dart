@@ -79,8 +79,8 @@ void main() {
       await tester.tap(dither);
       await tester.pumpAndSettle();
       expect(find.text('Tip Studio'), findsOneWidget);
-      expect(find.text('Tip Engine'), findsOneWidget);
-      expect(find.text('Pixel'), findsOneWidget);
+      expect(find.text('Tip Engine'), findsNothing);
+      expect(find.widgetWithText(ChoiceChip, 'Pixel pencil'), findsOneWidget);
       expect(find.byKey(const ValueKey('tip-Size')), findsNothing);
       await tester.tap(find.widgetWithText(ChoiceChip, 'Pixel line'));
       await tester.pumpAndSettle();

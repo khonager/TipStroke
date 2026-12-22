@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'package:flutter/material.dart';
 
 import 'editor_chrome.dart';
@@ -96,7 +97,7 @@ class GapBridgePainter extends CustomPainter {
     final center = size.center(Offset.zero);
     final radius = size.shortestSide / 2 - 4;
     final ring = Paint()..style = PaintingStyle.stroke;
-    const accent = Color(0xffff673e);
+    const accent = AppAccents.fillGap;
     for (final (color, width) in const [
       (Color(0xbb16161c), 7.0),
       (Colors.white, 5.0),

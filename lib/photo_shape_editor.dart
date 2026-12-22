@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:typed_data';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
@@ -244,7 +245,7 @@ class _EditorState extends State<_Editor> {
                             child: Image.memory(
                               entry.png,
                               fit: BoxFit.fill,
-                              color: Colors.red.withValues(alpha: .5),
+                              color: AppAccents.mask.withValues(alpha: .5),
                               colorBlendMode: BlendMode.srcIn,
                             ),
                           ),
@@ -311,7 +312,7 @@ class _Guides extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     final p = Paint()
-      ..color = Colors.tealAccent
+      ..color = AppAccents.maskEdge
       ..strokeWidth = 1;
     if (mode == _Mode.crop || mode == _Mode.warp) {
       final h =
@@ -339,7 +340,7 @@ class _Guides extends CustomPainter {
       if (st.coverage case final mask?) {
         final overlay = Paint()
           ..colorFilter = ColorFilter.mode(
-            (st.restore ? Colors.greenAccent : Colors.redAccent).withValues(
+            (st.restore ? AppAccents.maskRestore : AppAccents.maskRemove).withValues(
               alpha: .6,
             ),
             BlendMode.srcIn,
@@ -353,7 +354,7 @@ class _Guides extends CustomPainter {
         continue;
       }
       p
-        ..color = st.restore ? Colors.greenAccent : Colors.redAccent
+        ..color = st.restore ? AppAccents.maskRestore : AppAccents.maskRemove
         ..strokeWidth = st.diameter
         ..strokeCap = StrokeCap.round;
       for (var i = 0; i < st.points.length; i++) {

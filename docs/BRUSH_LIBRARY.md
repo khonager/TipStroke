@@ -2,7 +2,7 @@
 
 ## Fur and Fire
 
-Find **Fur** and **Fire** in Experimental, or choose **Tip Engine → Effects** in Create tip. [Compare the tablet strokes](fur-fire-tablet.webp) on light and dark paper. The final row shows the older Fire stamp.
+Find **Fur** and **Fire** in Experimental, or choose **Advanced → Effects** in Create tip. [Compare the tablet strokes](fur-fire-tablet.webp) on light and dark paper. The final row shows the older Fire stamp.
 
 - Start with **Fox** and stroke in the direction the hair grows. Press to widen the coat. Layer **Velvet** for dense short fur, **Silk** for long guard hairs or **Wool** for curls. Tune length, density, curl, thickness and tone variation. A tap leaves an upright tuft.
 - Draw the base of **Bonfire** across the page. Fire rises toward the top of the document. **Blue gas** burns low and **Wildfire** reaches higher. Change height, density, turbulence, width and sparks. All three recipes follow the color picker, including their glow.
@@ -27,24 +27,17 @@ Open Tip Lab from Library actions or a tip's options. Select A/B for shared inpu
 
 Creating, duplicating and editing a tip opens a full-screen workspace. Tap the selected tip again in the expanded library to edit its settings. On a wide screen the drawing pad sits beside the settings. On a phone the pad stays above them. Draw on the pad to replace the example. Your trial strokes replay as you change values or rotate the device. They never enter your artwork or Undo history.
 
-Tap the adjustment icon between Size and Opacity for presets and a few controls specific to the current tip. Changes here apply immediately. The undo arrow restores the settings from when the panel opened. **Open Tip Studio** continues from those values. **Cancel** in Studio restores the settings you entered with.
+Tap the adjustment icon between Size and Opacity for Quick Adjust. Pin sliders in Studio to choose what appears here for this tip. Adjustments apply immediately. **Open Tip Studio** continues from those values. Both panels provide Undo and Redo for settings. Each drag counts as one adjustment. The pad has its own Undo for test strokes.
 
-Open **Library → Create tip** to start with a continuous round **Ink → Custom nib**. Turn on **Separate stamps** for deliberately spaced marks. This reveals **Spacing** for Ink, Pencil and Airbrush. You can change pressure opacity, texture or buildup independently. Shape & grain, Fur and Fire keep their own placement controls.
+Open **Library → Create tip** for a continuous round nib. **Start from tip** searches factory defaults and custom brushes by name. Start from any drawing tip, or duplicate an existing tip in the grouped library. The editor keeps the new tip’s name and description when you change the starting point.
 
-Tap **Start from tip** to search factory defaults and custom brushes by name. This replaces the draft settings while keeping the new tip’s name and description. Use **Duplicate and edit** in the library to start from a tuned preset.
+**Advanced** expands the list in place. Blue markers identify the controls it reveals. **Advanced only** filters to those controls. **Edited** marks differences from the starting values. Tap the controls icon to choose which available settings always appear, then **Apply**. Use **Done** to keep your layout and brush settings.
 
-**Tip Engine** changes how the current tip makes a mark. Tap the row to compare six sample strokes with short explanations. Choosing one replays your drawing on the test pad. **Configurations** are settings you can try on the same tip.
+- **Texture** shows reusable patterns. Tap **All** to see textures from your other brushes. **New** lets you import an image or draw one. Depth, scale and positioning belong to the tip. **Canvas** aligns overlapping marks to the paper. **Stroke start** shifts the pattern to the pen-down point. **Follow path** turns it with your stroke. Separate stamps can also repeat the pattern from each stamp.
+- **Placement** controls whether the tip draws a **Line** or makes **Stamps**. Stamps reveal spacing. Shape, tilt shading, pixel grid and effects change the relevant controls automatically.
+- **Link sliders** lets you capture two sets of values, name the resulting slider and pin it to Quick Adjust. For example, link opacity and texture depth for a range of pencil finishes.
 
-| Engine | What to use it for |
-| --- | --- |
-| Ink | Choose **Solid line** for smooth pressure lines or **Custom nib** for texture, shape and buildup. The tip named Ink starts with Solid line. |
-| Pencil | Tilt from a graphite point to broad shading. |
-| Airbrush | Blend a soft edge with even coverage across a pass. |
-| Shape & grain | Repeat a shape or texture, including your own stamp images. |
-| Pixel | Choose **Pixel pencil**, **Pixel line** or **Dither** in Configurations. All three use whole pixels. |
-| Effects | Choose Fire, Fur, Soap bubble, Bubble outline or Liquid glass. |
-
-Size, opacity and pressure controls carry across engines where applicable. Switch back during the same edit to recover a mode's texture, spacing and other specific settings. **Done** saves the active mode. **Cancel** restores the previous tip. **Reset tip** clears the session drafts and restores the tip's default. Use **Save as new tip** to keep both versions. **Test tip performance** measures the current draft, including its size.
+**Done** keeps the draft. **Cancel** restores the starting tip. **Reset tip** restores its default. **Save as new tip** keeps both versions. **Test tip performance** measures the current draft, including its size.
 
 ### Drawing tips
 

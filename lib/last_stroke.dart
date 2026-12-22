@@ -350,7 +350,7 @@ class LastStrokeEdit {
             slice.reset();
           }
         }
-        painter._finishTuft();
+        painter._finishPendingMark();
         painter._closeBubble();
         final base = painter._before;
         if (base == null) return false;

@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -480,7 +481,7 @@ class _BlendWheel extends StatelessWidget {
               selected: selected,
               child: TextButton(
                 style: TextButton.styleFrom(
-                  backgroundColor: selected ? const Color(0xffed6a5a) : null,
+                  backgroundColor: selected ? AppAccents.canvasAccent : null,
                   foregroundColor: selected
                       ? const Color(0xff211516)
                       : Colors.white70,

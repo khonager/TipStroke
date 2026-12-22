@@ -33,22 +33,22 @@ Changing the style leaves the reset preset intact until the owner explicitly
 replaces that default. Brush exchange writes only the selected style in its
 compatible package version.
 
-[Tip Engine](../lib/tip_engine_picker.dart) groups the eleven saved styles into six choices. The two ink renderers are modes of Ink and the five specialized renderers are modes of Effects. This grouping changes only presentation. The [engine tests](../test/tip_engine_test.dart) check that every style is reachable, mode edits survive switching, and stock pixel edits reopen correctly.
+[Tip Studio](../lib/brush_library_panel.dart) resolves controls to the existing drawing primitives internally. [Slider definitions](../lib/studio_controls.dart) are shared with Quick Adjust. Per-tip pins, linked numeric endpoints and accent mixing are optional `studio` fields. Control visibility and the named texture shelf are local editor preferences. Individual tip packages contain their own masks so edits, export and replay remain independent. [Package tests](../test/studio_texture_test.dart) compare painted pixels after exchange.
 
 The Pixel engine stores `pixelMode` (pencil, line or dither) on an INK package. The editor equips a library tip for every stock pixel ID, including on small drawings. The renderer follows its current mode. Stock pixel tips share dock size and opacity. Copies and erasers have their own settings. The Flutter preferences flag `editablePixelTips` distinguishes saved edits from placeholder presets written by earlier versions. Older readers that ignore this field may draw custom pixel tips as ordinary ink. [Template tests](../test/studio_templates_test.dart) compare sample pixels and saved settings for every factory brush.
 
 | Desired mark | Starting point | Built-in examples |
 | --- | --- | --- |
-| Continuous pressure line, or repeated solid, graphite or soft particles with adjustable buildup | Ink → Custom nib | Jetpack Round, Stamp, Graphite and Soft |
-| Imported shape, repeating paper pattern, scatter or varying stamp orientation | Shape & grain | Manga tones and hatching, Calligraphy |
-| Upright point transitioning into broad side shading with paper tooth | Pencil | Pencil |
-| Single-coverage soft shading | Airbrush | Airbrush, Hard airbrush |
-| Continuous solid strokes with pressure taper | Ink → Solid line | Ink |
+| Continuous pressure line, or repeated solid, graphite or soft particles with adjustable buildup | Placement and Ink texture | Jetpack Round, Stamp, Graphite and Soft |
+| Imported shape, repeating paper pattern, scatter or varying stamp orientation | Tip shape, Texture and Stamps | Manga tones and hatching, Calligraphy |
+| Upright point transitioning into broad side shading with paper tooth | Pencil shading | Pencil |
+| Single-coverage soft shading | Edge hardness | Airbrush, Hard airbrush |
+| Continuous solid strokes with pressure taper | Placement → Line | Ink |
 | Directional strands or rising flames | Effects → Fur or Fire | Fur, Fire |
 | Round translucent tip with reflected highlights and a tinted rim | Effects → Soap bubble | Bubbles |
 | Closed glossy contour shaded at lift | Effects → Bubble outline | Custom tips |
 | Continuous pressure-sensitive glass ribbon | Effects → Liquid glass | Liquid Glass |
-| Grid-aligned cells with no antialiasing | Pixel | Pixel pencil, Pixel line, Dither |
+| Grid-aligned cells with no antialiasing | Pixel grid | Pixel pencil, Pixel line, Dither |
 
 Choose by the intended mark for both shipped and user-created brushes.
 Select optimizations by the actual settings and paint operation, never by
@@ -58,7 +58,9 @@ brush should not silently lose detail to meet the frame budget.
 
 ### Continuous strokes
 
-New tips use a continuous custom nib. Ink, Pencil and Airbrush expose **Separate stamps**. The existing Ink particle flag stores that choice for custom nibs. An optional `separateStamps` flag stores deliberate spacing on the other three styles and distinguishes continuous soft Ink from the particle flag required by older Gaussian readers. Existing particle packages, Shape & grain and strand presets keep their authored placement. No raster tiles are converted.
+New tips start with continuous placement. **Advanced → Placement → Stamps** enables deliberate spacing. Older stamp packages and particle tips retain their authored spacing. The optional `separateStamps` flag can also request continuous coverage on a shaped tip. The old Gaussian particle flag remains readable.
+
+For an image or procedural texture, existing stamps keep their grain fields. Other compatible tips can store those fields under `texture`. `CANVAS` retains document coordinates. `START` subtracts the initial contact, and `PATH` projects onto the current tangent and normal with accumulated travel in document pixels. `STAMP` preserves the old local origin of an individual impression. Sweeps and dabs share the mapping. The untextured path needs no tile sampler. Existing raster tiles are untouched.
 
 [Round strokes](../lib/continuous_stroke.dart) sweep a disk between consecutive contacts using each sample’s pressure, tilt, size and speed. A tapered segment follows the tangent between its two disks. The painter bounds work by scanline and sparse tile, keeps the greatest coverage per pixel within a stroke and composites against the original tile. Airbrush erasing uses the same sweep on raster layers and photo masks, with an independent eraser opacity. Brush buildup, flattened nibs and graphite retain their own contact math with step size bounded by the speed-adjusted footprint. [Renderer tests](../test/continuous_stroke_test.dart) compare tapered outlines to densely sampled disks and the airbrush to its radial falloff.
 

@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -58,7 +59,7 @@ class BrushAids {
   void drawGuides(Canvas canvas, Size document, double scale) {
     if (hasRuler) {
       final paint = Paint()
-        ..color = const Color(0x554691f5)
+        ..color = AppAccents.ruler
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1 / scale;
       final extent = 4 * document.bottomRight(Offset.zero).distance;

@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:ui' as ui;
 import 'dart:typed_data';
 
@@ -1349,7 +1350,7 @@ class TimelinePanelState extends State<TimelinePanel>
             side: BorderSide(
               width: selected ? 2 : 1,
               color: selected ? canvasAccent
-                  : inRange ? const Color(0xffffb3a5) : const Color(0xff555760),
+                  : inRange ? AppAccents.onAccentSurface : const Color(0xff555760),
             ),
             label: label(),
             selected: selected,
@@ -1453,7 +1454,7 @@ class TimelinePanelState extends State<TimelinePanel>
                     end: target ? 0 : null,
                     width: 3,
                     child: const IgnorePointer(
-                      child: ColoredBox(color: Color(0xff75a7ff)),
+                      child: ColoredBox(color: AppAccents.moveBlue),
                     ),
                   ),
               ],
@@ -1908,7 +1909,7 @@ class TimelinePanelState extends State<TimelinePanel>
               flex: 2,
               child: RangeSlider(
                 key: const ValueKey('preview-loop'),
-                activeColor: const Color(0xffffce72),
+                activeColor: AppAccents.frameTiming,
                 values: range,
                 max: doc.frameCount - 1.0,
                 divisions: doc.frameCount - 1,

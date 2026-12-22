@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -51,7 +52,7 @@ const _toolLabels = {
   DrawingTool.pixelate: 'Pixelate',
   DrawingTool.select: 'Select',
 };
-const _coral = Color(0xffed6a5a);
+const _coral = AppAccents.canvasAccent;
 const _ink = Color(0xffebe9e6);
 
 typedef TipDockAdjustment = ({
@@ -236,7 +237,7 @@ class _ToolButton extends StatelessWidget {
       selected: selected,
     );
     final button = Material(
-      color: selected ? const Color(0xff4b3535) : Colors.transparent,
+      color: selected ? AppAccents.accentSurface : Colors.transparent,
       borderRadius: BorderRadius.circular(9),
       child: InkWell(
         onTap: onPressed,
@@ -309,7 +310,7 @@ class _ToolFace extends StatelessWidget {
               text,
               maxLines: 1,
               style: TextStyle(
-                color: selected ? const Color(0xffffb3a5) : _ink,
+                color: selected ? AppAccents.onAccentSurface : _ink,
                 fontSize: 10.5,
                 height: 1.12,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
@@ -464,7 +465,7 @@ Future<String?> showDrawingToolsTray(
       String result, {
       bool selected = false,
     }) => Material(
-      color: selected ? const Color(0xff4b3535) : const Color(0xff303035),
+      color: selected ? AppAccents.accentSurface : const Color(0xff303035),
       borderRadius: BorderRadius.circular(10),
       child: ListTile(
         dense: true,

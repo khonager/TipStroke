@@ -41,10 +41,12 @@ To reposition a selection, drag it, lift, and try another position. Tap the canv
 
 ## Tip Studio
 
-In the shared editor, open **Library → Create tip** or choose **Duplicate and edit**
-on a tip. Open **Tip Engine** to compare six types of marks. Draw on the test pad and test performance
-before saving. See [Tip Studio](docs/BRUSH_LIBRARY.md) for how to keep variants
-and [tip engines](docs/BRUSH_ENGINE.md) for examples.
+Open **Library → Create tip** to start with a continuous line, or choose
+**Duplicate and edit** on an existing tip. Draw on the test pad while you
+adjust the brush. **Advanced** reveals more settings. **Advanced only**
+shows just those controls. Pin the sliders you use most to Quick Adjust.
+See [Tip Studio](docs/BRUSH_LIBRARY.md#tip-studio-in-the-shared-editor)
+for texture placement, saving variants and [brush examples](docs/BRUSH_ENGINE.md).
 
 ## Linux
 

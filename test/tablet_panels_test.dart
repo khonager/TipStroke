@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/display_rotation.dart';
+import 'package:ink_lab/brush_library_panel.dart';
+import 'package:ink_lab/brush_specimen.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/tip_group_picker.dart';
@@ -60,7 +62,8 @@ void main() {
         ),
       );
       EditorDisplay.setAppRotation(
-        t.element(find.byType(StationaryViewport).first), true,
+        t.element(find.byType(StationaryViewport).first),
+        true,
       );
       await t.pump();
       final tools = find.byKey(const ValueKey('dock-tools'));
@@ -134,6 +137,56 @@ void main() {
       }
       t.view.physicalSize = const Size(1152, 720);
       await t.pumpAndSettle();
+      final data = t
+          .widget<TipGroupPicker>(find.byType(TipGroupPicker))
+          .groupData;
+      final shelf = data.library;
+      final studio = tuneLibraryBrush(
+        t.element(find.byType(TipGroupPicker)),
+        shelf.brushes.firstWhere((b) => b.id == 'ink-v1'),
+        true,
+        (_) {},
+        () {},
+        library: shelf,
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('studio-advanced')));
+      await t.pumpAndSettle();
+      t.platformDispatcher.textScaleFactorTestValue = 1.5;
+      for (final size in [const Size(720, 1152), const Size(1152, 720)]) {
+        t.view.physicalSize = size;
+        for (final turn in [1, 3, 2, 0]) {
+          turns.add(turn);
+          await t.pumpAndSettle();
+          expect(find.text('Advanced only').hitTestable(), findsOneWidget);
+          expect(find.text('Done').hitTestable(), findsOneWidget);
+          expect(find.byTooltip('Edit controls').hitTestable(), findsOneWidget);
+          // Studio is a full-screen route. Its underlying canvas is offstage.
+          Rect painted(Finder finder) {
+            final box = t.renderObject<RenderBox>(finder);
+            return MatrixUtils.transformRect(
+              box.getTransformTo(null),
+              Offset.zero & box.size,
+            );
+          }
+
+          final pad = painted(find.byType(StudioSurface));
+          final controls = painted(
+            find.byKey(const PageStorageKey('studio-settings')),
+          );
+          expect(pad.isEmpty || controls.isEmpty, isFalse);
+          expect(
+            pad.overlaps(controls),
+            isFalse,
+            reason: '$size turn $turn, pad $pad, controls $controls',
+          );
+          expect(t.takeException(), isNull);
+        }
+      }
+      t.platformDispatcher.clearTextScaleFactorTestValue();
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(await studio, isFalse);
       await t.tap(find.byTooltip('Collapse library'));
       await t.pumpAndSettle();
       await t.tap(slot);

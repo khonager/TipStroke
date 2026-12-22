@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -474,7 +475,7 @@ class SelectionTransform extends ChangeNotifier {
       canvas.drawPath(
         region.path,
         Paint()
-          ..color = const Color(0xff356cc0)
+          ..color = AppAccents.selectionEdge
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5 / (scale * sx),
       );
@@ -483,7 +484,7 @@ class SelectionTransform extends ChangeNotifier {
     }
     final pts = handles;
     final line = Paint()
-      ..color = const Color(0xff2277d2)
+      ..color = AppAccents.transformHandle
       ..strokeWidth = 1.5 / scale;
     final rim = Paint()..color = Colors.white;
     void dot(Offset p) {

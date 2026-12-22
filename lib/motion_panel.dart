@@ -394,14 +394,14 @@ class _MotionPanelState extends State<_MotionPanel>
                         recording ? 'Stop guide recording' : 'Pause guide',
                         recording ? Icons.stop_circle_outlined : Icons.pause,
                         stop,
-                        color: const Color(0xffff8270),
+                        color: AppAccents.motion,
                       )
                     else if (take == null)
                       Tooltip(
                         message: 'Record motion guide',
                         child: TextButton.icon(
                           style: TextButton.styleFrom(
-                            foregroundColor: const Color(0xffff8270),
+                            foregroundColor: AppAccents.motion,
                           ),
                           onPressed: () => run(record: true),
                           icon: const Icon(Icons.fiber_manual_record, size: 16),
@@ -413,7 +413,7 @@ class _MotionPanelState extends State<_MotionPanel>
                         'Record another guide',
                         Icons.fiber_manual_record,
                         () => run(record: true),
-                        color: const Color(0xffff8270),
+                        color: AppAccents.motion,
                       ),
                     if (!running && take != null)
                       icon(
@@ -508,7 +508,7 @@ class _MotionPanelState extends State<_MotionPanel>
                           : 'Move selection',
                     ),
                     style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xffffa698),
+                      foregroundColor: AppAccents.motionLabel,
                     ),
                   ),
                 if (recording)
@@ -630,7 +630,7 @@ class _MotionPanelState extends State<_MotionPanel>
                                   horizontal: 3,
                                 ),
                                 foregroundColor: option == tab
-                                    ? const Color(0xffff8270)
+                                    ? AppAccents.motion
                                     : Colors.white,
                               ),
                               onPressed: () {

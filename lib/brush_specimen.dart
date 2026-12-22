@@ -473,6 +473,16 @@ class _BrushTestPadState extends State<BrushTestPad> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   IconButton(
+                    tooltip: 'Undo test stroke',
+                    onPressed: strokes.isEmpty || pointer != null
+                        ? null
+                        : () => setState(() {
+                            strokes.removeLast();
+                            _replay();
+                          }),
+                    icon: const TipIcon(Icons.undo),
+                  ),
+                  IconButton(
                     tooltip: 'Show sample stroke',
                     onPressed: () => _reset(true),
                     icon: const TipIcon(Icons.gesture),

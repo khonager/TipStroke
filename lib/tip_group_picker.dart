@@ -5,7 +5,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'brush_catalog.dart';
-import 'tip_engine_picker.dart';
 import 'brush_exchange.dart' show maxBrushPackMembers;
 import 'starter_tip_groups.dart';
 import 'brush_preferences.dart';

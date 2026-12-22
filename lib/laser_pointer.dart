@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:collection';
 
 import 'package:flutter/material.dart';
@@ -80,7 +81,7 @@ class LaserPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const red = Color(0xffff233c);
+    const red = AppAccents.laser;
     final paint = Paint()..strokeCap = StrokeCap.round;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
@@ -127,7 +128,7 @@ class LaserPainter extends CustomPainter {
     }
     flush();
     if (laser._point case final point?) {
-      canvas.drawCircle(point, 11, paint..color = const Color(0x55ff233c));
+      canvas.drawCircle(point, 11, paint..color = AppAccents.laserGlow);
       canvas.drawCircle(point, 6, paint..color = red);
       canvas.drawCircle(point, 2.5, paint..color = Colors.white);
     }

@@ -8,7 +8,9 @@ import 'package:ink_lab/brush_configurations.dart';
 import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/brush_performance.dart';
+
 import 'support/grouped_library.dart';
+
 import 'package:ink_lab/brush_specimen.dart';
 import 'package:ink_lab/sketch.dart';
 
@@ -98,7 +100,10 @@ void main() {
       expect(upgraded.eraserId, isNull);
       expect(upgraded.favorites.intersection(ids.toSet()), isEmpty);
       expect(upgraded.brushes.any((b) => ids.contains(b.id)), isFalse);
-      expect(upgraded.toolbarGroups.values.any((b) => ids.contains(b.id)), isFalse);
+      expect(
+        upgraded.toolbarGroups.values.any((b) => ids.contains(b.id)),
+        isFalse,
+      );
       expect(
         () => upgraded.importFile(
           encodeBrushFile([LibraryBrush.fromPackage(imported)]),
@@ -166,7 +171,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 450));
     }
 
-    await libraryAction(t,'Create tip');
+    await libraryAction(t, 'Create tip');
     await tap(find.text('Start from tip'));
     for (int i = 0; i < 100 && find.byType(Dialog).evaluate().isEmpty; i++) {
       await t.runAsync(
@@ -184,7 +189,7 @@ void main() {
     );
     await t.pump();
     await tap(find.text('Dither').last);
-    expect(find.text('Pixel'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Pixel pencil'), findsOneWidget);
     await tap(find.text('Done'));
     expect(shelf.brushes.last.pixelMode, 'dither');
     expect(shelf.custom, contains(shelf.brushes.last.id));

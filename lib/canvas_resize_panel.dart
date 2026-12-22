@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -301,7 +302,7 @@ class _ResizePainter extends CustomPainter {
     c.clipRect(bounds, clipOp: ui.ClipOp.difference);
     c.drawRect(original, Paint()..color = Colors.black54);
     c.restore();
-    final handles = Paint()..color = const Color(0xff1188ee);
+    final handles = Paint()..color = AppAccents.resizeHandle;
     c.drawRect(
       bounds,
       Paint()

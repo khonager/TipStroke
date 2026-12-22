@@ -1,3 +1,4 @@
+import 'support/studio.dart';
 import 'support/arrange.dart';
 import 'support/pending_io.dart';
 
@@ -97,22 +98,16 @@ void main() {
         () {},
       );
       await t.pumpAndSettle();
-      Future<void> choose(TipStyle style) async {
-        await t.tap(find.byKey(const ValueKey('tip-engine')));
-        await t.pumpAndSettle();
-        final choice = find.byKey(ValueKey('tip-engine-${style.name}'));
-        await t.ensureVisible(choice);
-        await t.tap(choice);
-        await t.pumpAndSettle();
-        expect(brush.style, style);
-      }
-
+      await tapStudio(t, 'studio-advanced');
       brush.grainDepth = .31;
-      await choose(TipStyle.pencil);
-      await choose(TipStyle.stamp);
+      await tapStudio(t, 'switch-pencil');
+      expect(brush.pencil, isTrue);
       expect(brush.grainDepth, .31);
       expect(brush.mask, isNotNull);
-      await choose(TipStyle.ink);
+      await tapStudio(t, 'switch-pencil');
+      expect(brush.configurableInk, isTrue);
+      expect(brush.grainDepth, .31);
+      expect(brush.mask, isNotNull);
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
       expect(await result, isFalse);
@@ -140,21 +135,20 @@ void main() {
     );
     for (final (label, accept) in [
       ('Pencil', false),
-      ('Shape & grain', true),
+      ('Stamps', true),
       ('Ink', true),
     ]) {
       await libraryAction(tester, 'Create tip');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Tip Studio'), findsOneWidget);
-      expect(find.text('Custom nib'), findsOneWidget);
+      expect(find.text('Tip Engine'), findsNothing);
       if (label != 'Ink') {
-        await tester.tap(find.byKey(const ValueKey('tip-engine')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        await tester.tap(find.text(label).last);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
+        await tapStudio(tester, 'studio-advanced');
+        await tapStudio(
+          tester,
+          label == 'Pencil' ? 'switch-pencil' : 'placement-Stamps',
+        );
       }
       final priorCount = equipped.length;
       await tester.tap(find.text(accept ? 'Done' : 'Cancel'));
@@ -175,7 +169,7 @@ void main() {
         .toList();
     expect(tips.map((b) => b.name), ['New tip', 'New tip']);
     expect(tips.first.dynamics, isNotNull);
-    expect(tips.first.flow, .7);
+    expect(tips.first.usesStamps, isTrue);
     expect(tips.last.configurableInk, isTrue);
     expect(tips.last.usesStamps, isFalse);
     expect(tips.last.sweepsRoundTip, isTrue);
@@ -333,12 +327,15 @@ void main() {
           editMetadata: true,
         );
         await tester.pumpAndSettle();
-        final inputs = find.byType(TextFormField);
-        await tester.enterText(inputs.at(0), 'Fine nib');
-        await tester.enterText(inputs.at(1), 'A. Artist');
-        await tester.drag(find.byType(ListView), const Offset(0, -160));
-        await tester.pumpAndSettle();
-        await tester.enterText(inputs.at(2), 'A fine everyday line.');
+        for (final (label, value) in [
+          ('Tip name', 'Fine nib'),
+          ('Author', 'A. Artist'),
+          ('Description', 'A fine everyday line.'),
+        ]) {
+          final input = find.widgetWithText(TextField, label);
+          await revealStudio(tester, input);
+          await tester.enterText(input, value);
+        }
         tester.testTextInput.hide();
         final button = find.text(accept ? 'Done' : 'Cancel');
         expect(button.hitTestable(), findsOneWidget);

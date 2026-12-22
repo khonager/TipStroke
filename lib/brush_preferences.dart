@@ -1,3 +1,4 @@
+import 'brush_source.dart';
 import 'starter_tip_groups.dart';
 import 'studio_activity.dart';
 
@@ -250,6 +251,8 @@ class BrushPreferences {
   final gestures = GestureOptions();
   LayerPreviewOptions layerPreviews = defaultLayerPreviews;
   final tips = TipAdjustments();
+  Set<String>? studioControls;
+  final studioTextures = <String, BrushSource>{};
   String? penId, eraserId;
   String penNib = 'direct';
   final _eraserTips = <String, LibraryBrush>{};
@@ -552,6 +555,37 @@ class BrushPreferences {
           artworkOnly: saved['artworkOnly'] == true,
         );
       }
+      if (prefs['studioControls'] case final List controls) {
+        result.studioControls = controls.whereType<String>().take(128).toSet();
+      }
+      if (prefs['studioTextures'] case final Map textures) {
+        for (final e in textures.entries.take(64)) {
+          if (e.key is! String || e.value is! Map) continue;
+          final w = e.value['width'],
+              h = e.value['height'],
+              bytes = e.value['coverage'];
+          if (w is! int ||
+              h is! int ||
+              w < 1 ||
+              w > 256 ||
+              h < 1 ||
+              h > 256 ||
+              bytes is! String ||
+              bytes.length > 88000)
+            continue;
+          try {
+            final data = base64Decode(bytes);
+            if (data.length == w * h)
+              result.studioTextures[e.key] = (
+                width: w,
+                height: h,
+                coverage: data.asUnmodifiableView(),
+              );
+          } on FormatException {
+            continue;
+          }
+        }
+      }
       if (prefs['tipAdjustments'] case final Map<String, dynamic> saved) {
         result.tips.restore(saved);
       }
@@ -743,6 +777,15 @@ class BrushPreferences {
         'artworkOnly': layerPreviews.artworkOnly,
       },
       'tipAdjustments': tips.toJson(),
+      if (studioControls != null) 'studioControls': studioControls!.toList(),
+      'studioTextures': {
+        for (final entry in studioTextures.entries)
+          entry.key: {
+            'width': entry.value.width,
+            'height': entry.value.height,
+            'coverage': encodeTexture(entry.value),
+          },
+      },
       'penId': penId,
       'eraserId': eraserId,
       'penNib': penNib,

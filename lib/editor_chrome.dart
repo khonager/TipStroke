@@ -1,3 +1,4 @@
+import 'app_accents.dart';
 import 'dart:math' as math;
 import 'dart:ui' show DisplayFeatureType, FontFeature, SemanticsRole;
 
@@ -8,8 +9,8 @@ import 'undo_button.dart';
 import 'display_rotation.dart';
 import 'display_edges.dart';
 
-// Colors from the native TipStroke canvas chrome.
-const canvasAccent = Color(0xffed6a5a);
+export 'app_accents.dart' show canvasAccent;
+
 const canvasDesk = Color(0xff17181b);
 const canvasControlSurface = Color(0xb83a3c42);
 const _edge = Color(0xff45474d);
@@ -58,9 +59,9 @@ ThemeData tipStrokeTheme() {
         brightness: Brightness.dark,
       ).copyWith(
         primary: canvasAccent,
-        onPrimary: const Color(0xff241513),
-        primaryContainer: const Color(0xff4b3535),
-        onPrimaryContainer: const Color(0xffffb3a5),
+        onPrimary: AppAccents.onAccent,
+        primaryContainer: AppAccents.accentSurface,
+        onPrimaryContainer: AppAccents.onAccentSurface,
         secondary: const Color(0xffcdced1),
         onSecondary: const Color(0xff202125),
         secondaryContainer: const Color(0xff37383e),

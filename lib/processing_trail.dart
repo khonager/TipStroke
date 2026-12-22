@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:ui';
 
 import 'package:flutter/scheduler.dart';
@@ -95,7 +96,7 @@ class ProcessingTrail {
     canvas.drawPath(path, pen);
     pen
       ..strokeWidth = 1.4 / scale
-      ..color = const Color(0xff97e8ff);
+      ..color = AppAccents.processingTrail;
     canvas.drawPath(path, pen);
   }
 }

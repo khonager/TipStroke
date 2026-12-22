@@ -4,12 +4,19 @@ import 'sketch.dart' show Sketch;
 import 'brush_preferences.dart';
 import 'brush_template_picker.dart';
 import 'brush_configurations.dart';
+
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import 'fine_slider.dart';
+
 import 'tip_icon.dart';
-import 'tip_engine_picker.dart';
+import 'studio_controls.dart';
+import 'studio_form.dart';
+import 'studio_textures.dart';
+import 'tip_studio_settings.dart';
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+
 import 'brush_catalog.dart';
 import 'brush_performance.dart';
 import 'brush_performance_dialog.dart';
@@ -36,12 +43,21 @@ Future<bool> tuneLibraryBrush(
   var previewInk = color;
   final previous = brush.preferences(), previousFinger = finger;
   final shelf = library ?? templates;
+  final always = Set.of(shelf?.studioControls ?? studioDefaults);
+  final textures = <String, BrushSource>{...?shelf?.studioTextures};
+  final history = StudioHistory();
+  final original = LibraryBrush.fromPackage(brush.package());
+  final baseline = studioSliders(original);
+  Map<String, double>? linkStart;
+  StudioSnapshot snapshot() =>
+      (brush: brush.preferences(), color: previewInk, finger: finger);
   final variants = tipFamilies[brush.id];
   final family = <String, LibraryBrush>{
     if (shelf != null && variants != null && !shelf.custom.contains(brush.id))
       for (final tip in shelf.brushes)
         if ((tip.id == brush.id || variants.contains(tip.id)) &&
-            !shelf.custom.contains(tip.id) && !shelf.isHidden(tip))
+            !shelf.custom.contains(tip.id) &&
+            !shelf.isHidden(tip))
           tip.name: LibraryBrush.fromPackage(tip.source),
   };
   var drafts = <TipStyle, Map<String, dynamic>>{};
@@ -57,14 +73,20 @@ Future<bool> tuneLibraryBrush(
         builder: (context, refresh) => AlertDialog(
           title: const Text('Save as new tip'),
           content: TextField(
-            autofocus: true, maxLength: 60,
+            autofocus: true,
+            maxLength: 60,
             decoration: const InputDecoration(labelText: 'Variation name'),
             onChanged: (v) => refresh(() => name = v.trim()),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
-              onPressed: name.isEmpty ? null : () => Navigator.pop(context, name),
+              onPressed: name.isEmpty
+                  ? null
+                  : () => Navigator.pop(context, name),
               child: const Text('Save copy'),
             ),
           ],
@@ -76,246 +98,806 @@ Future<bool> tuneLibraryBrush(
       Navigator.pop(context, true);
     }
   }
+
   bool replaceDefault = false;
   double? hoverTilt;
   BrushLab? comparison;
-  bool openingComparison=false;
+  bool openingComparison = false;
   var title = brush.name;
   var author = brush.source['author'] as String? ?? '';
   var description = brush.source['description'] as String? ?? '';
-  final done = await Navigator.of(context).push(PageRouteBuilder<bool>(
-    fullscreenDialog: true,
-    transitionDuration: const Duration(milliseconds: 180),
-    reverseTransitionDuration: const Duration(milliseconds: 150),
-    transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
-    pageBuilder: (context, _, _) => StatefulBuilder(
-      builder: (context, setState) {
-        Future<void> compare() async {
-          if (shelf == null || openingComparison) return;
-          openingComparison = true;
-          try {
-            final defaults = await shelf.factoryShelf();
-            if (!context.mounted) return;
-            final soft = defaults.brushes.firstWhere((b)=>b.id=='jetpack-soft-v1');
-            final draft = LibraryBrush.fromPackage(brush.package())..restore(brush.preferences());
-            setState(()=>comparison=BrushLab(
-              soft:BrushProbe.library(soft,title:'Soft · Original'),
-              initial:draft.id,
-              tips:[
-                BrushProbe.library(draft,title:'${title.trim()} · Draft'),
-                for(final tip in shelf.brushesIn(null))
-                  if (!identical(tip,brush)) BrushProbe.library(tip)
-                  else BrushProbe.library(LibraryBrush.fromPackage(tip.package())..restore(previous),title:'${tip.name} · Saved'),
-              ],
-              backToEditing:()=>setState(()=>comparison=null),
-            ));
-          } finally { openingComparison=false; }
-        }
-        final pixel = brush.style == TipStyle.pixel;
-        final inks = suggestedInks(brush);
-        final recipes = configurations(brush);
-        // Keep related factory variants together, but don't offer an unrelated
-        // family after switching engines or starting from a different template.
-        final showFamily = family.values.any((tip) => tip.style == brush.style);
-        void update(VoidCallback change, {String? recipe}) {
-          setState(() {
-            animate = recipe != null;
-            active = recipe;
-            change();
-            revision++;
-          });
-          changed();
-        }
-
-        Widget inkButton(String name, int? custom, int automatic,
-            ValueChanged<int?> assign, {bool main = false}) {
-          final current = custom ?? automatic;
-          return InputChip(
-            avatar: CircleAvatar(backgroundColor: Color(current)),
-            label: Text(custom == null && !main ? '$name · Auto' : name),
-            onDeleted: custom == null ? null : () => update(() => assign(null)),
-            deleteIcon: const TipIcon(Icons.refresh, size: 18),
-            deleteButtonTooltipMessage: main ? 'Restore ink' : 'Auto $name',
-            onPressed: () async {
-              final picked = await chooseArtistColor(context, current, palette);
-              if (context.mounted && picked != null) update(() => assign(picked));
-            },
-          );
-        }
-
-        Widget slider(
-          String name,
-          double value,
-          double low,
-          double high,
-          void Function(double) change, {
-          bool pixels = false,
-          bool logarithmic = false,
-          String? unit,
-          int digits = 1,
-        }) => TweenAnimationBuilder<double>(
-          key: ValueKey(name),
-          duration: Duration(milliseconds: animate ? 360 : 0),
-          curve: Curves.easeInOut,
-          tween: Tween<double>(end: value),
-          builder: (_, value, _) => Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(child: Text(name)),
-                  Text(
-                    pixels
-                        ? '${value.round()} px'
-                        : unit != null
-                        ? '${value.toStringAsFixed(digits)}$unit'
-                        : '${(value * 100).round()}%',
-                  ),
-                ],
-              ),
-              FineSlider(
-                min: logarithmic ? 0 : low,
-                max: logarithmic ? 1 : high,
-                value: logarithmic
-                    ? math.log(value.clamp(low, high) / low) /
-                          math.log(high / low)
-                    : value.clamp(low, high),
-                semanticFormatterCallback: logarithmic
-                    ? (v) => '${(low * math.pow(high / low, v)).round()} pixels'
-                    : null,
-                onChanged: (v) => update(
-                  () => change(
-                    logarithmic
-                        ? (low * math.pow(high / low, v)).roundToDouble()
-                        : v,
-                  ),
+  final done = await Navigator.of(context).push(
+    PageRouteBuilder<bool>(
+      fullscreenDialog: true,
+      transitionDuration: const Duration(milliseconds: 180),
+      reverseTransitionDuration: const Duration(milliseconds: 150),
+      transitionsBuilder: (_, animation, _, child) =>
+          FadeTransition(opacity: animation, child: child),
+      pageBuilder: (context, _, _) => StatefulBuilder(
+        builder: (context, setState) {
+          Future<void> compare() async {
+            if (shelf == null || openingComparison) return;
+            openingComparison = true;
+            try {
+              final defaults = await shelf.factoryShelf();
+              if (!context.mounted) return;
+              final soft = defaults.brushes.firstWhere(
+                (b) => b.id == 'jetpack-soft-v1',
+              );
+              final draft = LibraryBrush.fromPackage(brush.package())
+                ..restore(brush.preferences());
+              setState(
+                () => comparison = BrushLab(
+                  soft: BrushProbe.library(soft, title: 'Soft · Original'),
+                  initial: draft.id,
+                  tips: [
+                    BrushProbe.library(draft, title: '${title.trim()} · Draft'),
+                    for (final tip in shelf.brushesIn(null))
+                      if (!identical(tip, brush))
+                        BrushProbe.library(tip)
+                      else
+                        BrushProbe.library(
+                          LibraryBrush.fromPackage(tip.package())
+                            ..restore(previous),
+                          title: '${tip.name} · Saved',
+                        ),
+                  ],
+                  backToEditing: () => setState(() => comparison = null),
                 ),
+              );
+            } finally {
+              openingComparison = false;
+            }
+          }
+
+          final pixel = brush.style == TipStyle.pixel;
+          final inks = suggestedInks(brush);
+          final recipes = configurations(brush);
+          // Keep related factory variants together, but don't offer an unrelated
+          // family after switching engines or starting from a different template.
+          final showFamily = family.values.any(
+            (tip) => tip.style == brush.style,
+          );
+          void update(VoidCallback change, {String? recipe}) {
+            final before = snapshot();
+            setState(() {
+              animate = recipe != null;
+              active = recipe;
+              change();
+              history.record(before, snapshot());
+              revision++;
+            });
+            changed();
+          }
+
+          Widget inkButton(
+            String name,
+            int? custom,
+            int automatic,
+            ValueChanged<int?> assign, {
+            bool main = false,
+          }) {
+            final current = custom ?? automatic;
+            return InputChip(
+              avatar: CircleAvatar(backgroundColor: Color(current)),
+              label: Text(custom == null && !main ? '$name · Auto' : name),
+              onDeleted: custom == null
+                  ? null
+                  : () => update(() => assign(null)),
+              deleteIcon: const TipIcon(Icons.refresh, size: 18),
+              deleteButtonTooltipMessage: main ? 'Restore ink' : 'Auto $name',
+              onPressed: () async {
+                final picked = await chooseArtistColor(
+                  context,
+                  current,
+                  palette,
+                );
+                if (context.mounted && picked != null)
+                  update(() => assign(picked));
+              },
+            );
+          }
+
+          void step(bool redo) {
+            final entry = history.step(snapshot(), redo);
+            setState(() {
+              brush.restore(entry.brush);
+              finger = entry.finger;
+              setFinger(finger);
+              previewInk = entry.color;
+              active = null;
+              animate = false;
+              revision++;
+            });
+            changed();
+          }
+
+          void switchFootprint(TipStyle next) {
+            drafts[brush.style] = brush.preferences();
+            configureNib(brush, next, draft: drafts[next]);
+          }
+
+          final fields = <StudioField>[];
+          final sliders = studioSliders(brush);
+          final pins = quickPins(brush);
+          var section = '';
+          void add(
+            String id,
+            String label,
+            Widget content, {
+            bool edited = false,
+            Widget? trailing,
+          }) {
+            fields.add(
+              StudioField(
+                id,
+                label,
+                content,
+                edited: edited,
+                trailing: trailing,
+                section: section,
               ),
-            ],
-          ),
-        );
-        Widget pressureResponse(
-          String label,
-          double exponent,
-          ValueChanged<double> change,
-        ) {
-          final selected = exponent < .78
-              ? 'Soft'
-              : exponent < 1.3
-              ? 'Balanced'
-              : 'Firm';
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              slider(label, exponent, .25, 2, change, unit: '', digits: 2),
+            );
+          }
+
+          void toggle(
+            String id,
+            String label,
+            bool value,
+            bool start,
+            ValueChanged<bool> assign,
+          ) {
+            add(
+              id,
+              label,
+              const SizedBox.shrink(),
+              edited: value != start,
+              trailing: Switch(
+                key: ValueKey('switch-$id'),
+                value: value,
+                onChanged: (v) => update(() => assign(v)),
+              ),
+            );
+          }
+
+          void choices<T>(
+            String id,
+            String label,
+            T selected,
+            T initial,
+            Map<T, String> values,
+            ValueChanged<T> assign,
+          ) {
+            add(
+              id,
+              label,
               Wrap(
                 spacing: 6,
                 children: [
-                  for (final (name, value) in [
-                    ('Soft', .55),
-                    ('Balanced', 1.0),
-                    ('Firm', 1.65),
-                  ])
+                  for (final e in values.entries)
                     ChoiceChip(
-                      label: Text(name),
-                      selected: selected == name,
-                      onSelected: (_) => update(() => change(value)),
+                      key: ValueKey('$id-${e.value}'),
+                      label: Text(e.value),
+                      showCheckmark: false,
+                      selected: e.key == selected,
+                      onSelected: (_) {
+                        if (selected != e.key) update(() => assign(e.key));
+                      },
                     ),
                 ],
               ),
-            ],
-          );
-        }
+              edited: selected != initial,
+            );
+          }
 
-        final settings = ListView(
-          key: const PageStorageKey('studio-settings'),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
-          children: [
-                      if (templates != null)
-                        OutlinedButton.icon(
-                          icon: const TipIcon(Icons.content_copy),
-                          label: const Text('Start from tip'),
-                          onPressed: () async {
-                            final source = await pickBrushTemplate(context, templates);
-                            if (source == null || !context.mounted) return;
-                            update(() {
-                              drafts = {};
-                              brush.restore(source.preferences());
-                            }, recipe: source.id);
-                          },
-                        ),
-                      TipEnginePicker(
-                        key: ObjectKey(drafts),
-                        brush: brush,
-                        onChanged: (style) => update(() {
-                          drafts[brush.style] = brush.preferences();
-                          brush.changeStyle(style, draft: drafts[style]);
-                        }),
+          void ranges(List<String> ids) {
+            for (final id in ids) {
+              final c = sliders[id];
+              if (c == null) continue;
+              final linked = id == 'linked';
+              // A newly available slider hasn't been edited just because
+              // its parent setting was turned on.
+              final was = baseline.putIfAbsent(id, () => c);
+              final modified = was.value != c.value;
+              final pinned = pins.contains(id);
+              add(
+                id,
+                c.label,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    StudioRange(
+                      c,
+                      key: ValueKey('slider-$id'),
+                      animate: animate,
+                      change: (v) => update(() => c.set(v)),
+                      begin: () => history.begin(snapshot()),
+                      end: history.end,
+                    ),
+                    if (id.endsWith('Exponent'))
+                      Wrap(
+                        spacing: 5,
+                        children: [
+                          for (final (name, v) in [
+                            ('Soft', .55),
+                            ('Balanced', 1.0),
+                            ('Firm', 1.65),
+                          ])
+                            ChoiceChip(
+                              label: Text(name),
+                              selected: v == c.value,
+                              onSelected: (_) => update(() => c.set(v)),
+                            ),
+                        ],
                       ),
+                    if (linked)
+                      Text(
+                        brush.studio.link!.start.keys
+                            .map((id) => sliders[id]?.label ?? id)
+                            .join(' · '),
+                      ),
+                  ],
+                ),
+                edited: modified,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      c.format(c.value),
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    IconButton(
+                      tooltip:
+                          '${pinned ? 'Unpin' : 'Pin'} ${c.label} ${pinned ? 'from' : 'to'} Quick Adjust',
+                      icon: TipIcon(
+                        pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                        size: 16,
+                        color: pinned
+                            ? Theme.of(context).colorScheme.primary
+                            : null,
+                      ),
+                      onPressed: () => update(() {
+                        final next = Set.of(pins);
+                        if (!next.remove(id)) next.add(id);
+                        brush.studio.pins = next;
+                      }),
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+
+          ranges(['size', 'opacity', 'linked']);
+          if (brush.supportsTexture) {
+            add(
+              'texture',
+              'Texture',
+              StudioTextures(
+                brush: brush,
+                library: shelf?.brushes ?? [brush],
+                saved: textures,
+                onChanged: update,
+                onCreate: (name, source) => update(() {
+                  textures[name] = source;
+                  setBrushSource(brush, source, grain: true);
+                  if (brush.grainDepth == 0) brush.grainDepth = 1;
+                }),
+              ),
+              edited:
+                  brush.grainType != original.grainType ||
+                  brush.grainType == 'IMAGE' &&
+                      !sameSetting(
+                        brush.textureFields['grainTexture'],
+                        original.textureFields['grainTexture'],
+                      ),
+            );
+            if (brush.grainType != 'NONE') {
+              choices(
+                'position',
+                'Texture position',
+                brush.texturePosition,
+                original.texturePosition,
+                {
+                  for (final mode in TexturePosition.values)
+                    if (mode != TexturePosition.stamp || brush.usesStamps)
+                      mode: mode.label,
+                },
+                (v) => brush.texturePosition = v,
+              );
+              ranges(['depth', 'scale']);
+            }
+            section = 'Shape';
+            final shape = studioShape(brush);
+            choices(
+              'shape',
+              'Tip shape',
+              shape,
+              studioShape(original),
+              {
+                'ROUND': 'Round',
+                'CHISEL': 'Chisel',
+                'SQUARE': 'Square',
+                'OVAL': 'Oval',
+                'BRISTLES': 'Bristles',
+                if (brush.pencil) 'PENCIL': 'Pencil',
+                if (brush.shapePixels != null) 'IMAGE': 'Image',
+              },
+              (v) {
+                if (v == 'PENCIL') {
+                  switchFootprint(TipStyle.pencil);
+                  return;
+                }
+                if (v == 'CHISEL' || v == 'ROUND') {
+                  switchFootprint(TipStyle.ink);
+                  brush.aspect = v == 'ROUND' ? 1 : .32;
+                  brush.angle = v == 'ROUND' ? 0 : -math.pi / 4;
+                  brush.inkRounding = 1;
+                } else {
+                  switchFootprint(TipStyle.stamp);
+                  brush.shape = v;
+                }
+              },
+            );
+            add(
+              'image',
+              'Shape source',
+              BrushSourceControls(
+                grain: false,
+                source: brushSource(brush, grain: false),
+                onChanged: (v) => update(() {
+                  switchFootprint(TipStyle.stamp);
+                  setBrushSource(brush, v, grain: false);
+                }),
+              ),
+              edited: brush.shape == 'IMAGE' && original.shape != 'IMAGE',
+            );
+            ranges([
+              'hardness',
+              'aspect',
+              'angle',
+              'rounding',
+              'flow',
+              'tiltSize',
+            ]);
+          }
+          section = 'Stroke';
+          if (brush.canSeparateStamps) {
+            choices(
+              'placement',
+              'Placement',
+              brush.usesStamps,
+              original.usesStamps,
+              {false: 'Line', true: 'Stamps'},
+              (stamps) {
+                if (stamps &&
+                    !brush.pencil &&
+                    !brush.soft &&
+                    brush.inkTexture == 'SOLID' &&
+                    brush.inkRounding == 1 &&
+                    !brush.buildsUpInk) {
+                  switchFootprint(TipStyle.stamp);
+                  brush.spacing = 1.05;
+                }
+                if (!stamps && brush.texturePosition == TexturePosition.stamp)
+                  brush.texturePosition = TexturePosition.start;
+                brush.separateStamps = stamps;
+              },
+            );
+          }
+          ranges(['spacing']);
+          if (brush.dynamics case final motion? when brush.usesStamps) {
+            toggle(
+              'direction',
+              'Follow stroke direction',
+              motion.followDirection,
+              original.dynamics?.followDirection ?? false,
+              (v) => motion.followDirection = v,
+            );
+            ranges(StampDynamics.ranges.keys.toList());
+          }
+          if (brush.supportsTexture && !brush.pencil) {
+            choices(
+              'finish',
+              'Ink texture',
+              brush.inkTexture,
+              original.inkTexture,
+              {'SOLID': 'Solid', 'GRAPHITE': 'Graphite', 'SOFT': 'Soft'},
+              (v) {
+                switchFootprint(TipStyle.ink);
+                brush.inkTexture = v;
+              },
+            );
+            toggle(
+              'buildup',
+              'Build up overlapping marks',
+              brush.buildsUpInk,
+              original.buildsUpInk,
+              (v) {
+                switchFootprint(TipStyle.ink);
+                brush.inkBuildup = v;
+              },
+            );
+          }
+          ranges([
+            'minWidth',
+            'minOpacity',
+            'widthExponent',
+            'opacityExponent',
+            'stabilization',
+            'speedTaper',
+          ]);
+          section = 'Tilt';
+          toggle(
+            'pencil',
+            'Pencil shading',
+            brush.pencil,
+            original.pencil,
+            (v) => switchFootprint(v ? TipStyle.pencil : TipStyle.ink),
+          );
+          if (brush.pencil) {
+            ranges(['pointSize', 'grain']);
+            toggle(
+              'gradual',
+              'Gradual tilt',
+              brush.gradualTilt,
+              original.gradualTilt,
+              (v) => brush.gradualTilt = v,
+            );
+            ranges(['shadeStart', 'shadeEnd', 'shadeSize', 'shadeOpacity']);
+            add(
+              'measure',
+              'Tilt calibration',
+              Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerHover: (e) {
+                  if (e.kind == PointerDeviceKind.stylus && e.tilt.isFinite)
+                    setState(() => hoverTilt = e.tilt.abs());
+                },
+                child: Column(
+                  children: [
+                    Text(
+                      hoverTilt == null
+                          ? 'Hover your pen to measure tilt'
+                          : 'Measured tilt ${(hoverTilt! * 180 / math.pi).round()}°',
+                    ),
+                    TextButton(
+                      onPressed: hoverTilt == null
+                          ? null
+                          : () => update(() => brush.calibrateTilt(hoverTilt!)),
+                      child: const Text('Use measured angle'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+          section = 'Special effects';
+          toggle(
+            'pixel',
+            'Pixel grid',
+            pixel,
+            original.pixelMode != null,
+            (v) => switchFootprint(v ? TipStyle.pixel : TipStyle.ink),
+          );
+          const effects = {
+            TipStyle.fur,
+            TipStyle.fire,
+            TipStyle.soap,
+            TipStyle.bubble,
+            TipStyle.glass,
+          };
+          TipStyle effect(LibraryBrush b) =>
+              effects.contains(b.style) ? b.style : TipStyle.ink;
+          choices('effects', 'Effects', effect(brush), effect(original), {
+            TipStyle.ink: 'None',
+            for (final e in effects) e: e.label,
+          }, switchFootprint);
+          ranges([
+            'length',
+            'density',
+            'bend',
+            'width',
+            'variation',
+            'body',
+            'rim',
+            'shine',
+            'reflection',
+            'light',
+            'curve',
+          ]);
+          section = '';
+          if (onInkSelected != null) {
+            add(
+              'inks',
+              'Color',
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      inkButton(
+                        'Main ink',
+                        previewInk == color ? null : previewInk,
+                        color,
+                        (v) => previewInk = v ?? color,
+                        main: true,
+                      ),
+                      if (brush.supportsTexture)
+                        inkButton(
+                          'Accent',
+                          brush.studio.accent,
+                          0xffffd590,
+                          (v) => brush.studio.accent = v ?? 0xffffd590,
+                        ),
+                      if (brush.plume case final p? when p.fire) ...[
+                        inkButton(
+                          'Glow',
+                          p.glowColor,
+                          Sketch.blend(previewInk, 0xffffffff, .38),
+                          (v) => p.glowColor = v,
+                        ),
+                        inkButton(
+                          'Core',
+                          p.coreColor,
+                          Sketch.blend(previewInk, 0xffffffff, .96),
+                          (v) => p.coreColor = v,
+                        ),
+                        inkButton(
+                          'Sparks',
+                          p.sparkColor,
+                          Sketch.blend(previewInk, 0xffffffff, .3),
+                          (v) => p.sparkColor = v,
+                        ),
+                      ],
+                      if (brush.finish case final f?) ...[
+                        inkButton(
+                          'Rim',
+                          f.rimColor,
+                          Sketch.blend(previewInk, 0xff081025, .6),
+                          (v) => f.rimColor = v,
+                        ),
+                        inkButton(
+                          'Highlight',
+                          f.highlightColor,
+                          0xffffffff,
+                          (v) => f.highlightColor = v,
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (inks.isNotEmpty)
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final ink in inks.entries)
+                          ChoiceChip(
+                            avatar: TipIcon(
+                              Icons.circle,
+                              color: Color(ink.key),
+                            ),
+                            label: Text(ink.value),
+                            selected: previewInk == ink.key,
+                            onSelected: (v) =>
+                                update(() => previewInk = v ? ink.key : color),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+              edited:
+                  previewInk != color ||
+                  brush.studio.accent != original.studio.accent ||
+                  !sameSetting(brush.plume?.accents, original.plume?.accents) ||
+                  !sameSetting(brush.finish?.accents, original.finish?.accents),
+            );
+            if (brush.supportsTexture) {
+              choices(
+                'input',
+                'Color input',
+                brush.studio.input,
+                original.studio.input,
+                {
+                  MixInput.pressure: 'Pressure',
+                  MixInput.speed: 'Speed',
+                  MixInput.travel: 'Travel',
+                },
+                (v) => brush.studio.input = v,
+              );
+              ranges(['mix']);
+            }
+          }
+          section = 'Shortcuts';
+          toggle('finger', 'Draw with finger', finger, previousFinger, (v) {
+            finger = v;
+            setFinger(v);
+          });
+          final link = brush.studio.link;
+          add(
+            'link',
+            'Link sliders',
+            Wrap(
+              spacing: 8,
+              children: [
+                if (link != null)
+                  TextButton(
+                    onPressed: () => update(() {
+                      brush.studio.link = null;
+                      brush.studio.pins?.remove('linked');
+                    }),
+                    child: const Text('Remove link'),
+                  )
+                else if (linkStart == null)
+                  TextButton(
+                    onPressed: () => setState(
+                      () => linkStart = {
+                        for (final c in sliders.values) c.id: c.value,
+                      },
+                    ),
+                    child: const Text('Capture start'),
+                  )
+                else ...[
+                  const Text(
+                    'Change one or more sliders and capture their end values.',
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      final start = linkStart!;
+                      final end = {
+                        for (final c in sliders.values)
+                          if (start.containsKey(c.id) && start[c.id] != c.value)
+                            c.id: c.value,
+                      };
+                      if (end.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Change at least one slider first.'),
+                          ),
+                        );
+                        return;
+                      }
+                      var name = '';
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Link sliders'),
+                          content: TextField(
+                            maxLength: 40,
+                            decoration: const InputDecoration(
+                              labelText: 'Slider name',
+                            ),
+                            onChanged: (v) => name = v.trim(),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('Create slider'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok != true || !context.mounted) return;
+                      update(() {
+                        brush.studio.link = SliderLink(
+                          name.isEmpty ? 'Linked slider' : name,
+                          {for (final k in end.keys) k: start[k]!},
+                          end,
+                          1,
+                        );
+                        linkStart = null;
+                      });
+                    },
+                    child: const Text('Capture end'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => linkStart = null),
+                    child: const Text('Discard start'),
+                  ),
+                ],
+              ],
+            ),
+            edited: !sameSetting(link?.fields, original.studio.link?.fields),
+          );
+
+          final settings = Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 3, 6, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: editMetadata
+                          ? TextFormField(
+                              initialValue: title,
+                              maxLength: 60,
+                              decoration: const InputDecoration(
+                                labelText: 'Tip name',
+                                counterText: '',
+                              ),
+                              onChanged: (v) => setState(() => title = v),
+                            )
+                          : Text(
+                              brush.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                    ),
+                    SettingHistoryButtons(history, step),
+                    IconButton(
+                      tooltip: 'Reset tip',
+                      icon: const TipIcon(Icons.restart_alt),
+                      onPressed: () => update(() {
+                        drafts = {};
+                        brush.reset();
+                        linkStart = null;
+                        replaceDefault = false;
+                        previewInk = color;
+                      }),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: StudioForm(
+                  fields: fields,
+                  always: always,
+                  onLayout: (next) => setState(() {
+                    always
+                      ..clear()
+                      ..addAll(next);
+                  }),
+                  leading: [
+                    if (templates != null)
+                      OutlinedButton.icon(
+                        icon: const TipIcon(Icons.content_copy),
+                        label: const Text('Start from tip'),
+                        onPressed: () async {
+                          final source = await pickBrushTemplate(
+                            context,
+                            templates,
+                          );
+                          if (source == null || !context.mounted) return;
+                          update(() {
+                            drafts = {};
+                            linkStart = null;
+                            brush.restore(source.preferences());
+                          }, recipe: source.id);
+                        },
+                      ),
+                    if (library != null)
                       Align(
                         alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          icon: const TipIcon(Icons.speed, size: 16),
-                          label: const Text('Test tip performance'),
-                          onPressed: () => showBrushPerformance(context, [
-                            BrushProbe.library(
-                              brush,
-                              title: title.trim().isEmpty ? null : title.trim(),
-                            ),
-                          ]),
+                        child: TextButton(
+                          onPressed: library.custom.length >= 200
+                              ? null
+                              : () => saveVariation(context),
+                          child: const Text('Save as new tip'),
                         ),
                       ),
-                      if (editMetadata) ...[
-                        TextFormField(
-                          initialValue: title,
-                          maxLength: 60,
-                          decoration: const InputDecoration(
-                            labelText: 'Tip name',
-                          ),
-                          onChanged: (value) => setState(() => title = value),
-                        ),
-                        TextFormField(
-                          initialValue: author,
-                          maxLength: 80,
-                          decoration: const InputDecoration(
-                            labelText: 'Author',
-                          ),
-                          onChanged: (value) => author = value,
-                        ),
-                        TextFormField(
-                          initialValue: description,
-                          maxLength: 1000,
-                          maxLines: 2,
-                          decoration: const InputDecoration(
-                            labelText: 'Description',
-                          ),
-                          onChanged: (value) => description = value,
-                        ),
-                      ] else
-                        Text(
-                          brush.name,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      if (recipes.isNotEmpty || showFamily || library != null) ...[
-                        Row(children: [
-                          const Expanded(child: Text('Configurations')),
-                          if (library != null)
-                            TextButton(
-                              onPressed: library.custom.length >= 200
-                                  ? null : () => saveVariation(context),
-                              child: const Text('Save as new tip'),
-                            ),
-                        ]),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(spacing: 6, children: [
+                    if (recipes.isNotEmpty || showFamily)
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          spacing: 6,
+                          children: [
                             for (final entry in recipes.entries)
                               ChoiceChip(
                                 label: Text(entry.key),
-                                selected: pixel ? brush.pixelMode == entry.value['pixelMode'] : active == entry.key,
+                                selected: pixel
+                                    ? brush.pixelMode ==
+                                          entry.value['pixelMode']
+                                    : active == entry.key,
                                 onSelected: (_) => update(
-                                  () => brush.restore({...brush.preferences(), ...entry.value}),
+                                  () => brush.restore({
+                                    ...brush.preferences(),
+                                    ...entry.value,
+                                  }),
                                   recipe: entry.key,
                                 ),
                               ),
@@ -325,494 +907,200 @@ Future<bool> tuneLibraryBrush(
                                   label: Text(entry.key),
                                   selected: active == entry.key,
                                   onSelected: (_) => update(
-                                    () => brush.restore(entry.value.preferences()),
+                                    () => brush.restore(
+                                      entry.value.preferences(),
+                                    ),
                                     recipe: entry.key,
                                   ),
                                 ),
-                            ActionChip(label: const Text('Original'),
-                              onPressed: () => update(() => brush.restore(previous), recipe: 'Original')),
+                            ActionChip(
+                              label: const Text('Original'),
+                              onPressed: () => update(
+                                () => brush.restore(previous),
+                                recipe: 'Original',
+                              ),
+                            ),
                             if (library != null)
                               for (final b in library.brushes)
-                                if (b != brush && library.custom.contains(b.id) && b.style == brush.style)
+                                if (b != brush &&
+                                    library.custom.contains(b.id) &&
+                                    b.style == brush.style)
                                   ChoiceChip(
-                                    label: Text(b.name), selected: active == b.id,
-                                    onSelected: (_) => update(() => brush.restore(b.preferences()), recipe: b.id),
+                                    label: Text(b.name),
+                                    selected: active == b.id,
+                                    onSelected: (_) => update(
+                                      () => brush.restore(b.preferences()),
+                                      recipe: b.id,
+                                    ),
                                   ),
-                          ]),
-                        ),
-                      ],
-                      if (onInkSelected != null && inks.isNotEmpty) ...[
-                        Wrap(spacing: 8, children: [
-                          inkButton('Main ink', previewInk == color ? null : previewInk,
-                              color, (v) => previewInk = v ?? color, main: true),
-                          if (brush.plume case final p? when p.fire) ...[
-                            inkButton('Glow', p.glowColor, Sketch.blend(previewInk, 0xffffffff, .38),
-                                (v) => p.glowColor = v),
-                            inkButton('Core', p.coreColor, Sketch.blend(previewInk, 0xffffffff, .96),
-                                (v) => p.coreColor = v),
-                            inkButton('Sparks', p.sparkColor, Sketch.blend(previewInk, 0xffffffff, .3),
-                                (v) => p.sparkColor = v),
                           ],
-                          if (brush.finish case final f?) ...[
-                            inkButton('Rim', f.rimColor, Sketch.blend(previewInk, 0xff081025, .6),
-                                (v) => f.rimColor = v),
-                            inkButton('Highlight', f.highlightColor, 0xffffffff,
-                                (v) => f.highlightColor = v),
-                          ],
-                        ]),
-                        const Text('Suggested ink colors'),
-                        Wrap(spacing: 8, children: [
-                          for (final ink in inks.entries)
-                            ChoiceChip(
-                              avatar: TipIcon(Icons.circle, color: Color(ink.key)),
-                              label: Text(ink.value),
-                              selected: previewInk == ink.key,
-                              onSelected: (selected) => setState(() {
-                                previewInk = selected ? ink.key : color;
-                                revision++;
-                              }),
-                            ),
-                        ]),
-                      ],
-                      if (brush.plume case final p?) ...[
-                        slider(p.fire ? 'Flame height' : 'Hair length', p.length, .2, 2, (v) => p.length = v),
-                        slider('Density', p.density, 0, 1, (v) => p.density = v),
-                        slider(p.fire ? 'Turbulence' : 'Curl', p.bend, 0, 1, (v) => p.bend = v),
-                        slider(p.fire ? 'Flame width' : 'Strand thickness', p.width, 0, 1, (v) => p.width = v),
-                        slider(p.fire ? 'Sparks' : 'Tone variation', p.variation, 0, 1, (v) => p.variation = v),
-                      ],
-                      if (brush.finish case final f?) ...[
-                        slider('Body opacity', f.body, 0, 1, (v) => f.body = v),
-                        slider('Rim', f.rim, 0, 1, (v) => f.rim = v),
-                        slider('Highlight', f.shine, 0, 1, (v) => f.shine = v),
-                        slider('Reflection width', f.width, 0, 1, (v) => f.width = v),
-                        slider('Light angle', f.angle, 0, 360, (v) => f.angle = v, unit: '°', digits: 0),
-                        slider('Curvature', f.curve, 0, 1, (v) => f.curve = v),
-                      ],
-                      slider(
-                        'Size',
-                        brush.size,
-                        pixel ? 1 : 2,
-                        pixel ? 32 : 65536,
-                        (v) => brush.size = v,
-                        pixels: true,
-                        logarithmic: true,
-                      ),
-                      slider(
-                        'Opacity',
-                        brush.opacity,
-                        .05,
-                        1,
-                        (v) => brush.opacity = v,
-                      ),
-                      if (brush.style == TipStyle.airbrush ||
-                          brush.dynamics != null && brush.shape != 'IMAGE')
-                        slider(
-                          'Edge hardness',
-                          brush.hardness,
-                          0,
-                          1,
-                          (v) => brush.hardness = v,
                         ),
-                      SwitchListTile(
+                      ),
+                  ],
+                  footer: [
+                    if (editMetadata) ...[
+                      TextFormField(
+                        initialValue: author,
+                        maxLength: 80,
+                        decoration: const InputDecoration(labelText: 'Author'),
+                        onChanged: (value) => author = value,
+                      ),
+                      TextFormField(
+                        initialValue: description,
+                        maxLength: 1000,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Description',
+                        ),
+                        onChanged: (value) => description = value,
+                      ),
+                    ],
+                    if (canReplaceDefault)
+                      CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Draw with finger'),
-                        value: finger,
-                        onChanged: (v) => update(() {
-                          finger = v;
-                          setFinger(v);
-                        }),
+                        title: const Text('Use these settings as my default'),
+                        value: replaceDefault,
+                        onChanged: (v) =>
+                            setState(() => replaceDefault = v == true),
                       ),
-                      slider(
-                        'Stabilization',
-                        brush.stabilization,
-                        0,
-                        1,
-                        (v) => brush.stabilization = v,
-                      ),
-                      if (!pixel) ...[
-                        slider(
-                          'Light-pressure size',
-                          brush.minWidth,
-                          .01,
-                          1,
-                          (v) => brush.minWidth = v,
-                        ),
-                        slider(
-                          'Light-pressure opacity',
-                          brush.minOpacity,
-                          .01,
-                          1,
-                          (v) => brush.minOpacity = v,
-                        ),
-                        pressureResponse(
-                          'Size response exponent',
-                          brush.widthExponent,
-                          (v) => brush.widthExponent = v,
-                        ),
-                        pressureResponse(
-                          'Opacity response exponent',
-                          brush.opacityExponent,
-                          (v) => brush.opacityExponent = v,
-                        ),
-                      ],
-                      if (brush.pencil) ...[
-                        slider(
-                          'Point size',
-                          brush.pointSize,
-                          .5,
-                          2,
-                          (v) => brush.pointSize = v,
-                        ),
-                        slider(
-                          'Graphite grain',
-                          brush.pencilGrain,
-                          0,
-                          1,
-                          (v) => brush.pencilGrain = v,
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Gradual tilt'),
-                          value: brush.gradualTilt,
-                          onChanged: (v) => update(() => brush.gradualTilt = v),
-                        ),
-                        slider(
-                          brush.gradualTilt
-                              ? 'Full shading angle'
-                              : 'Shading starts',
-                          (brush.gradualTilt
-                                  ? brush.fullShadeAngle
-                                  : brush.shadeStart) *
-                              180 /
-                              math.pi,
-                          .08 * 180 / math.pi,
-                          (brush.gradualTilt ? 1.2 : brush.latestShadeStart) *
-                              180 /
-                              math.pi,
-                          (v) => brush.calibrateTilt(v * math.pi / 180),
-                          unit: '°',
-                        ),
-                        if (!brush.gradualTilt)
-                          slider(
-                            'Full shading',
-                            brush.shadeEnd * 180 / math.pi,
-                            (brush.shadeStart + .035) * 180 / math.pi,
-                            1.2 * 180 / math.pi,
-                            (v) => brush.setShadeEnd(v * math.pi / 180),
-                            unit: '°',
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        icon: const TipIcon(Icons.speed, size: 16),
+                        label: const Text('Test tip performance'),
+                        onPressed: () => showBrushPerformance(context, [
+                          BrushProbe.library(
+                            brush,
+                            title: title.trim().isEmpty ? null : title.trim(),
                           ),
-                        Listener(
-                          behavior: HitTestBehavior.opaque,
-                          onPointerHover: (event) {
-                            if (event.kind != PointerDeviceKind.stylus ||
-                                !event.tilt.isFinite)
-                              return;
-                            setState(() => hoverTilt = event.tilt.abs());
-                          },
-                          child: Container(
-                            constraints: const BoxConstraints(minHeight: 52),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: const Color(0xff696773),
-                              ),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              hoverTilt == null
-                                  ? 'Hover your pen to measure tilt'
-                                  : 'Measured tilt ${(hoverTilt! * 180 / math.pi).round()}°',
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: hoverTilt == null
-                              ? null
-                              : () => update(
-                                  () => brush.calibrateTilt(hoverTilt!),
-                                ),
-                          child: const Text('Use measured angle'),
-                        ),
-                        slider(
-                          'Tilted size boost',
-                          brush.shadeSize,
-                          0,
-                          4,
-                          (v) => brush.shadeSize = v,
-                        ),
-                        slider(
-                          'Side opacity',
-                          brush.shadeOpacity,
-                          .2,
-                          1,
-                          (v) => brush.shadeOpacity = v,
-                        ),
-                      ],
-                      if (brush.canSeparateStamps)
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Separate stamps'),
-                          value: brush.separateStamps,
-                          onChanged: (v) => update(() => brush.separateStamps = v),
-                        ),
-                      if (brush.usesStamps || brush.plume != null)
-                        slider(
-                          'Spacing',
-                          brush.spacing,
-                          .001,
-                          2,
-                          (v) => brush.spacing = v,
-                        ),
-                      if (!pixel) slider(
-                        'Speed taper',
-                        brush.speedTaper,
-                        0,
-                        1,
-                        (v) => brush.speedTaper = v,
-                      ),
-                      if (brush.dynamics != null) ...[
-                        DropdownButtonFormField<String>(
-                          initialValue: brush.shape,
-                          decoration: const InputDecoration(
-                            labelText: 'Stamp shape',
-                          ),
-                          items: [
-                            for (final v in [
-                              'ROUND',
-                              'SQUARE',
-                              'OVAL',
-                              'BRISTLES',
-                              if (brush.shapePixels != null) 'IMAGE',
-                            ])
-                              DropdownMenuItem(
-                                value: v,
-                                child: Text(v.toLowerCase()),
-                              ),
-                          ],
-                          onChanged: (v) => update(() => brush.shape = v!),
-                        ),
-                        BrushSourceControls(
-                          grain: false,
-                          source: brushSource(brush, grain: false),
-                          onChanged: (v) => update(
-                            () => setBrushSource(brush, v, grain: false),
-                          ),
-                        ),
-                        DropdownButtonFormField<String>(
-                          initialValue: brush.grainType,
-                          decoration: const InputDecoration(labelText: 'Grain'),
-                          items: [
-                            for (final v in [
-                              'NONE',
-                              'NOISE',
-                              'PAPER',
-                              'LINES',
-                              if (brush.mask != null) 'IMAGE',
-                            ])
-                              DropdownMenuItem(
-                                value: v,
-                                child: Text(v.toLowerCase()),
-                              ),
-                          ],
-                          onChanged: (v) => update(() => brush.grainType = v!),
-                        ),
-                        BrushSourceControls(
-                          grain: true,
-                          source: brushSource(brush, grain: true),
-                          onChanged: (v) => update(
-                            () => setBrushSource(brush, v, grain: true),
-                          ),
-                        ),
-                        slider(
-                          'Grain scale',
-                          brush.grainScale,
-                          2,
-                          512,
-                          (v) => brush.grainScale = v,
-                          pixels: true,
-                        ),
-                        slider(
-                          'Grain depth',
-                          brush.grainDepth,
-                          0,
-                          1,
-                          (v) => brush.grainDepth = v,
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Anchor grain to canvas'),
-                          value: brush.grainOnCanvas,
-                          onChanged: (v) =>
-                              update(() => brush.grainOnCanvas = v),
-                        ),
-                      ],
-                      if (brush.configurableInk) ...[
-                        DropdownButtonFormField<String>(
-                          initialValue: brush.inkTexture,
-                          decoration: const InputDecoration(
-                            labelText: 'Ink texture',
-                          ),
-                          items: [
-                            for (final texture in ['SOLID', 'GRAPHITE', 'SOFT'])
-                              DropdownMenuItem(
-                                value: texture,
-                                child: Text(texture.toLowerCase()),
-                              ),
-                          ],
-                          onChanged: (texture) =>
-                              update(() => brush.inkTexture = texture!),
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Build up overlapping marks'),
-                          value: brush.buildsUpInk,
-                          onChanged: (v) => update(() => brush.inkBuildup = v),
-                        ),
-                        slider(
-                          'Roundness',
-                          brush.inkRounding,
-                          0,
-                          1,
-                          (v) => brush.inkRounding = v,
-                        ),
-                      ],
-                      if (brush.dynamics != null ||
-                          brush.configurableInk) ...[
-                        slider(
-                          'Aspect ratio',
-                          brush.aspect,
-                          .1,
-                          1,
-                          (v) => brush.aspect = v,
-                        ),
-                        slider(
-                          'Rotation',
-                          brush.angle * 180 / math.pi,
-                          -180,
-                          180,
-                          (v) => brush.angle = v * math.pi / 180,
-                          unit: '°',
-                        ),
-                        slider(
-                          'Flow',
-                          brush.flow,
-                          .01,
-                          1,
-                          (v) => brush.flow = v,
-                        ),
-                        slider(
-                          'Tilt size',
-                          brush.tiltSize,
-                          0,
-                          3,
-                          (v) => brush.tiltSize = v,
-                        ),
-                      ],
-                      if (brush.dynamics case final motion?) ...[
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Follow stroke direction'),
-                          value: motion.followDirection,
-                          onChanged: (v) =>
-                              update(() => motion.followDirection = v),
-                        ),
-                        for (final e in StampDynamics.ranges.entries)
-                          slider(
-                            e.value.$1,
-                            motion.value(e.key),
-                            e.value.$2,
-                            e.value.$3,
-                            (v) => motion.values[e.key] = e.key == 'count'
-                                ? v.roundToDouble()
-                                : v,
-                            unit: e.key == 'rotationJitter'
-                                ? '°'
-                                : e.key.endsWith('Px')
-                                ? ' px'
-                                : '',
-                          ),
-                      ],
-                      if (canReplaceDefault)
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Use these settings as my default'),
-                          value: replaceDefault,
-                          onChanged: (v) =>
-                              setState(() => replaceDefault = v == true),
-                        ),
-                      OutlinedButton(
-                        onPressed: () => update(() {
-                          drafts = {};
-                          brush.reset();
-                          replaceDefault = false;
-                        }),
-                        child: const Text('Reset tip'),
-                      ),
-          ],
-        );
-        return PopScope<bool>(
-          canPop:comparison==null,
-          onPopInvokedWithResult:(popped,_){if(!popped && comparison!=null)setState(()=>comparison=null);},
-          child:Stack(fit:StackFit.expand,children:[
-            Offstage(offstage:comparison!=null,child:Scaffold(
-          key: const ValueKey('tip-studio'),
-          body: SafeArea(
-            child: Column(children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
-                child: Row(children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: const Text('Cancel'),
-                  ),
-                  Expanded(child: Text('Tip Studio',
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleLarge)),
-                  if(shelf!=null) IconButton(
-                    tooltip:'Compare tips',icon:const TipIcon(Icons.compare),onPressed:compare),
-                  FilledButton(
-                    onPressed: editMetadata && title.trim().isEmpty
-                        ? null : () => Navigator.pop(context, true),
-                    child: const Text('Done'),
-                  ),
-                ]),
-              ),
-              const Divider(height: 1),
-              Expanded(child: LayoutBuilder(builder: (context, bounds) {
-                final wide = bounds.maxWidth >= 740 ||
-                    (bounds.maxWidth >= 570 && bounds.maxHeight < 400);
-                final padHeight = bounds.maxHeight < 220 ? 0.0 :
-                    (bounds.maxHeight * .36).clamp(110.0, 420.0);
-                return Flex(
-                  direction: wide ? Axis.horizontal : Axis.vertical,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: wide ? bounds.maxWidth - (bounds.maxWidth * .42).clamp(330.0, 510.0) : null,
-                      height: wide ? null : padHeight,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: BrushTestPad(
-                          brush: brush, revision: revision, color: previewInk,
-                        ),
+                        ]),
                       ),
                     ),
-                    if (wide) const VerticalDivider(width: 1)
-                    else const Divider(height: 1),
-                    Expanded(child: settings),
                   ],
-                );
-              })),
-            ]),
-          ),
-        )),
-        if(comparison case final lab?)lab,
-        ]));
-      },
+                ),
+              ),
+            ],
+          );
+          return PopScope<bool>(
+            canPop: comparison == null,
+            onPopInvokedWithResult: (popped, _) {
+              if (!popped && comparison != null)
+                setState(() => comparison = null);
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(
+                  offstage: comparison != null,
+                  child: Scaffold(
+                    key: const ValueKey('tip-studio'),
+                    body: SafeArea(
+                      child: Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+                            child: Row(
+                              children: [
+                                TextButton(
+                                  onPressed: () =>
+                                      Navigator.pop(context, false),
+                                  child: const Text('Cancel'),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    'Tip Studio',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge,
+                                  ),
+                                ),
+                                if (shelf != null)
+                                  IconButton(
+                                    tooltip: 'Compare tips',
+                                    icon: const TipIcon(Icons.compare),
+                                    onPressed: compare,
+                                  ),
+                                FilledButton(
+                                  onPressed:
+                                      editMetadata && title.trim().isEmpty
+                                      ? null
+                                      : () => Navigator.pop(context, true),
+                                  child: const Text('Done'),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Divider(height: 1),
+                          Expanded(
+                            child: LayoutBuilder(
+                              builder: (context, bounds) {
+                                final wide =
+                                    bounds.maxWidth >= 740 ||
+                                    (bounds.maxWidth >= 570 &&
+                                        bounds.maxHeight < 400);
+                                final padHeight = bounds.maxHeight < 220
+                                    ? 0.0
+                                    : (bounds.maxHeight * .36).clamp(
+                                        110.0,
+                                        420.0,
+                                      );
+                                return Flex(
+                                  direction: wide
+                                      ? Axis.horizontal
+                                      : Axis.vertical,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    SizedBox(
+                                      width: wide
+                                          ? bounds.maxWidth -
+                                                (bounds.maxWidth * .42).clamp(
+                                                  330.0,
+                                                  510.0,
+                                                )
+                                          : null,
+                                      height: wide ? null : padHeight,
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: BrushTestPad(
+                                          brush: brush,
+                                          revision: revision,
+                                          color: previewInk,
+                                        ),
+                                      ),
+                                    ),
+                                    if (wide)
+                                      const VerticalDivider(width: 1)
+                                    else
+                                      const Divider(height: 1),
+                                    Expanded(child: settings),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (comparison case final lab?) lab,
+              ],
+            ),
+          );
+        },
+      ),
     ),
-  ));
+  );
+  if (done == true && shelf != null) {
+    shelf.studioControls = Set.of(always);
+    shelf.studioTextures
+      ..clear()
+      ..addAll(textures);
+  }
   if (done == true && previewInk != color) onInkSelected?.call(previewInk);
   if (variation != null && done == true) {
     library!.create(variation!, brush);

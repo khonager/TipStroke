@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -1006,7 +1007,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
               children: [
                 TipIcon(
                   item.icon,
-                  color: active ? const Color(0xffffaa9d) : Colors.white,
+                  color: active ? AppAccents.photoMotionActive : Colors.white,
                 ),
                 if (labels) ...[const SizedBox(width: 6), Text(item.label)],
               ],

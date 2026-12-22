@@ -123,8 +123,8 @@ class _LayerControls extends StatefulWidget {
 
 class _LayerControlsState extends State<_LayerControls>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const accent = Color(0xffff836d);
-  static const dropColor = Color(0xff75a7ff);
+  static const accent = AppAccents.layerActive;
+  static const dropColor = AppAccents.moveBlue;
   double rowHeight = 58;
   static const groupHeadingHeight = 44.0;
   Sketch get doc => widget.doc;
@@ -867,7 +867,7 @@ class _LayerControlsState extends State<_LayerControls>
       padding: EdgeInsets.fromLTRB(indented ? 16 : 6, 2, 6, 2),
       child: Material(
         color: selected
-            ? (floating ? const Color(0xb3734946) : scheme.secondaryContainer)
+            ? (floating ? AppAccents.layerSelection : scheme.secondaryContainer)
             : (floating ? Colors.transparent : Colors.transparent),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),

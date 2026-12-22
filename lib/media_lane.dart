@@ -1041,8 +1041,8 @@ class _LaneState extends State<_ClipLane> {
             );
         }
         final tint = widget.audio
-            ? const Color(0xffc7adff)
-            : const Color(0xff7ee8b7);
+            ? AppAccents.audio
+            : AppAccents.video;
         final list = draft ?? widget.items;
         final selected = widget.chosen;
         final ordered = [
@@ -1275,8 +1275,8 @@ class _LaneState extends State<_ClipLane> {
                         height: 3,
                         child: ColoredBox(
                           color: widget.audio
-                              ? const Color(0xff7ee8b7)
-                              : const Color(0xffc7adff),
+                              ? AppAccents.video
+                              : AppAccents.audio,
                         ),
                       ),
                     for (final s in ordered)
@@ -1447,7 +1447,7 @@ class _SoundMarks extends StatelessWidget {
                 child: ColoredBox(
                   color: s.clip.mix.muted
                       ? Colors.white24
-                      : const Color(0xaac7adff),
+                      : AppAccents.audioOverlay,
                 ),
               ),
         ],

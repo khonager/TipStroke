@@ -1,3 +1,4 @@
+import 'app_accents.dart' show AppAccents;
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -37,7 +38,7 @@ class ProgressWarning extends StatelessWidget {
           semanticLabel: history.atLimit
               ? 'Recording paused'
               : 'Drawing progress storage warning',
-          color: Colors.amber,
+          color: AppAccents.warning,
           size: menu ? 20 : 15,
         );
         return menu
@@ -264,7 +265,7 @@ class _ReplayState extends State<_Replay> {
             else if (r.disabled)
               const Text('Recording is off for this drawing.')
             else if (r.warning.value) ...[
-              const TipIcon(Icons.warning_rounded, color: Colors.amber),
+              const TipIcon(Icons.warning_rounded, color: AppAccents.warning),
               Text(
                 'Drawing progress has reached ${r.warnMB} MB. Recording continues.',
               ),

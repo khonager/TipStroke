@@ -965,7 +965,7 @@ extension StrokeReveal on Sketch {
         );
       }
       if (i == end) {
-        scratch._finishTuft();
+        scratch._finishPendingMark();
         scratch._closeBubble();
       }
       if (outlineLength != null && scratch._bubbleOutline != null) {

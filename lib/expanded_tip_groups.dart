@@ -470,7 +470,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
-                      TipEngine.describe(selected.style),
+                      selected.style.label,
                       overflow: TextOverflow.ellipsis,
                       maxLines: 2,
                       style: const TextStyle(fontSize: 12, color: Colors.white60),
@@ -492,7 +492,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
           final brush = data.visible[id];
           if (brush == null || allowed?.contains(id) == false) continue;
           final author = brush.source['author'] ?? '';
-          if (!'${data.library.groupLabel(name)} ${brush.name} ${TipEngine.describe(brush.style)} $author'
+          if (!'${data.library.groupLabel(name)} ${brush.name} ${brush.style.label} $author'
               .toLowerCase()
               .contains(filter))
             continue;

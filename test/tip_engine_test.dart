@@ -6,19 +6,10 @@ import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/brush_library_panel.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/sketch.dart';
-import 'package:ink_lab/tip_engine_picker.dart';
+
+import 'support/studio.dart';
 
 void main() {
-  test('the six engine choices expose each renderer exactly once', () {
-    expect(TipEngine.values, hasLength(6));
-    expect(
-      TipEngine.values.expand((e) => e.modes),
-      unorderedEquals(TipStyle.values),
-    );
-    expect(TipEngine.of(TipStyle.line), TipEngine.ink);
-    expect(TipEngine.of(TipStyle.glass), TipEngine.effects);
-  });
-
   test(
     'stock pixel tips save engine and mode edits with separate eraser settings',
     () async {
@@ -82,23 +73,11 @@ void main() {
       () {},
     );
     await t.pumpAndSettle();
-    final toggle = find.text('Separate stamps');
-    await t.scrollUntilVisible(
-      toggle,
-      190,
-      scrollable: find
-          .descendant(
-            of: find.byKey(const PageStorageKey('studio-settings')),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    await t.pumpAndSettle();
-    await t.ensureVisible(toggle);
-    await t.pumpAndSettle();
+    expect(find.text('Tip Engine'), findsNothing);
+    await tapStudio(t, 'studio-advanced');
+    await revealStudio(t, find.byKey(const ValueKey('placement-Stamps')));
     expect(find.text('Spacing'), findsNothing);
-    await t.tap(toggle);
-    await t.pumpAndSettle();
+    await tapStudio(t, 'placement-Stamps');
     expect(brush.usesStamps, isTrue);
     expect(find.text('Spacing'), findsOneWidget);
     await t.tap(find.text('Cancel'));
@@ -107,64 +86,38 @@ void main() {
     expect(brush.usesStamps, isFalse);
   });
 
-  testWidgets(
-    'engine choices stay reachable and keep modes in a short window',
-    (t) async {
-      t.view.devicePixelRatio = 1;
-      t.view.physicalSize = const Size(780, 390);
-      addTearDown(t.view.reset);
-      final stock = LibraryBrush.parse(
-        File('assets/brushes/android_presets.json').readAsStringSync(),
-      );
-      final tip = stock.firstWhere((b) => b.id == 'ink-v1');
-      await t.pumpWidget(const MaterialApp(home: Scaffold()));
-      final edit = tuneLibraryBrush(
-        t.element(find.byType(Scaffold)),
-        tip,
-        true,
-        (_) {},
-        () {},
-        library: BrushPreferences(File('unused'), stock),
-      );
-      await t.pumpAndSettle();
-      Future<void> tap(String id) async {
-        final item = find.byKey(ValueKey(id));
-        if (item.hitTestable().evaluate().isEmpty) {
-          await t.ensureVisible(item);
-          await t.pumpAndSettle();
-        }
-        await t.tap(item);
-        await t.pumpAndSettle();
-      }
-
-      Future<void> choose(String name) async {
-        await tap('tip-engine');
-        await tap('tip-engine-$name');
-        expect(
-          find.byKey(const ValueKey('tip-engine')).hitTestable(),
-          findsOneWidget,
-        );
-      }
-
-      expect(find.text('Solid line'), findsOneWidget);
-      await choose('pixel');
-      expect(find.widgetWithText(ChoiceChip, 'Round'), findsNothing);
-      expect(find.widgetWithText(ChoiceChip, 'Pixel pencil'), findsOneWidget);
-      await choose('effects');
-      await tap('tip-mode-glass');
-      tip.finish!.rim = .23;
-      await choose('airbrush');
-      expect(tip.style, TipStyle.airbrush);
-      await choose('effects');
-      expect(tip.style, TipStyle.glass);
-      expect(tip.finish!.rim, .23);
-      await choose('ink');
-      expect(tip.style, TipStyle.line);
-      await tap('tip-mode-ink');
-      expect(tip.configurableInk, isTrue);
-      await t.tap(find.text('Done'));
-      await t.pumpAndSettle();
-      expect(await edit, isTrue);
-    },
-  );
+  testWidgets('one studio keeps effect drafts in a short window', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(780, 390);
+    addTearDown(t.view.reset);
+    final stock = LibraryBrush.parse(
+      File('assets/brushes/android_presets.json').readAsStringSync(),
+    );
+    final tip = stock.firstWhere((b) => b.id == 'ink-v1');
+    await t.pumpWidget(const MaterialApp(home: Scaffold()));
+    final edit = tuneLibraryBrush(
+      t.element(find.byType(Scaffold)),
+      tip,
+      true,
+      (_) {},
+      () {},
+      library: BrushPreferences(File('unused'), stock),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Tip Engine'), findsNothing);
+    await tapStudio(t, 'studio-advanced');
+    await tapStudio(t, 'switch-pixel');
+    expect(tip.style, TipStyle.pixel);
+    await tapStudio(t, 'effects-Liquid glass');
+    tip.finish!.rim = .23;
+    await tapStudio(t, 'switch-pencil');
+    expect(tip.pencil, isTrue);
+    await tapStudio(t, 'effects-Liquid glass');
+    expect(tip.finish!.rim, .23);
+    await tapStudio(t, 'effects-None');
+    expect(tip.configurableInk, isTrue);
+    await t.tap(find.text('Done'));
+    await t.pumpAndSettle();
+    expect(await edit, isTrue);
+  });
 }
