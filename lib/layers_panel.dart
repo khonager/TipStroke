@@ -1917,7 +1917,7 @@ class _LayerControlsState extends State<_LayerControls>
       Flexible(child:ReorderableListView.builder(
         buildDefaultDragHandles:false,shrinkWrap:true,scrollController:scroll,padding:EdgeInsets.zero,
         itemCount:order.length,
-        onReorderItem: (a, b) => setState(() => order.insert(b, order.removeAt(a))),,
+        onReorderItem: (a, b) => setState(() => order.insert(b, order.removeAt(a))),
         itemBuilder:(_,index){
           final unit=order[index];
           return Stack(
