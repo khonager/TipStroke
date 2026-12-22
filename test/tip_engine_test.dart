@@ -66,6 +66,47 @@ void main() {
     },
   );
 
+  testWidgets('Spacing appears only after choosing separate stamps', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(390, 844);
+    addTearDown(t.view.reset);
+    final brush = LibraryBrush.parse(
+      File('assets/brushes/android_presets.json').readAsStringSync(),
+    ).singleWhere((b) => b.id == 'airbrush-v1');
+    await t.pumpWidget(const MaterialApp(home: Scaffold()));
+    final edit = tuneLibraryBrush(
+      t.element(find.byType(Scaffold)),
+      brush,
+      true,
+      (_) {},
+      () {},
+    );
+    await t.pumpAndSettle();
+    final toggle = find.text('Separate stamps');
+    await t.scrollUntilVisible(
+      toggle,
+      190,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const PageStorageKey('studio-settings')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await t.pumpAndSettle();
+    await t.ensureVisible(toggle);
+    await t.pumpAndSettle();
+    expect(find.text('Spacing'), findsNothing);
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    expect(brush.usesStamps, isTrue);
+    expect(find.text('Spacing'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(await edit, isFalse);
+    expect(brush.usesStamps, isFalse);
+  });
+
   testWidgets(
     'engine choices stay reachable and keep modes in a short window',
     (t) async {

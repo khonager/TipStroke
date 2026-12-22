@@ -80,12 +80,13 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     );
     const expected = {
-      'Ink': 4177574720,
+      // Ink and Airbrush now sweep the entire segment between contacts.
+      'Ink': 2432744256,
       'Calligraphy': 212073192,
       // Pencil includes the native paper grain and quantized contact opacity.
       'Pencil': 75848784,
       // The legacy airbrush deposits its pressure-dependent opacity once per stroke.
-      'Airbrush': 3997729536,
+      'Airbrush': 2001240832,
       'Manga dots 10%': 1507426608,
     };
     for (final entry in expected.entries) {

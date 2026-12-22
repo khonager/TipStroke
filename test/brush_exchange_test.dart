@@ -147,7 +147,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Tip Studio'), findsOneWidget);
-      if (label != 'Shape & grain') {
+      expect(find.text('Custom nib'), findsOneWidget);
+      if (label != 'Ink') {
         await tester.tap(find.byKey(const ValueKey('tip-engine')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
@@ -176,6 +177,8 @@ void main() {
     expect(tips.first.dynamics, isNotNull);
     expect(tips.first.flow, .7);
     expect(tips.last.configurableInk, isTrue);
+    expect(tips.last.usesStamps, isFalse);
+    expect(tips.last.sweepsRoundTip, isTrue);
     expect(tips.every((b) => b.size == 32 && saved.ownsDefault(b)), isTrue);
   });
   testWidgets(

@@ -39,7 +39,7 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
     final brush = duplicate
         ? LibraryBrush.fromPackage({
             ...base.package(),
-            'name': blank ? base.name : '$copyName copy',
+            'name': blank ? 'New tip' : '$copyName copy',
           })
         : base;
     final accepted = await tuneLibraryBrush(
@@ -177,7 +177,7 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           );
           if (!mounted) return;
           final base = LibraryBrush.parse(source)
-              .singleWhere((b) => b.style == TipStyle.stamp);
+              .singleWhere((b) => b.style == TipStyle.ink);
           final next = await editInStudio(
             base,
             duplicate: true,

@@ -18,8 +18,9 @@ void main() {
         'chisel': 1419420619,
         'tiltShading': 2553267022,
         'sketch-pencil': 1496953013,
-        'airbrush-v1': 1233259451,
-        'hard-airbrush-v1': 2778972598,
+        // Round sweeps use the continuous profile checked in continuous_stroke_test.
+        'airbrush-v1': 3224711033,
+        'hard-airbrush-v1': 274901074,
         'pencil-v1': 3611278461,
         'experimental-bubbles-v1': 508695686,
         'experimental-liquid-glass-v1': 4054631216,

@@ -38,6 +38,7 @@ part 'pixel_tip.dart';
 part 'bubble_tip.dart';
 part 'plume_tip.dart';
 part 'soft_dab.dart';
+part 'continuous_stroke.dart';
 part 'last_stroke.dart';
 part 'undo_branches.dart';
 part 'multi_layer_erase.dart';
@@ -1288,6 +1289,8 @@ class Sketch {
     return painter;
   }
   double strokeSpeed = 0;
+  late _Contact _lastContact;
+  LibraryBrush? _sweptTip;
   double _stampTravel = 0, _untilStamp = 0;
   int _stampIndex = 0;
   bool _pendingTuft = false;
@@ -2184,6 +2187,8 @@ class Sketch {
         ? brush?.singleCoveragePaint == true
         : brush?.singleCoverageTip == true;
     _inkCoverage = tool == DrawingTool.pen && singleCoverage ? {} : null;
+    _sweptTip = singleCoverage && brush?.sweepsRoundTip == true &&
+        labSoftDab == null ? brush : null;
     _strokeBase = tipOpacity < 1 || singleCoverage ? _before : null;
     if (tool.filtersPixels) _strokeBase = _before;
     if (!tool.retouches && _imageErase == null) {
@@ -2214,7 +2219,9 @@ class Sketch {
       }
       return;
     }
-    if (_spacedStroke) {
+    if (_sweptTip case final tip?) {
+      _connectTip(tip, point, point, pressure, tilt, first: true);
+    } else if (_spacedStroke) {
       _stampTravel = 0;
       _stampIndex = 0;
       _untilStamp = _stampSpacing;
@@ -2243,10 +2250,10 @@ class Sketch {
     final distance = delta.distance;
     if (distance < .05) return;
     _captureInput(point, pressure, tilt, direction);
-    final bubble = activeBrush;
-    if (tool == DrawingTool.pen && bubble?.glassStroke == true) {
+    final brush = activeBrush;
+    if (tool == DrawingTool.pen && brush?.glassStroke == true) {
       _bubbleOutline?.add(point);
-      _bubbleSegment(bubble!, previous, point, _pressure, pressure);
+      _bubbleSegment(brush!, previous, point, _pressure, pressure);
       _last = point;
       _pressure = pressure;
       _tilt = tilt;
@@ -2258,6 +2265,13 @@ class Sketch {
         ? math.max(delta.dx.abs(), delta.dy.abs()).floor().clamp(0, 2048)
         : 2048;
     if (maxSteps == 0) return;
+    if (_sweptTip case final tip?) {
+      _connectTip(tip, previous, point, pressure, tilt);
+      _last = point;
+      _pressure = pressure;
+      _tilt = tilt;
+      return;
+    }
     if (_spacedStroke) {
       if (_pendingTuft) {
         _pendingTuft = false;
@@ -2283,10 +2297,10 @@ class Sketch {
       _tilt = tilt;
       return;
     }
-    final brush = activeBrush;
     var spacing = math.max(
       .65,
-      brush?.continuousSpacing(_strokeDiameter, math.min(pressure, _pressure)) ??
+      brush?.continuousSpacing(_strokeDiameter, math.min(pressure, _pressure),
+          speed: tool == DrawingTool.pen ? strokeSpeed : 0) ??
           _strokeDiameter * (tool.filtersPixels ? .25 : tool == DrawingTool.smudge ? .16 : .11),
     );
     if (brush != null && brush.pencil && tool == DrawingTool.pen) {
@@ -2451,7 +2465,7 @@ class Sketch {
     }
     final brush = activeBrush;
     final step = math.max(.65, brush?.continuousSpacing(diameter,
-        math.min(fromPressure, pressure)) ?? diameter * .11);
+        math.min(fromPressure, pressure), speed: speed) ?? diameter * .11);
     final steps = ((to - from).distance / step).ceil().clamp(1, 2048);
     final guide = (desk: desk, diameter: diameter, speed: speed);
     for (var i = 0; i <= steps; i++) {

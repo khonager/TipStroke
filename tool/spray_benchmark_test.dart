@@ -9,11 +9,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('soft dabs over alternating colors', () async {
     final factory = await BrushPreferences(File('none'), []).factoryShelf();
-    // Final frame checksums from 924982ac before clipping soft dabs.
+    // Continuous airbrush sweeps plus the original Soft Ink particle baseline.
     const expected = {
-      'airbrush-v1': {96: 3156420084, 512: 3401778536},
-      'hard-airbrush-v1': {96: 3914166846, 512: 4043995312},
-      'experimental-vellum-v1': {96: 2038506012, 512: 755314620},
+      'airbrush-v1': {96: 558429316, 512: 2874545650},
+      'hard-airbrush-v1': {96: 3666389298, 512: 2335867134},
+      'experimental-vellum-v1': {96: 2522185226, 512: 1176346096},
       'jetpack-soft-v1': {96: 1749819162, 512: 1662987295},
     };
     for (final id in expected.keys) {

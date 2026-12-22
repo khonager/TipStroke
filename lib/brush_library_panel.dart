@@ -549,14 +549,21 @@ Future<bool> tuneLibraryBrush(
                           (v) => brush.shadeOpacity = v,
                         ),
                       ],
-                      if (!pixel && !brush.glassStroke)
-                      slider(
-                        'Spacing',
-                        brush.spacing,
-                        .001,
-                        2,
-                        (v) => brush.spacing = v,
-                      ),
+                      if (brush.canSeparateStamps)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Separate stamps'),
+                          value: brush.separateStamps,
+                          onChanged: (v) => update(() => brush.separateStamps = v),
+                        ),
+                      if (brush.usesStamps || brush.plume != null)
+                        slider(
+                          'Spacing',
+                          brush.spacing,
+                          .001,
+                          2,
+                          (v) => brush.spacing = v,
+                        ),
                       if (!pixel) slider(
                         'Speed taper',
                         brush.speedTaper,
@@ -653,29 +660,14 @@ Future<bool> tuneLibraryBrush(
                                 child: Text(texture.toLowerCase()),
                               ),
                           ],
-                          onChanged: (texture) => update(() {
-                            brush.inkTexture = texture!;
-                            if (texture == 'SOFT') {
-                              brush.inkParticles = true;
-                              brush.inkBuildup = true;
-                            }
-                          }),
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Separate stamps'),
-                          value: brush.usesInkParticles,
-                          onChanged: brush.buildsUpInk
-                              ? null
-                              : (v) => update(() => brush.inkParticles = v),
+                          onChanged: (texture) =>
+                              update(() => brush.inkTexture = texture!),
                         ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const Text('Build up overlapping marks'),
                           value: brush.buildsUpInk,
-                          onChanged: brush.requiresInkBuildup
-                              ? null
-                              : (v) => update(() => brush.inkBuildup = v),
+                          onChanged: (v) => update(() => brush.inkBuildup = v),
                         ),
                         slider(
                           'Roundness',

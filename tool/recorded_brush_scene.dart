@@ -96,7 +96,7 @@ Future<Uint8List> recordedBrushScene(Directory directory) async {
   sampleCustom(stamp, 280);
   sampleCustom(customInk, 296);
   customInk
-    ..inkParticles = true
+    ..separateStamps = true
     ..spacing = 1.6;
   sampleCustom(customInk, 312);
   customInk

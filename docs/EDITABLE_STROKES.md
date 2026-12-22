@@ -18,7 +18,7 @@
 
 **M4 graphite verification** · Tilt shader and Sketch pencil now cache mixed pigment blends during a stroke. The recorded gesture format stays unchanged. The [side sweep benchmark](../tool/graphite_benchmark_test.dart) checks final pixels against `cf2521fa` with editable strokes enabled. Next, compare Stress v2.2 on S25, then recolor a tilted stroke over another pigment and check tile boundaries and Undo.
 
-**M4 soft brush check** · Airbrush, Hard airbrush, Vellum and Jetpack Soft keep the same [sweep checksums](../tool/spray_benchmark_test.dart) after the coverage optimization. On S25, change the width of a soft stroke across the 128 px diameter threshold, compare the edge and Undo, then measure editing latency.
+**M4 continuous strokes** · [Pixel tests](../test/continuous_stroke_test.dart) exercise a fast airbrush across tile boundaries and exact replay over existing color after changes in size, tilt, speed and pressure. Round Ink, Airbrush, Hard airbrush and Vellum now sweep consecutive contacts. The [spray benchmark](../tool/spray_benchmark_test.dart) records the new profiles and preserves the Jetpack Soft particle baseline. The gesture format is unchanged. On S25, change the width of a soft stroke across the 128 px diameter threshold, compare the edge and Undo, then measure editing latency.
 
 ## Where to resume
 

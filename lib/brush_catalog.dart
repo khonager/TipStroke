@@ -78,7 +78,12 @@ class LibraryBrush {
     _options = style == TipStyle.stamp ? stamp : ink;
     inkTexture = ink['texture'] as String? ?? 'SOLID';
     inkRounding = (ink['rounding'] as num? ?? 1).toDouble();
-    inkParticles = ink['particles'] == true;
+    // Older Ink packages require particles for the Gaussian texture. A
+    // separate placement choice lets current readers paint it continuously.
+    separateStamps = canSeparateStamps &&
+        (data['separateStamps'] is bool
+            ? data['separateStamps'] as bool
+            : ink['particles'] == true);
     inkBuildup = ink['accumulate'] == true;
     if (stamp['shapeTexture'] case final Map<String, dynamic> shape) {
       _shapeCoverage = _TextureCoverage.fromText(shape['coverage'] as String);
@@ -154,6 +159,9 @@ class LibraryBrush {
       ('shadeTransition', .0349, 1.121),
     ]) {
       check(source, key, min, max);
+    }
+    if (source.containsKey('separateStamps') && source['separateStamps'] is! bool) {
+      throw const FormatException('Invalid stamp placement.');
     }
     final stamp = source['stamp'], ink = source['ink'];
     if (source['plume'] != null && (stamp != null || ink != null ||
@@ -245,10 +253,11 @@ class LibraryBrush {
   }
 
   Map<String, dynamic> package() => {
-    ...(Map.of(source)..remove('stamp')..remove('ink')..remove('bubble')..remove('material')..remove('pixelMode')..remove('plume')),
+    ...(Map.of(source)..remove('stamp')..remove('ink')..remove('bubble')..remove('material')..remove('pixelMode')..remove('plume')..remove('separateStamps')),
     'version': _version,
     'engine': _engine,
     if (pixelMode != null) 'pixelMode': pixelMode,
+    ..._placementFields,
     if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',
@@ -283,7 +292,7 @@ class LibraryBrush {
         ..._tipValues,
         'texture': inkTexture,
         'rounding': inkRounding,
-        'particles': inkParticles,
+        'particles': separateStamps || inkTexture == 'SOFT',
         'accumulate': inkBuildup,
       },
     'size': size,
@@ -318,25 +327,39 @@ class LibraryBrush {
   bool get pencil => _engine == 'PENCIL';
   late String inkTexture;
   late double inkRounding;
-  late bool inkParticles, inkBuildup;
-  bool get requiresInkBuildup => inkTexture == 'SOFT' || minOpacity != 1;
+  late bool separateStamps, inkBuildup;
+  bool get canSeparateStamps => configurableInk || pencil ||
+      style == TipStyle.line || style == TipStyle.airbrush;
+
+  Map<String, bool> get _placementFields => {
+    // All other custom nibs can use the existing Ink particle flag.
+    if (configurableInk && inkTexture == 'SOFT' && !separateStamps)
+      'separateStamps': false,
+    if (!configurableInk && separateStamps) 'separateStamps': true,
+  };
+
   bool get singleCoverageTip => !configurableInk && dynamics == null && (soft || pencil);
-  bool get buildsUpInk => configurableInk && (inkBuildup || requiresInkBuildup);
-  bool get usesInkParticles => configurableInk && (inkParticles || buildsUpInk);
-  bool get usesStamps => dynamics != null || usesInkParticles;
+  bool get buildsUpInk => configurableInk && inkBuildup;
+  bool get usesStamps => dynamics != null || separateStamps;
+  bool get sweepsRoundTip => !usesStamps && (style == TipStyle.airbrush ||
+      style == TipStyle.line || configurableInk && !buildsUpInk &&
+      !graphite && aspect == 1 && inkRounding == 1);
   bool get glassStroke => style == TipStyle.soap || style == TipStyle.bubble || style == TipStyle.glass;
-  bool get singleCoveragePaint => glassStroke || singleCoverageTip || (configurableInk && !buildsUpInk);
+  bool get singleCoveragePaint => glassStroke || singleCoverageTip ||
+      style == TipStyle.line && !separateStamps || configurableInk && !buildsUpInk;
   double get edgeHardness => inkTexture == 'SOFT' ? .04 :
       soft || dynamics != null ? hardness : 1.0;
 
-  double continuousSpacing(double diameter, double pressure) {
+  double continuousSpacing(double diameter, double pressure, {double speed = 0}) {
+    final taper = widthAtSpeed(speed, diameter);
     if (configurableInk) {
-      return diameter * math.min(.2, aspect * .3) * widthAt(pressure);
+      // Bound the step by the contact's narrow axis even at full taper.
+      return diameter * aspect * (soft ? .06 : .15) * widthAt(pressure) * taper;
     }
     final step = diameter * spacing;
     if (!pencil) return step;
     final pointWidth = diameter * .18 * pointSize * widthAt(pressure);
-    return math.min(step, pointWidth * .5);
+    return math.min(step, pointWidth * .5 * taper);
   }
 
   bool get graphite => inkTexture == 'GRAPHITE';
@@ -438,6 +461,7 @@ class LibraryBrush {
   Map<String, dynamic> preferences() => {
     'engine': _engine,
     if (pixelMode != null) 'pixelMode': pixelMode,
+    ..._placementFields,
     if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',

@@ -29,7 +29,8 @@ Creating, duplicating and editing a tip opens a full-screen workspace. Tap the s
 
 Tap the adjustment icon between Size and Opacity for presets and a few controls specific to the current tip. Changes here apply immediately. The undo arrow restores the settings from when the panel opened. **Open Tip Studio** continues from those values. **Cancel** in Studio restores the settings you entered with.
 
-Open **Library → Create tip** to start with a blank **Shape & grain** tip.
+Open **Library → Create tip** to start with a continuous round **Ink → Custom nib**. Turn on **Separate stamps** for deliberately spaced marks. This reveals **Spacing** for Ink, Pencil and Airbrush. You can change pressure opacity, texture or buildup independently. Shape & grain, Fur and Fire keep their own placement controls.
+
 Tap **Start from tip** to search factory defaults and custom brushes by name. This replaces the draft settings while keeping the new tip’s name and description. Use **Duplicate and edit** in the library to start from a tuned preset.
 
 **Tip Engine** changes how the current tip makes a mark. Tap the row to compare six sample strokes with short explanations. Choosing one replays your drawing on the test pad. **Configurations** are settings you can try on the same tip.

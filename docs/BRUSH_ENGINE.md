@@ -56,6 +56,12 @@ preset ID. Preserve pressure, tilt, grain alignment and overlap behavior.
 Compare pixels against the general path before adopting a shortcut. A large
 brush should not silently lose detail to meet the frame budget.
 
+### Continuous strokes
+
+New tips use a continuous custom nib. Ink, Pencil and Airbrush expose **Separate stamps**. The existing Ink particle flag stores that choice for custom nibs. An optional `separateStamps` flag stores deliberate spacing on the other three styles and distinguishes continuous soft Ink from the particle flag required by older Gaussian readers. Existing particle packages, Shape & grain and strand presets keep their authored placement. No raster tiles are converted.
+
+[Round strokes](../lib/continuous_stroke.dart) sweep a disk between consecutive contacts using each sample’s pressure, tilt, size and speed. A tapered segment follows the tangent between its two disks. The painter bounds work by scanline and sparse tile, keeps the greatest coverage per pixel within a stroke and composites against the original tile. Airbrush erasing uses the same sweep on raster layers and photo masks, with an independent eraser opacity. Brush buildup, flattened nibs and graphite retain their own contact math with step size bounded by the speed-adjusted footprint. [Renderer tests](../test/continuous_stroke_test.dart) compare tapered outlines to densely sampled disks and the airbrush to its radial falloff.
+
 Pencil uses the narrower contact at the two ends of each input segment to increase spacing during shading. Small changes in live tilt are filtered before capture. The upright point stays crisp. Tilting softens the rim and exposes more of the paper grain, especially at light pressure. Saved tilt calibration and gradual mode still control the transition.
 
 For wide Pencil dabs the painter computes coverage for each of
@@ -75,7 +81,7 @@ During a live stroke, the painter sends footprints that reach outside the page t
 - Opaque built-in round and chisel tips fill the exposed scanline intervals. Keep the previous opaque interior only while pigment and geometry agree. The antialiased edge still uses the original nib equation.
 - A canvas-anchored, binary grain with a one-pixel sample grid and power-of-two repeat lets opaque round stamps skip the previous interior too. The factory Manga brushes qualify. Rotating, soft or partially transparent textures retain the general painter.
 - Opaque square pixel marks fill the union of the exact Bresenham stamps per row. Preserve integer tie handling, clipping and the original background of provisional lines. Dither, reference paint, restricted layers and translucent marks retain cell-by-cell handling.
-- For unrestricted soft circular paint, compare maximum-coverage dabs only where the new contact can improve coverage. Gaussian ink still accumulates every particle. Tilt grain uses the original grain and blend equations inside the ellipse. The glass painter fetches depth, background and writable tiles once per row fragment.
+- For deliberate soft circular stamps, compare maximum-coverage dabs only where the new contact can improve coverage. Gaussian ink still accumulates every particle. Tilt grain uses the original grain and blend equations inside the ellipse. The glass painter fetches depth, background and writable tiles once per row fragment.
 - See [brush raster regressions](../test/brush_fast_paths_test.dart) for pixel checks against the previous painter and against a full-canvas selection that forces the general path.
 
 ## Optional brush review ideas

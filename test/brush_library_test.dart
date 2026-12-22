@@ -165,7 +165,7 @@ void main() {
     expect(render(tilt: 1.2).read(30, 66), isNot(0));
     brush.spacing = 2;
     expect(render(move: true).read(48, 50) >>> 24, closeTo(128, 1));
-    brush.inkParticles = true;
+    brush.separateStamps = true;
     expect(render(move: true).read(48, 50), 0);
     brush.spacing = .1;
     brush.inkBuildup = true;

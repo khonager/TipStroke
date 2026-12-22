@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Tip Studio · Continuous strokes** · Create tip opens a continuous custom nib. Use Separate stamps for intentional spacing. [Stroke tests](../test/continuous_stroke_test.dart) check pressure transitions, fast airbrush coverage, tile seams, clipping and replay. Next, measure pen latency and inspect large tapered strokes with a physical stylus on Android and iPad.
+
 **Tip Studio** · [Tip Engine](BRUSH_LIBRARY.md#tip-studio-in-the-shared-editor) groups all eleven renderers into six choices with live stroke examples. The built-in pixel tips now use Studio and quick adjustments. [Engine tests](../test/tip_engine_test.dart) check grouping, switching in a short window, persistence and eraser independence. Verify the second tap, returning to the same group, and 1 px stylus strokes on an Android tablet.
 
 **Gallery** · [Drawing info](../test/gallery_facts_test.dart) previews optional card fields in the grid and includes a current project snapshot in Year in review. Storage and content checks run off the UI isolate on demand. Check empty, hidden and multi-page drawings. Preview ordering and grouping in the drawing grid. Dragging shows the destination with the real card. Apply saves it and Cancel restores the original order. Check [sorting](../test/gallery_exchange_sort_test.dart) and [grid gestures](../test/gallery_grid_test.dart) on narrow windows.
