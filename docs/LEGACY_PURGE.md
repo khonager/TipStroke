@@ -37,7 +37,7 @@ I traced the Flutter routes at `35223a1`, checked the Android and Apple build in
 
 ## 4. Shared UI
 
-Group pinning, membership, visibility and ordering use the real tip previews. Layers and media retain their previews during reordering. Settings opens a compact section overview in the gallery and the gesture section from the editor shortcut. Color modes stay available with history folded away. Polygon points stay in document coordinates during a pinch. Keep single-tap dismissal and the existing icon toggles.
+Group pinning, membership, visibility and ordering use the real tip previews. Layers and media retain their previews during reordering. Gallery sorting and grouping preview changes on the original drawing grid. Settings opens a compact section overview in the gallery and the gesture section from the editor shortcut. Color modes stay available with history folded away. Polygon points stay in document coordinates during a pinch. Keep single-tap dismissal and the existing icon toggles.
 
 The unused `isPointerTool` and `onionPreview` accessors were removed. Onion state and the package and codec helpers with test callers remain.
 
@@ -48,3 +48,5 @@ The gallery imports explicit project packages and reads current and earlier Flut
 ## 6. Build boundary
 
 The [Android host](../android/app/build.gradle.kts) keeps local diagnostics and drops Ink, the Kotlin models and historical replay. The [Apple host](../ios/Runner/AppDelegate.swift) keeps Flutter, Pencil, file exchange and device integration. The Xcode target excludes the previous editor, its framework and its Swift packages. Reference code is [archived separately](../legacy/README.md).
+
+The signed universal Android dev APK at `a2ff813` was 66,573,677 bytes, down from 68,808,880 bytes at `834ff8c`. Both release checksums matched. The newer package contained zero class definitions for the Kotlin core, AndroidX Ink or the historical recording bridge and no `libink.so`. The integrated iOS build also passed. Check upgrades on devices before release.

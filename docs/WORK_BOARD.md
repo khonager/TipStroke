@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Gallery** · Preview ordering and grouping in the drawing grid. Apply saves it and Cancel restores the original order. Check [sorting](../test/gallery_exchange_sort_test.dart) and [grid gestures](../test/gallery_grid_test.dart) on narrow windows.
+
 **Animation** · [Section repeat tests](../test/repeat_section_test.dart) cover held frames, editing, export, storage and stable preview positions on narrow and wide layouts. Temporary tools open above the frames. Reorder layers in their panel and clips on their strip using real previews.
 
 **Inline editing** · Pins, order, group membership and hidden tips use the full library previews. The color history folds away and Settings opens by section. Tip Studio compares the unsaved draft directly. A pinch preserves polygon vertices. Check [the group tests](../test/tip_group_picker_test.dart) and [the Studio tests](../test/studio_workspace_test.dart) after changing picker routes.

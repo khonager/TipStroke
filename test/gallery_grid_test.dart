@@ -104,17 +104,30 @@ void main() {
   );
 
   testWidgets('sort arrow describes the current order and reverses it', (t) async {
-    await t.pumpWidget(const MaterialApp(home: Scaffold()));
-    final result = chooseGalleryView(t.element(find.byType(Scaffold)),
-        (sort: GallerySort.created, descending: true, grouped: false));
+    GalleryView view = (sort: GallerySort.manual, descending: false, grouped: false);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (_, update) => GallerySortBar(
+              view: view,
+              preview: (next) => update(() => view = next),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Created'));
     await t.pumpAndSettle();
+    expect(view.sort, GallerySort.created);
     await t.tap(find.byTooltip('Newest first'));
     await t.pumpAndSettle();
     expect(find.byTooltip('Oldest first'), findsOneWidget);
     expect(find.byIcon(Icons.arrow_upward), findsOneWidget);
-    await t.tap(find.text('Apply'));
+    expect(view.descending, isFalse);
+    await t.tap(find.text('Manual order'));
     await t.pumpAndSettle();
-    expect((await result)!.descending, isFalse);
+    expect(view.sort, GallerySort.manual);
   });
 
   testWidgets(

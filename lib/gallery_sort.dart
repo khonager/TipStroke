@@ -4,8 +4,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
 import 'tip_icon.dart';
+
 import 'package:image/image.dart' as img;
+
 import 'gallery_store.dart';
 import 'video_edit.dart';
 
@@ -124,16 +127,23 @@ Map<String, _Info> _inspect(({GalleryView view, List<_Input> files}) request) {
           if (edit != null) {
             value = edit.durationUs;
           } else if (frames.length > 1) {
-            final repeats = {for(final r in timeline?['repeats'] as List? ?? const []) r['first']:r};
-            var passes=1;
+            final repeats = {
+              for (final r in timeline?['repeats'] as List? ?? const [])
+                r['first']: r,
+            };
+            var passes = 1;
             String? end;
             for (final f in frames) {
-              if(repeats[f['id']] case final r?) {
-                passes=r['passes'];
-                end=r['last'];
+              if (repeats[f['id']] case final r?) {
+                passes = r['passes'];
+                end = r['last'];
               }
-              value += passes*((f['durationUs'] ?? f['exposure'] * 1000000 / timeline!['fps']) as num);
-              if(f['id']==end)passes=1;
+              value +=
+                  passes *
+                  ((f['durationUs'] ??
+                          f['exposure'] * 1000000 / timeline!['fps'])
+                      as num);
+              if (f['id'] == end) passes = 1;
             }
           }
         }
@@ -214,7 +224,9 @@ class GalleryIndex {
   DateTime createdAt(GalleryProject project) {
     assert(_view?.sort == GallerySort.created);
     final micros = _info[project.id]?.value.toInt() ?? 0;
-    return micros > 0 ? DateTime.fromMicrosecondsSinceEpoch(micros) : project.modified;
+    return micros > 0
+        ? DateTime.fromMicrosecondsSinceEpoch(micros)
+        : project.modified;
   }
 
   GalleryCategory category(String id) =>
@@ -268,91 +280,87 @@ class GalleryIndex {
   }
 }
 
-Future<GalleryView?> chooseGalleryView(BuildContext context, GalleryView view) {
-  var sort = view.sort, descending = view.descending, grouped = view.grouped;
-  return showDialog<GalleryView>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (_, update) => AlertDialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        title: const Text('Sort drawings'),
-        scrollable: true,
-        content: SizedBox(
-          width: 340,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<GallerySort>(
-                      initialValue: sort,
-                      isExpanded: true,
-                      items: [
-                        for (final option in GallerySort.values)
-                          DropdownMenuItem(
-                            value: option,
-                            child: Text(option.label),
-                          ),
-                      ],
-                      onChanged: (value) => update(() {
-                        sort = value!;
-                        descending = sort.startsHigh;
-                      }),
+/// Keep the artwork visible while previewing the order. The arrows stay fixed
+/// at the end of the row while the choices scroll on a narrow phone.
+class GallerySortBar extends StatefulWidget {
+  const GallerySortBar({super.key, required this.view, required this.preview});
+  final GalleryView view;
+  final ValueChanged<GalleryView> preview;
+
+  @override
+  State<GallerySortBar> createState() => _GallerySortBarState();
+}
+
+class _GallerySortBarState extends State<GallerySortBar> {
+  final active = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final item = active.currentContext;
+      if (item != null) Scrollable.ensureVisible(item, alignment: .5);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (:sort, :descending, :grouped) = widget.view;
+    return Row(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                for (final option in GallerySort.values)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      key: option == sort ? active : null,
+                      label: Text(option.label),
+                      selected: option == sort,
+                      onSelected: (chosen) {
+                        if (chosen)
+                          widget.preview((
+                            sort: option,
+                            descending: option.startsHigh,
+                            grouped: grouped,
+                          ));
+                      },
                     ),
                   ),
-                  if (sort != GallerySort.manual)
-                    IconButton(
-                      tooltip: switch (sort) {
-                        GallerySort.name => descending ? 'Z to A' : 'A to Z',
-                        GallerySort.edited ||
-                        GallerySort.created ||
-                        GallerySort.opened =>
-                          descending ? 'Newest first' : 'Oldest first',
-                        GallerySort.color =>
-                          descending ? 'Reverse hue order' : 'Red first',
-                        GallerySort.ratio =>
-                          descending ? 'Widest first' : 'Tallest first',
-                        GallerySort.duration =>
-                          descending ? 'Longest first' : 'Shortest first',
-                        GallerySort.layers =>
-                          descending
-                              ? 'Most layers first'
-                              : 'Fewest layers first',
-                        _ => descending ? 'Largest first' : 'Smallest first',
-                      },
-                      iconSize: 18,
-                      icon: TipIcon(
-                        descending ? Icons.arrow_downward : Icons.arrow_upward,
-                      ),
-                      onPressed: () => update(() => descending = !descending),
-                    ),
-                ],
-              ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Group by category'),
-                value: grouped,
-                onChanged: (v) => update(() => grouped = v),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, (
-              sort: sort,
-              descending: descending,
-              grouped: grouped,
-            )),
-            child: const Text('Apply'),
-          ),
-        ],
-      ),
-    ),
-  );
+        IconButton(
+          tooltip: switch (sort) {
+            GallerySort.manual => 'Manual order',
+            GallerySort.name => descending ? 'Z to A' : 'A to Z',
+            GallerySort.edited ||
+            GallerySort.created ||
+            GallerySort.opened => descending ? 'Newest first' : 'Oldest first',
+            GallerySort.color => descending ? 'Reverse hue order' : 'Red first',
+            GallerySort.ratio => descending ? 'Widest first' : 'Tallest first',
+            GallerySort.duration =>
+              descending ? 'Longest first' : 'Shortest first',
+            GallerySort.layers =>
+              descending ? 'Most layers first' : 'Fewest layers first',
+            _ => descending ? 'Largest first' : 'Smallest first',
+          },
+          iconSize: 18,
+          icon: TipIcon(descending ? Icons.arrow_downward : Icons.arrow_upward),
+          onPressed: sort == GallerySort.manual
+              ? null
+              : () => widget.preview((
+                  sort: sort,
+                  descending: !descending,
+                  grouped: grouped,
+                )),
+        ),
+      ],
+    );
+  }
 }

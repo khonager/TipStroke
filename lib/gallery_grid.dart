@@ -115,8 +115,8 @@ extension _GalleryGrid on _GalleryPageState {
       GalleryCategory? last;
       final displayed = showSamples ? [...ids, SampleLibrary.stackId] : ids;
       for (final id in displayed) {
-        if (!trash && !inSamples && layout.view.grouped && last != _index.category(id)) {
-          last = _index.category(id);
+        if (!trash && !inSamples && _shownView.grouped && last != _shownIndex.category(id)) {
+          last = _shownIndex.category(id);
           headers[cells.length] = last;
           cells.add('');
         }
@@ -132,9 +132,9 @@ extension _GalleryGrid on _GalleryPageState {
             if (remaining.remove(id)) id,
           ...remaining,
         ];
-        for (final id in _index.arrange(
+        for (final id in _shownIndex.arrange(
           ordered,
-          layout.view,
+          _shownView,
           byId,
           layout.stacks,
           layout.membership,
@@ -363,7 +363,7 @@ extension _GalleryGrid on _GalleryPageState {
                               ? null
                               : () => _action(project, 'restore'),
                         )
-                      else if (!reordering)
+                      else if (!reordering && !sorting)
                         PopupMenuButton<String>(
                           tooltip: 'Options for $name',
                           enabled: !busy,
@@ -415,6 +415,7 @@ extension _GalleryGrid on _GalleryPageState {
               },
             );
           }
+          if (sorting) return IgnorePointer(child: card);
           // A drag to the pinned last card still moves a drawing to the end
           // of the user's list. Samples can never receive a personal drawing.
           if (sampleStack && ids.isNotEmpty && layout.view == manualView) {
@@ -553,7 +554,7 @@ extension _GalleryGrid on _GalleryPageState {
         builder: (_, _, _) => grid,
       );
       final pinch = GalleryPinch(
-        enabled: !busy && !selecting && !reordering,
+        enabled: !busy && !selecting && !reordering && !sorting,
         cache: inspectionCache,
         onStart: (focus) => _startZoom(masonry, focus),
         onScale: _scaleGrid,

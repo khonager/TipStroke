@@ -411,9 +411,17 @@ void main() {
       final delta = tester.getCenter(second) - tester.getCenter(first);
       expect(delta.dx.abs(), lessThan(.1));
       expect(delta.dy * (turn == 1 ? 1 : -1), greaterThan(40));
+      final centers = (tester.getCenter(first), tester.getCenter(second));
+      final idle = tester.getSize(timeline).height;
       await tester.tap(first);
       await tester.pumpAndSettle();
       expect(doc.selectedFrame, 0);
+      expect(tester.getSize(timeline).height, greaterThan(idle));
+      expect((tester.getCenter(first), tester.getCenter(second)), centers);
+      await tester.tap(find.byTooltip('Clear frame selection'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(timeline).height, idle);
+      expect((tester.getCenter(first), tester.getCenter(second)), centers);
       await tester.tap(find.byTooltip('Collapse timeline'));
       await tester.pumpAndSettle();
     }

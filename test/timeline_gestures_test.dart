@@ -377,11 +377,17 @@ void main() {
       final s = await mount(t);
       Finder frame(int i) => find.widgetWithText(ChoiceChip, '$i');
       final panel = find.byType(TimelinePanel);
-      final initial = t.getSize(panel).height;
+      // This fixture is top aligned. Check the strip relative to the bottom
+      // edge where it is docked in the editor, including during playback.
+      Rect preview() => t.getRect(frame(2)).shift(-t.getBottomLeft(panel));
+      final idle = t.getSize(panel).height;
+      final slot = preview();
+      expect(idle, lessThanOrEqualTo(108));
       await t.tap(frame(2));
       await t.pumpAndSettle();
-      expect(t.getSize(panel).height, initial);
-      expect(initial, lessThanOrEqualTo(108));
+      expect(t.getSize(panel).height, greaterThan(idle));
+      expect(preview(), slot);
+      expect(t.getRect(find.text('Frame 2')).bottom, lessThan(t.getRect(frame(2)).top));
       await t.tap(find.byTooltip('Play animation'));
       await t.pump();
       await t.pump(const Duration(milliseconds: 175));
@@ -391,6 +397,7 @@ void main() {
       expect(t.widget<ChoiceChip>(frame(4)).selected, isTrue);
       expect(t.widget<ChoiceChip>(frame(2)).selected, isFalse);
       expect(find.text('Frame 4'), findsOneWidget);
+      expect(preview(), slot);
       final slider = find.byKey(const ValueKey('animation-time-scrubber'));
       await t.tapAt(t.getRect(slider).centerLeft + const Offset(5, 0));
       await t.pumpAndSettle();
