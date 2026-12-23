@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
 
+import 'paint_coverage.dart';
+
 List<Uint32List> _expandTiles(List<Uint8List> sources) => [
   for (final bytes in sources) _expandTile(bytes),
 ];
@@ -44,13 +46,16 @@ class EncodedCelTile {
   );
 
   Uint32List? get cached => _decoded[this]?.target;
-  void remember(Uint32List pixels) => _decoded[this] = WeakReference(pixels);
+  void remember(Uint32List pixels) {
+    PaintCoverage.lookup(this)?.attach(pixels);
+    _decoded[this] = WeakReference(pixels);
+  }
 
   Uint32List decode() {
     final existing = _decoded[this]?.target;
     if (existing != null) return existing;
     final view = _expandTile(bytes);
-    _decoded[this] = WeakReference(view);
+    remember(view);
     return view;
   }
 }
@@ -81,6 +86,9 @@ class CelTiles extends MapBase<int, Uint32List> {
       }
     }
     if (batch.isNotEmpty) encoded.addAll(await compute(_packTiles, batch));
+    for (final e in tiles.entries) {
+      PaintCoverage.lookup(e.value)?.attach(encoded[e.key]!);
+    }
     return CelTiles(encoded);
   }
 

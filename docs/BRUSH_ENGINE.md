@@ -6,7 +6,15 @@ The optional Studio field `buildUp: false` selects maximum coverage for the same
 
 [Even paint](../lib/even_paint.dart) reads matching RGB directly from the paint layer and uses the greater of the stored and incoming alpha. A different pigment still blends over existing paint. The painter applies reference alpha before comparing coverage so repeated strokes respect feathered edges.
 
-For a mixed destination the original colour and applied ink are retained in copy-on-write 16 × 16 blocks attached to the live raster tile version. A stronger pass recomputes from that original. Undo, cancellation and editable replay use the corresponding tile versions. The extra data is allocated only for mixed regions and expires with the tile. It is not serialized. Reopening or flattening a mixed background loses that distinction. On a separate transparent layer the colour and its alpha remain sufficient.
+On a mixed background, the painter keeps the underlying colour and the last pigment with its coverage in copy-on-write 16 × 16 blocks. A stronger pass blends against that original colour. This lets a stroke centre cross a softer edge without leaving a pale outline. Repeating the same path with fixed pressure and canvas grain leaves the first stroke unchanged. Moving the path, changing the pressure response or shifting the texture can still cover a pixel more strongly.
+
+Undo, cancellation and editable replay follow the matching tile version. [Editable projects](PROJECT_FORMAT.md#paint-coverage) preserve compressed blocks across saves and exchange. Single-colour paint on transparency needs only its existing pixel alpha. Previously flattened mixtures have no recoverable undercolour.
+
+### Graphite retrace check
+
+The [pixel comparison](graphite-coverage.png) uses Ink with 35% hardness, fixed width and opacity, and Graphite at 40% depth anchored to the canvas. A horizontal line is saved over an opaque fill on the same layer. After reopening, four separate strokes retrace the same path. On a 432 × 344 canvas the first and fifth passes matched at all five sizes. A perpendicular stroke matched the crossing rendered by `6ff3b01` at each size. At 11 and 96 px, five slightly offset passes also matched the strongest individual pass in the measured green channel.
+
+Run `./tipstroke test test/graphite_overlap_test.dart` for the built-in recipe. Set `TIP_FILE` to an exported tip path to test the original brush, and `PROOF_DIR` to an existing directory to collect the full first-pass, retrace and intersection buffers. The printed byte count includes compressed coverage files and their manifest entries for one saved generation. The 11 px example used about 5.4 kB. Cost varies with the mixed area and the detail in the underlying paint.
 
 ## Fur and Fire
 

@@ -4,8 +4,12 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:image/image.dart' as img;
+import 'package:flutter/foundation.dart' show compute;
+
 import 'sketch.dart';
 import 'cel_tiles.dart';
+import 'paint_coverage.dart';
 import 'photo_layer.dart';
 import 'native_replay_files.dart';
 import 'progress_package.dart';
@@ -376,6 +380,17 @@ Future<void> _readTile(
   await addNativePngTile(await file.readAsBytes(), x, y, sketch, layer, backgroundCel);
 }
 
+// Keep the PNG's straight RGB. A trip through a premultiplied display
+// image changes the pigment of translucent graphite, especially at edges.
+({Uint8List pixels, Map<String, String> text}) _decodePaintTile(Uint8List bytes) {
+  final image = img.decodePng(bytes, frame: 0);
+  if (image == null || image.width != 256 || image.height != 256) {
+    throw const FormatException('Could not decode native tile.');
+  }
+  final rgba = image.convert(format: img.Format.uint8, numChannels: 4);
+  return (pixels: rgba.getBytes(order: img.ChannelOrder.rgba), text: image.textData ?? {});
+}
+
 Future<void> addNativePngTile(
   Uint8List bytes, int x, int y, Sketch sketch, int layer, bool backgroundCel,
 ) async {
@@ -389,52 +404,41 @@ Future<void> addNativePngTile(
       header.getUint32(20) != 256) {
     throw const FormatException('Expected a 256-pixel native PNG tile.');
   }
-  final codec = await ui.instantiateImageCodec(bytes);
-  try {
-    final image = (await codec.getNextFrame()).image;
-    try {
-      final rgba = await image.toByteData(
-        format: ui.ImageByteFormat.rawStraightRgba,
-      );
-      if (rgba == null)
-        throw const FormatException('Could not decode native tile.');
-      for (
-        var row = 0;
-        row < 256 && y + row < sketch.height;
-        row += Sketch.tileSize
-      ) {
-        for (
-          var col = 0;
-          col < 256 && x + col < sketch.width;
-          col += Sketch.tileSize
-        ) {
-          Uint32List? tile;
-          final h = math.min(Sketch.tileSize, sketch.height - y - row),
-              w = math.min(Sketch.tileSize, sketch.width - x - col);
-          for (var j = 0; j < h; j++) {
-            for (var i = 0; i < w; i++) {
-              final word = rgba.getUint32(((row + j) * 256 + col + i) * 4);
-              if ((word & 255) == 0) continue;
-              tile ??= Uint32List(Sketch.tilePixels);
-              tile[j * Sketch.tileSize + i] =
-                  (word >>> 8) | ((word & 255) << 24);
-            }
-          }
-          if (tile != null) {
-            final index =
-                ((y + row) ~/ Sketch.tileSize) * sketch.columns +
-                (x + col) ~/ Sketch.tileSize;
-            sketch.addImportedTiles(layer, {
-              index: tile,
-            }, backgroundCel: backgroundCel);
-          }
+  final decoded = await compute(_decodePaintTile, bytes);
+  final rgba = ByteData.sublistView(decoded.pixels);
+  for (
+    var row = 0;
+    row < 256 && y + row < sketch.height;
+    row += Sketch.tileSize
+  ) {
+    for (
+      var col = 0;
+      col < 256 && x + col < sketch.width;
+      col += Sketch.tileSize
+    ) {
+      Uint32List? tile;
+      final h = math.min(Sketch.tileSize, sketch.height - y - row),
+          w = math.min(Sketch.tileSize, sketch.width - x - col);
+      for (var j = 0; j < h; j++) {
+        for (var i = 0; i < w; i++) {
+          final word = rgba.getUint32(((row + j) * 256 + col + i) * 4);
+          if ((word & 255) == 0) continue;
+          tile ??= Uint32List(Sketch.tilePixels);
+          tile[j * Sketch.tileSize + i] =
+              (word >>> 8) | ((word & 255) << 24);
         }
       }
-    } finally {
-      image.dispose();
+      if (tile != null) {
+        final ink = decoded.text[PaintCoverage.pngKey(col, row)];
+        if (ink != null) PaintCoverage.read(base64Decode(ink)).attach(tile);
+        final index =
+            ((y + row) ~/ Sketch.tileSize) * sketch.columns +
+            (x + col) ~/ Sketch.tileSize;
+        sketch.addImportedTiles(layer, {
+          index: tile,
+        }, backgroundCel: backgroundCel);
+      }
     }
-  } finally {
-    codec.dispose();
   }
 }
 

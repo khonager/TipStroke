@@ -1,5 +1,15 @@
 # Native project format
 
+## Paint coverage
+
+When buildup is off, a mixed pixel may need its undercolour and the last applied pigment with alpha. Clear single-colour layers already store coverage in their pixels. Older files open without additional data. Their previous colour mixtures cannot be separated retrospectively.
+
+The local layer manifest can contain `paintCoverage` keyed by frame ID and then by raster tile index. The empty frame ID identifies the current or shared raster. Each referenced `.coat` file belongs to the same immutable generation as its paint tile. Autosave reuses unchanged files, recovery validates them and previews skip them. The in-memory document codec stores the current raster's tile entries as base64.
+
+[The codec](../lib/paint_coverage.dart) compresses up to 64 ordered blocks per 128 × 128 tile with zlib. Each 16 × 16 block starts with a one-byte block index followed by eight 256-byte planes, first the underlying ARGB word and then the applied ARGB word, least significant byte first. Zero ink means no entry. Decoding bounds both input and expanded size and rejects duplicate or out-of-range indices.
+
+Editable `.tipstroke` exchange stores the same compressed bytes as base64 in optional PNG text entries named `TipStroke.coverage.1.X.Y`. X and Y are quadrant offsets of 0 or 128 inside a 256 × 256 native tile. Readers can display the ordinary RGBA independently. Import reads straight channel values to keep translucent edges exact. A flattened image export omits the coverage information.
+
 ## Opening shared projects
 
 Animation metadata can contain a `repeats` array. Each entry references the inclusive first and last frame IDs (`first`, `last`) and a total `passes` count from 2 through 99. Without this field, each source frame plays once per traversal. Sections do not overlap. Audio keeps its absolute timing.

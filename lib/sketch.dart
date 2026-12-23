@@ -27,6 +27,7 @@ import 'selection_geometry.dart';
 import 'canvas_resize.dart';
 import 'page_orientation.dart';
 import 'cel_tiles.dart';
+import 'paint_coverage.dart';
 part 'selection_edits.dart';
 part 'character.dart';
 part 'shadow_pull.dart';
@@ -326,6 +327,34 @@ class SketchDiskLayer {
   final Map<String, dynamic> metadata;
   final Map<int, Uint32List> tiles;
   final cels = <String, Map<int, Uint32List>>{};
+
+  // The empty frame ID denotes the current raster or a shared background.
+  // Include references explicitly because Expandos do not cross isolates.
+  final paint = <String, Map<int, PaintCoverage>>{};
+  Map<int, Uint32List> frameTiles(String id) => id.isEmpty ? tiles : cels[id]!;
+
+  void capturePaint() {
+    if (!PaintCoverage.hasData) return;
+    void capture(String id, Map<int, Uint32List> raster) {
+      for (final k in raster.keys) {
+        final tile = CelTiles.identityOf(raster, k)!;
+        if (PaintCoverage.lookup(tile) case final mark?) {
+          (paint[id] ??= {})[k] = mark;
+        }
+      }
+    }
+    capture('', tiles);
+    cels.forEach(capture);
+  }
+
+  void restorePaint() {
+    for (final frame in paint.entries) {
+      final raster = frameTiles(frame.key);
+      for (final e in frame.value.entries) {
+        e.value.attach(CelTiles.identityOf(raster, e.key)!);
+      }
+    }
+  }
 }
 
 class SketchDiskImage {
@@ -539,6 +568,7 @@ class Sketch {
                 ? (e.value as CelTiles).snapshot()
                 : Map.of(e.value);
         }
+        layers[i].capturePaint();
       }
     return SketchDiskImage(
       width,
@@ -626,6 +656,7 @@ class Sketch {
           restoreTiles(tiles, layer.cels.putIfAbsent(cel.key, () => {}));
         }
       }
+      saved.restorePaint();
       restored.add(layer);
     }
     _prepareLayerLinks(restored);
@@ -5588,6 +5619,8 @@ class Sketch {
         utf8.encode(
           jsonEncode({
             ...layer.metadata(),
+            if (PaintCoverage.serialized(layer.existingTiles) case final saved?)
+              'paintCoverage': saved,
             if (layer.photo != null)
               'photoSource': base64Encode(layer.photo!.original),
           }),
@@ -5702,6 +5735,7 @@ class Sketch {
       for (var i = 0; i < count; i++) {
         final layer = _Layer(name: 'Layer ${i + 1}');
         final header = takeWord(), occupied = takeWord();
+        Object? paint;
         if (occupied > cols * rows)
           throw const FormatException('Invalid layer tile count');
         if (bytes[5] == 2) {
@@ -5717,6 +5751,7 @@ class Sketch {
           if (details is! Map<String, dynamic>)
             throw const FormatException('Invalid layer metadata');
           layer.restoreMetadata(details);
+          paint = details['paintCoverage'];
           offset += header;
         }
         for (var t = 0; t < occupied; t++) {
@@ -5727,6 +5762,9 @@ class Sketch {
             throw const FormatException('Invalid layer tile');
           layer.tiles[key] = takeTile();
         }
+        PaintCoverage.parse(paint, layer.tiles).forEach(
+          (k, coverage) => coverage.attach(layer.tiles[k]!),
+        );
         layers.add(layer);
       }
     } else {

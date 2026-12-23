@@ -12,11 +12,33 @@ import 'sketch.dart';
 import 'page_orientation.dart';
 import 'native_replay_files.dart';
 import 'cel_tiles.dart';
+import 'paint_coverage.dart';
 
 class _SavedReadFailure implements Exception {
   _SavedReadFailure(this.error, this.stack);
   final Object error;
   final StackTrace stack;
+}
+
+typedef _CoverageTile = ({PaintCoverage mask, Uint32List pixels});
+
+List<Uint8List> _packCoverage(List<_CoverageTile> batch) => [
+  for (final item in batch)
+    item.mask.encode(item.pixels),
+];
+
+Map<String, PaintCoverage> _readCoverage(
+  ({String directory, List<String> names}) request,
+) {
+  final result = <String, PaintCoverage>{};
+  for (final name in request.names) {
+    final f = File('${request.directory}/$name');
+    if (f.lengthSync() > PaintCoverage.byteLimit) {
+      throw const FormatException('Oversized paint coverage file');
+    }
+    result[name] = PaintCoverage.read(f.readAsBytesSync());
+  }
+  return result;
 }
 
 typedef _Blob = ({String path, Uint32List pixels});
@@ -105,7 +127,7 @@ class SketchStore {
   Directory get _blobs => Directory('${file.path}.tiles');
   File get _previous => File('${file.path}.previous');
   File get _staging => File('${file.path}.tmp');
-  static final _validName = RegExp(r'^[0-9a-f]{24}-[0-9]+\.(?:z|photo)$');
+  static final _validName = RegExp(r'^[0-9a-f]{24}-[0-9]+\.(?:z|photo|coat)$');
   // Notify visible gallery cards only after the manifest has been replaced.
   static final _saved = StreamController<String>.broadcast();
   static Stream<String> get saves => _saved.stream;
@@ -230,6 +252,16 @@ class SketchStore {
           entries(cel).forEach(add);
         }
       }
+      if (layer['paintCoverage'] case final frames?) {
+        for (final frame in entries(frames)) {
+          for (final name in entries(frame)) {
+            if (name is! String || !name.endsWith('.coat')) {
+              throw const FormatException('Invalid paint coverage file');
+            }
+            add(name);
+          }
+        }
+      }
       final photo = layer['photoFile'];
       if (photo != null) add(photo);
       if (layer['photoMaskFiles'] case final masks?)
@@ -291,6 +323,16 @@ class SketchStore {
     }
     final references = manifestReferences(index, preview: preview);
     final names = references.where((n) => n.endsWith('.z')).toList();
+    final coatNames = references.where((n) => n.endsWith('.coat')).toList();
+    final coats = coatNames.isEmpty
+        ? <String, PaintCoverage>{}
+        : await compute(_readCoverage, (
+            directory: _blobs.path,
+            names: coatNames,
+          ));
+    for (final e in coats.entries) {
+      _stored[e.value.packed!] = e.key;
+    }
     final tiles = <String, Uint32List>{};
     final dormant = <String, EncodedCelTile>{};
     if (openingForChanges && timeline != null) {
@@ -402,6 +444,26 @@ class SketchStore {
               },
             );
           }
+        }
+      }
+      if ((preview ? null : layer['paintCoverage']) case final Map frames) {
+        for (final frame in frames.entries) {
+          final id = frame.key;
+          if (id is! String || id.isNotEmpty && !result.cels.containsKey(id)) {
+            throw const FormatException('Unknown paint coverage frame');
+          }
+          final raster = result.frameTiles(id);
+          final coverage = <int, PaintCoverage>{};
+          for (final entry in (frame.value as Map).entries) {
+            final key = int.tryParse(entry.key.toString());
+            if (key == null ||
+                !raster.containsKey(key) ||
+                coverage.containsKey(key)) {
+              throw const FormatException('Invalid paint coverage tile');
+            }
+            coverage[key] = coats[entry.value]!;
+          }
+          result.paint[id] = coverage;
         }
       }
       layers.add(result);
@@ -579,6 +641,62 @@ class SketchStore {
     return _exclusive(() => _commit(image));
   }
 
+  // A published tile version is immutable. Reuse its compressed file in
+  // subsequent autosaves, including when its cel has been evicted.
+  // Keep the filename only, so undo history does not pin compressed copies.
+  // An empty name records a tile with no remaining mixed pixels.
+  final _paintFiles = Expando<String>('paint coverage');
+  Future<Map<String, Map<String, String>>> _packLayer(
+    SketchDiskLayer layer,
+    String Function(Uint8List, String) fileForBytes,
+    String? Function(Object) reuse,
+  ) async {
+    final frames = <String, Map<String, String>>{};
+    final pending =
+        <({Object key, String frame, int index, _CoverageTile data})>[];
+    void add(String frame, int index, String name) {
+      if (name.isNotEmpty) (frames[frame] ??= {})[index.toString()] = name;
+    }
+
+    Future<void> flush() async {
+      final values = await compute(_packCoverage, [
+        for (final e in pending) e.data,
+      ]);
+      for (int i = 0; i < pending.length; i++) {
+        final e = pending[i];
+        final name = values[i].isEmpty ? '' : fileForBytes(values[i], 'coat');
+        _paintFiles[e.key] = name;
+        add(e.frame, e.index, name);
+      }
+      pending.clear();
+    }
+
+    for (final frame in layer.paint.entries) {
+      final tiles = layer.frameTiles(frame.key);
+      for (final entry in frame.value.entries) {
+        final key = CelTiles.identityOf(tiles, entry.key)!;
+        if (entry.value.packed case final bytes?) {
+          add(frame.key, entry.key, fileForBytes(bytes, 'coat'));
+          continue;
+        }
+        final cached = reuse(key);
+        if (cached != null) {
+          add(frame.key, entry.key, cached);
+          continue;
+        }
+        pending.add((
+          key: key,
+          frame: frame.key,
+          index: entry.key,
+          data: (mask: entry.value, pixels: tiles[entry.key]!),
+        ));
+        if (pending.length == _batchSize) await flush();
+      }
+    }
+    if (pending.isNotEmpty) await flush();
+    return frames;
+  }
+
   Future<int> _commit(SketchDiskImage image, {bool countBytes = false}) async {
     var archiveBytes = 0;
     if (await _identity() != _base)
@@ -630,10 +748,22 @@ class SketchStore {
       return names;
     }
 
+    String? reusePaint(Object key) {
+      final name = _paintFiles[key];
+      if (name == null || name.isEmpty) return name;
+      if (!known(name) && !references.contains(name)) return null;
+      references.add(name);
+      return name;
+    }
+
     for (final layer in image.layers) {
       final bytes = layer.photoBytes;
       final photo = bytes == null ? null : fileForBytes(bytes, 'photo');
+      final paint = layer.paint.isEmpty || countBytes
+          ? null
+          : await _packLayer(layer, fileForBytes, reusePaint);
       layers.add({
+        if (paint != null && paint.isNotEmpty) 'paintCoverage': paint,
         'metadata': layer.metadata,
         'tiles': tileMap(layer.tiles),
         if (photo != null) 'photoFile': photo,

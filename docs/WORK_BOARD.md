@@ -1,6 +1,6 @@
 # TipStroke work board
 
-**Tip Studio coverage** · [Paint tests](../test/even_paint_test.dart) cover pen lifts and [control tests](../test/studio_changes_test.dart) check position and changes as effects switch. On device, shade a garment with graphite, lift and retrace at the same pressure, then press harder. Check **Effects → None** and setting Undo at large text sizes. Mixed backgrounds have [session-only coverage](BRUSH_ENGINE.md#coverage-across-pen-lifts).
+**Tip Studio coverage** · [Paint tests](../test/even_paint_test.dart) cover pen lifts and [control tests](../test/studio_changes_test.dart) check position and changes as effects switch. On device, shade a garment with graphite, lift and retrace at the same pressure, then press harder. Check **Effects → None** and setting Undo at large text sizes. [Mixed paint coverage](BRUSH_ENGINE.md#coverage-across-pen-lifts) survives project saves and editable exchange. [Five graphite sizes](graphite-coverage.png) passed the retrace and intersection checks. Repeat after reopening on S25 and iPad.
 
 **Background tip tests** · [Runner tests](../test/brush_background_test.dart) cover hiding, reopening, frozen drafts, host cancellation and retrying an interrupted size. Check progress while drawing, switching apps and locking a physical Android device and iPhone. Verify Stop releases the Android wake lock and iOS completes or resumes within its allowance. Compare 96 px fast sweeps on a cool device in the foreground. Confirm the special-use foreground service declaration before a Play release.
 
