@@ -84,6 +84,57 @@ void main() {
         );
       }
 
+      Future<void> checkPanel(Finder panel) async {
+        for (final size in [const Size(1152, 720), const Size(720, 1152)]) {
+          t.view.physicalSize = size;
+          t.platformDispatcher.textScaleFactorTestValue = size.width == 720
+              ? 1.5
+              : 1;
+          for (final turn in [1, 3, 2, 0]) {
+            turns.add(turn);
+            await t.pumpAndSettle();
+            Rect screen(Finder f) {
+              final b = t.renderObject<RenderBox>(f);
+              return MatrixUtils.transformRect(
+                b.getTransformTo(null),
+                Offset.zero & b.size,
+              );
+            }
+
+            final rect = screen(panel);
+            expect(rect.left, greaterThanOrEqualTo(0));
+            expect(rect.right, lessThanOrEqualTo(size.width));
+            for (final type in [CanvasHeader, CanvasDock, TimelinePanel]) {
+              expect(
+                rect.overlaps(screen(find.byType(type))),
+                isFalse,
+                reason: '$rect overlaps $type at $size, turn $turn',
+              );
+            }
+            expect(
+              rect.overlaps(Rect.fromLTWH(size.width / 2 - 40, 0, 80, 24)),
+              isFalse,
+            );
+          }
+        }
+        t.view.physicalSize = const Size(1152, 720);
+        t.platformDispatcher.textScaleFactorTestValue = 1;
+        await t.pumpAndSettle();
+      }
+
+      await t.tap(find.byTooltip('Colors'));
+      await checkPanel(find.byKey(const ValueKey('color-palette')));
+      await t.tap(find.byTooltip('Close colors'));
+      await t.pumpAndSettle();
+      await t.tap(find.bySemanticsIdentifier('editor-layers'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Options for Layer 1'));
+      await checkPanel(find.byKey(const ValueKey('layer-actions')));
+      await t.tap(find.byTooltip('Close layer actions'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Close layers'));
+      await t.pumpAndSettle();
+
       final slot = find.byKey(
         const ValueKey('tip-button-category:Pens & Pencils'),
       );

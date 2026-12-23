@@ -275,8 +275,9 @@ void main() {
       final direction = undo.localToGlobal(const Offset(1, 0)) - undo.localToGlobal(Offset.zero);
       const quarterTurns = [Offset(1, 0), Offset(0, 1), Offset(-1, 0), Offset(0, -1)];
       expect((direction - quarterTurns[turns]).distance, lessThan(0.001));
-      final label = find.descendant(of: header, matching: find.text(longName));
-      expect(label, turns.isOdd ? findsNothing : findsOneWidget);
+      final label = find.descendant(of: header, matching: find.text(drawing.layerPosition));
+      expect(label, findsOneWidget);
+      expect(drawing.layerName(drawing.activeLayer), longName);
       expect(tester.getSize(find.bySemanticsIdentifier('editor-layers')).width,
           turns.isOdd ? 40 : 92);
       expect(tester.renderObject(view.canvas), same(surface));

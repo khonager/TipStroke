@@ -28,6 +28,7 @@ import 'canvas_resize.dart';
 import 'page_orientation.dart';
 import 'cel_tiles.dart';
 part 'selection_edits.dart';
+part 'layer_actions.dart';
 part 'character.dart';
 part 'shadow_pull.dart';
 part 'flood_fill.dart';
@@ -744,6 +745,7 @@ class Sketch {
   }
 
   void reportMemoryPressure() {
+    _copiedPaint = null;
     _forgetBranches();
     if (_previewOwner == null) _strokes = [];
     _pendingStroke = null;
@@ -777,6 +779,7 @@ class Sketch {
       (first: _firstTouchedColumn[row], end: _pastTouchedColumn[row]);
   late List<int> _contentRevisions;
   int contentRevision(int index) => _contentRevisions[index];
+  ({String name, int width, int height, Map<int, Uint32List> tiles})? _copiedPaint;
   final _layers = [_Layer(name: 'Layer 1')..id = '1'];
   List<TimedClip> _sounds = const [];
   List<TimedClip> get sounds => _sounds;

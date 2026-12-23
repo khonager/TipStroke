@@ -25,6 +25,11 @@ enum SelectionOperation {
 }
 
 class PixelSelection {
+  // Preserve disconnected areas and holes under a move or deformation.
+  static PixelSelection coverage(List<Rect> rectangles) => _CoverageSelection([
+    for (final r in rectangles)
+      [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft],
+  ]);
   PixelSelection.rectangle(Rect bounds) : this._(bounds, null);
   PixelSelection._(
     this.bounds,
@@ -336,5 +341,82 @@ class PixelTransform {
       }
     }
     return PixelSelection.extent(perimeter);
+  }
+}
+
+class _CoverageSelection extends PixelSelection {
+  _CoverageSelection(this.contours, {Rect? clip})
+    : super._(PixelSelection.extent(contours.expand((points) => points).toList())
+          .intersect(clip ?? Rect.largest), null);
+
+  final List<List<Offset>> contours;
+
+  // Index by scanline once. Painting tests membership for each pixel, so a
+  // Path.contains call per pixel would repeatedly traverse the entire layer.
+  late final _edges = _buildEdges();
+  Map<int, List<double>>? _buildEdges() {
+    final rows = <int, List<double>>{};
+    int count = 0;
+    for (final points in contours) {
+      var a = points.last;
+      for (final b in points) {
+        final start = math.max(bounds.top, math.min(a.dy, b.dy));
+        final end = math.min(bounds.bottom, math.max(a.dy, b.dy));
+        for (int y = (start - .5).ceil(); y + .5 < end; y++) {
+          // A large warp can expand many tiny contours across the canvas.
+          if (++count > 1000000) return null;
+          (rows[y] ??= []).add(a.dx + (y + .5 - a.dy) * (b.dx - a.dx) / (b.dy - a.dy));
+        }
+        a = b;
+      }
+    }
+    for (final row in rows.values) {
+      row.sort();
+    }
+    return rows;
+  }
+
+  @override
+  Path _makePath() {
+    final outline = Path()..fillType = PathFillType.evenOdd;
+    for (final points in contours) {
+      outline.addPolygon(points, true);
+    }
+    if (bounds == outline.getBounds()) return outline;
+    return Path.combine(PathOperation.intersect, outline, Path()..addRect(bounds));
+  }
+
+  @override
+  bool contains(int x, int y) {
+    if (!bounds.contains(Offset(x + .5, y + .5))) return false;
+    final rows = _edges;
+    if (rows == null) return path.contains(Offset(x + .5, y + .5));
+    final row = rows[y];
+    if (row == null) return false;
+    int lo = 0, hi = row.length;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (row[mid] <= x + .5) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo.isOdd;
+  }
+
+  @override
+  PixelSelection transformed(PixelTransform t, Rect canvas) {
+    final moved = _CoverageSelection([
+      for (final points in contours) t.contour(points),
+    ], clip: canvas);
+    if (contours.every((points) {
+      final extent = PixelSelection.extent(points);
+      return bounds.intersect(extent) == extent;
+    })) return moved;
+    return moved.combined(
+      PixelSelection.rectangle(bounds).transformed(t, canvas),
+      SelectionOperation.intersect,
+    );
   }
 }

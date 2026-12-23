@@ -31,10 +31,10 @@ void main() {
     await tester.tap(find.text('Canvas background'));
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Hue and saturation wheel'), findsOneWidget);
-    await tester.tap(find.byTooltip('Classic'));
+    await tester.tap(find.byTooltip('Harmony'));
     await tester.pumpAndSettle();
     expect(
-      find.bySemanticsLabel('Saturation and brightness square'),
+      find.bySemanticsLabel('Harmony disc'),
       findsOneWidget,
     );
     final hex = find.widgetWithText(TextField, 'Hex color');

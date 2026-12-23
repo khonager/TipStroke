@@ -84,7 +84,7 @@ void main() {
       await swipe();
       expect(doc.selectedLayerCount, 3);
       expect(doc.activeLayer, 2);
-      expect(find.text('Layer 1'), findsNothing);
+      expect(find.text('一'), findsNothing);
       expect(find.text('Group'), findsOneWidget);
       expect(find.text('Merge'), findsOneWidget);
       await swipe();
@@ -97,8 +97,8 @@ void main() {
       await t.tap(find.byTooltip('Merge selected layers'));
       await t.pumpAndSettle();
       expect(doc.layerCount, 2);
-      expect(find.text('Layer 1'), findsOneWidget);
-      expect(find.text('Layer 3'), findsOneWidget);
+      expect(find.text('一'), findsOneWidget);
+      expect(find.text('二'), findsOneWidget);
       expect(find.byTooltip('Expand group'), findsNothing);
     },
   );

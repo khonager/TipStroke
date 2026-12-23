@@ -18,13 +18,13 @@ void main() {
     await openLayers(t, doc, const Size(1050, 740));
     await t.tap(find.byTooltip('Collapse group'));
     await t.pumpAndSettle();
-    expect(find.text('Layer 1'), findsNothing);
+    expect(find.text('一'), findsNothing);
     final before = doc.undoCount;
     final drag = await t.startGesture(
       t.getCenter(find.byTooltip('Select group')),
     );
     await t.pump(const Duration(milliseconds: 550));
-    await drag.moveTo(t.getTopLeft(find.text('Layer 3')));
+    await drag.moveTo(t.getTopLeft(find.text('三')));
     await t.pump();
     expect(find.byKey(const ValueKey('layer-insertion-line')), findsOneWidget);
     await drag.up();
@@ -34,7 +34,7 @@ void main() {
     expect(doc.undoCount, before + 1);
     await t.tap(find.byTooltip('Expand group'));
     await t.pumpAndSettle();
-    expect(find.text('Layer 1'), findsOneWidget);
+    expect(find.text('二'), findsOneWidget);
     doc.undo();
     expect(doc.layerName(0), 'Layer 1');
   });
@@ -47,10 +47,10 @@ void main() {
         ..addLayer()
         ..groupWithBelow(1);
       await openLayers(t, doc, const Size(1050, 740));
-      final drag = await t.startGesture(t.getCenter(find.text('Layer 3')));
+      final drag = await t.startGesture(t.getCenter(find.text('三')));
       await t.pump(const Duration(milliseconds: 550));
       await drag.moveTo(
-        t.getCenter(find.text('Layer 1')) - const Offset(0, 17),
+        t.getCenter(find.text('一')) - const Offset(0, 17),
       );
       await t.pump();
       expect(
@@ -194,7 +194,7 @@ void main() {
   testWidgets('group selection, hide and fade from a phone', (t) async {
     final doc = Sketch()..addLayer();
     await openLayers(t, doc, const Size(390, 844), textScale: 1.25);
-    await t.longPress(find.text('Layer 1'));
+    await t.tap(find.byTooltip('Add Layer 1 to selection'));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Group selected layers'));
     await t.pumpAndSettle();
@@ -231,11 +231,11 @@ void main() {
           ..groupWithBelow(1)
           ..setGroupAppearance(0, opacity: .4);
         await openLayers(t, doc, const Size(1050, 740));
-        final drag = await t.startGesture(t.getCenter(find.text('Layer 3')));
+        final drag = await t.startGesture(t.getCenter(find.text('三')));
         await t.pump(const Duration(milliseconds: 550));
         await drag.moveTo(
           t.getCenter(
-            heading ? find.byTooltip('Select group') : find.text('Layer 1'),
+            heading ? find.byTooltip('Select group') : find.text('一'),
           ),
         );
         await t.pump();

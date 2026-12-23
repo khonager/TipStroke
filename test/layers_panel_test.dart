@@ -125,7 +125,7 @@ void main() {
     await tap(find.text('Convert to paint'));
     await tap(find.text('Convert'));
     expect(doc.layerPhoto(0), isNull);
-    expect(find.text('Active · Paint'), findsOneWidget);
+    expect(find.byTooltip('Hide layer 1'), findsOneWidget);
   });
 
   test('layer drop preview changes displayed pixels while the document and history keep their order', () {
@@ -245,7 +245,7 @@ void main() {
     expect(doc.videoEdit!.overlayStarts, edit.overlayStarts);
     doc.undo();
     expect(doc.videoEdit!.samples(300000).map((s) => s.clip.id), ['base', 'back', 'actor']);
-    final paint = find.text('Layer 1');
+    final paint = find.text('一');
     await t.ensureVisible(paint);
     final toPaint = await t.startGesture(t.getCenter(handle));
     await toPaint.moveBy(const Offset(0, -20));
@@ -456,8 +456,8 @@ void main() {
     doc.addImportedTiles(2, {0: Uint32List(Sketch.tilePixels)..[0] = 0xff0000aa});
     await openLayers(t, doc, const Size(1050, 740));
     final steps = doc.undoCount;
-    final start = t.getCenter(find.text('Layer 1'));
-    final top = t.getTopLeft(find.text('Layer 3'));
+    final start = t.getCenter(find.text('一'));
+    final top = t.getTopLeft(find.text('三'));
     final first = await t.startGesture(start);
     await t.pump(const Duration(milliseconds: 550));
     await first.moveTo(Offset(top.dx + 12, top.dy - 2));
@@ -473,7 +473,7 @@ void main() {
       ['Layer 2', 'Layer 3', 'Layer 1'],
     );
     expect(doc.undoCount, steps + 1);
-    final second = await t.startGesture(t.getCenter(find.text('Layer 1')));
+    final second = await t.startGesture(t.getCenter(find.text('三')));
     await t.pump(const Duration(milliseconds: 550));
     final thumbnail = find.byWidgetPredicate(
       (w) => w is LayerArtworkThumbnail && w.index == 0,
@@ -481,7 +481,7 @@ void main() {
     await second.moveTo(t.getCenter(thumbnail));
     await t.pump();
     expect(find.byKey(const ValueKey('layer-group-target')), findsOneWidget);
-    expect(find.text('Group with Layer 2'), findsOneWidget);
+    expect(find.text('Group with Layer 一'), findsOneWidget);
     await second.up();
     await t.pumpAndSettle();
     expect(doc.layerGroup(0), isNotNull);
@@ -493,11 +493,11 @@ void main() {
     await t.pumpAndSettle();
     expect(doc.selectedLayerCount, 2);
 
-    final cancelled = await t.startGesture(t.getCenter(find.text('Layer 3')));
+    final cancelled = await t.startGesture(t.getCenter(find.text('三')));
     await t.pump(const Duration(milliseconds: 550));
     await cancelled.moveTo(t.getCenter(thumbnail));
     await t.pump();
-    expect(find.text('Add to Layer 2’s group'), findsOneWidget);
+    expect(find.text('Add to Layer 一’s group'), findsOneWidget);
     await cancelled.moveTo(const Offset(20, 320));
     await t.pump();
     expect(find.text('Release to keep in place'), findsOneWidget);
@@ -603,7 +603,7 @@ void main() {
         )
         .first;
     final bounds = tester.getRect(scroller);
-    final start = tester.getCenter(find.text('Layer 17'));
+    final start = tester.getCenter(find.text('十七'));
     final drag = await tester.startGesture(start);
     await tester.pump(const Duration(milliseconds: 550));
     await drag.moveTo(Offset(start.dx, bounds.bottom - 4));
@@ -626,8 +626,8 @@ void main() {
   ) async {
     final doc = Sketch()..addLayer()..addLayer();
     await openLayers(tester, doc, const Size(400, 720));
-    final from = tester.getCenter(find.text('Layer 3'));
-    final to = tester.getBottomLeft(find.text('Layer 1'));
+    final from = tester.getCenter(find.text('三'));
+    final to = tester.getBottomLeft(find.text('一'));
     final before = doc.undoCount;
     final drag = await tester.startGesture(from);
     await tester.pump(const Duration(milliseconds: 550));
@@ -655,7 +655,7 @@ void main() {
     ).first;
     final viewport = tester.getRect(scroller);
     final position = tester.state<ScrollableState>(scroller).position;
-    final start = tester.getCenter(find.text('Layer 31'));
+    final start = tester.getCenter(find.text('三十一'));
     final drag = await tester.startGesture(start);
     await tester.pump(const Duration(milliseconds: 550));
     Future<void> hold(Offset at) async {
@@ -696,19 +696,19 @@ void main() {
       );
       expect(find.text('Add layer'), findsOneWidget);
       expect(find.text('Import photo'), findsOneWidget);
-      expect(find.text('Layer 1'), findsOneWidget);
-      expect(find.text('Active · Paint'), findsOneWidget);
+      expect(find.text('一'), findsOneWidget);
+      expect(find.byTooltip('Hide layer 1'), findsOneWidget);
       await t.tap(find.text('Add layer'));
       await t.pumpAndSettle();
       expect((doc.layerCount, doc.activeLayer), (2, 1));
-      expect(find.text('Layers (2)'), findsOneWidget);
+      expect(find.text('Layers  二 / 二'), findsOneWidget);
       await t.tap(find.byTooltip('Hide layer 2'));
       await t.pumpAndSettle();
       expect(doc.isLayerVisible(1), isFalse);
-      await t.tap(find.text('Layer 1'));
+      await t.tap(find.text('一'));
       await t.pumpAndSettle();
       expect(doc.activeLayer, 0);
-      await t.longPress(find.text('Layer 2'));
+      await t.tap(find.byTooltip('Add Layer 2 to selection'));
       await t.pumpAndSettle();
       expect(doc.selectedLayerCount, 2);
       expect(find.byTooltip('Duplicate 2 selected layers'), findsOneWidget);
@@ -725,12 +725,16 @@ void main() {
       expect(find.widgetWithText(TextField, 'Layer name'), findsOneWidget);
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
+      await t.longPress(find.text('一'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Rename'));
+      await t.pumpAndSettle();
       final name = find.byType(TextField);
       await t.enterText(name, '  Sketch lines  ');
       await t.testTextInput.receiveAction(TextInputAction.done);
       await t.pumpAndSettle();
       expect(doc.layerName(0), 'Sketch lines');
-      await t.tap(find.byTooltip('Collapse settings for Sketch lines'));
+      expect(find.byTooltip('Expand settings for Sketch lines'),findsOneWidget);
       await t.pumpAndSettle();
       expect(find.byTooltip('Choose blend mode'), findsNothing);
       await t.tapAt(const Offset(60, 300));
@@ -797,7 +801,7 @@ void main() {
       final rect = t.getRect(find.byKey(const ValueKey('layers-palette')));
       expect(rect.bottom, lessThan(600));
       expect(rect.width, lessThan(330));
-      expect(t.getRect(find.text('Layer 1')).bottom, lessThan(rect.bottom));
+      expect(t.getRect(find.text('一')).bottom, lessThan(rect.bottom));
       final steps = doc.undoCount;
       final slider = find.byType(Slider);
       final trackBefore = t.getRect(slider);

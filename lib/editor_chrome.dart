@@ -15,7 +15,6 @@ const canvasDesk = Color(0xff17181b);
 const canvasControlSurface = Color(0xb83a3c42);
 const _edge = Color(0xff45474d);
 const _text = Color(0xfff0eeea);
-const _secondary = Color(0xffb8b8bc);
 
 /// For choices mixed with plain actions, keep the standard popup text inset.
 class TrailingCheckedMenuItem<T> extends CheckedPopupMenuItem<T> {
@@ -82,6 +81,7 @@ ThemeData tipStrokeTheme() {
       );
   return ThemeData(
     colorScheme: scheme,
+    fontFamilyFallback: const ["LayerNumerals"],
     scaffoldBackgroundColor: canvasDesk,
     popupMenuTheme: const PopupMenuThemeData(
       color: canvasControlSurface,
@@ -331,63 +331,29 @@ class CanvasHeader extends StatelessWidget {
                                 : width >= 390
                                 ? 92
                                 : 78,
-                            child: iconLayers
-                                ? const Center(
-                                    child: UprightControl(
-                                      child: TipIcon(
-                                        Icons.layers_outlined,
-                                        size: 19,
-                                      ),
+                            child: Center(
+                              child: UprightControl(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(3),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Flex(
+                                      direction: iconLayers ? Axis.vertical : Axis.horizontal,
+                                      mainAxisSize: MainAxisSize.min,
+                                      spacing: iconLayers ? 1 : 6,
+                                      children: [
+                                        TipIcon(Icons.layers_outlined, size: iconLayers ? 16 : 19),
+                                        Text(layerName, style: TextStyle(
+                                          fontSize: iconLayers ? 10 : 14,
+                                          fontWeight: FontWeight.w600,
+                                          height: 1.15,
+                                        )),
+                                      ],
                                     ),
-                                  )
-                                : Row(
-                                    children: [
-                                      SizedBox(width: width < 360 ? 5 : 10),
-                                      const UprightControl(
-                                        child: TipIcon(
-                                          Icons.layers_outlined,
-                                          size: 19,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Expanded(
-                                        child: UprightControl(
-                                                child: Column(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment.center,
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    const Text(
-                                                      'Layers',
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        fontSize: 12,
-                                                        height: 1.15,
-                                                      ),
-                                                    ),
-                                                    Text(
-                                                      layerName,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        fontSize: 10,
-                                                        height: 1.15,
-                                                        color: _secondary,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                      ),
-                                      const SizedBox(width: 5),
-                                    ],
                                   ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),

@@ -43,7 +43,11 @@ flutter:
     - assets/brushes/Experimental.tipbrushpack
     - assets/brushes/new_tip_templates.json
     - assets/fonts/Nunito-OFL.txt
+    - assets/fonts/LayerNumerals-OFL.txt
   fonts:
     - family: Nunito
       fonts:
         - asset: assets/fonts/Nunito.ttf
+    - family: LayerNumerals
+      fonts:
+        - asset: assets/fonts/LayerNumerals.otf

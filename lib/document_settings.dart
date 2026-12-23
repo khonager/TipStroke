@@ -590,6 +590,25 @@ class _PaperSettingsState extends State<_PaperSettings> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          TextField(
+            controller: hex,
+            decoration: InputDecoration(
+              labelText: 'Hex color',
+              suffixIcon: CopyHexButton(
+                digits: argb == null ? null : hex.text.trim().replaceFirst('#', ''),
+              ),
+              helperText: 'RRGGBB or AARRGGBB',
+              prefixIcon: TipIcon(Icons.circle, color: Color(argb ?? 0)),
+            ),
+            onChanged: (_) {
+              setState(() {
+                if (argb case final value?)
+                  anchor = hsv = HSVColor.fromColor(Color(value));
+              });
+              _preview();
+            },
+          ),
+          const SizedBox(height: 8),
           ColorModeButtons(
             mode: mode,
             color: argb == null ? null : hsv,
@@ -608,7 +627,8 @@ class _PaperSettingsState extends State<_PaperSettings> {
                 216,
               ),
               child: HsvSurface(
-                wheel: mode != 'Classic',
+                wheel: true,
+                harmony: mode == 'Harmony' ? harmonyOffsets(harmony) : null,
                 color: mode == 'Harmony' ? anchor : hsv,
                 onChanged: (v) {
                   anchor = v;
@@ -617,6 +637,13 @@ class _PaperSettingsState extends State<_PaperSettings> {
               ),
             ),
           if (mode == 'Harmony') ...[
+            BrightnessControl(
+              color: anchor,
+              onChanged: (v) {
+                anchor = v;
+                _pick(hsv.withValue(v.value));
+              },
+            ),
             DropdownButton<String>(
               value: harmony,
               isExpanded: true,
@@ -643,31 +670,6 @@ class _PaperSettingsState extends State<_PaperSettings> {
               ],
             ),
           ],
-          if (mode == 'Classic')
-            FineSlider(
-              value: hsv.hue,
-              max: 360,
-              semanticFormatterCallback: (v) => 'Hue ${v.round()} degrees',
-              onChanged: (hue) => _pick(hsv.withHue(hue)),
-            ),
-          TextField(
-            controller: hex,
-            decoration: InputDecoration(
-              labelText: 'Hex color',
-              suffixIcon: CopyHexButton(
-                digits: argb == null ? null : hex.text.trim().replaceFirst('#', ''),
-              ),
-              helperText: 'RRGGBB or AARRGGBB',
-              prefixIcon: TipIcon(Icons.circle, color: Color(argb ?? 0)),
-            ),
-            onChanged: (_) {
-              setState(() {
-                if (argb case final value?)
-                  hsv = HSVColor.fromColor(Color(value));
-              });
-              _preview();
-            },
-          ),
           const SizedBox(height: 12),
           Text('Background opacity ${(opacity * 100).round()}%'),
           FineSlider(

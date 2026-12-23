@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -21,9 +22,11 @@ class HsvSurface extends StatefulWidget {
   const HsvSurface({
     super.key,
     required this.wheel,
+    this.harmony,
     required this.color,
     required this.onChanged,
   });
+  final List<double>? harmony;
   final bool wheel;
   final HSVColor color;
   final ValueChanged<HSVColor> onChanged;
@@ -36,6 +39,14 @@ class _HsvSurfaceState extends State<HsvSurface> {
   int? active;
   void sample(Offset position, double diameter, bool start) {
     final radius = diameter * .5, vector = position - Offset(radius, radius);
+    if (widget.harmony != null) {
+      widget.onChanged(
+        widget.color
+            .withHue((vector.direction * 180 / math.pi + 360) % 360)
+            .withSaturation((vector.distance / radius).clamp(0, 1)),
+      );
+      return;
+    }
     if (start) hue = widget.wheel && vector.distance > radius * .755;
     if (hue) {
       widget.onChanged(
@@ -61,7 +72,9 @@ class _HsvSurfaceState extends State<HsvSurface> {
       final diameter = math.min(216.0, constraints.maxWidth);
       return Center(
         child: Semantics(
-          label: widget.wheel
+          label: widget.harmony != null
+              ? "Harmony disc"
+              : widget.wheel
               ? 'Hue and saturation wheel'
               : 'Saturation and brightness square',
           child: Listener(
@@ -85,14 +98,17 @@ class _HsvSurfaceState extends State<HsvSurface> {
             child: RawGestureDetector(
               gestures: {
                 EagerGestureRecognizer:
-                    GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
-                      EagerGestureRecognizer.new,
-                      (_) {},
-                    ),
+                    GestureRecognizerFactoryWithHandlers<
+                      EagerGestureRecognizer
+                    >(EagerGestureRecognizer.new, (_) {}),
               },
               child: CustomPaint(
                 size: Size.square(diameter),
-                painter: _SurfacePainter(widget.color, widget.wheel),
+                painter: _SurfacePainter(
+                  widget.color,
+                  widget.wheel,
+                  widget.harmony,
+                ),
               ),
             ),
           ),
@@ -103,8 +119,9 @@ class _HsvSurfaceState extends State<HsvSurface> {
 }
 
 class _SurfacePainter extends CustomPainter {
-  _SurfacePainter(this.hsv, this.wheel);
+  _SurfacePainter(this.hsv, this.wheel, this.harmony);
   final HSVColor hsv;
+  final List<double>? harmony;
   final bool wheel;
   void marker(Canvas c, Offset position, double size) {
     c.drawCircle(
@@ -130,6 +147,39 @@ class _SurfacePainter extends CustomPainter {
     final radius = size.shortestSide / 2, center = Offset(radius, radius);
     final hue = hsv.withValue(1).withSaturation(1).toColor();
     final rect = Offset.zero & size;
+    if (harmony case final shifts?) {
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..shader = SweepGradient(
+            colors: [
+              for (int i = 0; i <= 6; i++)
+                HSVColor.fromAHSV(1, i * 60.0, 1, 1).toColor(),
+            ],
+          ).createShader(rect),
+      );
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..shader = const RadialGradient(
+            colors: [Colors.white, Color(0x00ffffff)],
+          ).createShader(rect),
+      );
+      for (final angle in [...shifts, 0.0]) {
+        marker(
+          canvas,
+          center +
+              Offset.fromDirection(
+                (hsv.hue + angle) * math.pi / 180,
+                hsv.saturation * radius,
+              ),
+          angle == 0 ? 9 : 6,
+        );
+      }
+      return;
+    }
     var sv = Offset(2 * hsv.saturation - 1, 1 - 2 * hsv.value);
     double inner = radius;
     if (wheel) {
@@ -184,9 +234,8 @@ class _SurfacePainter extends CustomPainter {
       canvas.drawRect(
         rect,
         Paint()
-          ..shader = LinearGradient(
-            colors: [Colors.white, hue],
-          ).createShader(rect),
+          ..shader = LinearGradient(colors: [Colors.white, hue])
+              .createShader(rect),
       );
       canvas.drawRect(
         rect,
@@ -203,5 +252,5 @@ class _SurfacePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SurfacePainter old) =>
-      hsv != old.hsv || wheel != old.wheel;
+      hsv != old.hsv || wheel != old.wheel || old.harmony != harmony;
 }

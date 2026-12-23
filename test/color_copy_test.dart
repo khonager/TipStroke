@@ -47,12 +47,8 @@ void main() {
 
       await tap('Wheel');
       expect(copies, ['hsv(348, 100%, 100%)']);
-      await tap('Classic');
-      expect(copies, hasLength(1));
-      await tap('Classic');
-      expect(copies.last, 'hsv(348, 100%, 100%)');
       await tap('Values');
-      expect(copies, hasLength(2));
+      expect(copies, hasLength(1));
       final hex = find.widgetWithText(TextField, 'Hex');
       await t.enterText(hex, '883c4f');
       await t.pumpAndSettle();
@@ -61,16 +57,16 @@ void main() {
       await tap('Copy hex color');
       expect(copies.last, '#883C4F');
       await tap('Harmony');
-      expect(copies, hasLength(4));
+      expect(copies, hasLength(3));
       await tap('Harmony');
       expect(copies.last, '#883C4F');
       expect(shelf.mode, 'Harmony');
       await t.enterText(hex, 'ff');
       await t.pumpAndSettle();
       await tap('Copy hex color');
-      expect(copies, hasLength(5));
+      expect(copies, hasLength(4));
       await tap('Harmony');
-      expect(copies, hasLength(5));
+      expect(copies, hasLength(4));
       await tap('Close colors');
     },
   );

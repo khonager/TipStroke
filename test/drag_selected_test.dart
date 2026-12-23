@@ -14,9 +14,9 @@ void main() {
     (t) async {
       final doc = stack(4)..toggleLayerSelection(0);
       await openLayers(t, doc, const Size(1050, 900));
-      final drag = await t.startGesture(t.getCenter(find.text('Layer 1')));
+      final drag = await t.startGesture(t.getCenter(find.text('一')));
       await t.pump(const Duration(milliseconds: 550));
-      await drag.moveTo(t.getTopLeft(find.text('Layer 4')));
+      await drag.moveTo(t.getTopLeft(find.text('四')));
       await t.pump();
       await drag.up();
       await t.pumpAndSettle();
@@ -35,9 +35,9 @@ void main() {
       paintPixel(doc, 3, 0xff1122cc);
       final original = doc.encode(), history = doc.undoCount;
       await openLayers(t, doc, const Size(1050, 900));
-      final drag = await t.startGesture(t.getCenter(find.text('Layer 3')));
+      final drag = await t.startGesture(t.getCenter(find.text('三')));
       await t.pump(const Duration(milliseconds: 550));
-      await drag.moveTo(t.getTopLeft(find.text('Layer 4')));
+      await drag.moveTo(t.getTopLeft(find.text('四')));
       await t.pump();
       expect(find.text('2 layers'), findsOneWidget);
       expect(
@@ -72,7 +72,7 @@ void main() {
       t.getCenter(find.byTooltip('Select group')),
     );
     await t.pump(const Duration(milliseconds: 550));
-    await drag.moveTo(t.getTopLeft(find.text('Layer 3')));
+    await drag.moveTo(t.getTopLeft(find.text('三')));
     await t.pump();
     expect(find.text('3 layers'), findsOneWidget);
     await drag.up();

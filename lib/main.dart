@@ -3486,7 +3486,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     narrowHandle: narrowHandle,
                     colors: inkControls,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
-                    layerName: doc.layerName(doc.activeLayer),
+                    layerName: doc.layerPosition,
                     zoomPercent: zoomPercent,
                     openLayers: (anchor) =>
                         _canvasAction('layers', anchor: anchor),

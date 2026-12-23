@@ -12,7 +12,7 @@ Drag exposed paper to pan or use two fingers to zoom and rotate while an editor 
 
 ### Copy a color
 
-Tap the active color mode again to copy the current color. Wheel and Classic copy HSV, Values copies RGB and Harmony copies the selected swatch as hex. The copy button beside Hex works in every mode and includes the leading #. In Canvas background it retains the alpha digits when present. Switching modes leaves the clipboard unchanged.
+Tap the active color mode again to copy the current color. Wheel copies HSV, Values copies RGB, and Harmony and Palettes copy the selected swatch as hex. The copy button beside Hex works in every mode and includes the leading #. In Canvas background it retains the alpha digits when present. Switching modes leaves the clipboard unchanged.
 
 ### Replace color
 

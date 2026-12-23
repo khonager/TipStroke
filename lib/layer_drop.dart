@@ -92,7 +92,7 @@ LayerDropTarget? locateLayerDrop(
           (thumb.contains(point) ||
               (grouped &&
                   member.contains(point) &&
-                  (point.dy - thumb.center.dy).abs() <= 10))) {
+                  (point.dy - thumb.center.dy).abs() <= 14))) {
         return (
           id: row.id,
           above: true,

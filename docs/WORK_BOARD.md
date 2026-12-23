@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Color and layer panels** · [Picker and layer tests](../test/artist_panels_test.dart) cover the 1–10 average color control, preference migration, Kanji positions, paint actions and mask storage. [Tablet checks](../test/tablet_panels_test.dart) cover the picker and actions menu through all four turns with large text and a centered caption. The shared editor uses the existing clipping link for editable masks. Device checks remain for stylus holds and drags, VoiceOver and TalkBack, and frame times on large photos. See [layer controls](INPUT.md#compact-layer-controls).
+
 **Tip Studio coverage** · [Paint tests](../test/even_paint_test.dart) cover pen lifts and [control tests](../test/studio_changes_test.dart) check position and changes as effects switch. On device, shade a garment with graphite, lift and retrace at the same pressure, then press harder. Check **Effects → None** and setting Undo at large text sizes. Mixed backgrounds have [session-only coverage](BRUSH_ENGINE.md#coverage-across-pen-lifts).
 
 **Background tip tests** · [Runner tests](../test/brush_background_test.dart) cover hiding, reopening, frozen drafts, host cancellation and retrying an interrupted size. Check progress while drawing, switching apps and locking a physical Android device and iPhone. Verify Stop releases the Android wake lock and iOS completes or resumes within its allowance. Compare 96 px fast sweeps on a cool device in the foreground. Confirm the special-use foreground service declaration before a Play release.
