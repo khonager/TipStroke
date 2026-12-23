@@ -280,7 +280,7 @@ void main() {
 
     await t.tap(find.byTooltip('Replace with'));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Classic'));
+    await t.tap(find.byTooltip('Values'));
     await t.pumpAndSettle();
     final slider = find.descendant(of: find.byKey(const ValueKey('color-palette')), matching: find.byType(Slider)).first;
     await t.ensureVisible(slider);

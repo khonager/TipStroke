@@ -129,7 +129,7 @@ void main() {
     addTearDown(() => directory.delete(recursive: true));
     await File(
       '${directory.path}/colors.json',
-    ).writeAsString('{"palette":[1],"recent":[9]}');
+    ).writeAsString('{"palette":[1],"recent":[9],"mode":"Classic"}');
     final shelf = ArtistColors();
     await shelf.load(directory);
     expect(shelf.slots, 4);
@@ -142,14 +142,14 @@ void main() {
     shelf.configureSlots(100);
     expect(shelf.quickColors([2, 4, 3]), [2, 4, 3]);
     shelf.switchSource();
-    shelf.changeMode('Classic');
+    expect(shelf.mode,'Values');
     shelf.setDrawingCount(6);
     await shelf.flush();
     final restored = ArtistColors();
     await restored.load(directory);
     expect(restored.slots, 16);
     expect(restored.drawingCount, 6);
-    expect(restored.mode, 'Classic');
+    expect(restored.mode, 'Values');
     expect(restored.quickColors([2, 4, 3]), [2, 5, 9]);
     await restored.load(directory);
     expect(restored.palette, [1, 2]);
@@ -284,7 +284,9 @@ void main() {
       expect(value('R'), '0');
       expect(value('G'), '255');
       await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.tap(find.byTooltip('Expand color history'));
+      await tester.tap(find.byTooltip('Palettes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
       final remove = find.byTooltip('Remove #0000FF from palette');
       await tester.ensureVisible(remove);
@@ -298,7 +300,7 @@ void main() {
   );
 
   testWidgets('color drags stay on the field and the surrounding panel scrolls', (t) async {
-    await t.binding.setSurfaceSize(const Size(360, 640));
+    await t.binding.setSurfaceSize(const Size(360, 460));
     addTearDown(() => t.binding.setSurfaceSize(null));
     final shelf = ArtistColors();
     await t.pumpWidget(MaterialApp(
@@ -313,10 +315,9 @@ void main() {
     ));
     await t.tap(find.text('Open picker'));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Expand color history'));
-    await t.pumpAndSettle();
+    expect(find.text('Average colors'),findsOneWidget);
     final surface = find.byType(HsvSurface);
-    for (final mode in ['Wheel', 'Harmony', 'Classic']) {
+    for (final mode in ['Wheel', 'Harmony']) {
       if (mode != shelf.mode) {
         await t.ensureVisible(find.byType(ColorModeButtons));
         await t.tap(find.byTooltip(mode));
@@ -327,6 +328,7 @@ void main() {
       final box = t.getRect(surface);
       final scroll = Scrollable.of(t.element(surface)).position;
       final initial = scroll.pixels;
+      final initialValue=t.widget<HsvSurface>(surface).color.value;
       final drag = await t.startGesture(box.center);
       await t.pump();
       for (var i = 0; i < 10; i++) {
@@ -334,10 +336,10 @@ void main() {
         await t.pump();
       }
       expect(scroll.pixels, initial, reason: mode);
-      expect(t.widget<HsvSurface>(surface).color.value, closeTo(1, .001));
+      expect(t.widget<HsvSurface>(surface).color.value, closeTo(mode=='Harmony'?initialValue:1, .001));
       await drag.moveTo(box.bottomCenter + const Offset(0, 30));
       await t.pump();
-      expect(t.widget<HsvSurface>(surface).color.value, closeTo(0, .001));
+      expect(t.widget<HsvSurface>(surface).color.value, closeTo(mode=='Harmony'?initialValue:0, .001));
       await drag.up();
       await t.pumpAndSettle();
       expect(scroll.pixels, initial);
@@ -349,7 +351,7 @@ void main() {
 
   for (final size in [const Size(360, 640), const Size(640, 360)]) {
     testWidgets(
-      'wheel and classic edit the returned color on ${size.width} wide view',
+      'wheel and harmony edit the returned color on ${size.width} wide view',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = size;
@@ -405,9 +407,9 @@ void main() {
         for (var i = 1; i < centers.length; i++) {
           expect(centers[i].dx - centers[i - 1].dx, greaterThanOrEqualTo(48));
         }
-        await tester.tap(find.byTooltip('Classic'));
+        await tester.tap(find.byTooltip('Harmony'));
         await tester.pumpAndSettle();
-        expect(shelf.mode, 'Classic');
+        expect(shelf.mode, 'Harmony');
         await tester.ensureVisible(surface);
         await tester.pumpAndSettle();
         final square = tester.getRect(surface);

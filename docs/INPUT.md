@@ -4,6 +4,18 @@
 
 The default orientation policy is the system policy. Opening a drawing leaves the native rotation channel idle. The Flutter gesture preference `rotateInApp` defaults to false. Turning on **Rotate in TipStroke** subscribes to physical turns on drawing routes. That subscription holds the native window steady and rotates only the controls. The temporary screen lock also holds the window and freezes the current control angle. Unlocking returns to the latest physical angle if enabled or releases the subscription to the system. Closing the editor releases it in either case. `rotationLocked` independently controls two-finger artwork rotation.
 
+## Text and Font Studio
+
+Open **Tools → Text** and type in the field. Tap the canvas to position the text, drag to move it, or drag the large lower-right handle to resize it. The panel sits beside the artwork on wide screens and below it on phones. **Font** previews your first line in each face and offers search, favorites and imported fonts. **Style** controls bold and italic. **Layout** adjusts tracking, line height and centering. Size, alignment and the color picker are available on every tab.
+
+**Import font → Browse Files…** accepts TTF and OTF files up to 20 MiB each. Select a file to preview it on the canvas. Switch **Preview on canvas** off to compare it with the original. Only **Import & use** writes the selected font to the local library. A canceled preview can remain registered in the current Flutter process until restart.
+
+**Font Studio → Create font** opens the character grid. Tap a character to draw with the usual brushes. Use the coral baseline and faint guide to keep the size consistent. Press Back to save and return to the grid. Tap a drawn character to revise its original sketch. **Add characters** accepts individual Unicode code points beyond the built-in Latin letters, digits, accents and punctuation. Space is automatic. **Preview** starts with characters you drew and accepts your own sample. **Save & use font** adds a snapshot to the local font library. **Export TTF** writes a standalone font.
+
+Each draft keeps editable 240 × 240 sketches and alpha masks. Background paper and guides are excluded. Export follows the outlines of pixels with at least 64/255 opacity, including holes, with automatic side bearings. It supports up to 2,048 drawn characters in one monochrome face. Undrawn characters use available fallback fonts in the editor. The exported font includes only the drawn glyphs and space. There are no custom kerning pairs, ligatures or contextual shaping rules.
+
+**Done** commits the text as a layer. In **Layers**, open its options and choose **Edit text** to revise it or **Convert to paint** to work on its pixels. Editable text is shared across animation frames. Convert it before separating frames. Local saves and editable project packages retain the lettering settings, font identifier and rendered tiles. They do not embed personal font files or drafts. To edit with the same custom face on another device, import that exact font file.
+
 ## Fine adjustments
 
 Start dragging a slider along its track, then pull your finger or pen away from the track without lifting. Slide parallel to the track to make smaller changes. Move closer to speed up again. Lift to keep the value. On a vertical slider, pull sideways. In a scrolling panel, start along the track so the panel stays still.
@@ -93,7 +105,15 @@ On compact phone windows, portrait centers the top commands and bottom tip dock,
 
 On tablets, the header and tools move with the device while the artwork stays in place. The tips sit on the left in wide landscape and along the bottom in portrait. Tablet tip previews stand vertically in a horizontal dock and run horizontally on a side rail. Each slot takes 44 logical pixels along the strip. Size and opacity values stay upright as the tablet turns.
 
-The tablet toolbar shows **Recent** (2–16 slots for recently used colors) or **Average** (1–8 groups of similar canvas colors, weighted by painted coverage). Tap the history or dotted icon to switch. In Colors, choose a source under **Toolbar colors** and use minus or plus to set its own count. Empty slots indicate fewer available colors. Saved colors stay in the picker. Phones keep the current-color circle in the command rail. Tapping the large current-color circle opens the color chooser; canvas hold remains the eyedropper gesture for sampling existing artwork. The color chooser's **Original image colors** switch makes the eyedropper and visible-artwork palette sample image layers at their original opacity, even when those layers are faded on the canvas; paint layers still use their displayed opacity. Adjust opens the compact Tip Studio for edge hardness, pressure-to-size, pressure-to-opacity, and optional speed taper. Tuning, size, and opacity are stored locally for each built-in tip; the eraser has its own remembered size, opacity, hardness, and dynamics.
+Tap the current color to open **Colors**. Hex, the previous color and the current color stay at the top. **Wheel** edits hue around the rim. **Values** links the RGB and HSV sliders and number fields. **Harmony** puts hue and saturation on a full-color disc and brightness on the slider below it. Tap a suggested color to use it.
+
+The picker shows **Recent colors**, **Average colors** and the active palette together. Use the recent count to choose 2–16 slots. Tap − or + beside **Average colors** to choose 1–10. One gives a coverage-weighted average of visible sampled artwork. Higher counts group similar colors. A drawing with fewer distinct colors can show fewer swatches. Empty paper contributes nothing. The counts are saved locally. The tablet toolbar can still switch between the two sources.
+
+Tap **+** on the active palette to save the current color. Tap its name or **Palettes** to see all cards. Tap a card name to make it active. **Edit** reveals swatch removal, rename and deletion. The last palette stays available. Older saved swatches appear in **My palette**.
+
+Hold on the canvas to use the eyedropper. **Original image colors** samples photo layers at full opacity for both the eyedropper and average colors. Paint layers keep their displayed opacity.
+
+Adjust opens the compact Tip Studio for edge hardness, pressure-to-size, pressure-to-opacity, and optional speed taper. Tuning, size, and opacity are stored locally for each built-in tip; the eraser has its own remembered size, opacity, hardness, and dynamics.
 
 ## Planned extension points
 
@@ -202,7 +222,7 @@ to open the corresponding system picker. Keep TipStroke running until done.
 
 Drawing-progress recording stores the applied image transform as a single edit. Intermediate poses and canvas navigation create no replay steps.
 
-In **Layers**, tap the stacked pictures beside In **Layers**, swipe right on a layer or a folder heading to extend the current selection. Swiping a partially selected folder includes every member, even while collapsed. Swipe again to remove the folder from a larger selection. Tap a folder name to select just that group. At least one layer always stays selected.
+In **Layers**, tap a layer thumbnail or swipe right on a layer or a folder heading to extend the current selection. Swiping a partially selected folder includes every member, even while collapsed. Swipe again to remove the folder from a larger selection. Tap a folder name to select just that group. At least one layer always stays selected.
 
 Hold and drag any selected row or fully selected folder heading to move the selection together. The drag label shows the layer count. Members keep their stacking order and whole folders remain separate. Drop individual layers together on a folder heading or member thumbnail to join that group. A selection containing a complete folder can only move between folders because groups cannot nest. Dragging an unselected row or a partially selected heading moves only that row or folder. Releasing outside the list cancels the move.
 
@@ -210,7 +230,7 @@ Hold and drag any selected row or fully selected folder heading to move the sele
 
 With two or more unlocked layers selected, tap **Merge** to flatten their visible contents into one paint layer across all animation frames. The lowest selected layer supplies the name, ID and position. A merge spanning folders stays outside any remaining folder it would split. Nonadjacent selections can change how paint overlaps intervening layers. Hidden members of a mixed selection are omitted. An entirely hidden selection produces a hidden result. Photos become paint. Undo restores the original stack, group controls and selection together. A merge that would exceed the undo budget or remove a video overlay anchor stops before replacing layers.
 
-**Arrange layers** to open **Layer previews**. The sample shows the active layer. Choose **Whole canvas** to see where marks sit on the page or **Artwork only** to fit each layer’s painted pixels. Empty layers keep the page shape. **Canvas color** follows the drawing’s paper color and opacity. **None** lets the panel show through. **Checkerboard**, **Black** and **White** provide fixed alternatives. The defaults are **Whole canvas** and **Canvas color**. These preferences apply across drawings and leave artwork, undo history and exports unchanged.
+Choose **Previews** to open **Layer previews**. The sample shows the active layer. Choose **Whole canvas** to see where marks sit on the page or **Artwork only** to fit each layer’s painted pixels. Empty layers keep the page shape. **Canvas color** follows the drawing’s paper color and opacity. **None** lets the panel show through. **Checkerboard**, **Black** and **White** provide fixed alternatives. The defaults are **Whole canvas** and **Canvas color**. These preferences apply across drawings and leave artwork, undo history and exports unchanged.
 
 Layer dragging uses pointer positions in the stationary list container and a small floating name label. Rows and thumbnails stay fixed while targeting (except during edge scrolling), so a target cannot slide away beneath the pointer. The insertion guide follows the pointer rather than the grabbed row edge. Cancelling a drag leaves the order unchanged.
 
@@ -252,12 +272,12 @@ The header announces the pending action, and a compact floating name label leave
 the thumbnail targets visible. Crossing gaps in the thumbnail column never
 creates an insertion guide or reorders on release.
 
-Drags that start on a color wheel or Classic square keep adjusting the color
+Drags that start on the wheel or Harmony disc keep adjusting the color
 until release, even outside the field. Swipe beside, above or below the field
 to scroll the picker. In **Replace color**, only the active field stays visible from the picker during the drag. The canvas updates live. See [replacement controls](FLUTTER_PARITY.md#replace-color).
 
-Canvas background color opens the same Wheel, Sliders, and Values editor as tip
-color. Changes appear live; Values includes hex, RGB, and HSV fields. Background
+Canvas background color shares Wheel, Values and Harmony with tip color.
+Changes appear live. Hex stays above the RGB and HSV controls. Background
 opacity stays in this editor. The editor hides tip-specific image sampling,
 palette, and history controls.
 
@@ -357,7 +377,7 @@ the mark for navigation. An extra finger never ends an active stylus stroke.
 
 ## Photo editing
 
-When the phone turns sideways, the Layers button shows a shortened active layer name beside the icon. Open Layers for the full name.
+The Layers button shows the active position and total in Japanese numerals. For example, 三 / 五 means the third layer from the bottom in a stack of five.
 
 ### Blur and Pixelate
 
@@ -570,9 +590,15 @@ the default size. Custom sizes can be saved, pinned, and removed; removing a
 custom preset also removes its shortcut. Create remains an explicit action after
 choosing the name and size.
 
-### Compact Android layer controls
-Layer names are editable directly in the layer row, including while settings are
-collapsed. Done or leaving the field commits a nonblank name as one rename.
+### Compact layer controls
+
+Layer positions start at 一 at the bottom and update after a move. An optional name stays with the artwork. Hold a layer row and release without dragging, or tap **…**, for labeled actions. Choose **Rename** to edit the name in place. Done or leaving the field commits a nonblank name. Tap the blend and percentage line to expand the layer controls.
+
+- **Select pixels** selects painted pixels of the current cel, including separate areas. **Copy** keeps the cel in this drawing until replaced, closed or released under memory pressure. **Paste as layer** adds a new layer at the current frame. **Duplicate** keeps the full layer.
+- **Fill layer** uses the current color. With **Alpha lock**, it recolors only existing coverage. **Invert** preserves opacity. **Clear layer** removes paint.
+- **Add mask** creates a white paint layer named Mask with display opacity at zero. Erase on Mask to hide parts of the linked layer, or paint to reveal them. Its coverage is shared across frames. The mask counts as a layer and uses the same link as **Clipping mask**, which takes coverage from the layer below. Large masks and fills must fit the undo budget.
+- **Merge down** flattens into the layer below. **Combine down** groups the pair for separate editing.
+
 **Clip to layer** uses the existing rows and thumbnails in Layers. Tap an eligible row to use its alpha. The linked layer is marked, and the source layer and circular links are disabled. Use Remove clip to unlink or Cancel clipping to keep the current source. When opened from Layer settings, pending edits return with you and stay pending until Apply.
 
 Expanded settings show blend/opacity and image scale without a repeated name.

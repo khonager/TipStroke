@@ -168,7 +168,7 @@ void main() {
       await view.cycle();
     }
     expect(find.byKey(const ValueKey('dock-select')).hitTestable(), findsOneWidget);
-    expect(find.text('Layers').hitTestable(), findsOneWidget);
+    expect(find.bySemanticsIdentifier('editor-layers').hitTestable(), findsOneWidget);
     expect(find.byKey(const ValueKey('transform-photo-opacity')).hitTestable(), findsOneWidget);
     final center = view.screen(28, 56);
     final bottom = view.screen(28, 68) + const Offset(0, 36);

@@ -25,7 +25,7 @@ void main() {
     await tap(clip);
     expect(find.byType(PopupMenuItem<int>), findsNothing);
     expect(find.byType(LayerArtworkThumbnail), findsNWidgets(3));
-    await tap(find.text('Layer 2'));
+    await tap(find.text('二'));
     expect(doc.layerClip(2), isNull);
     await tap(find.byType(LayerArtworkThumbnail).last);
     expect(doc.layerClip(2), 0);
@@ -53,7 +53,7 @@ void main() {
       await t.tap(find.text('Clip to layer'));
       await t.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
-      await t.tap(find.text('Layer 1'));
+      await t.tap(find.text('一'));
       await t.pumpAndSettle();
       expect(find.text('Highlights'), findsOneWidget);
       expect(doc.layerClip(1), isNull);

@@ -24,7 +24,7 @@ xcrun simctl spawn "$device" notifyutil -g "$sensor" | grep -Eq '(^|[^0-9])1$'
 testlog=$(mktemp -t tipstroke-xctest.XXXXXX)
 (
   until grep -Fq "testVaultRequiresAuthenticationAgainAfterReturningFromHome]' started" "$testlog"; do sleep 2; done
-  while true; do
+  while ! grep -Eq "testVaultRequiresAuthenticationAgainAfterReturningFromHome]' (passed|failed|skipped)" "$testlog"; do
     xcrun simctl spawn "$device" notifyutil -p com.apple.BiometricKit_Sim.pearl.match
     xcrun simctl spawn "$device" notifyutil -p com.apple.BiometricKit_Sim.fingerTouch.match
     sleep 1
@@ -36,7 +36,18 @@ rm -f "$testlog"' EXIT
 export NSUnbufferedIO=YES
 xcodebuild test-without-building "${build_args[@]}" \
   "$@" -resultBundlePath "$result" | tee "$testlog" || {
-      xcrun simctl spawn "$device" log show --last 4m --style compact \
-        --predicate 'process == "coreauthd" OR subsystem BEGINSWITH "com.apple.LocalAuthentication"' | tail -120
+      # An unresponsive simulator can hang log show long after XCTest exits.
+      # Keep the original test failure and let CI upload the result bundle.
+      python3 - "$device" <<'PY' | tail -120
+import subprocess, sys
+try:
+    subprocess.run([
+        "xcrun", "simctl", "spawn", sys.argv[1], "log", "show", "--last", "4m",
+        "--style", "compact", "--predicate",
+        'process == "coreauthd" OR subsystem BEGINSWITH "com.apple.LocalAuthentication"',
+    ], timeout=45)
+except subprocess.TimeoutExpired:
+    print("Simulator log collection timed out after 45 seconds.", file=sys.stderr)
+PY
       exit 1
     }

@@ -491,11 +491,15 @@ void main() {
       await tester.tap(find.text('Open'));
       await advance();
       await tapReady(find.byTooltip('Delete preset'));
-      await advance();
-      expect(
-        find.bySemanticsLabel(RegExp('^Screen size paper,')),
-        findsOneWidget,
-      );
+      // The fallback is selected only after the async file write completes.
+      final screenPaper = find.bySemanticsLabel(RegExp('^Screen size paper,'));
+      for (var i = 0; i < 80 && screenPaper.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(screenPaper, findsOneWidget);
       expect(find.widgetWithText(OutlinedButton, 'Comic draft'), findsNothing);
       final preferences = jsonDecode(
         File('${root.path}/canvas-presets.json').readAsStringSync(),

@@ -106,6 +106,7 @@ extension SketchTimeline on Sketch {
   bool setTimelineBackground(int index, bool enabled) {
     if (index < 0 ||
         index >= _layers.length ||
+        (!enabled && _layers[index].lettering != null) ||
         isTimelineBackground(index) == enabled)
       return false;
     cancel();

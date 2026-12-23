@@ -43,7 +43,27 @@ flutter:
     - assets/brushes/Experimental.tipbrushpack
     - assets/brushes/new_tip_templates.json
     - assets/fonts/Nunito-OFL.txt
+    - assets/fonts/LayerNumerals-OFL.txt
+    - assets/fonts/BebasNeue-OFL.txt
+    - assets/fonts/SpaceMono-OFL.txt
+    - assets/fonts/Caveat-OFL.txt
+    - assets/fonts/Fraunces-OFL.txt
   fonts:
     - family: Nunito
       fonts:
         - asset: assets/fonts/Nunito.ttf
+    - family: LayerNumerals
+      fonts:
+        - asset: assets/fonts/LayerNumerals.otf
+    - family: Fraunces
+      fonts:
+        - asset: assets/fonts/Fraunces.ttf
+    - family: Caveat
+      fonts:
+        - asset: assets/fonts/Caveat.ttf
+    - family: SpaceMono
+      fonts:
+        - asset: assets/fonts/SpaceMono.ttf
+    - family: BebasNeue
+      fonts:
+        - asset: assets/fonts/BebasNeue.ttf

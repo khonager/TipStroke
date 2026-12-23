@@ -13,10 +13,19 @@ Future<void> showLayersPanel(
   VoidCallback? onPreview,
   Future<void> Function(String layerId)? onCanvasTransform,
   Future<void> Function(String layerId)? onCanvasFilter,
+  Future<void> Function(int)? onEditText,
   VoidCallback? onMediaTrack,
   ValueChanged<String>? onMediaClip,
   ValueChanged<String>? onMediaTransform,
 }) {
+  final scope = anchor?.getInheritedWidgetOfExactType<CanvasPanelScope>();
+  Widget scoped(Widget child) => scope == null
+      ? child
+      : CanvasPanelScope(
+          navigation: scope.navigation,
+          panelSpace: scope.panelSpace,
+          child: child,
+        );
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -32,23 +41,31 @@ Future<void> showLayersPanel(
           EditorPanel(
             anchor: anchor,
             size: Size(
-              (window.width * .67).clamp(260.0, 312.0),
-              math.min(560, window.height * (window.height > window.width ? .55 : .84)),
+              (window.width * .78).clamp(276.0, 374.0),
+              math.min(
+                560,
+                window.height * (window.height > window.width ? .55 : .84),
+              ),
             ),
-            child: LayoutBuilder(builder: (_, bounds) => _LayerControls(
-              doc: doc,
-              thumbnails: thumbnails,
-              onPreview: onPreview,
-              onCanvasTransform: onCanvasTransform,
-              onCanvasFilter: onCanvasFilter,
-              onMediaTrack: onMediaTrack,
-              onMediaClip: onMediaClip,
-              onMediaTransform: onMediaTransform,
-              onChanged: onChanged,
-              visibleDocumentRect: visibleDocumentRect,
-              floating: true,
-              height: bounds.maxHeight,
-            )),
+            child: scoped(
+              LayoutBuilder(
+                builder: (_, bounds) => _LayerControls(
+                  doc: doc,
+                  thumbnails: thumbnails,
+                  onPreview: onPreview,
+                  onCanvasTransform: onCanvasTransform,
+                  onCanvasFilter: onCanvasFilter,
+                  onEditText: onEditText,
+                  onMediaTrack: onMediaTrack,
+                  onMediaClip: onMediaClip,
+                  onMediaTransform: onMediaTransform,
+                  onChanged: onChanged,
+                  visibleDocumentRect: visibleDocumentRect,
+                  floating: true,
+                  height: bounds.maxHeight,
+                ),
+              ),
+            ),
           ),
         ],
       );
@@ -98,6 +115,7 @@ class _LayerControls extends StatefulWidget {
     this.onImporting,
     this.onCanvasTransform,
     this.onCanvasFilter,
+    this.onEditText,
     this.onMediaTrack,
     this.onMediaClip,
     this.onMediaTransform,
@@ -110,7 +128,9 @@ class _LayerControls extends StatefulWidget {
   final LayerThumbnailCache? thumbnails;
   final VoidCallback? onPreview;
   final ValueChanged<bool>? onImporting;
-  final Future<void> Function(String layerId)? onCanvasTransform, onCanvasFilter;
+  final Future<void> Function(String layerId)? onCanvasTransform,
+      onCanvasFilter;
+  final Future<void> Function(int)? onEditText;
   final VoidCallback? onMediaTrack;
   final ValueChanged<String>? onMediaClip, onMediaTransform;
   final Rect Function()? visibleDocumentRect;
@@ -128,6 +148,13 @@ class _LayerControlsState extends State<_LayerControls>
   double rowHeight = 58;
   static const groupHeadingHeight = 44.0;
   Sketch get doc => widget.doc;
+  static final _autoName = RegExp(r'^Layer [0-9]+$');
+  String _rowName(int i) => _autoName.hasMatch(doc.layerName(i))
+      ? 'Layer ${i + 1}'
+      : doc.layerName(i);
+  String _dragName(int i) => _autoName.hasMatch(doc.layerName(i))
+      ? 'Layer ${layerNumber(i + 1)}'
+      : doc.layerName(i);
   LayerThumbnailCache? _localThumbnails;
   LayerThumbnailCache get thumbnails =>
       widget.thumbnails ?? (_localThumbnails ??= LayerThumbnailCache());
@@ -171,7 +198,7 @@ class _LayerControlsState extends State<_LayerControls>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scaler = MediaQuery.textScalerOf(context);
-    rowHeight = math.max(58, (scaler.scale(13) + scaler.scale(11)) * 1.5 + 6);
+    rowHeight = math.max(62, (scaler.scale(16) + scaler.scale(12)) * 1.5 + 10);
   }
 
   @override
@@ -287,7 +314,7 @@ class _LayerControlsState extends State<_LayerControls>
           if (_wholeGroup) {
             update(doc.selectLayerGroup(layer));
           } else {
-            toggleSelection(layer);
+            _showActions(layer);
           }
         }
       }
@@ -352,7 +379,8 @@ class _LayerControlsState extends State<_LayerControls>
 
   LayerDropTarget? _dragTarget(Offset point) {
     final id = _dragging, viewport = _dragViewport();
-    if (id == null || viewport == null || _otherDragContacts.isNotEmpty) return null;
+    if (id == null || viewport == null || _otherDragContacts.isNotEmpty)
+      return null;
     return locateLayerDrop(
       _dropRows(),
       id,
@@ -430,17 +458,19 @@ class _LayerControlsState extends State<_LayerControls>
     final from = _findLayer(id);
     if (from < 0) return const SizedBox.shrink();
     final target = _dragTarget(_dragPoint);
-    var hint = 'Release to keep in place';
+    var hint = _dragMoved
+        ? 'Release to keep in place'
+        : _wholeGroup
+        ? 'Release to select group'
+        : 'Release for actions';
     if (target != null) {
       final destination = _findLayer(target.id);
-      final name = doc.layerName(destination);
+      final name = _dragName(destination);
       final group = doc.layerGroup(destination);
       if (target.lineY == null) {
         hint = group == null ? 'Group with $name' : "Add to $name’s group";
       } else {
-        final unit = group != null && !target.inside
-            ? '$name’s group'
-            : name;
+        final unit = group != null && !target.inside ? '$name’s group' : name;
         hint = 'Move ${target.above ? 'above' : 'below'} $unit';
       }
     }
@@ -471,8 +501,13 @@ class _LayerControlsState extends State<_LayerControls>
               ),
             ),
           Positioned(
-            left: (local.dx + 14).clamp(viewport.left - origin.dx,
-                math.max(viewport.left - origin.dx, viewport.right - origin.dx - 156)),
+            left: (local.dx + 14).clamp(
+              viewport.left - origin.dx,
+              math.max(
+                viewport.left - origin.dx,
+                viewport.right - origin.dx - 156,
+              ),
+            ),
             top: (local.dy - 54).clamp(0, math.max(0, box.size.height - 54)),
             width: 156,
             child: Material(
@@ -487,7 +522,7 @@ class _LayerControlsState extends State<_LayerControls>
                     Text(
                       _movingIds.length > 1
                           ? '${_movingIds.length} layers'
-                          : doc.layerName(from),
+                          : _dragName(from),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white),
@@ -522,9 +557,14 @@ class _LayerControlsState extends State<_LayerControls>
 
   void update(bool changed) {
     if (!changed) return;
-    _collapsed.retainAll(List.generate(doc.layerCount, doc.layerGroup).whereType<String>());
+    _collapsed.retainAll(
+      List.generate(doc.layerCount, doc.layerGroup).whereType<String>(),
+    );
     if (expandedGroup != null &&
-        !List.generate(doc.layerCount, doc.layerGroup).contains(expandedGroup)) {
+        !List.generate(
+          doc.layerCount,
+          doc.layerGroup,
+        ).contains(expandedGroup)) {
       expandedGroup = null;
     }
     widget.onChanged();
@@ -543,9 +583,12 @@ class _LayerControlsState extends State<_LayerControls>
   }
 
   void _endArrange(bool save) {
-    final order=_order!;
-    setState(()=>_order=null);
-    if(save && doc.arrangeLayers(order.expand((unit)=>unit).toList().reversed.toList())){
+    final order = _order!;
+    setState(() => _order = null);
+    if (save &&
+        doc.arrangeLayers(
+          order.expand((unit) => unit).toList().reversed.toList(),
+        )) {
       update(true);
       revealActive();
     }
@@ -611,7 +654,7 @@ class _LayerControlsState extends State<_LayerControls>
     setState(() {
       expandedGroup = null;
       expandedLayer = open ? id : null;
-      editableName = id;
+      editableName = null;
     });
     update(doc.selectLayer(index));
     if (open) _revealSettings(id);
@@ -640,7 +683,10 @@ class _LayerControlsState extends State<_LayerControls>
     visualDensity: VisualDensity.compact,
     constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
     padding: EdgeInsets.zero,
-    icon: IconTheme.merge(data: IconThemeData(size: 19, color: color), child: icon),
+    icon: IconTheme.merge(
+      data: IconThemeData(size: 19, color: color),
+      child: icon,
+    ),
   );
 
   int? _clipping;
@@ -808,7 +854,7 @@ class _LayerControlsState extends State<_LayerControls>
     final collapsed = _collapsed.contains(doc.layerGroup(i));
     if (collapsed && !_startsGroup(i)) return const SizedBox.shrink();
     return Column(
-      key: _order==null ? _rowKeys.putIfAbsent(id, GlobalKey.new) : null,
+      key: _order == null ? _rowKeys.putIfAbsent(id, GlobalKey.new) : null,
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -851,8 +897,10 @@ class _LayerControlsState extends State<_LayerControls>
         ? const Color(0xffbdbbc1)
         : scheme.onSurfaceVariant;
     final marker = floating ? accent : scheme.primary;
-    Widget opacityLabel(double value) =>
-        _OpacityLabel(value, TextStyle(color: secondary, fontSize: 11));
+    Widget opacityLabel(double value) => _OpacityLabel(
+      value,
+      TextStyle(color: active ? marker : secondary, fontSize: 12),
+    );
     final linkedColor = doc.layerLinkedColor(i);
     final kind = linkedColor != null
         ? 'Linked color'
@@ -862,7 +910,7 @@ class _LayerControlsState extends State<_LayerControls>
     final mode = doc.layerBlendMode(i);
     final indented = doc.layerGroup(i) != null;
     final selectionLabel =
-        '${selected ? 'Remove' : 'Add'} ${doc.layerName(i)} ${selected ? 'from' : 'to'} selection';
+        '${selected ? 'Remove' : 'Add'} ${_rowName(i)} ${selected ? 'from' : 'to'} selection';
     return Padding(
       padding: EdgeInsets.fromLTRB(indented ? 16 : 6, 2, 6, 2),
       child: Material(
@@ -890,10 +938,10 @@ class _LayerControlsState extends State<_LayerControls>
           child: Row(
             children: [
               Tooltip(
-                message: picking ? doc.layerName(i) : selectionLabel,
+                message: picking ? _rowName(i) : selectionLabel,
                 child: Semantics(
                   button: true,
-                  label: picking ? doc.layerName(i) : selectionLabel,
+                  label: picking ? _rowName(i) : selectionLabel,
                   child: InkWell(
                     onTap: picking ? null : () => toggleSelection(i),
                     child: SizedBox(
@@ -964,33 +1012,101 @@ class _LayerControlsState extends State<_LayerControls>
                         key: ValueKey(doc.layerId(i)),
                         name: doc.layerName(i),
                         color: textColor,
-                        onCommit: (name) => update(doc.renameLayer(i, name)),
+                        onCommit: (name) {
+                          setState(() => editableName = null);
+                          update(doc.renameLayer(i, name));
+                        },
                       )
                     else
+                      Row(
+                        children: [
+                          Text(
+                            layerNumber(i + 1),
+                            semanticsLabel:
+                                'Layer ${i + 1} of ${doc.layerCount}',
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 16,
+                              height: 1.15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (!_autoName.hasMatch(doc.layerName(i))) ...[
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                doc.layerName(i),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: secondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    if (picking)
                       Text(
-                        doc.layerName(i),
+                        [
+                          if (active) 'Clip source',
+                          if (_clipping == i) 'Clipping',
+                          if (!eligible && _clipping != i) 'Unavailable',
+                          kind,
+                        ].join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: textColor,
-                          fontSize: 13,
-                          fontWeight: active
-                              ? FontWeight.w700
-                              : FontWeight.w500,
+                        style: TextStyle(color: secondary, fontSize: 11),
+                      )
+                    else
+                      Tooltip(
+                        message:
+                            '${expandedLayer == doc.layerId(i) ? 'Collapse' : 'Expand'} settings for ${_rowName(i)}',
+                        child: InkWell(
+                          onTap: () => _selectRow(i, expand: true),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 25),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '${mode.label} · ',
+                                      style: TextStyle(
+                                        color: active ? marker : secondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                    if (active)
+                                      ValueListenableBuilder<double?>(
+                                        valueListenable: draftOpacity,
+                                        builder: (_, draft, _) => opacityLabel(
+                                          opacityLayer == doc.layerId(i) &&
+                                                  draft != null
+                                              ? draft
+                                              : doc.layerOpacity(i),
+                                        ),
+                                      )
+                                    else
+                                      opacityLabel(doc.layerOpacity(i)),
+                                    TipIcon(
+                                      expandedLayer == doc.layerId(i)
+                                          ? Icons.expand_less
+                                          : Icons.expand_more,
+                                      size: 17,
+                                      color: secondary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    Text(
-                      [
-                        if (active) picking ? 'Clip source' : 'Active',
-                        if (_clipping == i) 'Clipping',
-                        if (!eligible && _clipping != i) 'Unavailable',
-                        kind,
-                        if (mode != LayerBlendMode.normal) mode.label,
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: secondary, fontSize: 11),
-                    ),
                   ],
                 ),
               ),
@@ -1008,30 +1124,16 @@ class _LayerControlsState extends State<_LayerControls>
                   ),
                 )
               else ...[
-                if (doc.isLayerLocked(i))
+                if (doc.lettering(i) != null)
+                  const TipIcon(Icons.text_fields, size: 16),
+                if (doc.isUserLocked(i))
                   TipIcon(Icons.lock_outline, size: 13, color: secondary),
-                if (active)
-                  RepaintBoundary(
-                    child: ValueListenableBuilder<double?>(
-                      valueListenable: draftOpacity,
-                      builder: (_, draft, _) => opacityLabel(
-                        opacityLayer == doc.layerId(i) && draft != null
-                            ? draft
-                            : doc.layerOpacity(i),
-                      ),
-                    ),
-                  )
-                else
-                  opacityLabel(doc.layerOpacity(i)),
-                actionIcon(
-                  '${expandedLayer == doc.layerId(i) ? 'Collapse' : 'Expand'} settings for ${doc.layerName(i)}',
+                if (doc.layerClip(i) != null)
                   TipIcon(
-                    expandedLayer == doc.layerId(i)
-                        ? Icons.expand_less
-                        : Icons.expand_more,
+                    Icons.subdirectory_arrow_right,
+                    size: 15,
+                    color: secondary,
                   ),
-                  () => _selectRow(i, expand: true),
-                ),
                 actionIcon(
                   '${doc.isLayerVisible(i) ? 'Hide' : 'Show'} layer ${i + 1}',
                   TipIcon(
@@ -1041,6 +1143,11 @@ class _LayerControlsState extends State<_LayerControls>
                   ),
                   () => update(doc.setLayerVisible(i, !doc.isLayerVisible(i))),
                   color: doc.isLayerVisible(i) ? textColor : secondary,
+                ),
+                actionIcon(
+                  'Options for ${_rowName(i)}',
+                  const TipIcon(Icons.more_horiz),
+                  () => _showActions(i),
                 ),
               ],
             ],
@@ -1074,10 +1181,15 @@ class _LayerControlsState extends State<_LayerControls>
                     return;
                   }
                   final box = wheel.findRenderObject() as RenderBox;
-                  final center = box.localToGlobal(box.size.center(Offset.zero),
-                      ancestor: context.findRenderObject());
-                  _opacityTrack.value = Rect.fromCenter(center: center,
-                      width: box.size.width, height: 40);
+                  final center = box.localToGlobal(
+                    box.size.center(Offset.zero),
+                    ancestor: context.findRenderObject(),
+                  );
+                  _opacityTrack.value = Rect.fromCenter(
+                    center: center,
+                    width: box.size.width,
+                    height: 40,
+                  );
                 },
                 onPreview: widget.onPreview,
                 onChanged: () => update(true),
@@ -1095,7 +1207,8 @@ class _LayerControlsState extends State<_LayerControls>
               if (photo != null && photo.retouch.isNotEmpty)
                 TextButton.icon(
                   onPressed: importing || doc.isLayerLocked(i)
-                      ? null : () => _restoreImageColors(i),
+                      ? null
+                      : () => _restoreImageColors(i),
                   icon: const TipIcon(Icons.restore, size: 18),
                   label: const Text('Reset image retouching'),
                 ),
@@ -1116,64 +1229,48 @@ class _LayerControlsState extends State<_LayerControls>
                     ),
                   ],
                 ),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    actionIcon(
-                      'Duplicate layer',
-                      const StudioIcon(StudioGlyph.duplicate),
-                      doc.layerCount + doc.selectedLayerCount <=
-                              Sketch.maxLayers
-                          ? () => update(doc.duplicateLayer(i))
-                          : null,
+              Wrap(
+                children: [
+                  Tooltip(
+                    message: 'Clip to layer',
+                    child: TextButton(
+                      onPressed: () => _pickClip(i),
+                      child: Text(
+                        doc.layerClip(i) == null
+                            ? 'Clip to layer…'
+                            : 'Clip · ${layerNumber(doc.layerClip(i)! + 1)}',
+                      ),
                     ),
-                    actionIcon(
-                      'Clip to layer',
-                      const TipIcon(Icons.link),
-                      () => _pickClip(i),
-                      color: doc.layerClip(i) != null ? dropColor : null,
-                    ),
-                    if (photo == null)
-                      actionIcon(
-                        doc.isReferenceLayer(i)
-                            ? 'Turn off Reference strokes'
-                            : 'Use as Reference strokes',
-                        const StudioIcon(StudioGlyph.reference),
-                        () => update(
+                  ),
+                  if (photo == null)
+                    Tooltip(
+                      message: doc.isReferenceLayer(i)
+                          ? 'Turn off Reference strokes'
+                          : 'Use as Reference strokes',
+                      child: TextButton(
+                        onPressed: () => update(
                           doc.setReferenceLayer(i, !doc.isReferenceLayer(i)),
                         ),
-                        color: doc.isReferenceLayer(i) ? dropColor : null,
+                        child: Text(
+                          doc.isReferenceLayer(i) ? 'Reference ✓' : 'Reference',
+                        ),
                       ),
-                    if (photo != null) ...[
-                      actionIcon(
-                        'Fit image to canvas',
-                        const TipIcon(Icons.fit_screen_outlined),
-                        doc.isLayerLocked(i)
-                            ? null
-                            : () => _resizePhoto(i, fit: true),
-                      ),
-                      actionIcon(
-                        'Original image size',
-                        const TipIcon(Icons.photo_size_select_actual_outlined),
-                        doc.isLayerLocked(i)
-                            ? null
-                            : () => _resizePhoto(i, fit: false),
-                      ),
-                    ],
-                    actionIcon(
-                      'Merge down',
-                      const TipIcon(Icons.merge_outlined),
-                      doc.canMergeLayerDown(i) ? () => _merge(i) : null,
                     ),
-                    actionIcon(
-                      _deleteLabel(i),
-                      const TipIcon(Icons.delete_outline),
-                      doc.canDeleteLayer(i) ? () => _delete(i) : null,
+                  if (photo != null) ...[
+                    TextButton(
+                      onPressed: doc.isLayerLocked(i)
+                          ? null
+                          : () => _resizePhoto(i, fit: true),
+                      child: const Text('Fit image to canvas'),
                     ),
-                    menu(i),
+                    TextButton(
+                      onPressed: doc.isLayerLocked(i)
+                          ? null
+                          : () => _resizePhoto(i, fit: false),
+                      child: const Text('Original image size'),
+                    ),
                   ],
-                ),
+                ],
               ),
             ],
           ),
@@ -1204,8 +1301,11 @@ class _LayerControlsState extends State<_LayerControls>
         ],
       ),
     );
-    if (!mounted || confirmed != true || index >= doc.layerCount ||
-        doc.layerId(index) != id) return;
+    if (!mounted ||
+        confirmed != true ||
+        index >= doc.layerCount ||
+        doc.layerId(index) != id)
+      return;
     update(doc.convertPhotoToPaint(index));
   }
 
@@ -1225,7 +1325,10 @@ class _LayerControlsState extends State<_LayerControls>
 
   void _merge([int? index]) {
     try {
-      if (!(index == null ? doc.mergeSelectedLayers() : doc.mergeLayerDown(index))) return;
+      if (!(index == null
+          ? doc.mergeSelectedLayers()
+          : doc.mergeLayerDown(index)))
+        return;
       expandedGroup = null;
       expandedLayer = editableName = null;
       update(true);
@@ -1268,7 +1371,8 @@ class _LayerControlsState extends State<_LayerControls>
         update(true);
       }
     } catch (error) {
-      if (mounted) setState(() => importError = 'Could not restore image colors. $error');
+      if (mounted)
+        setState(() => importError = 'Could not restore image colors. $error');
     } finally {
       if (mounted) setState(() => importing = false);
     }
@@ -1299,110 +1403,407 @@ class _LayerControlsState extends State<_LayerControls>
     }
   }
 
-  Widget menu(int i) => PopupMenuButton<String>(
-    tooltip: 'Options for ${doc.layerName(i)}',
-    constraints: const BoxConstraints(minWidth: 180),
-    icon: const TipIcon(Icons.more_vert, size: 18),
-    iconSize: 18,
-    padding: EdgeInsets.zero,
-    onSelected: (action) async {
-      switch (action) {
-        case 'filter':
-          if (widget.onCanvasFilter case final edit?) {
-            final id = doc.layerId(i);
-            Navigator.pop(context);
-            await edit(id);
-          } else if (await editFilter(context, doc, i) && mounted) {
-            update(true);
+  Future<void> _showActions(int i) async {
+    final id = doc.layerId(i);
+    final photo = doc.layerPhoto(i) != null, locked = doc.isUserLocked(i);
+    final text = doc.lettering(i) != null;
+    final paint = doc.canEditPaint(i);
+    final multiple = doc.isLayerSelected(i) && doc.selectedLayerCount > 1;
+    final below = i > 0 && doc.layerClip(i) == i - 1;
+    final action = await showEditorPanel<String>(
+      context,
+      anchor: context,
+      size: const Size(424, 724),
+      builder: (ctx) => LayoutBuilder(
+        builder: (_, box) {
+          final two = box.maxWidth >= MediaQuery.textScalerOf(ctx).scale(312);
+          final width = (box.maxWidth - 24) / (two ? 2 : 1);
+          Widget command(
+            String key,
+            String label,
+            IconData icon, {
+            bool enabled = true,
+            bool checked = false,
+            String? hint,
+          }) {
+            final ink = key == 'delete'
+                ? const Color(0xffff9486)
+                : checked
+                ? accent
+                : const Color(0xfff3f2f1);
+            return SizedBox(
+              width: width,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: ink,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
+                  minimumSize: const Size(0, 44),
+                  alignment: Alignment.centerLeft,
+                ),
+                onPressed: enabled ? () => Navigator.pop(ctx, key) : null,
+                child: Row(
+                  children: [
+                    TipIcon(checked ? Icons.check : icon, size: 18),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(label),
+                          if (hint != null)
+                            Text(hint, style: const TextStyle(fontSize: 11)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
           }
-        case 'colorize':
-          if (await editColorize(context, doc, i) && mounted) update(true);
-        case 'photo':
-          await _transformPhoto(i);
-        case 'convert-paint':
-          await _convertToPaint(i);
-        case 'photo-details':
-          if (await editPhotoTransform(context, doc, i) && mounted)
-            update(true);
-        case 'settings':
-          await settings(i);
-        case 'group':
-          update(doc.groupWithBelow(i));
-        case 'ungroup':
-          update(doc.ungroup(i));
-        case 'copy':
-          update(doc.duplicateLayer(i));
-        case 'merge':
-          _merge(i);
-        case 'delete':
-          _delete(i);
-      }
-    },
-    itemBuilder: (_) => [
-      const PopupMenuItem(value: 'filter', child: Text('Blur & bloom')),
-      const PopupMenuItem(
-        value: 'colorize',
-        child: Text('Colorize from hints'),
-      ),
-      if (doc.layerPhoto(i) != null) ...[
-        PopupMenuItem(
-          value: 'photo',
-          enabled: !doc.isLayerLocked(i),
-          child: const Text('Transform image'),
-        ),
-        PopupMenuItem(
-          value: 'convert-paint',
-          enabled: doc.canConvertPhotoToPaint(i),
-          child: const Text('Convert to paint'),
-        ),
-        if (widget.onCanvasTransform != null)
-          PopupMenuItem(
-            value: 'photo-details',
-            enabled: !doc.isLayerLocked(i),
-            child: const Text('Edit image values and mask'),
-          ),
-      ],
-      if (i > 0 &&
-          (doc.layerGroup(i) == null ||
-              doc.layerGroup(i) != doc.layerGroup(i - 1)))
-        const PopupMenuItem(
-          value: 'group',
-          child: Text('Group with layer below'),
-        ),
-      if (doc.layerGroup(i) != null) ...[
-        const PopupMenuItem(value: 'ungroup', child: Text('Ungroup')),
-      ],
-      const PopupMenuItem(value: 'settings', child: Text('Layer settings')),
-      PopupMenuItem(
-        value: 'copy',
-        enabled:
-            doc.layerCount +
-                (doc.isLayerSelected(i) ? doc.selectedLayerCount : 1) <=
-            Sketch.maxLayers,
-        child: Text(
-          doc.isLayerSelected(i) && doc.selectedLayerCount > 1
-              ? 'Duplicate selected layers'
-              : 'Duplicate',
-        ),
-      ),
-      PopupMenuItem(
-        value: 'merge',
-        enabled: doc.canMergeLayerDown(i),
-        child: const Text('Merge down'),
-      ),
-      PopupMenuItem(
-        value: 'delete',
-        enabled: doc.canDeleteLayer(i),
-        child: Text(_deleteLabel(i)),
-      ),
-    ],
-  );
 
-  Widget _opacitySlider(int index, {required String label, bool group = false}) {
+          Widget section(String name, List<Widget> items) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Divider(height: 16, color: Colors.white12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                child: Text(
+                  name,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xffc7c7cf),
+                  ),
+                ),
+              ),
+              Wrap(children: items),
+            ],
+          );
+          return Material(
+            color: const Color(0x8827282d),
+            child: SingleChildScrollView(
+              key: const ValueKey('layer-actions'),
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      LayerArtworkThumbnail(
+                        doc: doc,
+                        index: i,
+                        size: layerThumbnailSize,
+                        cache: thumbnails,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          _autoName.hasMatch(doc.layerName(i))
+                              ? 'Layer ${layerNumber(i + 1)}'
+                              : '${layerNumber(i + 1)} · ${doc.layerName(i)}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close layer actions',
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const TipIcon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  section('EDIT', [
+                    if (text) ...[
+                      if (widget.onEditText != null)
+                        command('edit-text', 'Edit text', Icons.text_fields, enabled: !locked && doc.isLayerShown(i)),
+                      command('paint-text', 'Convert to paint', Icons.brush, enabled: !locked),
+                    ],
+                    command('settings', 'Layer settings', Icons.tune),
+                    command('rename', 'Rename', Icons.edit_outlined),
+                    if (!photo)
+                      command('select', 'Select pixels', Icons.select_all),
+                    if (!photo)
+                      command('clipboard', 'Copy', Icons.copy_outlined),
+                    if (doc.canPastePaint)
+                      command('paste', 'Paste as layer', Icons.content_paste),
+                    command(
+                      'copy',
+                      multiple ? 'Duplicate selected layers' : 'Duplicate',
+                      Icons.control_point_duplicate,
+                      enabled:
+                          doc.layerCount +
+                              (multiple ? doc.selectedLayerCount : 1) <=
+                          Sketch.maxLayers,
+                    ),
+                    if (!photo && !text) ...[
+                      command(
+                        'fill',
+                        'Fill layer',
+                        Icons.format_color_fill,
+                        enabled: paint && doc.layerLinkedColor(i) == null,
+                      ),
+                      command(
+                        'clear',
+                        'Clear layer',
+                        Icons.clear,
+                        enabled: paint && !doc.isAlphaLocked(i),
+                      ),
+                      command(
+                        'invert',
+                        'Invert',
+                        Icons.invert_colors,
+                        enabled: paint && doc.layerLinkedColor(i) == null,
+                      ),
+                    ],
+                    command('filter', 'Blur & bloom', Icons.blur_on),
+                    command(
+                      'colorize',
+                      'Colorize from hints',
+                      Icons.palette_outlined,
+                    ),
+                    if (photo) ...[
+                      command(
+                        'photo',
+                        'Transform image',
+                        Icons.open_with,
+                        enabled: !locked,
+                      ),
+                      command(
+                        'convert-paint',
+                        'Convert to paint',
+                        Icons.brush,
+                        enabled: doc.canConvertPhotoToPaint(i),
+                      ),
+                      if (widget.onCanvasTransform != null)
+                        command(
+                          'photo-details',
+                          'Edit image values and mask',
+                          Icons.tune,
+                          enabled: !locked,
+                        ),
+                    ],
+                  ]),
+                  section('MASKS & LOCKS', [
+                    command(
+                      'lock',
+                      'Lock layer',
+                      Icons.lock_outline,
+                      checked: locked,
+                    ),
+                    if (!photo)
+                      command(
+                        'alpha',
+                        'Alpha lock',
+                        Icons.grid_on,
+                        checked: doc.isAlphaLocked(i),
+                      ),
+                    command(
+                      'mask',
+                      'Add mask',
+                      Icons.layers_outlined,
+                      enabled:
+                          !locked &&
+                          doc.layerClip(i) == null &&
+                          doc.layerCount < Sketch.maxLayers,
+                    ),
+                    command(
+                      'below',
+                      'Clipping mask',
+                      Icons.subdirectory_arrow_right,
+                      enabled: below || doc.canClipLayer(i, i - 1),
+                      checked: below,
+                    ),
+                    if (!photo)
+                      command(
+                        'reference',
+                        'Reference',
+                        Icons.visibility_outlined,
+                        checked: doc.isReferenceLayer(i),
+                      ),
+                    command('clip', 'Clip to layer…', Icons.link),
+                  ]),
+                  section('ORGANIZE', [
+                    command(
+                      'move',
+                      'Move layer',
+                      Icons.swap_vert,
+                      enabled: doc.layerCount > 1,
+                    ),
+                    if (doc.layerGroup(i) != null)
+                      command('ungroup', 'Ungroup', Icons.folder_off_outlined)
+                    else
+                      command(
+                        'groupSelected',
+                        'Group layers',
+                        Icons.folder_open,
+                        enabled: doc.layerCount > 1,
+                      ),
+                    command(
+                      'merge',
+                      'Merge down',
+                      Icons.merge_outlined,
+                      enabled: doc.canMergeLayerDown(i),
+                      hint: 'Flatten into layer below',
+                    ),
+                    command(
+                      'group',
+                      'Combine down',
+                      Icons.create_new_folder_outlined,
+                      enabled:
+                          i > 0 &&
+                          (doc.layerGroup(i) == null ||
+                              doc.layerGroup(i) != doc.layerGroup(i - 1)),
+                      hint: 'Group with layer below',
+                    ),
+                  ]),
+                  const Divider(color: Colors.white12),
+                  Wrap(
+                    children: [
+                      command(
+                        'delete',
+                        _deleteLabel(i),
+                        Icons.delete_outline,
+                        enabled: doc.canDeleteLayer(i),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted ||
+        action == null ||
+        i >= doc.layerCount ||
+        doc.layerId(i) != id)
+      return;
+    void notice(String text) =>
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(text)));
+    switch (action) {
+      case 'edit-text':
+        _selectRow(i);
+        Navigator.pop(context);
+        await widget.onEditText!(i);
+      case 'paint-text':
+        update(doc.convertTextToPaint(i));
+      case 'rename':
+        _selectRow(i);
+        setState(() => editableName = id);
+      case 'lock':
+        update(doc.setLayerLocked(i, !locked));
+      case 'alpha':
+        update(doc.setAlphaLocked(i, !doc.isAlphaLocked(i)));
+      case 'clipboard':
+        final copied = doc.copyPaint(i);
+        setState(() {});
+        notice(
+          copied
+              ? 'Copied. Use Paste as layer in layer actions.'
+              : 'No pixels to copy.',
+        );
+      case 'paste':
+        _selectRow(i);
+        update(doc.pastePaint());
+        revealActive();
+      case 'clear':
+        _selectRow(i);
+        update(doc.clear());
+      case 'invert':
+      case 'fill':
+        _selectRow(i);
+        if (action == 'fill' &&
+            !doc.isAlphaLocked(i) &&
+            doc.tileCount > doc.undoBudgetTiles) {
+          notice('The full layer exceeds the undo memory budget.');
+        } else {
+          update(doc.recolorPaint(invert: action == 'invert'));
+        }
+      case 'mask':
+        _selectRow(i);
+        if (doc.addCoverageMask()) {
+          update(true);
+          revealActive();
+          notice(
+            'Erase on Mask to hide, paint to reveal. Mask applies across frames.',
+          );
+        } else {
+          notice('The mask exceeds the undo memory budget.');
+        }
+      case 'select':
+        _selectRow(i);
+        try {
+          if (doc.selectLayerPixels(i)) {
+            update(true);
+            if (widget.floating) Navigator.pop(context);
+          } else {
+            notice('No pixels to select.');
+          }
+        } on FormatException catch (e) {
+          notice(e.message);
+        }
+      case 'below':
+        update(doc.setLayerClip(i, below ? null : i - 1));
+      case 'clip':
+        _pickClip(i);
+      case 'reference':
+        update(doc.setReferenceLayer(i, !doc.isReferenceLayer(i)));
+      case 'move':
+        _arrangeLayers();
+      case 'groupSelected':
+        if (multiple && doc.canGroupSelection) {
+          update(doc.groupSelectedLayers());
+        } else {
+          _selectRow(i);
+          notice('Tap another thumbnail, then choose Group.');
+        }
+
+      case 'filter':
+        if (widget.onCanvasFilter case final edit?) {
+          final id = doc.layerId(i);
+          Navigator.pop(context);
+          await edit(id);
+        } else if (await editFilter(context, doc, i) && mounted) {
+          update(true);
+        }
+      case 'colorize':
+        if (await editColorize(context, doc, i) && mounted) update(true);
+      case 'photo':
+        await _transformPhoto(i);
+      case 'convert-paint':
+        await _convertToPaint(i);
+      case 'photo-details':
+        if (await editPhotoTransform(context, doc, i) && mounted) update(true);
+      case 'settings':
+        await settings(i);
+      case 'group':
+        update(doc.groupWithBelow(i));
+      case 'ungroup':
+        update(doc.ungroup(i));
+      case 'copy':
+        update(doc.duplicateLayer(i));
+      case 'merge':
+        _merge(i);
+      case 'delete':
+        _delete(i);
+    }
+  }
+
+  Widget _opacitySlider(
+    int index, {
+    required String label,
+    bool group = false,
+  }) {
     final layerId = doc.layerId(index);
     final groupId = group ? doc.layerGroup(index) : null;
     final id = group ? 'group:$groupId' : layerId;
-    bool valid() => index < doc.layerCount && doc.layerId(index) == layerId &&
+    bool valid() =>
+        index < doc.layerCount &&
+        doc.layerId(index) == layerId &&
         (!group || doc.layerGroup(index) == groupId);
     final controls = ValueListenableBuilder<double?>(
       valueListenable: draftOpacity,
@@ -1441,7 +1842,11 @@ class _LayerControlsState extends State<_LayerControls>
                   if (group) {
                     doc.previewGroupOpacity(index, draft);
                   } else {
-                    doc.previewLayerAppearance(index, draft, doc.layerBlendMode(index));
+                    doc.previewLayerAppearance(
+                      index,
+                      draft,
+                      doc.layerBlendMode(index),
+                    );
                   }
                   widget.onPreview?.call();
                 });
@@ -1450,9 +1855,11 @@ class _LayerControlsState extends State<_LayerControls>
                 final target = opacityLayer;
                 clearOpacity();
                 if (target == id && valid()) {
-                  update(group
-                      ? doc.setGroupAppearance(index, opacity: v)
-                      : doc.setLayerOpacity(index, v));
+                  update(
+                    group
+                        ? doc.setGroupAppearance(index, opacity: v)
+                        : doc.setLayerOpacity(index, v),
+                  );
                 }
               },
             ),
@@ -1495,7 +1902,7 @@ class _LayerControlsState extends State<_LayerControls>
     final selectedCount = doc.selectedLayerCount;
     final canImport = canAdd && doc.mediaDrawingActive;
     final title = Text(
-      'Layers (${doc.layerCount})',
+      'Layers  ${doc.layerPosition}',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: floating
@@ -1511,11 +1918,14 @@ class _LayerControlsState extends State<_LayerControls>
       update(doc.groupSelectedLayers());
       revealActive();
     }
+
     final mergeSelection = Tooltip(
       message: 'Merge selected layers',
       child: TextButton(
         onPressed: doc.canMergeSelectedLayers ? () => _merge() : null,
-        style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+        ),
         child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Merge')),
       ),
     );
@@ -1530,7 +1940,7 @@ class _LayerControlsState extends State<_LayerControls>
               ),
               Expanded(
                 child: Text(
-                  'Clip ${doc.layerName(_clipping!)} to…',
+                  'Clip ${_rowName(_clipping!)} to…',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -1609,38 +2019,43 @@ class _LayerControlsState extends State<_LayerControls>
               ],
             ),
           );
-    final actions = picking ? const SizedBox.shrink() : Padding(
-      padding: const EdgeInsets.fromLTRB(12, 1, 12, 7),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextButton.icon(
-              onPressed: canAdd ? add : null,
-              icon: const TipIcon(Icons.add, size: 17),
-              label: const Text('Add layer'),
-              style: TextButton.styleFrom(
-                backgroundColor: const Color(0xff34343b),
-                foregroundColor: const Color(0xfff6f3f0),
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-              ),
+    final actions = picking
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(12, 1, 12, 7),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    onPressed: canAdd ? add : null,
+                    icon: const TipIcon(Icons.add, size: 17),
+                    label: const Text('Add layer'),
+                    style: TextButton.styleFrom(
+                      backgroundColor: const Color(0xff34343b),
+                      foregroundColor: const Color(0xfff6f3f0),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextButton.icon(
+                    onPressed: canImport ? importPhoto : null,
+                    icon: const TipIcon(
+                      Icons.add_photo_alternate_outlined,
+                      size: 16,
+                    ),
+                    label: const Text('Import photo'),
+                    style: TextButton.styleFrom(
+                      backgroundColor: const Color(0xff34343b),
+                      foregroundColor: const Color(0xfff6f3f0),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: TextButton.icon(
-              onPressed: canImport ? importPhoto : null,
-              icon: const TipIcon(Icons.add_photo_alternate_outlined, size: 16),
-              label: const Text('Import photo'),
-              style: TextButton.styleFrom(
-                backgroundColor: const Color(0xff34343b),
-                foregroundColor: const Color(0xfff6f3f0),
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+          );
     final active = doc.activeLayer;
     final compactHeight =
         270 +
@@ -1650,108 +2065,153 @@ class _LayerControlsState extends State<_LayerControls>
         widget.height <
         compactHeight * MediaQuery.textScalerOf(context).scale(1);
     final pinActions = widget.height >= 160;
-    final footerActions = picking ? const SizedBox.shrink() : Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 7),
-      child: Row(
-        children: [
-          actionIcon(
-            'Arrange layers',
-            const TipIcon(Icons.reorder),
-            doc.layerCount > 1 ? _arrangeLayers : null,
-          ),
-          actionIcon(
-            'Layer previews',
-            const TipIcon(Icons.photo_library_outlined),
-            () => showDialog<void>(
-              context: context,
-              barrierColor: Colors.black87,
-              builder: (_) => LayerPreviewDialog(doc: doc, cache: thumbnails),
+    Widget footerButton(
+      String tooltip,
+      String label,
+      IconData icon,
+      VoidCallback? onTap,
+    ) {
+      if (selectedCount > 1) return actionIcon(tooltip, TipIcon(icon), onTap);
+      return Expanded(
+        child: Tooltip(
+          message: tooltip,
+          child: TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: label == 'Delete'
+                  ? const Color(0xffff9486)
+                  : const Color(0xfff5f2ee),
+              padding: const EdgeInsets.symmetric(horizontal: 2),
             ),
-          ),
-          if (selectedCount > 1) ...[
-            if (doc.canGroupSelection)
-              Expanded(
-                child: Tooltip(
-                  message: 'Group selected layers',
-                  child: TextButton(
-                    onPressed: groupSelection,
-                    style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
-                    child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Group')),
-                  ),
-                ),
-              ),
-            Expanded(child: mergeSelection),
-          ] else
-            const Spacer(),
-          actionIcon(
-            'Active layer settings',
-            const TipIcon(Icons.tune),
-            () => settings(active),
-          ),
-          actionIcon(
-            _deleteLabel(active, footer: true),
-            const TipIcon(Icons.delete_outline),
-            doc.canDeleteLayer(active) ? () => _delete(active) : null,
-          ),
-        ],
-      ),
-    );
-    final footer = picking ? const SizedBox.shrink() : Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Divider(height: 1, color: Color(0xff3d3c41)),
-        if (expandedLayer != doc.layerId(active) && expandedGroup == null)
-          _opacitySlider(active, label: 'Active layer opacity'),
-        if (!cramped || !pinActions) footerActions,
-      ],
-    );
-    final feedback = picking ? <Widget>[] : [
-      if (availableLayers == 0 || selectedCount > availableLayers)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Semantics(
-            liveRegion: true,
-            child: Text(
-              availableLayers == 0
-                  ? 'All ${Sketch.maxLayers} layers are in use. You can keep drawing on existing layers.'
-                  : 'Duplicating $selectedCount layers needs $selectedCount free slots. ${availableLayers == 1 ? '1 is' : '$availableLayers are'} available.',
-            ),
+            onPressed: onTap,
+            child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
           ),
         ),
-      if (doc.hasMemoryWarning)
-        Padding(
-          padding: const EdgeInsets.only(left: 12, right: 4),
-          child: Row(
+      );
+    }
+
+    final footerActions = picking
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 7),
+            child: Row(
+              children: [
+                footerButton(
+                  'Arrange layers',
+                  'Arrange',
+                  Icons.reorder,
+                  doc.layerCount > 1 ? _arrangeLayers : null,
+                ),
+                footerButton(
+                  'Layer previews',
+                  'Previews',
+                  Icons.photo_library_outlined,
+                  () => showDialog<void>(
+                    context: context,
+                    barrierColor: Colors.black87,
+                    builder: (_) =>
+                        LayerPreviewDialog(doc: doc, cache: thumbnails),
+                  ),
+                ),
+                if (selectedCount > 1) ...[
+                  if (doc.canGroupSelection)
+                    Expanded(
+                      child: Tooltip(
+                        message: 'Group selected layers',
+                        child: TextButton(
+                          onPressed: groupSelection,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                          ),
+                          child: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('Group'),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Expanded(child: mergeSelection),
+                ],
+                footerButton(
+                  'Active layer settings',
+                  'Settings',
+                  Icons.tune,
+                  () => settings(active),
+                ),
+                footerButton(
+                  _deleteLabel(active, footer: true),
+                  'Delete',
+                  Icons.delete_outline,
+                  doc.canDeleteLayer(active) ? () => _delete(active) : null,
+                ),
+              ],
+            ),
+          );
+    final footer = picking
+        ? const SizedBox.shrink()
+        : Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
+              const Divider(height: 1, color: Color(0xff3d3c41)),
+              if (expandedLayer != doc.layerId(active) && expandedGroup == null)
+                _opacitySlider(active, label: 'Active layer opacity'),
+              if (!cramped || !pinActions) footerActions,
+            ],
+          );
+    final feedback = picking
+        ? <Widget>[]
+        : [
+            if (availableLayers == 0 || selectedCount > availableLayers)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
                 child: Semantics(
                   liveRegion: true,
                   child: Text(
-                    'Your device reported low memory. Photos and undo history also use memory.',
+                    availableLayers == 0
+                        ? 'All ${Sketch.maxLayers} layers are in use. You can keep drawing on existing layers.'
+                        : 'Duplicating $selectedCount layers needs $selectedCount free slots. ${availableLayers == 1 ? '1 is' : '$availableLayers are'} available.',
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: 'Dismiss memory warning',
-                icon: const TipIcon(Icons.close, size: 16),
-                onPressed: () => setState(() => doc.hasMemoryWarning = false),
+            if (doc.hasMemoryWarning)
+              Padding(
+                padding: const EdgeInsets.only(left: 12, right: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          'Your device reported low memory. Photos and undo history also use memory.',
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Dismiss memory warning',
+                      icon: const TipIcon(Icons.close, size: 16),
+                      onPressed: () =>
+                          setState(() => doc.hasMemoryWarning = false),
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
-        ),
-      if (importing) const LinearProgressIndicator(minHeight: 2),
-      if (importError != null)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Semantics(
-            liveRegion: true,
-            child: Text(
-              importError!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-        ),
-    ];
+            if (importing) const LinearProgressIndicator(minHeight: 2),
+            if (importError != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    importError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              ),
+          ];
     if (!floating)
       return SliverMainAxisGroup(
         slivers: [
@@ -1770,62 +2230,97 @@ class _LayerControlsState extends State<_LayerControls>
       final clip = edit?.clips[index];
       final overlay = edit?.isOverlay(index) ?? false;
       final start = edit?.startUs(index) ?? 0;
-      final reorderable = overlay && edit != null &&
-          doc.layerCount > 0;
+      final reorderable = overlay && edit != null && doc.layerCount > 0;
       final tile = ListTile(
         leading: reorderable && clip != null
-            ? Builder(builder: (handleContext) => Tooltip(
-                message: 'Drag to reorder ${clip.name}',
-                child: Draggable<VideoClip>(
-                  data: clip,
-                  maxSimultaneousDrags: 1,
-                  onDragStarted: () {
-                    _mediaScroll?.stopAutoScroll();
-                    _mediaScroll = EdgeDraggingAutoScroller(
-                      Scrollable.of(handleContext), velocityScalar: 8,
-                    );
-                  },
-                  onDragUpdate: (event) => _mediaScroll?.startAutoScrollIfNecessary(
-                    Rect.fromCenter(center: event.globalPosition, width: 1, height: 50),
+            ? Builder(
+                builder: (handleContext) => Tooltip(
+                  message: 'Drag to reorder ${clip.name}',
+                  child: Draggable<VideoClip>(
+                    data: clip,
+                    maxSimultaneousDrags: 1,
+                    onDragStarted: () {
+                      _mediaScroll?.stopAutoScroll();
+                      _mediaScroll = EdgeDraggingAutoScroller(
+                        Scrollable.of(handleContext),
+                        velocityScalar: 8,
+                      );
+                    },
+                    onDragUpdate: (event) =>
+                        _mediaScroll?.startAutoScrollIfNecessary(
+                          Rect.fromCenter(
+                            center: event.globalPosition,
+                            width: 1,
+                            height: 50,
+                          ),
+                        ),
+                    onDragCompleted: _stopMediaScroll,
+                    onDraggableCanceled: (_, _) => _stopMediaScroll(),
+                    feedback: Material(
+                      elevation: 4,
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(clip.name),
+                      ),
+                    ),
+                    child: const SizedBox.square(
+                      dimension: 40,
+                      child: TipIcon(Icons.drag_handle),
+                    ),
                   ),
-                  onDragCompleted: _stopMediaScroll,
-                  onDraggableCanceled: (_, _) => _stopMediaScroll(),
-                  feedback: Material(
-                    elevation: 4,
-                    child: Padding(padding: const EdgeInsets.all(8), child: Text(clip.name)),
-                  ),
-                  child: const SizedBox.square(dimension: 40, child: TipIcon(Icons.drag_handle)),
                 ),
-              ))
+              )
             : TipIcon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
-        title: Text(clip?.name ?? 'Add timed media', maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: Text(
+          clip?.name ?? 'Add timed media',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         subtitle: Text(
-          clip == null ? 'Video, GIF or still image'
-              : overlay ? '${(start / 1e6).toStringAsFixed(2)}–${((start + clip.durationUs) / 1e6).toStringAsFixed(2)} s'
+          clip == null
+              ? 'Video, GIF or still image'
+              : overlay
+              ? '${(start / 1e6).toStringAsFixed(2)}–${((start + clip.durationUs) / 1e6).toStringAsFixed(2)} s'
               : 'Media track',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        trailing: edit != null && clip != null && (overlay || widget.onMediaTransform != null)
-            ? Row(mainAxisSize: MainAxisSize.min, children: [
-                if (widget.onMediaTransform != null)
-                  IconButton(
-                    tooltip: 'Transform ${clip.name}',
-                    icon: const TipIcon(Icons.open_with),
-                    onPressed: () {
-                      Navigator.pop(context);
-                      widget.onMediaTransform!(clip.id);
-                    },
-                  ),
-                if (overlay) IconButton(
-                  tooltip: '${clip.overlayHidden ? 'Show' : 'Hide'} ${clip.name}',
-                  icon: TipIcon(clip.overlayHidden ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                  onPressed: () {
-                    setState(() => doc.setVideoEdit(edit.replace(index, clip.toggleOverlayVisibility())));
-                    widget.onChanged();
-                  },
-                ),
-              ])
+        trailing:
+            edit != null &&
+                clip != null &&
+                (overlay || widget.onMediaTransform != null)
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.onMediaTransform != null)
+                    IconButton(
+                      tooltip: 'Transform ${clip.name}',
+                      icon: const TipIcon(Icons.open_with),
+                      onPressed: () {
+                        Navigator.pop(context);
+                        widget.onMediaTransform!(clip.id);
+                      },
+                    ),
+                  if (overlay)
+                    IconButton(
+                      tooltip:
+                          '${clip.overlayHidden ? 'Show' : 'Hide'} ${clip.name}',
+                      icon: TipIcon(
+                        clip.overlayHidden
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                      onPressed: () {
+                        setState(
+                          () => doc.setVideoEdit(
+                            edit.replace(index, clip.toggleOverlayVisibility()),
+                          ),
+                        );
+                        widget.onChanged();
+                      },
+                    ),
+                ],
+              )
             : const TipIcon(Icons.chevron_right),
         onTap: () {
           Navigator.pop(context);
@@ -1844,20 +2339,27 @@ class _LayerControlsState extends State<_LayerControls>
           if (current == null) return;
           final from = current.clips.indexWhere((c) => c.id == details.data.id);
           final to = current.clips.indexWhere((c) => c.id == clip.id);
-          if (from < current.sequenceLength || to < current.sequenceLength || from == to) return;
+          if (from < current.sequenceLength ||
+              to < current.sequenceLength ||
+              from == to)
+            return;
           final source = current.clips[from];
           final anchor = current.clips[to].abovePaintLayer;
-          final aligned = source.abovePaintLayer == anchor ? current
+          final aligned = source.abovePaintLayer == anchor
+              ? current
               : current.replace(from, source.placedAbove(anchor));
           setState(() => doc.setVideoEdit(aligned.move(from, to)));
           widget.onChanged();
         },
         builder: (_, candidates, _) => ColoredBox(
-          color: candidates.isEmpty ? Colors.transparent : dropColor.withValues(alpha: .2),
+          color: candidates.isEmpty
+              ? Colors.transparent
+              : dropColor.withValues(alpha: .2),
           child: tile,
         ),
       );
     }
+
     final anchors = <String?, List<int>>{};
     final paintIds = {for (var i = 0; i < doc.layerCount; i++) doc.layerId(i)};
     if (edit != null && widget.onMediaClip != null) {
@@ -1870,105 +2372,164 @@ class _LayerControlsState extends State<_LayerControls>
       final child = row(i);
       if (picking || anchors.isEmpty) return child;
       Widget dropHalf(bool above) {
-        final anchor = above ? doc.layerId(i) : (i > 0 ? doc.layerId(i - 1) : null);
+        final anchor = above
+            ? doc.layerId(i)
+            : (i > 0 ? doc.layerId(i - 1) : null);
         return Expanded(
           child: DragTarget<VideoClip>(
-            onWillAcceptWithDetails: (details) => details.data.abovePaintLayer != anchor,
+            onWillAcceptWithDetails: (details) =>
+                details.data.abovePaintLayer != anchor,
             onAcceptWithDetails: (details) {
               final current = doc.videoEdit;
               if (current == null) return;
-              final from = current.clips.indexWhere((c) => c.id == details.data.id);
+              final from = current.clips.indexWhere(
+                (c) => c.id == details.data.id,
+              );
               if (from < current.sequenceLength) return;
-              setState(() => doc.setVideoEdit(current.replace(from,
-                  current.clips[from].placedAbove(anchor))));
+              setState(
+                () => doc.setVideoEdit(
+                  current.replace(
+                    from,
+                    current.clips[from].placedAbove(anchor),
+                  ),
+                ),
+              );
               widget.onChanged();
             },
             builder: (_, candidates, _) => IgnorePointer(
               child: Align(
                 alignment: above ? Alignment.topCenter : Alignment.bottomCenter,
-                child: candidates.isEmpty ? null : Container(height: 3, color: dropColor),
+                child: candidates.isEmpty
+                    ? null
+                    : Container(height: 3, color: dropColor),
               ),
             ),
           ),
         );
       }
-      return Stack(children: [
-        child,
-        Positioned.fill(child: Column(children: [dropHalf(true), dropHalf(false)])),
-      ]);
+
+      return Stack(
+        children: [
+          child,
+          Positioned.fill(
+            child: Column(children: [dropHalf(true), dropHalf(false)]),
+          ),
+        ],
+      );
     }
+
     final entries = <({int index, bool media})>[
       for (int i = doc.layerCount - 1; i >= 0; i--) ...[
-        for (final m in anchors[doc.layerId(i)] ?? const <int>[]) (index: m, media: true),
+        for (final m in anchors[doc.layerId(i)] ?? const <int>[])
+          (index: m, media: true),
         (index: i, media: false),
       ],
       for (final m in anchors[null] ?? const <int>[]) (index: m, media: true),
-      if (widget.onMediaTrack != null && (edit == null || edit.sequenceLength > 0))
+      if (widget.onMediaTrack != null &&
+          (edit == null || edit.sequenceLength > 0))
         (index: edit?.indexAt(doc.videoPositionUs) ?? 0, media: true),
     ];
-    Widget entry(int i) => entries[i].media ? (picking ? const SizedBox.shrink() : mediaRow(entries[i].index)) : paintRow(entries[i].index);
+    Widget entry(int i) => entries[i].media
+        ? (picking ? const SizedBox.shrink() : mediaRow(entries[i].index))
+        : paintRow(entries[i].index);
     final order = _order;
-    final contents = order!=null ? Column(mainAxisSize:MainAxisSize.min,children:[
-      Row(children:[
-        actionIcon('Cancel arranging',const TipIcon(Icons.close),()=>_endArrange(false)),
-        const Expanded(child:Text('Arrange layers',textAlign:TextAlign.center)),
-        actionIcon('Save order',const TipIcon(Icons.check),()=>_endArrange(true)),
-      ]),
-      Flexible(child:ReorderableListView.builder(
-        buildDefaultDragHandles:false,shrinkWrap:true,scrollController:scroll,padding:EdgeInsets.zero,
-        itemCount:order.length,
-        onReorderItem: (a, b) => setState(() => order.insert(b, order.removeAt(a))),
-        itemBuilder:(_,index){
-          final unit=order[index];
-          return Stack(
-            key: ValueKey(doc.layerId(unit.first)),
-            alignment: Alignment.centerRight,
+    final contents = order != null
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              IgnorePointer(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                for (final i in unit) ...[
-                  for (final media in anchors[doc.layerId(i)] ?? const <int>[])
-                    mediaRow(media),
-                  row(i),
+              Row(
+                children: [
+                  actionIcon(
+                    'Cancel arranging',
+                    const TipIcon(Icons.close),
+                    () => _endArrange(false),
+                  ),
+                  const Expanded(
+                    child: Text('Arrange layers', textAlign: TextAlign.center),
+                  ),
+                  actionIcon(
+                    'Save order',
+                    const TipIcon(Icons.check),
+                    () => _endArrange(true),
+                  ),
                 ],
-              ])),
-              ReorderableDragStartListener(
-                index: index,
-                child: Container(
-                  key: ValueKey('drag-$index'), width: 48, height: 48,
-                  decoration: BoxDecoration(color: canvasControlSurface, borderRadius: BorderRadius.circular(12)),
-                  child: const TipIcon(Icons.drag_handle),
+              ),
+              Flexible(
+                child: ReorderableListView.builder(
+                  buildDefaultDragHandles: false,
+                  shrinkWrap: true,
+                  scrollController: scroll,
+                  padding: EdgeInsets.zero,
+                  itemCount: order.length,
+                  onReorderItem: (a, b) =>
+                      setState(() => order.insert(b, order.removeAt(a))),
+                  itemBuilder: (_, index) {
+                    final unit = order[index];
+                    return Stack(
+                      key: ValueKey(doc.layerId(unit.first)),
+                      alignment: Alignment.centerRight,
+                      children: [
+                        IgnorePointer(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final i in unit) ...[
+                                for (final media
+                                    in anchors[doc.layerId(i)] ?? const <int>[])
+                                  mediaRow(media),
+                                row(i),
+                              ],
+                            ],
+                          ),
+                        ),
+                        ReorderableDragStartListener(
+                          index: index,
+                          child: Container(
+                            key: ValueKey('drag-$index'),
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: canvasControlSurface,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const TipIcon(Icons.drag_handle),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],
+          )
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!cramped) ...[header, actions, ...feedback],
+              Flexible(
+                child: cramped
+                    ? ListView(
+                        shrinkWrap: true,
+                        padding: EdgeInsets.zero,
+                        children: [
+                          header,
+                          actions,
+                          ...feedback,
+                          for (int i = 0; i < entries.length; i++) entry(i),
+                          footer,
+                        ],
+                      )
+                    : ListView.builder(
+                        shrinkWrap: true,
+                        controller: scroll,
+                        padding: EdgeInsets.zero,
+                        itemCount: entries.length,
+                        itemBuilder: (_, index) => entry(index),
+                      ),
+              ),
+              if (!cramped) footer else if (pinActions) footerActions,
+            ],
           );
-        },
-      )),
-    ]) : Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (!cramped) ...[header, actions, ...feedback],
-        Flexible(
-          child: cramped
-              ? ListView(
-                  shrinkWrap: true,
-                  padding: EdgeInsets.zero,
-                  children: [
-                    header, actions, ...feedback,
-                    for (int i = 0; i < entries.length; i++) entry(i),
-                    footer,
-                  ],
-                )
-              : ListView.builder(
-                  shrinkWrap: true,
-                  controller: scroll,
-                  padding: EdgeInsets.zero,
-                  itemCount: entries.length,
-                  itemBuilder: (_, index) => entry(index),
-                ),
-        ),
-        if (!cramped) footer else if (pinActions) footerActions,
-      ],
-    );
     final panel = Theme(
       data: Theme.of(context).copyWith(
         brightness: Brightness.dark,
@@ -1980,17 +2541,17 @@ class _LayerControlsState extends State<_LayerControls>
         ),
       ),
       child: PopScope(
-        canPop: !importing && !picking && order==null,
-        onPopInvokedWithResult: (popped, _) { if (!popped && _clipping != null) _finishClip(); if(!popped && _order!=null)_endArrange(false); },
+        canPop: !importing && !picking && order == null,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped && _clipping != null) _finishClip();
+          if (!popped && _order != null) _endArrange(false);
+        },
         child: AbsorbPointer(absorbing: importing, child: contents),
       ),
     );
     return ClipRRect(
       clipper: _OpacityClip(_opacityTrack),
-      child: ChromeIsland(
-        key: const ValueKey('layers-palette'),
-        child: panel,
-      ),
+      child: ChromeIsland(key: const ValueKey('layers-palette'), child: panel),
     );
   }
 }
@@ -2064,7 +2625,15 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
       children: [
         Expanded(
           child: controller == null
-              ? Text(mode.label)
+              ? TextButton(
+                  style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+                  onPressed: _toggle,
+                  child: Text(
+                    'Blend · ${mode.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                )
               : NotificationListener<ScrollNotification>(
                   onNotification: (event) {
                     if (event is ScrollStartNotification) {
@@ -2142,12 +2711,7 @@ class _InlineLayerNameState extends State<_InlineLayerName> {
   void _focusChanged() {
     if (_focus.hasFocus) return;
     final name = _text.text.trim();
-    if (name.isEmpty) {
-      _text.text = widget.name;
-    } else {
-      _text.text = name;
-      widget.onCommit(name);
-    }
+    widget.onCommit(name.isEmpty ? widget.name : name);
   }
 
   @override
@@ -2164,6 +2728,7 @@ class _InlineLayerNameState extends State<_InlineLayerName> {
     child: TextField(
       controller: _text,
       focusNode: _focus,
+      autofocus: true,
       textInputAction: TextInputAction.done,
       inputFormatters: [LengthLimitingTextInputFormatter(80)],
       onTapOutside: (_) => _focus.unfocus(),

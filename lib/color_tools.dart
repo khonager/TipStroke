@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'fine_slider.dart';
+import 'drawing_palette.dart' show maxAverageColors;
 import 'tip_icon.dart';
 
 import 'package:flutter/services.dart';
@@ -18,7 +19,7 @@ String _colorCode(HSVColor hsv, String mode) {
   final rgb = hsv.toColor().toARGB32();
   return switch (mode) {
     'Values' => 'rgb(${(rgb >> 16) & 255}, ${(rgb >> 8) & 255}, ${rgb & 255})',
-    'Harmony' =>
+    'Harmony' || 'Palettes' =>
       '#${(rgb & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase()}',
     _ =>
       'hsv(${hsv.hue.round()}, ${(100 * hsv.saturation).round()}%, ${(100 * hsv.value).round()}%)',
@@ -93,10 +94,12 @@ class ColorModeButtons extends StatelessWidget {
   const ColorModeButtons({
     super.key,
     required this.mode,
+    this.showPalettes = false,
     required this.color,
     required this.onChanged,
   });
 
+  final bool showPalettes;
   final String mode;
   final HSVColor? color;
   final ValueChanged<String> onChanged;
@@ -111,17 +114,25 @@ class ColorModeButtons extends StatelessWidget {
     ),
     segments: [
       for (final name in ArtistColors.modes)
-        ButtonSegment(
-          value: name,
-          tooltip: name,
-          icon: TipIcon(switch (name) {
-            'Wheel' => Icons.donut_large,
-            'Classic' => Icons.gradient,
-            'Values' => Icons.tune,
-            'Harmony' => Icons.filter_vintage_outlined,
-            _ => Icons.palette_outlined,
-          }, size: 22),
-        ),
+        if (showPalettes || name != "Palettes")
+          ButtonSegment(
+            value: name,
+            tooltip: name,
+            label: MediaQuery.textScalerOf(context).scale(13) <= 16
+                ? FittedBox(
+                    child: Text(name, style: const TextStyle(fontSize: 13)),
+                  )
+                : null,
+            icon: MediaQuery.textScalerOf(context).scale(13) <= 16
+                ? null
+                : TipIcon(switch (name) {
+                    'Wheel' => Icons.donut_large,
+
+                    'Values' => Icons.tune,
+                    'Harmony' => Icons.filter_vintage_outlined,
+                    _ => Icons.palette_outlined,
+                  }, size: 22),
+          ),
     ],
     selected: {mode},
     // Flutter reports a second tap on the active segment as an empty set.
@@ -137,20 +148,58 @@ class ColorModeButtons extends StatelessWidget {
   );
 }
 
+class ColorCollection {
+  ColorCollection(this.name, [Iterable<int> values = const []])
+    : colors = values.toList();
+  String name;
+  final List<int> colors;
+  Map<String, dynamic> toJson() => {'name': name, 'colors': colors};
+}
+
 class ArtistColors {
   int? previousPickerColor;
   final recent = <int>[];
-  final palette = <int>[];
+  final palettes = [ColorCollection('My palette')];
+  int activePalette = 0;
+  List<int> get palette => palettes[activePalette].colors;
+  void selectPalette(int index) {
+    activePalette = index;
+    _save();
+  }
+
+  void addPalette(String name) {
+    palettes.add(ColorCollection(name));
+    selectPalette(palettes.length - 1);
+  }
+
+  void renamePalette(int index, String name) {
+    palettes[index].name = name;
+    _save();
+  }
+
+  void removePalette(int index) {
+    if (palettes.length == 1) return;
+    palettes.removeAt(index);
+    if (activePalette > index || activePalette >= palettes.length)
+      activePalette--;
+    _save();
+  }
+
+  void removeSwatch(int index, int value) {
+    palettes[index].colors.remove(value);
+    _save();
+  }
+
   int slots = 4, drawingCount = 3;
   bool useRecent = false, originalImageColors = false;
   String mode = 'Wheel';
-  static const modes = ['Wheel', 'Classic', 'Values', 'Harmony'];
+  static const modes = ['Wheel', 'Values', 'Harmony', 'Palettes'];
 
   int get visibleSlots => useRecent ? slots : drawingCount;
   List<int> quickColors(List<int> drawn) =>
       (useRecent ? recent : drawn).take(visibleSlots).toList();
   void setDrawingCount(int n) {
-    drawingCount = n.clamp(1, 8);
+    drawingCount = n.clamp(1, maxAverageColors);
     _save();
   }
 
@@ -199,13 +248,44 @@ class ArtistColors {
     drawingCount =
         (json['drawingCount'] is int ? json['drawingCount'] as int : 3).clamp(
           1,
-          8,
+          maxAverageColors,
         );
     useRecent = json['recentSource'] == true;
     originalImageColors = json['originalImageColors'] == true;
-    mode = modes.contains(json['mode']) ? json['mode'] as String : 'Wheel';
+    mode = json['mode'] == 'Classic'
+        ? 'Values'
+        : modes.contains(json['mode'])
+        ? json['mode'] as String
+        : 'Wheel';
+    palettes.clear();
+    if (json['palettes'] case final List stored) {
+      for (final entry in stored) {
+        if (entry case {
+          'name': final String name,
+          'colors': final List values,
+        }) {
+          palettes.add(
+            ColorCollection(
+              name,
+              values
+                  .whereType<int>()
+                  .where((v) => v >= 0 && v <= 0xffffffff)
+                  .toSet()
+                  .take(64),
+            ),
+          );
+        }
+      }
+    }
+    final migrate = palettes.isEmpty;
+    if (migrate) palettes.add(ColorCollection('My palette'));
+    activePalette =
+        (json['activePalette'] is int ? json['activePalette'] as int : 0).clamp(
+          0,
+          palettes.length - 1,
+        );
     for (final (key, target, limit) in [
-      ('palette', palette, 64),
+      if (migrate) ('palette', palette, 64),
       ('recent', recent, 32),
     ]) {
       target.clear();
@@ -237,6 +317,8 @@ class ArtistColors {
     if (file == null) return;
     final bytes = jsonEncode({
       'palette': palette,
+      'palettes': palettes,
+      'activePalette': activePalette,
       'recent': recent,
       'slots': slots,
       'drawingCount': drawingCount,
@@ -275,7 +357,7 @@ Future<int?> chooseArtistColor(
   final picked = await showEditorPanel<int>(
     context,
     anchor: anchor,
-    size: const Size(576, 508),
+    size: Size((MediaQuery.sizeOf(context).width - 56).clamp(280, 384), 812),
     fitWidth: true,
     ownChrome: onPreview != null,
     builder: (_) => Theme(
@@ -338,7 +420,8 @@ class _ColorPanelState extends State<_ColorPanel> {
   late List<int> drawn;
   late final TextEditingController hex;
   String harmony = 'Complementary';
-  bool expanded = false;
+  bool expanded = true;
+  int? editing;
   String? error;
   int get argb => hsv.toColor().toARGB32();
   String code(int c) =>
@@ -358,8 +441,9 @@ class _ColorPanelState extends State<_ColorPanel> {
     super.dispose();
   }
 
-  void apply(HSVColor value) => setState(() {
+  void apply(HSVColor value, {bool keepAnchor = false}) => setState(() {
     hsv = value;
+    if (!keepAnchor) harmonyAnchor = value;
     hex.text = code(argb);
     widget.onDraft(argb);
     error = null;
@@ -413,7 +497,9 @@ class _ColorPanelState extends State<_ColorPanel> {
       return;
     }
     setState(() {
-      hsv = HSVColor.fromColor(Color(0xff000000 | int.parse(s, radix: 16)));
+      hsv = harmonyAnchor = HSVColor.fromColor(
+        Color(0xff000000 | int.parse(s, radix: 16)),
+      );
       widget.onDraft(argb);
       error = null;
     });
@@ -453,44 +539,242 @@ class _ColorPanelState extends State<_ColorPanel> {
     );
   }
 
-  Widget slider(
-    String label,
-    double value,
-    double max,
-    ValueChanged<double> change,
-  ) => SizedBox(
-    height: 38,
-    child: Row(
-      children: [
-        SizedBox(width: 27, child: Text(label)),
-        Expanded(
-          child: field(
-            FineSlider(
-              value: value.clamp(0, max),
-              max: max,
-              onChanged: change,
-              semanticFormatterCallback: (v) => '$label ${v.round()}',
+  Widget swatches(
+    Iterable<int> values, {
+    int? removeFrom,
+    bool distribute = false,
+    bool harmonySwatches = false,
+  }) => LayoutBuilder(
+    builder: (_, box) {
+      final colors = values.toList();
+      if (colors.isEmpty) return const SizedBox.shrink();
+      final count = (box.maxWidth / 32).floor().clamp(
+        1,
+        distribute ? colors.length : 10,
+      );
+      final width = (box.maxWidth - 2 * (count - 1)) / count;
+      return Wrap(
+        spacing: 2,
+        runSpacing: 2,
+        children: [
+          for (final v in colors)
+            Tooltip(
+              message: removeFrom == null
+                  ? '#${code(v)}'
+                  : 'Remove #${code(v)} from palette',
+              child: Material(
+                color: Color(v),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(5),
+                  side: v == argb
+                      ? BorderSide(
+                          width: 2,
+                          color:
+                              ThemeData.estimateBrightnessForColor(Color(v)) ==
+                                  Brightness.dark
+                              ? Colors.white
+                              : Colors.black,
+                        )
+                      : const BorderSide(color: Colors.white12),
+                ),
+                child: InkWell(
+                  onTap: removeFrom == null
+                      ? () => apply(
+                          HSVColor.fromColor(Color(v)),
+                          keepAnchor: harmonySwatches,
+                        )
+                      : () => setState(
+                          () => widget.colors.removeSwatch(removeFrom, v),
+                        ),
+                  child: SizedBox(
+                    width: width,
+                    height: 36,
+                    child: removeFrom == null
+                        ? null
+                        : const Center(
+                            child: CircleAvatar(
+                              radius: 10,
+                              backgroundColor: Colors.black87,
+                              child: Icon(
+                                Icons.close,
+                                size: 15,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+              ),
             ),
-          ),
-        ),
-        SizedBox(width: 30, child: Text('${value.round()}')),
-      ],
-    ),
+        ],
+      );
+    },
   );
-  Widget swatches(Iterable<int> colors) => Wrap(
-    spacing: 4,
-    children: [
-      for (final value in colors)
-        IconButton(
-          tooltip: '#${code(value)}',
-          onPressed: () => apply(HSVColor.fromColor(Color(value))),
-          icon: TipIcon(Icons.circle, color: Color(value)),
-          style: IconButton.styleFrom(
-            side: BorderSide(color: Theme.of(context).dividerColor),
-          ),
+
+  Future<void> namePalette([int? index]) async {
+    final shelf = widget.colors;
+    var name = index == null ? '' : shelf.palettes[index].name;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(index == null ? 'New palette' : 'Rename palette'),
+        content: TextFormField(
+          initialValue: name,
+          autofocus: true,
+          maxLength: 48,
+          decoration: const InputDecoration(labelText: 'Palette name'),
+          onChanged: (v) => name = v,
+          onFieldSubmitted: (v) => Navigator.pop(ctx, v.trim()),
         ),
-    ],
-  );
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, name.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || result == null || result.isEmpty) return;
+    setState(() {
+      editing = null;
+      if (index == null) {
+        shelf.addPalette(result);
+      } else {
+        shelf.renamePalette(index, result);
+      }
+    });
+  }
+
+  Future<void> deletePalette(int i) async {
+    final shelf = widget.colors;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${shelf.palettes[i].name}?'),
+        content: const Text('This removes all saved colors in this palette.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && ok == true)
+      setState(() {
+        editing = null;
+        shelf.removePalette(i);
+      });
+  }
+
+  Widget paletteCard(int i, {bool single = false}) {
+    final shelf = widget.colors, entry = shelf.palettes[i];
+    final active = i == shelf.activePalette;
+    final edit = !single && editing == i;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(9, 0, 9, 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: Colors.white.withValues(alpha: .06),
+        border: Border.all(
+          color: active && !single ? canvasAccent : Colors.white12,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: () => setState(() {
+                    editing = null;
+                    if (single) {
+                      shelf.changeMode('Palettes');
+                    } else {
+                      shelf.selectPalette(i);
+                    }
+                  }),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 46),
+                    child: Row(
+                      children: [
+                        if (active && !single)
+                          const TipIcon(
+                            Icons.check,
+                            color: canvasAccent,
+                            size: 18,
+                          ),
+                        Flexible(
+                          child: Text(
+                            entry.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (single)
+                          const TipIcon(Icons.chevron_right, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (active && !edit)
+                IconButton(
+                  tooltip: 'Save current color',
+                  onPressed:
+                      error != null ||
+                          entry.colors.contains(argb) ||
+                          entry.colors.length >= 64
+                      ? null
+                      : () => setState(() => shelf.toggle(argb)),
+                  icon: const TipIcon(Icons.add),
+                ),
+              if (!single)
+                TextButton(
+                  onPressed: () => setState(() => editing = edit ? null : i),
+                  child: Text(edit ? 'Done' : 'Edit'),
+                ),
+            ],
+          ),
+          if (edit)
+            Wrap(
+              children: [
+                TextButton(
+                  onPressed: () => namePalette(i),
+                  child: const Text('Rename'),
+                ),
+                if (shelf.palettes.length > 1)
+                  TextButton(
+                    onPressed: () => deletePalette(i),
+                    child: const Text('Delete palette'),
+                  ),
+              ],
+            ),
+          if (entry.colors.isEmpty)
+            Text(
+              active
+                  ? 'Tap + to save the current color'
+                  : 'Tap the name to select',
+              style: Theme.of(context).textTheme.bodySmall,
+            )
+          else
+            swatches(entry.colors, removeFrom: edit ? i : null),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = hsv.toColor();
@@ -514,7 +798,14 @@ class _ColorPanelState extends State<_ColorPanel> {
                 ? 204
                 : 186,
             child: field(
-              HsvSurface(wheel: wheel, color: color, onChanged: update),
+              HsvSurface(
+                wheel: wheel,
+                color: color,
+                onChanged: update,
+                harmony: shelf.mode == "Harmony"
+                    ? harmonyOffsets(harmony)
+                    : null,
+              ),
             ),
           ),
         );
@@ -524,14 +815,82 @@ class _ColorPanelState extends State<_ColorPanel> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (shelf.recent.isNotEmpty) ...[
-          const Text('Recently drawn'),
-          swatches(shelf.recent.take(10).toList()),
-          TextButton(
-            onPressed: () => setState(shelf.clearRecent),
-            child: const Text('Clear history'),
+        Row(
+          children: [
+            const Expanded(child: Text('Recent colors')),
+            PopupMenuButton<int>(
+              tooltip: 'Recent color slots',
+              onSelected: (n) => setState(() => shelf.configureSlots(n)),
+              itemBuilder: (_) => [
+                for (int i = 2; i <= 16; i++)
+                  CheckedPopupMenuItem(
+                    value: i,
+                    checked: i == shelf.slots,
+                    child: Text('$i'),
+                  ),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('${shelf.slots}'),
+                    const TipIcon(Icons.arrow_drop_down, size: 16),
+                  ],
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Clear history',
+              onPressed: shelf.recent.isEmpty
+                  ? null
+                  : () => setState(shelf.clearRecent),
+              icon: const TipIcon(Icons.history_toggle_off, size: 20),
+            ),
+          ],
+        ),
+        if (shelf.recent.isEmpty)
+          const Text('Draw to add colors')
+        else
+          swatches(shelf.recent.take(shelf.slots)),
+        Row(
+          children: [
+            const Expanded(child: Text('Average colors')),
+            IconButton(
+              tooltip: 'Fewer average colors',
+              icon: const TipIcon(Icons.remove, size: 18),
+              onPressed: shelf.drawingCount > 1
+                  ? () => updateDrawingCount(shelf.drawingCount - 1)
+                  : null,
+            ),
+            Text(
+              '${shelf.drawingCount}',
+              semanticsLabel: '${shelf.drawingCount} average colors',
+            ),
+            IconButton(
+              tooltip: 'More average colors',
+              icon: const TipIcon(Icons.add, size: 18),
+              onPressed: shelf.drawingCount < maxAverageColors
+                  ? () => updateDrawingCount(shelf.drawingCount + 1)
+                  : null,
+            ),
+          ],
+        ),
+        if (drawn.isEmpty)
+          const Text('No painted colors yet')
+        else
+          swatches(drawn.take(shelf.drawingCount), distribute: true),
+        paletteCard(shelf.activePalette, single: true),
+        if (widget.sampleDrawing != null)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Original image colors'),
+            value: shelf.originalImageColors,
+            onChanged: (v) {
+              shelf.setOriginalImageColors(v);
+              updateDrawingCount(shelf.drawingCount);
+            },
           ),
-        ],
         if (widget.existingColors case final controls?) controls,
         if (widget.addLinkedLayer != null)
           TextButton.icon(
@@ -543,137 +902,33 @@ class _ColorPanelState extends State<_ColorPanel> {
             ),
             onPressed: error == null ? createLinkedLayer : null,
           ),
-
-        const Text('Toolbar colors'),
-        SegmentedButton<bool>(
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(
-              value: true,
-              icon: TipIcon(Icons.history),
-              label: Text('Recent'),
-            ),
-            ButtonSegment(
-              value: false,
-              icon: TipIcon(Icons.blur_on),
-              label: Text('Average'),
-            ),
-          ],
-          selected: {shelf.useRecent},
-          onSelectionChanged: (choice) {
-            if (choice.single != shelf.useRecent) setState(shelf.switchSource);
-          },
-        ),
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text('${shelf.useRecent ? "Recent" : "Average"} slots'),
-            IconButton(
-              tooltip: 'Fewer slots',
-              icon: const TipIcon(Icons.remove),
-              onPressed: shelf.useRecent
-                  ? shelf.slots <= 2
-                        ? null
-                        : () => setState(
-                            () => shelf.configureSlots(shelf.slots - 1),
-                          )
-                  : shelf.drawingCount <= 1
-                  ? null
-                  : () => updateDrawingCount(shelf.drawingCount - 1),
-            ),
-            Text('${shelf.visibleSlots}'),
-            IconButton(
-              tooltip: 'More slots',
-              icon: const TipIcon(Icons.add),
-              onPressed: shelf.useRecent
-                  ? shelf.slots >= 16
-                        ? null
-                        : () => setState(
-                            () => shelf.configureSlots(shelf.slots + 1),
-                          )
-                  : shelf.drawingCount >= 8
-                  ? null
-                  : () => updateDrawingCount(shelf.drawingCount + 1),
-            ),
-          ],
-        ),
-        if (shelf.useRecent)
-          const Text('Your most recently used colors, newest first.')
-        else ...[
-          const Text(
-            'Similar colors on the canvas are averaged together. Fewer groups leave empty slots.',
-          ),
-          if (widget.sampleDrawing != null)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Original image colors'),
-              value: shelf.originalImageColors,
-              onChanged: (v) => setState(() {
-                shelf.setOriginalImageColors(v);
-                drawn = widget.sampleDrawing!(shelf.drawingCount);
-              }),
-            ),
-          if (drawn.isNotEmpty) swatches(drawn),
-        ],
-        Text('Saved palette · ${shelf.palette.length}/64'),
-        TextButton.icon(
-          icon: const TipIcon(Icons.bookmark_add),
-          label: const Text('Save current color'),
-          onPressed: shelf.palette.contains(argb) || shelf.palette.length >= 64
-              ? null
-              : () => setState(() => shelf.toggle(argb)),
-        ),
-        if (shelf.palette.isNotEmpty)
-          Wrap(
-            spacing: 4,
-            children: [
-              for (final color in shelf.palette)
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    swatches([color]),
-                    IconButton(
-                      tooltip: 'Remove #${code(color)} from palette',
-                      icon: const TipIcon(
-                        Icons.remove_circle_outline,
-                        size: 18,
-                      ),
-                      onPressed: () => setState(() => shelf.toggle(color)),
-                    ),
-                  ],
-                ),
-            ],
-          ),
       ],
     );
     final selector = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (shelf.mode == 'Wheel' || shelf.mode == 'Classic')
-          surface(shelf.mode == 'Wheel', hsv, apply),
-
-        if (shelf.mode == 'Classic') ...[
-          slider('H', hsv.hue, 360, (v) => apply(hsv.withHue(v))),
-          slider(
-            'S',
-            100 * hsv.saturation,
-            100,
-            (v) => apply(hsv.withSaturation(v / 100)),
+        if (shelf.mode == 'Palettes') ...[
+          TextButton.icon(
+            onPressed: () => namePalette(),
+            icon: const TipIcon(Icons.add),
+            label: const Text('New palette'),
           ),
-          slider(
-            'V',
-            100 * hsv.value,
-            100,
-            (v) => apply(hsv.withValue(v / 100)),
-          ),
+          for (int i = 0; i < shelf.palettes.length; i++) paletteCard(i),
         ],
+        if (shelf.mode == 'Wheel') surface(true, hsv, apply),
         if (shelf.mode == 'Values')
-          ColorValueFields(color: hsv, onChanged: apply),
+          ColorValueFields(color: hsv, onChanged: apply, wrapField: field),
         if (shelf.mode == 'Harmony') ...[
-          surface(true, harmonyAnchor, (v) {
-            harmonyAnchor = v;
-            apply(v);
-          }),
+          surface(true, harmonyAnchor, apply),
+          field(
+            BrightnessControl(
+              color: harmonyAnchor,
+              onChanged: (next) {
+                harmonyAnchor = next;
+                apply(hsv.withValue(next.value), keepAnchor: true);
+              },
+            ),
+          ),
           DropdownButton<String>(
             isExpanded: true,
             value: harmony,
@@ -690,13 +945,14 @@ class _ColorPanelState extends State<_ColorPanel> {
                   .toColor()
                   .toARGB32(),
             ),
+            harmonySwatches: true,
           ),
         ],
       ],
     );
     final controls = LayoutBuilder(
       builder: (_, bounds) {
-        final wide = expanded && bounds.maxWidth >= 532;
+        final showHistory = expanded && shelf.mode != "Palettes";
         final short =
             bounds.maxHeight < 210 ||
             MediaQuery.textScalerOf(context).scale(14) > 23;
@@ -737,17 +993,18 @@ class _ColorPanelState extends State<_ColorPanel> {
                     onSubmitted: (_) => useColor(),
                   ),
                 ),
-                IconButton(
-                  tooltip: expanded
-                      ? 'Collapse color history'
-                      : 'Expand color history',
-                  onPressed: () => setState(() => expanded = !expanded),
-                  icon: TipIcon(
-                    expanded ? Icons.chevron_left : Icons.history,
-                    color: expanded ? canvasAccent : null,
-                    size: 20,
+                if (shelf.mode != 'Palettes')
+                  IconButton(
+                    tooltip: expanded
+                        ? 'Collapse color history'
+                        : 'Expand color history',
+                    onPressed: () => setState(() => expanded = !expanded),
+                    icon: TipIcon(
+                      expanded ? Icons.chevron_left : Icons.history,
+                      color: expanded ? canvasAccent : null,
+                      size: 20,
+                    ),
                   ),
-                ),
                 IconButton(
                   tooltip: 'Close colors',
                   onPressed: () => Navigator.pop(context),
@@ -771,8 +1028,10 @@ class _ColorPanelState extends State<_ColorPanel> {
             const SizedBox(height: 6),
             ColorModeButtons(
               mode: shelf.mode,
+              showPalettes: true,
               color: error == null ? hsv : null,
               onChanged: (mode) => setState(() {
+                editing = null;
                 harmonyAnchor = hsv;
                 shelf.changeMode(mode);
               }),
@@ -780,7 +1039,7 @@ class _ColorPanelState extends State<_ColorPanel> {
           ],
         );
         final main = SizedBox(
-          width: bounds.maxWidth.clamp(0, 304),
+          width: bounds.maxWidth,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
             child: Column(
@@ -797,7 +1056,7 @@ class _ColorPanelState extends State<_ColorPanel> {
                         if (short) bar,
                         const SizedBox(height: 6),
                         selector,
-                        if (expanded && !wide) ...[const Divider(), extras],
+                        if (showHistory) ...[const Divider(), extras],
                       ],
                     ),
                   ),
@@ -806,24 +1065,7 @@ class _ColorPanelState extends State<_ColorPanel> {
             ),
           ),
         );
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            main,
-            if (wide)
-              Flexible(
-                child: Container(
-                  height: bounds.maxHeight.clamp(0, 421),
-                  decoration: const BoxDecoration(
-                    border: Border(left: BorderSide(color: Colors.white12)),
-                  ),
-                  padding: const EdgeInsets.all(12),
-                  child: SingleChildScrollView(primary: false, child: extras),
-                ),
-              ),
-          ],
-        );
+        return main;
       },
     );
     final panel = CallbackShortcuts(
@@ -1031,12 +1273,81 @@ List<double> harmonyOffsets(String harmony) => switch (harmony) {
   _ => <double>[180],
 };
 
-class ColorValueFields extends StatelessWidget {
-  const ColorValueFields({
+class _ColorRail extends StatelessWidget {
+  const _ColorRail(this.colors, this.value, this.onChanged, this.name);
+  final List<Color> colors;
+  final double value;
+  final ValueChanged<double> onChanged;
+  final String name;
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.center,
+    children: [
+      Container(
+        height: 12,
+        margin: const EdgeInsets.symmetric(horizontal: 18),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          gradient: LinearGradient(
+            begin: AlignmentDirectional.centerStart,
+            end: AlignmentDirectional.centerEnd,
+            colors: colors,
+          ),
+        ),
+      ),
+      SliderTheme(
+        data: SliderTheme.of(context).copyWith(
+          thumbColor: Colors.white,
+          activeTrackColor: Colors.transparent,
+          inactiveTrackColor: Colors.transparent,
+          trackHeight: 0,
+        ),
+        child: FineSlider(
+          value: value,
+          onChanged: onChanged,
+          semanticFormatterCallback: (v) => '$name ${(v * 100).round()}%',
+        ),
+      ),
+    ],
+  );
+}
+
+class BrightnessControl extends StatelessWidget {
+  const BrightnessControl({
     super.key,
     required this.color,
     required this.onChanged,
   });
+  final HSVColor color;
+  final ValueChanged<HSVColor> onChanged;
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      const Tooltip(
+        message: 'Brightness',
+        child: TipIcon(Icons.brightness_6, size: 18),
+      ),
+      Expanded(
+        child: _ColorRail(
+          [Colors.black, color.withValue(1).toColor()],
+          color.value,
+          (v) => onChanged(color.withValue(v)),
+          'Brightness',
+        ),
+      ),
+      Text('${(100 * color.value).round()}%'),
+    ],
+  );
+}
+
+class ColorValueFields extends StatelessWidget {
+  const ColorValueFields({
+    super.key,
+    this.wrapField,
+    required this.color,
+    required this.onChanged,
+  });
+  final Widget Function(Widget)? wrapField;
   final HSVColor color;
   final ValueChanged<HSVColor> onChanged;
   @override
@@ -1074,28 +1385,58 @@ class ColorValueFields extends StatelessWidget {
         (int v) => onChanged(hsv.withValue(v / 100)),
       ),
     ];
+
+    Widget rail(String label, int n, int max, ValueChanged<int> change) {
+      final shift = switch (label) {
+        'R' => 16,
+        'G' => 8,
+        _ => 0,
+      };
+      final stops = switch (label) {
+        'H' => [
+          for (int i = 0; i <= 6; i++)
+            HSVColor.fromAHSV(1, i * 60.0, 1, 1).toColor(),
+        ],
+        'S' => [
+          for (final v in [0.0, 1.0]) hsv.withSaturation(v).toColor(),
+        ],
+        'V' => [Colors.black, hsv.withValue(1).toColor()],
+        _ => [
+          for (final v in [0, 255])
+            Color((argb & ~(255 << shift)) | (v << shift)),
+        ],
+      };
+      final child = _ColorRail(
+        stops,
+        n / max,
+        (v) => change((v * max).round()),
+        label,
+      );
+      return wrapField?.call(child) ?? child;
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (final (title, channels) in [('RGB', rgb), ('HSV', hsvValues)]) ...[
-          Text(title),
-          Row(
-            children: [
-              for (final (label, value, max, change) in channels)
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: _ChannelValue(
-                      key: ValueKey(label),
-                      label: label,
-                      value: value,
-                      max: max,
-                      onChange: change,
-                    ),
+          Text(title, style: Theme.of(context).textTheme.labelMedium),
+          for (final (label, value, max, change) in channels)
+            Row(
+              children: [
+                SizedBox(width: 22, child: Text(label)),
+                Expanded(child: rail(label, value, max, change)),
+                SizedBox(
+                  width: 70,
+                  child: _ChannelValue(
+                    key: ValueKey(label),
+                    label: label,
+                    value: value,
+                    max: max,
+                    onChange: change,
                   ),
                 ),
-            ],
-          ),
+              ],
+            ),
         ],
       ],
     );
@@ -1138,7 +1479,9 @@ class _ChannelValueState extends State<_ChannelValue> {
     controller: text,
     decoration: InputDecoration(
       labelText: widget.label,
-      helperText: '0–${widget.max}',
+      floatingLabelBehavior: FloatingLabelBehavior.never,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
     ),
     keyboardType: TextInputType.number,
     inputFormatters: [

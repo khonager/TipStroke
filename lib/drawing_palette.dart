@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 
 import 'sketch.dart';
 
+const maxAverageColors = 10;
+
 /// The native shelf samples painted coverage on a 72 by 72 grid, ignoring paper.
 List<int> drawingPalette(
   Sketch doc,
@@ -77,7 +79,7 @@ List<int> _palette((Map<int, int>, int) input) {
         ),
       )
       .toList();
-  final count = math.min(limit.clamp(1, 8), points.length);
+  final count = math.min(limit.clamp(1, maxAverageColors), points.length);
   final first = points.reduce((a, b) => a.weight >= b.weight ? a : b);
   final centers = [(r: first.r, g: first.g, b: first.b)];
   double distance(int i, int center) {

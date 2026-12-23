@@ -32,6 +32,7 @@ enum TrayTool {
   laser('Laser pointer', StudioIcon(StudioGlyph.laser)),
   lassoFill('Lasso fill', LassoFillGlyph()),
   colorPush('Color push', StudioIcon(StudioGlyph.push)),
+  text('Text', TipIcon(Icons.text_fields)),
   transform('Transform', StudioIcon(StudioGlyph.transform)),
   aids('Tip aids', TipIcon(Icons.architecture)),
   replaceColor('Replace color', StudioIcon(StudioGlyph.replaceColor));
