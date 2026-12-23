@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -132,6 +133,23 @@ void main() {
       edit.cancel();
     },
   );
+  test('existing layouts gain the opacity switch only on upgrade', () async {
+    final dir = Directory.systemTemp.createTempSync('tip-studio-upgrade');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final shelf = await BrushPreferences.load(dir);
+    await shelf.save();
+    final prefs = jsonDecode(shelf.file.readAsStringSync()) as Map;
+    prefs.remove('studioControlsVersion');
+    prefs['studioControls'] = ['opacity', 'size'];
+    shelf.file.writeAsStringSync(jsonEncode(prefs));
+
+    final upgraded = await BrushPreferences.load(dir);
+    expect(upgraded.studioControls, {'opacity', 'size', 'acrossStrokes'});
+    upgraded.studioControls!.remove('acrossStrokes');
+    await upgraded.save();
+    final custom = await BrushPreferences.load(dir);
+    expect(custom.studioControls, {'opacity', 'size'});
+  });
   test('custom masks, link endpoints, layout and pins persist independently of eraser and source tip', () async {
     final dir = Directory.systemTemp.createTempSync('tip-studio');
     addTearDown(() => dir.deleteSync(recursive: true));

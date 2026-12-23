@@ -556,7 +556,14 @@ class BrushPreferences {
         );
       }
       if (prefs['studioControls'] case final List controls) {
-        result.studioControls = controls.whereType<String>().take(128).toSet();
+        final layout = controls.whereType<String>().take(128).toSet();
+        // Older versions saved even the unchanged default layout. Keep the
+        // new switch next to Opacity once, then honour manual placement.
+        if (prefs['studioControlsVersion'] == null &&
+            layout.contains('opacity')) {
+          layout.add('acrossStrokes');
+        }
+        result.studioControls = layout;
       }
       if (prefs['studioTextures'] case final Map textures) {
         for (final e in textures.entries.take(64)) {
@@ -777,7 +784,10 @@ class BrushPreferences {
         'artworkOnly': layerPreviews.artworkOnly,
       },
       'tipAdjustments': tips.toJson(),
-      if (studioControls != null) 'studioControls': studioControls!.toList(),
+      if (studioControls != null) ...{
+        'studioControlsVersion': 2,
+        'studioControls': studioControls!.toList(),
+      },
       'studioTextures': {
         for (final entry in studioTextures.entries)
           entry.key: {

@@ -421,7 +421,9 @@ class LibraryBrush {
       style == TipStyle.soap ||
       style == TipStyle.bubble ||
       style == TipStyle.glass;
+  bool get evenPaint => supportsTexture && !studio.buildUp;
   bool get singleCoveragePaint =>
+      evenPaint ||
       glassStroke ||
       singleCoverageTip ||
       style == TipStyle.stamp && !separateStamps ||

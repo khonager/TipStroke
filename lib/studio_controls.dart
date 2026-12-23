@@ -11,6 +11,7 @@ import 'tip_icon.dart';
 const studioDefaults = {
   'size',
   'opacity',
+  'acrossStrokes',
   'hardness',
   'minWidth',
   'stabilization',
@@ -321,6 +322,7 @@ void configureNib(
   Map<String, dynamic>? draft,
 }) {
   if (b.style == next) return;
+  final restoreShape = !b.supportsTexture && draft != null;
   final studio = b.studio,
       fields = b.textureFields,
       placement = b.separateStamps;
@@ -333,6 +335,9 @@ void configureNib(
   b.changeStyle(next, draft: draft);
   b.studio = studio;
   b.applyTexture(fields);
+  // A special effect has no nib geometry. Returning to the previous
+  // drawing style must keep its own placement, flow, angle and aspect.
+  if (restoreShape) return;
   if (b.canSeparateStamps) b.separateStamps = placement;
   if (next == TipStyle.stamp || next == TipStyle.ink) {
     b.angle = angle;

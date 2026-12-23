@@ -1,5 +1,13 @@
 # Brush engine
 
+## Coverage across pen lifts
+
+The optional Studio field `buildUp: false` selects maximum coverage for the same pigment across strokes. Missing values keep existing blending. The setting travels in the brush snapshot, preferences and exported tip. It applies to drawing with texture-capable tips, independently of eraser behaviour. The existing Ink `accumulate` flag controls dabs within one stroke when layering is enabled.
+
+[Even paint](../lib/even_paint.dart) reads matching RGB directly from the paint layer and uses the greater of the stored and incoming alpha. A different pigment still blends over existing paint. The painter applies reference alpha before comparing coverage so repeated strokes respect feathered edges.
+
+For a mixed destination the original colour and applied ink are retained in copy-on-write 16 × 16 blocks attached to the live raster tile version. A stronger pass recomputes from that original. Undo, cancellation and editable replay use the corresponding tile versions. The extra data is allocated only for mixed regions and expires with the tile. It is not serialized. Reopening or flattening a mixed background loses that distinction. On a separate transparent layer the colour and its alpha remain sufficient.
+
 ## Fur and Fire
 
 The optional INK package field `plume` holds the kind, relative length, density, bend, width, variation and optional opaque tint. Older readers may fall back to ordinary ink. The original Fire stamp retains its own ID. [Tip Studio](BRUSH_LIBRARY.md#fur-and-fire) exposes both styles and their settings. The painter uses the same brush snapshot for custom tips, samples and replay.

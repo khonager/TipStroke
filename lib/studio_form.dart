@@ -12,8 +12,11 @@ class StudioField {
     this.trailing,
     this.edited = false,
     this.section = '',
+    this.group = '',
+    this.value,
   });
-  final String id, label, section;
+  final String id, label, section, group;
+  final Object? value;
   final Widget content;
   final Widget? trailing;
   final bool edited;
@@ -40,57 +43,89 @@ class StudioForm extends StatefulWidget {
 }
 
 class _StudioFormState extends State<StudioForm> {
-  final scroll = ScrollController();
+  final scroll = _StudioScroll();
   final keys = <String, GlobalKey>{};
-  final viewport = GlobalKey();
+  final content = GlobalKey();
   bool advanced = false, only = false;
   Set<String>? layout;
+  String? pressed, source;
+  _ControlChanges? changes;
+
+  // Measure relative to the settings column so this also works when the
+  // tablet is rotated, or an entire section above the control disappears.
   double? top(GlobalKey key) {
     final box = key.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-    return box
-        .localToGlobal(
-          Offset.zero,
-          ancestor: viewport.currentContext!.findRenderObject(),
-        )
-        .dy;
+    final list = content.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize || list == null)
+      return null;
+    return box.localToGlobal(Offset.zero, ancestor: list).dy;
+  }
+
+  void anchor(Iterable<String> ids) {
+    if (!scroll.hasClients || !scroll.position.hasContentDimensions) return;
+    for (final id in ids) {
+      final key = keys[id];
+      if (key == null) continue;
+      final y = top(key);
+      if (y == null) continue;
+      final dy = y - scroll.offset;
+      final height =
+          (key.currentContext!.findRenderObject() as RenderBox).size.height;
+      if (dy + height < 0 || dy >= scroll.position.viewportDimension) continue;
+      scroll.anchor = () {
+        final next = top(key);
+        return next == null ? null : next - dy;
+      };
+      return;
+    }
+  }
+
+  bool visible(StudioField f) => only
+      ? !widget.always.contains(f.id)
+      : advanced || widget.always.contains(f.id);
+
+  @override
+  void didUpdateWidget(StudioForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (layout != null) return;
+    final old = {for (final f in oldWidget.fields.where(visible)) f.id: f};
+    final next = {for (final f in widget.fields.where(visible)) f.id: f};
+    final delta = _ControlChanges(old, next);
+    if (delta.isEmpty) return;
+    final trigger = delta.changed.containsKey(pressed)
+        ? pressed
+        : delta.changed.keys.firstOrNull;
+    final structural =
+        delta.added.isNotEmpty ||
+        delta.hidden.isNotEmpty ||
+        delta.changed.keys.any((id) => old[id]!.label != next[id]!.label);
+    if (!structural && delta.changed.length == 1) {
+      if (trigger == source) changes = null;
+      return;
+    }
+    anchor([
+      if (trigger != null) trigger,
+      for (final id in old.keys)
+        if (next.containsKey(id)) id,
+    ]);
+    if (structural || trigger == pressed) {
+      source = trigger;
+      delta.changed.remove(source);
+      changes = delta.isEmpty || source == null ? null : delta;
+    }
   }
 
   void toggle() {
-    GlobalKey? first;
-    double? before;
     if (scroll.hasClients && scroll.offset > 0 && !only) {
-      for (final f in widget.fields) {
-        if (!widget.always.contains(f.id)) continue;
-        final key = keys[f.id];
-        if (key == null) continue;
-        final y = top(key);
-        if (y != null && y >= 0 && y < scroll.position.viewportDimension) {
-          first = key;
-          before = y;
-          break;
-        }
-      }
+      anchor(widget.fields.map((f) => f.id).where(widget.always.contains));
+    } else if (scroll.hasClients) {
+      scroll.jumpTo(0);
     }
     setState(() {
       advanced = !advanced;
       only = false;
+      changes = null;
     });
-    if (first != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !scroll.hasClients) return;
-        final after = top(first!);
-        if (after != null)
-          scroll.jumpTo(
-            (scroll.offset + after - before!).clamp(
-              0,
-              scroll.position.maxScrollExtent,
-            ),
-          );
-      });
-    } else if (scroll.hasClients) {
-      scroll.jumpTo(0);
-    }
   }
 
   @override
@@ -114,64 +149,75 @@ class _StudioFormState extends State<StudioForm> {
   );
   Widget field(StudioField f, bool extra) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      key: keys.putIfAbsent(f.id, GlobalKey.new),
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      decoration: extra
-          ? const BoxDecoration(
-              border: Border(
-                left: BorderSide(width: 3, color: AppAccents.moveBlue),
-              ),
-            )
-          : null,
-      padding: EdgeInsets.only(left: extra ? 9 : 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      f.label,
-                      style: const TextStyle(fontWeight: FontWeight.w500),
-                    ),
-                    if (extra) badge('Advanced', AppAccents.moveBlue),
-                    if (f.edited) badge('Edited', AppAccents.layerActive),
-                  ],
-                ),
-              ),
-              if (f.trailing != null)
-                DefaultTextStyle.merge(
-                  style: TextStyle(
-                    color: f.edited
-                        ? AppAccents.layerActive
-                        : scheme.onSurfaceVariant,
+    final added = changes?.added.containsKey(f.id) == true;
+    final changed = changes?.changed.containsKey(f.id) == true;
+    final anchorKey = keys.putIfAbsent(f.id, GlobalKey.new);
+    final isToggle = f.trailing is Switch;
+    return Listener(
+      key: ValueKey('field-${f.id}'),
+      onPointerDown: (_) => pressed = f.id,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        decoration: BoxDecoration(
+          color: added || changed
+              ? AppAccents.moveBlue.withValues(alpha: .075)
+              : null,
+          border: extra
+              ? const Border(
+                  left: BorderSide(width: 3, color: AppAccents.moveBlue),
+                )
+              : null,
+        ),
+        padding: EdgeInsets.only(left: extra ? 9 : 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        f.label,
+                        style: const TextStyle(fontWeight: FontWeight.w500),
+                      ),
+                      if (extra) badge('Advanced', AppAccents.moveBlue),
+                      if (added || changed)
+                        badge(added ? 'Added' : 'Changed', AppAccents.moveBlue),
+                      if (f.edited) badge('Edited', AppAccents.layerActive),
+                    ],
                   ),
-                  child: f.trailing!,
                 ),
-            ],
-          ),
-          f.content,
-        ],
+                if (f.trailing != null)
+                  DefaultTextStyle.merge(
+                    key: isToggle ? anchorKey : null,
+                    style: TextStyle(
+                      color: f.edited
+                          ? AppAccents.layerActive
+                          : scheme.onSurfaceVariant,
+                    ),
+                    child: f.trailing!,
+                  ),
+              ],
+            ),
+            KeyedSubtree(key: isToggle ? null : anchorKey, child: f.content),
+            if (f.id == source && changes != null)
+              _ChangeNotice(key: ObjectKey(changes), changes: changes!),
+          ],
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final fields = widget.fields
-        .where(
-          (f) => only
-              ? !widget.always.contains(f.id)
-              : advanced || widget.always.contains(f.id),
-        )
-        .toList();
+    final fields = widget.fields.where(visible).toList();
     final edit = layout;
+    final theme = Theme.of(context);
     final scheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -244,7 +290,10 @@ class _StudioFormState extends State<StudioForm> {
                             minimumSize: const Size(0, 34),
                           ),
                           onPressed: () {
-                            setState(() => only = !only);
+                            setState(() {
+                              only = !only;
+                              changes = null;
+                            });
                             if (scroll.hasClients) scroll.jumpTo(0);
                           },
                           child: Semantics(
@@ -278,7 +327,6 @@ class _StudioFormState extends State<StudioForm> {
         ),
         const Divider(height: 1),
         Expanded(
-          key: viewport,
           child: edit != null
               ? ListView(
                   key: const ValueKey('layout'),
@@ -293,6 +341,7 @@ class _StudioFormState extends State<StudioForm> {
                       CheckboxListTile(
                         key: ValueKey('show-${f.id}'),
                         title: Text(f.label),
+                        subtitle: f.group.isEmpty ? null : Text(f.group),
                         value: edit.contains(f.id),
                         onChanged: (v) => setState(() {
                           if (v == true) {
@@ -310,39 +359,202 @@ class _StudioFormState extends State<StudioForm> {
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(6, 8, 16, 28),
+                  // Keep all bounded setting rows laid out. A lazy list can
+                  // evict the touched row before the offset can be corrected.
                   children: [
-                    if (!only)
-                      for (final child in widget.leading)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 12),
-                          child: child,
-                        ),
-                    for (final (i, f) in fields.indexed) ...[
-                      if (advanced &&
-                          f.section.isNotEmpty &&
-                          (i == 0 || fields[i - 1].section != f.section))
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 14, 0, 6),
-                          child: Text(
-                            f.section,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(color: scheme.onSurfaceVariant),
+                    Column(
+                      key: content,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!only)
+                          for (final child in widget.leading)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 12),
+                              child: child,
+                            ),
+                        for (final (i, f) in fields.indexed) ...[
+                          if (advanced &&
+                              f.section.isNotEmpty &&
+                              (i == 0 || fields[i - 1].section != f.section))
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 14, 0, 6),
+                              child: Text(
+                                f.section,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
+                            ),
+                          if (advanced &&
+                              f.group.isNotEmpty &&
+                              (i == 0 || fields[i - 1].group != f.group))
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 0, 2),
+                              child: Row(
+                                children: [
+                                  const TipIcon(
+                                    Icons.subdirectory_arrow_right,
+                                    size: 15,
+                                    color: AppAccents.moveBlue,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      f.group,
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                            color: AppAccents.moveBlue,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          field(f, !widget.always.contains(f.id)),
+                        ],
+                        if (fields.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(18),
+                            child: Text(
+                              'No controls in this view. Use Edit controls to change the list.',
+                            ),
                           ),
-                        ),
-                      field(f, !widget.always.contains(f.id)),
-                    ],
-                    if (fields.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(18),
-                        child: Text(
-                          'No controls in this view. Use Edit controls to change the list.',
-                        ),
-                      ),
-                    if (!only) ...widget.footer,
+                        if (!only) ...widget.footer,
+                      ],
+                    ),
                   ],
                 ),
         ),
       ],
+    );
+  }
+}
+
+// Resolve the anchor during viewport layout, before painting a frame at
+// the previous offset. Post-frame jumpTo causes a visible one-frame flash.
+class _StudioScroll extends ScrollController {
+  double? Function()? anchor;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _SettingsPosition(
+    this,
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+  );
+}
+
+class _SettingsPosition extends ScrollPositionWithSingleContext {
+  _SettingsPosition(
+    this.controller, {
+    required super.physics,
+    required super.context,
+    super.oldPosition,
+  });
+  final _StudioScroll controller;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    final next = controller.anchor?.call();
+    controller.anchor = null;
+    if (next != null) {
+      final target = next.clamp(minScrollExtent, maxScrollExtent);
+      if ((target - pixels).abs() > .01) {
+        correctPixels(target);
+        return false;
+      }
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+  }
+}
+
+class _ControlChanges {
+  // Keep the labels only. The previous fields include closures and images
+  // which should be released when their controls leave the list.
+  final added = <String, String>{},
+      hidden = <String, String>{},
+      changed = <String, String>{};
+  _ControlChanges(Map<String, StudioField> old, Map<String, StudioField> next) {
+    for (final field in next.values) {
+      final before = old[field.id];
+      if (before == null) {
+        added[field.id] = field.label;
+      } else if (before.label != field.label) {
+        changed[field.id] = '${before.label} → ${field.label}';
+      } else if (before.value != field.value) {
+        changed[field.id] = field.label;
+      }
+    }
+    for (final field in old.values) {
+      if (!next.containsKey(field.id)) hidden[field.id] = field.label;
+    }
+  }
+  bool get isEmpty => added.isEmpty && hidden.isEmpty && changed.isEmpty;
+}
+
+class _ChangeNotice extends StatefulWidget {
+  const _ChangeNotice({super.key, required this.changes});
+  final _ControlChanges changes;
+  @override
+  State<_ChangeNotice> createState() => _ChangeNoticeState();
+}
+
+class _ChangeNoticeState extends State<_ChangeNotice> {
+  bool expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final diff = widget.changes;
+    final names = <String, Iterable<String>>{
+      if (diff.added.isNotEmpty) 'Added': diff.added.values,
+      if (diff.hidden.isNotEmpty) 'Hidden': diff.hidden.values,
+      if (diff.changed.isNotEmpty) 'Changed': diff.changed.values,
+    };
+    final counts = names.entries
+        .map((e) => '${e.value.length} ${e.key.toLowerCase()}')
+        .join(' · ');
+    final theme = Theme.of(context).textTheme;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 180),
+      alignment: Alignment.topLeft,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            liveRegion: true,
+            expanded: expanded,
+            child: TextButton(
+              key: const ValueKey('studio-changes'),
+              onPressed: () => setState(() => expanded = !expanded),
+              style: TextButton.styleFrom(
+                foregroundColor: AppAccents.moveBlue,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+              ),
+              child: Row(
+                children: [
+                  Flexible(child: Text(counts, textAlign: TextAlign.left)),
+                  TipIcon(
+                    expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (expanded)
+            for (final e in names.entries) ...[
+              Text(
+                e.key,
+                style: theme.labelMedium?.copyWith(color: AppAccents.moveBlue),
+              ),
+              Text(e.value.join(' · '), style: theme.bodySmall),
+              const SizedBox(height: 8),
+            ],
+        ],
+      ),
     );
   }
 }

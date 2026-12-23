@@ -356,6 +356,7 @@ class LastStrokeEdit {
         if (base == null) return false;
         tileCount += base.length;
         if (tileCount > Sketch.historyTileBudget) return false;
+        painter._evenPaint?.commit(base, tiles);
         nextBases.add(base);
       }
     } on FormatException {

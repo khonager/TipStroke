@@ -213,7 +213,9 @@ extension _ContinuousStroke on Sketch {
           painted ??= mask![key] = Uint8List(Sketch.tilePixels);
           painted[index] = level;
           final src = original?[index] ?? 0;
-          final value = _inkOver(src, pigment, level / 255);
+          final value =
+              _evenPaint?.over(key, index, original, pigment, level, _inside) ??
+              _inkOver(src, pigment, level / 255);
           if (!direct) {
             _write(x, y, value);
           } else if (value != (tile?[index] ?? 0)) {

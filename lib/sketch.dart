@@ -41,6 +41,7 @@ part 'bubble_tip.dart';
 part 'plume_tip.dart';
 part 'soft_dab.dart';
 part 'continuous_stroke.dart';
+part 'even_paint.dart';
 part 'stroke_texture.dart';
 part 'last_stroke.dart';
 part 'undo_branches.dart';
@@ -1213,6 +1214,7 @@ class Sketch {
   Map<int, Uint16List>? _glassDepth;
   List<Offset>? _bubbleOutline;
   Map<int, Uint8List>? _inkCoverage;
+  _EvenPaint? _evenPaint;
   Uint32List? _filterSums;
   final _filteredPatches = <int>{};
   (DrawingTool, int, double)? _filterSettings;
@@ -2071,7 +2073,8 @@ class Sketch {
       if (alpha == 0) return;
       if (tool != DrawingTool.eraser)
         value = (alpha << 24) | (value & 0xffffff);
-    } else if (strokeCoverage && reference != null && reference != layer) {
+    } else if (strokeCoverage && reference != null && reference != layer &&
+        _evenPaint?.reference == null) {
       final cover = (reference.tiles[key]?[offset] ?? 0) >>> 24;
       if (cover == 0) return;
       if (cover != 255) {
@@ -2122,7 +2125,7 @@ class Sketch {
       before[key] = tile;
       return tiles[key] = tile == null
           ? Uint32List(tilePixels)
-          : Uint32List.fromList(tile);
+          : _EvenPaint.copyTile(tile);
     }
     return tile ?? (tiles[key] = Uint32List(tilePixels));
   }
@@ -2197,6 +2200,12 @@ class Sketch {
     final singleCoverage = tool == DrawingTool.pen
         ? brush?.singleCoveragePaint == true
         : brush?.singleCoverageTip == true;
+    _evenPaint = tool == DrawingTool.pen && brush?.evenPaint == true
+        ? _EvenPaint(
+            _layers.where((l) => l.reference && l != layer).firstOrNull,
+            layer.alphaLocked || layer.reference,
+          )
+        : null;
     _inkCoverage = tool == DrawingTool.pen && singleCoverage ? {} : null;
     _sweptTip =
         singleCoverage && brush?.sweepsRoundTip == true && labSoftDab == null
@@ -2855,7 +2864,7 @@ class Sketch {
         : null;
     final solidInk =
         pattern != null || roundInk && baseOpacity == 1 && stampOpacity == 1;
-    final partialInk = roundInk && solidLine && !solidInk;
+    final partialInk = roundInk && solidLine && !solidInk && _evenPaint == null;
     final coverage = baseOpacity * stampOpacity;
     // The common case is paint over transparency or over the same color.
     // These 256 entries reproduce source-over exactly at every destination alpha.
@@ -3160,7 +3169,8 @@ class Sketch {
               painted[offset] = coverage;
               final source = unrestricted && layer.linkedColor == null && base != null
                   ? (inkSource?[offset] ?? 0) : _beforePixel(x, y, old);
-              value = _inkOver(source, pigment, coverage / 255);
+              value = _evenPaint?.over(key, offset, inkSource, pigment, coverage, _inside)
+                  ?? _inkOver(source, pigment, coverage / 255);
             } else if (brush == null && opacity < 1) {
               final target = _inkOver(_beforePixel(x, y, old), color, opacity);
               value = _mixPixels(
@@ -3283,11 +3293,16 @@ class Sketch {
         painted ??= mask[key] = Uint8List(tilePixels);
         painted[offset] = amount;
         final dst = original?[offset] ?? 0;
-        if (colors[256 + tooth] != dst) {
-          colors[256 + tooth] = dst;
-          colors[tooth] = blend(dst, pigment, amount / 255);
+        int value;
+        if (_evenPaint case final coat?) {
+          value = coat.over(key, offset, original, pigment, amount, false);
+        } else {
+          if (colors[256 + tooth] != dst) {
+            colors[256 + tooth] = dst;
+            colors[tooth] = blend(dst, pigment, amount / 255);
+          }
+          value = colors[tooth];
         }
-        final value = colors[tooth];
         if (old == value) continue;
         if (!changed) {
           tile = _writableStrokeTile(tiles, key, tile);
@@ -3768,6 +3783,7 @@ class Sketch {
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
     _finishPendingMark();
+    if (_before != null) _evenPaint?.commit(_before!, _paintingLayer.tiles);
     _desk = null;
     if (_capture == null) _closeBubble();
     _glassDepth = null;
@@ -3780,6 +3796,7 @@ class Sketch {
     _smudgeFootprint = null;
     _smudgeWeightsReady = false;
     _inkCoverage = null;
+    _evenPaint = null;
     _graphiteBlends = null;
     _graphiteStrength = null;
     _graphitePressure = -1;
@@ -3992,6 +4009,7 @@ class Sketch {
     _smudgeFootprint = null;
     _smudgeWeightsReady = false;
     _inkCoverage = null;
+    _evenPaint = null;
     _graphiteBlends = null;
     _graphiteStrength = null;
     _graphitePressure = -1;

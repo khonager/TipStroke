@@ -124,9 +124,18 @@ extension _SoftDab on Sketch {
               painted ??= mask![key] = Uint8List(Sketch.tilePixels);
               painted[index] = level;
               final src = original?[index] ?? 0;
-              result = src == 0
-                  ? (level << 24) | (pigment & 0xffffff)
-                  : Sketch.blend(src, pigment, level / 255);
+              result =
+                  _evenPaint?.over(
+                    key,
+                    index,
+                    original,
+                    pigment,
+                    level,
+                    false,
+                  ) ??
+                  (src == 0
+                      ? (level << 24) | (pigment & 0xffffff)
+                      : Sketch.blend(src, pigment, level / 255));
             }
           }
           if (result == old) continue;

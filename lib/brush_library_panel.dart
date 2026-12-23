@@ -61,6 +61,7 @@ Future<bool> tuneLibraryBrush(
           tip.name: LibraryBrush.fromPackage(tip.source),
   };
   var drafts = <TipStyle, Map<String, dynamic>>{};
+  var beforeEffect = TipStyle.ink;
   int revision = 0;
   bool animate = false;
   String? active;
@@ -220,12 +221,13 @@ Future<bool> tuneLibraryBrush(
           final fields = <StudioField>[];
           final sliders = studioSliders(brush);
           final pins = quickPins(brush);
-          var section = '';
+          var section = '', group = '';
           void add(
             String id,
             String label,
             Widget content, {
             bool edited = false,
+            Object? value,
             Widget? trailing,
           }) {
             fields.add(
@@ -236,6 +238,8 @@ Future<bool> tuneLibraryBrush(
                 edited: edited,
                 trailing: trailing,
                 section: section,
+                group: group,
+                value: value,
               ),
             );
           }
@@ -251,6 +255,7 @@ Future<bool> tuneLibraryBrush(
               id,
               label,
               const SizedBox.shrink(),
+              value: value,
               edited: value != start,
               trailing: Switch(
                 key: ValueKey('switch-$id'),
@@ -286,6 +291,7 @@ Future<bool> tuneLibraryBrush(
                     ),
                 ],
               ),
+              value: selected,
               edited: selected != initial,
             );
           }
@@ -338,6 +344,7 @@ Future<bool> tuneLibraryBrush(
                       ),
                   ],
                 ),
+                value: c.value,
                 edited: modified,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -368,7 +375,17 @@ Future<bool> tuneLibraryBrush(
             }
           }
 
-          ranges(['size', 'opacity', 'linked']);
+          ranges(['size', 'opacity']);
+          if (brush.supportsTexture) {
+            toggle(
+              'acrossStrokes',
+              'Build up across strokes',
+              brush.studio.buildUp,
+              original.studio.buildUp,
+              (v) => brush.studio.buildUp = v,
+            );
+          }
+          ranges(['linked']);
           if (brush.supportsTexture) {
             add(
               'texture',
@@ -384,6 +401,7 @@ Future<bool> tuneLibraryBrush(
                   if (brush.grainDepth == 0) brush.grainDepth = 1;
                 }),
               ),
+              value: brush.grainType,
               edited:
                   brush.grainType != original.grainType ||
                   brush.grainType == 'IMAGE' &&
@@ -393,6 +411,7 @@ Future<bool> tuneLibraryBrush(
                       ),
             );
             if (brush.grainType != 'NONE') {
+              group = 'Texture';
               choices(
                 'position',
                 'Texture position',
@@ -406,6 +425,7 @@ Future<bool> tuneLibraryBrush(
                 (v) => brush.texturePosition = v,
               );
               ranges(['depth', 'scale']);
+              group = '';
             }
             section = 'Shape';
             final shape = studioShape(brush);
@@ -485,7 +505,10 @@ Future<bool> tuneLibraryBrush(
               },
             );
           }
-          ranges(['spacing']);
+          if (brush.usesStamps) {
+            group = 'Placement · Stamps';
+            ranges(['spacing']);
+          }
           if (brush.dynamics case final motion? when brush.usesStamps) {
             toggle(
               'direction',
@@ -496,6 +519,7 @@ Future<bool> tuneLibraryBrush(
             );
             ranges(StampDynamics.ranges.keys.toList());
           }
+          group = '';
           if (brush.supportsTexture && !brush.pencil) {
             choices(
               'finish',
@@ -508,16 +532,14 @@ Future<bool> tuneLibraryBrush(
                 brush.inkTexture = v;
               },
             );
-            toggle(
-              'buildup',
-              'Build up overlapping marks',
-              brush.buildsUpInk,
-              original.buildsUpInk,
-              (v) {
-                switchFootprint(TipStyle.ink);
-                brush.inkBuildup = v;
-              },
-            );
+            if (brush.studio.buildUp && brush.configurableInk)
+              toggle(
+                'buildup',
+                'Build up within a stroke',
+                brush.buildsUpInk,
+                original.buildsUpInk,
+                (v) => brush.inkBuildup = v,
+              );
           }
           ranges([
             'minWidth',
@@ -536,6 +558,7 @@ Future<bool> tuneLibraryBrush(
             (v) => switchFootprint(v ? TipStyle.pencil : TipStyle.ink),
           );
           if (brush.pencil) {
+            group = 'Pencil shading';
             ranges(['pointSize', 'grain']);
             toggle(
               'gradual',
@@ -572,6 +595,7 @@ Future<bool> tuneLibraryBrush(
               ),
             );
           }
+          group = '';
           section = 'Special effects';
           toggle(
             'pixel',
@@ -589,11 +613,25 @@ Future<bool> tuneLibraryBrush(
           };
           TipStyle effect(LibraryBrush b) =>
               effects.contains(b.style) ? b.style : TipStyle.ink;
-          choices('effects', 'Effects', effect(brush), effect(original), {
-            TipStyle.ink: 'None',
-            for (final e in effects) e: e.label,
-          }, switchFootprint);
+          choices(
+            'effects',
+            'Effects',
+            effect(brush),
+            effect(original),
+            {TipStyle.ink: 'None', for (final e in effects) e: e.label},
+            (next) {
+              if (next == TipStyle.ink) {
+                switchFootprint(beforeEffect);
+              } else {
+                if (brush.supportsTexture) beforeEffect = brush.style;
+                switchFootprint(next);
+              }
+            },
+          );
+          if (effects.contains(brush.style))
+            group = 'Effects · ${brush.style.label}';
           ranges([
+            if (brush.plume != null) 'spacing',
             'length',
             'density',
             'bend',
@@ -607,6 +645,7 @@ Future<bool> tuneLibraryBrush(
             'curve',
           ]);
           section = '';
+          group = '';
           if (onInkSelected != null) {
             add(
               'inks',
@@ -693,6 +732,7 @@ Future<bool> tuneLibraryBrush(
                   !sameSetting(brush.finish?.accents, original.finish?.accents),
             );
             if (brush.supportsTexture) {
+              group = 'Color';
               choices(
                 'input',
                 'Color input',
@@ -708,6 +748,7 @@ Future<bool> tuneLibraryBrush(
               ranges(['mix']);
             }
           }
+          group = '';
           section = 'Shortcuts';
           toggle('finger', 'Draw with finger', finger, previousFinger, (v) {
             finger = v;
@@ -865,6 +906,7 @@ Future<bool> tuneLibraryBrush(
                           if (source == null || !context.mounted) return;
                           update(() {
                             drafts = {};
+                            beforeEffect = TipStyle.ink;
                             linkStart = null;
                             brush.restore(source.preferences());
                           }, recipe: source.id);

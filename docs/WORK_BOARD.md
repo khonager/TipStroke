@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Tip Studio coverage** · [Paint tests](../test/even_paint_test.dart) cover pen lifts and [control tests](../test/studio_changes_test.dart) check position and changes as effects switch. On device, shade a garment with graphite, lift and retrace at the same pressure, then press harder. Check **Effects → None** and setting Undo at large text sizes. Mixed backgrounds have [session-only coverage](BRUSH_ENGINE.md#coverage-across-pen-lifts).
+
 **Background tip tests** · [Runner tests](../test/brush_background_test.dart) cover hiding, reopening, frozen drafts, host cancellation and retrying an interrupted size. Check progress while drawing, switching apps and locking a physical Android device and iPhone. Verify Stop releases the Android wake lock and iOS completes or resumes within its allowance. Compare 96 px fast sweeps on a cool device in the foreground. Confirm the special-use foreground service declaration before a Play release.
 
 **Tip Studio** · [The shared editor](BRUSH_LIBRARY.md#tip-studio-in-the-shared-editor) now offers continuous lines, explicit stamps, reusable textures, in-place Advanced controls and per-tip Quick Adjust pins. [Adjustment tests](../test/studio_adjustments_test.dart) cover scroll gestures and separate histories. [Texture tests](../test/studio_texture_test.dart) cover exchange, positioning and replay. Verify Apple Pencil and Android stylus response, tight bends, pressure and frame time with wide textured strokes. Interface highlights live in [app_accents.dart](../lib/app_accents.dart).

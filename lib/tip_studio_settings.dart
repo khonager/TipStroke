@@ -62,6 +62,8 @@ class SliderLink {
 }
 
 class TipStudioSettings {
+  // Preserve the usual source-over behaviour for existing tips.
+  bool buildUp = true;
   Set<String>? pins;
   SliderLink? link;
   int accent = 0xffffd590;
@@ -69,6 +71,7 @@ class TipStudioSettings {
   MixInput input = MixInput.pressure;
 
   Map<String, dynamic> get fields => {
+    if (!buildUp) 'buildUp': false,
     if (pins != null) 'pins': pins!.toList(),
     if (link != null) 'link': link!.fields,
     if (accent != 0xffffd590) 'accent': accent,
@@ -77,6 +80,7 @@ class TipStudioSettings {
   };
   TipStudioSettings.read(Object? data) {
     if (data is! Map) return;
+    buildUp = data['buildUp'] != false;
     if (data['pins'] case final List values) {
       pins = values
           .whereType<String>()
