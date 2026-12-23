@@ -135,6 +135,30 @@ void main() {
       await t.tap(find.byTooltip('Close layers'));
       await t.pumpAndSettle();
 
+      await t.tap(tools);
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Text'));
+      await t.tap(find.text('Text'));
+      await t.pump(const Duration(milliseconds: 350));
+      for (
+        var i = 0;
+        i < 100 &&
+            (find.text('Done').evaluate().isEmpty ||
+                find.byType(LinearProgressIndicator).evaluate().isNotEmpty);
+        i++
+      ) {
+        await view.cycle();
+      }
+      await checkPanel(find.byKey(const ValueKey('text-panel')));
+      await t.ensureVisible(find.text('Import font'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Import font'));
+      await checkPanel(find.byKey(const ValueKey('font-import')));
+      await t.tap(find.byTooltip('Cancel import'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Cancel text'));
+      await t.pumpAndSettle();
+
       final slot = find.byKey(
         const ValueKey('tip-button-category:Pens & Pencils'),
       );

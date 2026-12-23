@@ -1,3 +1,4 @@
+import 'text_tool.dart';
 import 'app_accents.dart' show AppAccents;
 import 'save_warning.dart';
 import 'file_drops.dart';
@@ -219,8 +220,10 @@ class DrawingPage extends StatefulWidget {
     this.brushDirectory,
     this.title = 'Flutter drawing lab',
     this.iconDraft = false,
+    this.glyphGuide,
   });
   final bool iconDraft;
+  final String? glyphGuide;
   final File? sketchFile;
   final PageBook? book;
   final Map<String,_PageCamera>? pageCameras;
@@ -1858,6 +1861,60 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
 
+  Future<void> _openText([int? replace]) async {
+    final canvas = surface.currentState;
+    if (canvas == null) return;
+    if (replace == null && doc.layerCount >= Sketch.maxLayers) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Layer limit reached.')));
+      return;
+    }
+    canvas.abort();
+    final directory = widget.brushDirectory ?? widget.sketchFile?.parent ??
+        Directory('${(await getApplicationSupportDirectory()).path}/flutter-ink-lab');
+    if (!mounted) return;
+    final visible = canvas._visibleDocumentRect();
+    final start = visible.isEmpty
+        ? Offset(doc.width / 2, doc.height / 2)
+        : Offset(visible.left + visible.width * .4, visible.top + visible.height * .32);
+    if (replace != null) {
+      doc.previewLayerAppearance(replace, 0, doc.layerBlendMode(replace));
+      _redrawAppearance();
+    }
+    bool saved = false;
+    try {
+      saved = await showGeneralDialog<bool>(
+        context: context,
+        barrierColor: Colors.transparent,
+        transitionDuration: const Duration(milliseconds: 140),
+        pageBuilder: (ctx, _, _) => TextTool(
+          doc: doc, colors: colors, support: directory, replace: replace,
+          sampleDrawing: _sampleDrawingPalette,
+          start: start, initialSize: (visible.width / 12).clamp(2, 1024),
+          editor: (file, glyph) => DrawingPage(
+            sketchFile: file, brushDirectory: file.parent.parent,
+            title: 'Draw $glyph', iconDraft: true, glyphGuide: glyph,
+          ),
+          view: (root) {
+            final paper = surface.currentState;
+            final box = surface.currentContext?.findRenderObject();
+            final panel = _panelSpace.currentContext?.findRenderObject();
+            if (box is! RenderBox || panel is! RenderBox || paper == null ||
+                !box.hasSize || !panel.hasSize) return null;
+            Offset point(Offset p) => root.globalToLocal(box.localToGlobal(p));
+            final origin = point(paper.origin);
+            final unit = point(paper.origin + paper.rotate(Offset(paper.base * paper.zoom, 0), paper.rotation)) - origin;
+            final area = MatrixUtils.transformRect(panel.getTransformTo(root), Offset.zero & panel.size);
+            return (origin: origin, unit: unit, area: area.deflate(8));
+          },
+        ),
+      ) ?? false;
+    } finally {
+      if (replace != null) doc.clearLayerAppearancePreview();
+      _redrawAppearance();
+      if (saved && mounted) _changed();
+    }
+  }
+
   Future<void> _openDrawingTools() async {
     if (_photoSession != null && !await _finishPhotoTransform()) return;
     surface.currentState?.abort();
@@ -1936,6 +1993,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _clearTipPreview();
       colorAction = null;
     });
+    if (choice == 'text') {
+      await _openText();
+      return;
+    }
     if (choice == 'transform') {
       if (doc.layerPhoto(doc.activeLayer) != null) {
         await _transformPhotoLayer(doc.layerId(doc.activeLayer));
@@ -2477,6 +2538,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           },
           onCanvasTransform: _transformPhotoLayer,
           onCanvasFilter: _editCanvasFilter,
+          onEditText: _openText,
           onMediaTransform: _transformMediaClip,
           onMediaClip: (id) => _openVideoTimeline(clipId: id),
           onMediaTrack: doc.videoEdit != null || timelineVisible
@@ -3064,6 +3126,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final drawingSurface = vector != null || ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
+            glyphGuide: widget.glyphGuide,
             showPhotoTransform: _showPhotoTransform,
             replacement: !_replacing ? null : (camera) => ReplaceColorPanel(
               key: _replacement,
@@ -3873,7 +3936,9 @@ class _FillGuard extends StatelessWidget {
 class _Paper extends StatefulWidget {
   final Future<bool> Function(PhotoTransformSession) showPhotoTransform;
   final Widget Function(ReplaceCamera)? replacement;
+  final String? glyphGuide;
   const _Paper({
+    this.glyphGuide,
     this.replacement,
     required this.showPhotoTransform,
     super.key,
@@ -6570,6 +6635,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 ),
               ),
             ),
+            if (widget.glyphGuide case final glyph?)
+              IgnorePointer(child: CustomPaint(
+                painter: _GlyphGuide(glyph, origin, rotation, base * zoom),
+              )),
             if (_gapOpening case final opening?) _gapMarker(opening),
             if (recording || doc.guides.takes.isNotEmpty || doc.guides.subject != null)
               IgnorePointer(
@@ -6640,6 +6709,39 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       );
     },
   );
+}
+
+// These guides are editor-only. The glyph mask samples document ink.
+class _GlyphGuide extends CustomPainter {
+  const _GlyphGuide(this.glyph, this.origin, this.angle, this.scale);
+  final String glyph;
+  final Offset origin;
+  final double angle, scale;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.translate(origin.dx, origin.dy);
+    canvas.rotate(angle);
+    canvas.scale(scale);
+    canvas.clipRect(const Rect.fromLTWH(0, 0, 240, 240));
+    for (final y in [32.0, 80.0, 192.0]) {
+      canvas.drawLine(Offset(0, y), Offset(240, y), Paint()
+        ..color = y == 192 ? const Color(0x99ed6a5a) : const Color(0x557183ad)
+        ..strokeWidth = 1 / scale);
+    }
+    final text = TextPainter(
+      text: TextSpan(text: glyph, style: const TextStyle(
+        color: Color(0x237183ad), fontSize: 210, fontFamily: 'Nunito')),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    text.paint(canvas, Offset(120 - text.width / 2,
+        192 - text.computeDistanceToActualBaseline(TextBaseline.alphabetic)));
+    text.dispose();
+    canvas.restore();
+  }
+  @override
+  bool shouldRepaint(_GlyphGuide old) => glyph != old.glyph ||
+      origin != old.origin || angle != old.angle || scale != old.scale;
 }
 
 class _GuidePainter extends CustomPainter {

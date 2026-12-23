@@ -54,7 +54,7 @@ extension LayerActions on Sketch {
   bool addCoverageMask() {
     final target = _layers[_active];
     if (layerCount >= Sketch.maxLayers ||
-        target.locked ||
+        target.userLocked ||
         target.clipSourceId != null ||
         columns * rows > undoBudgetTiles)
       return false;

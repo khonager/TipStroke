@@ -289,7 +289,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
   late bool locked =
       widget.draft?.locked ?? widget.doc.isAlphaLocked(widget.index);
   late bool editLock =
-      widget.draft?.editLock ?? widget.doc.isLayerLocked(widget.index);
+      widget.draft?.editLock ?? widget.doc.isUserLocked(widget.index);
   late bool reference =
       widget.draft?.reference ?? widget.doc.isReferenceLayer(widget.index);
   late int clip =

@@ -13,6 +13,7 @@ Future<void> showLayersPanel(
   VoidCallback? onPreview,
   Future<void> Function(String layerId)? onCanvasTransform,
   Future<void> Function(String layerId)? onCanvasFilter,
+  Future<void> Function(int)? onEditText,
   VoidCallback? onMediaTrack,
   ValueChanged<String>? onMediaClip,
   ValueChanged<String>? onMediaTransform,
@@ -54,6 +55,7 @@ Future<void> showLayersPanel(
                   onPreview: onPreview,
                   onCanvasTransform: onCanvasTransform,
                   onCanvasFilter: onCanvasFilter,
+                  onEditText: onEditText,
                   onMediaTrack: onMediaTrack,
                   onMediaClip: onMediaClip,
                   onMediaTransform: onMediaTransform,
@@ -113,6 +115,7 @@ class _LayerControls extends StatefulWidget {
     this.onImporting,
     this.onCanvasTransform,
     this.onCanvasFilter,
+    this.onEditText,
     this.onMediaTrack,
     this.onMediaClip,
     this.onMediaTransform,
@@ -127,6 +130,7 @@ class _LayerControls extends StatefulWidget {
   final ValueChanged<bool>? onImporting;
   final Future<void> Function(String layerId)? onCanvasTransform,
       onCanvasFilter;
+  final Future<void> Function(int)? onEditText;
   final VoidCallback? onMediaTrack;
   final ValueChanged<String>? onMediaClip, onMediaTransform;
   final Rect Function()? visibleDocumentRect;
@@ -1120,7 +1124,9 @@ class _LayerControlsState extends State<_LayerControls>
                   ),
                 )
               else ...[
-                if (doc.isLayerLocked(i))
+                if (doc.lettering(i) != null)
+                  const TipIcon(Icons.text_fields, size: 16),
+                if (doc.isUserLocked(i))
                   TipIcon(Icons.lock_outline, size: 13, color: secondary),
                 if (doc.layerClip(i) != null)
                   TipIcon(
@@ -1399,7 +1405,8 @@ class _LayerControlsState extends State<_LayerControls>
 
   Future<void> _showActions(int i) async {
     final id = doc.layerId(i);
-    final photo = doc.layerPhoto(i) != null, locked = doc.isLayerLocked(i);
+    final photo = doc.layerPhoto(i) != null, locked = doc.isUserLocked(i);
+    final text = doc.lettering(i) != null;
     final paint = doc.canEditPaint(i);
     final multiple = doc.isLayerSelected(i) && doc.selectedLayerCount > 1;
     final below = i > 0 && doc.layerClip(i) == i - 1;
@@ -1508,6 +1515,11 @@ class _LayerControlsState extends State<_LayerControls>
                     ],
                   ),
                   section('EDIT', [
+                    if (text) ...[
+                      if (widget.onEditText != null)
+                        command('edit-text', 'Edit text', Icons.text_fields, enabled: !locked && doc.isLayerShown(i)),
+                      command('paint-text', 'Convert to paint', Icons.brush, enabled: !locked),
+                    ],
                     command('settings', 'Layer settings', Icons.tune),
                     command('rename', 'Rename', Icons.edit_outlined),
                     if (!photo)
@@ -1525,7 +1537,7 @@ class _LayerControlsState extends State<_LayerControls>
                               (multiple ? doc.selectedLayerCount : 1) <=
                           Sketch.maxLayers,
                     ),
-                    if (!photo) ...[
+                    if (!photo && !text) ...[
                       command(
                         'fill',
                         'Fill layer',
@@ -1673,6 +1685,12 @@ class _LayerControlsState extends State<_LayerControls>
         ScaffoldMessenger.maybeOf(context)
             ?.showSnackBar(SnackBar(content: Text(text)));
     switch (action) {
+      case 'edit-text':
+        _selectRow(i);
+        Navigator.pop(context);
+        await widget.onEditText!(i);
+      case 'paint-text':
+        update(doc.convertTextToPaint(i));
       case 'rename':
         _selectRow(i);
         setState(() => editableName = id);

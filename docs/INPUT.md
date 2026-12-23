@@ -4,6 +4,18 @@
 
 The default orientation policy is the system policy. Opening a drawing leaves the native rotation channel idle. The Flutter gesture preference `rotateInApp` defaults to false. Turning on **Rotate in TipStroke** subscribes to physical turns on drawing routes. That subscription holds the native window steady and rotates only the controls. The temporary screen lock also holds the window and freezes the current control angle. Unlocking returns to the latest physical angle if enabled or releases the subscription to the system. Closing the editor releases it in either case. `rotationLocked` independently controls two-finger artwork rotation.
 
+## Text and Font Studio
+
+Open **Tools → Text** and type in the field. Tap the canvas to position the text, drag to move it, or drag the large lower-right handle to resize it. The panel sits beside the artwork on wide screens and below it on phones. **Font** previews your first line in each face and offers search, favorites and imported fonts. **Style** controls bold and italic. **Layout** adjusts tracking, line height and centering. Size, alignment and the color picker are available on every tab.
+
+**Import font → Browse Files…** accepts TTF and OTF files up to 20 MiB each. Select a file to preview it on the canvas. Switch **Preview on canvas** off to compare it with the original. Only **Import & use** writes the selected font to the local library. A canceled preview can remain registered in the current Flutter process until restart.
+
+**Font Studio → Create font** opens the character grid. Tap a character to draw with the usual brushes. Use the coral baseline and faint guide to keep the size consistent. Press Back to save and return to the grid. Tap a drawn character to revise its original sketch. **Add characters** accepts individual Unicode code points beyond the built-in Latin letters, digits, accents and punctuation. Space is automatic. **Preview** starts with characters you drew and accepts your own sample. **Save & use font** adds a snapshot to the local font library. **Export TTF** writes a standalone font.
+
+Each draft keeps editable 240 × 240 sketches and alpha masks. Background paper and guides are excluded. Export follows the outlines of pixels with at least 64/255 opacity, including holes, with automatic side bearings. It supports up to 2,048 drawn characters in one monochrome face. Undrawn characters use available fallback fonts in the editor. The exported font includes only the drawn glyphs and space. There are no custom kerning pairs, ligatures or contextual shaping rules.
+
+**Done** commits the text as a layer. In **Layers**, open its options and choose **Edit text** to revise it or **Convert to paint** to work on its pixels. Editable text is shared across animation frames. Convert it before separating frames. Local saves and editable project packages retain the lettering settings, font identifier and rendered tiles. They do not embed personal font files or drafts. To edit with the same custom face on another device, import that exact font file.
+
 ## Fine adjustments
 
 Start dragging a slider along its track, then pull your finger or pen away from the track without lifting. Slide parallel to the track to make smaller changes. Move closer to speed up again. Lift to keep the value. On a vertical slider, pull sideways. In a scrolling panel, start along the track so the panel stays still.

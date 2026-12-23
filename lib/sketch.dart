@@ -1,3 +1,4 @@
+import 'lettering.dart';
 import 'tip_studio_settings.dart';
 
 import 'dart:collection' show MapBase;
@@ -29,6 +30,7 @@ import 'page_orientation.dart';
 import 'cel_tiles.dart';
 part 'selection_edits.dart';
 part 'layer_actions.dart';
+part 'text_layers.dart';
 part 'character.dart';
 part 'shadow_pull.dart';
 part 'flood_fill.dart';
@@ -103,7 +105,10 @@ class _Layer {
   double opacity = 1;
   LayerBlendMode blendMode = LayerBlendMode.normal;
   bool alphaLocked = false;
-  bool locked = false;
+  Lettering? lettering;
+  bool userLocked = false;
+  bool get locked => userLocked || lettering != null;
+  set locked(bool value) => userLocked = value;
   bool reference = false;
   PhotoLayer? photo;
   final photoPoses = <String, PhotoLayer>{};
@@ -173,7 +178,8 @@ class _Layer {
         },
       'blendMode': blendMode.storage,
       'alphaLocked': alphaLocked,
-      'locked': locked,
+      'locked': userLocked,
+      if (lettering != null) 'lettering': lettering!.metadata,
       'reference': reference,
       if (!rasterPreview && photo != null) 'photo': photo!.metadata,
       if (!rasterPreview && photoPoses.isNotEmpty)
@@ -228,6 +234,7 @@ class _Layer {
         (group != null && group is! String))
       throw const FormatException('Invalid layer links');
     linkedColor = _readLinkedColor(values['linkedColor']);
+    lettering = Lettering.read(values['lettering']);
     pageColorId = values['pageColorId'] as String?;
     id = priorId as String? ?? '';
     clipSourceId = clip as String?;
@@ -4313,8 +4320,8 @@ class Sketch {
   bool canDeleteLayer(int index) =>
       layerCount > 1 && _validLayer(index) &&
       (isLayerSelected(index)
-          ? _selectedLayers.every((layer) => !layer.locked)
-          : !_layers[index].locked);
+          ? _selectedLayers.every((layer) => !layer.userLocked)
+          : !_layers[index].userLocked);
 
   bool deleteLayer(int index) {
     if (!canDeleteLayer(index)) return false;
@@ -5009,10 +5016,11 @@ class Sketch {
   double layerOpacity(int i) => _layers[i].opacity;
   LayerBlendMode layerBlendMode(int i) => _layers[i].blendMode;
   bool isLayerLocked(int i) => _layers[i].locked;
+  bool isUserLocked(int i) => _layers[i].userLocked;
   bool get hasReferenceLayer => _layers.any((layer) => layer.reference);
   bool isReferenceLayer(int i) => _layers[i].reference;
   bool setLayerLocked(int i, bool value) =>
-      _changeLayer(i, value, (l) => l.locked, (l, v) => l.locked = v);
+      _changeLayer(i, value, (l) => l.userLocked, (l, v) => l.userLocked = v);
   bool setReferenceLayer(int i, bool value) {
     if (!_validLayer(i) || _layers[i].reference == value) return false;
     cancel();
@@ -5333,6 +5341,7 @@ class Sketch {
     Object? filter,
     Object? sourceId, [
     Object? linkedColor,
+    Object? lettering,
   ]) {
     if ((filter != null && filter is! Map<String, dynamic>) ||
         (sourceId != null && sourceId is! String)) {
@@ -5341,6 +5350,7 @@ class Sketch {
     final layer = _layers[index];
     layer.id = id;
     layer.linkedColor = _readLinkedColor(linkedColor);
+    layer.lettering = Lettering.read(lettering);
     layer.filter = filter == null
         ? null
         : readFilter(filter as Map<String, dynamic>);
@@ -5479,9 +5489,13 @@ class Sketch {
     selection = null;
     final changes = <Map<int, Uint32List>, _TileState>{};
     final poses = <_Layer, (PhotoLayer, Map<String, PhotoLayer>)>{};
+    final titles = <_Layer, Lettering>{};
     PhotoLayer moved(PhotoLayer p) =>
         p.positioned(p.x + dx, p.y + dy, p.scale, p.angle);
     for (final layer in _layers) {
+      if ((dx != 0 || dy != 0) && layer.lettering != null) {
+        titles[layer] = layer.lettering!.shifted(Offset(dx.toDouble(), dy.toDouble()));
+      }
       if ((dx != 0 || dy != 0) && layer.photo != null) {
         final p = layer.photo!;
         poses[layer] = (
@@ -5503,6 +5517,11 @@ class Sketch {
     }
     var nextWidth = w, nextHeight = h;
     void resize() {
+      for (final layer in titles.keys.toList()) {
+        final previous = layer.lettering!;
+        layer.lettering = titles[layer];
+        titles[layer] = previous;
+      }
       for (final layer in poses.keys.toList()) {
         final previous = (layer.photo!, Map.of(layer.photoPoses)),
             next = poses[layer]!;
@@ -5521,7 +5540,7 @@ class Sketch {
 
     resize();
     _remember(
-      changes.values.fold(0, (n, s) => n + s.length) + poses.length,
+      changes.values.fold(0, (n, s) => n + s.length) + poses.length + titles.length,
       resize,
     );
     return true;
