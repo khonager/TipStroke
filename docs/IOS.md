@@ -64,6 +64,8 @@ the build's artifacts.
 
 GitHub Actions runs the requested iPhone and iPad UI suites on separate runners so each family can finish or be retried independently. Locally, `./tipstroke ios-test` runs the embedded app on both device families.
 
+The iPhone test turns on **Lock screen rotation** before checking that the canvas and controls stay fixed. It then returns to the gallery and checks that system rotation resumes. If XCTest fails, the simulator script allows up to 45 seconds for extra authentication logs before exiting with a failure.
+
 If **Test on iPhone and iPad** fails, check **Simulator test summary** at the
 end of the step for each device's result. Both device families run even if the
 first fails. Use the failing device's output or its `.xcresult` bundle to find

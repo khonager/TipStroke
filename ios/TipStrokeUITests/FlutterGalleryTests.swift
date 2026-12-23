@@ -92,6 +92,16 @@ final class FlutterGalleryTests: XCTestCase {
             let centerInk = try countDarkCenterPixels(reopened)
             let more = item("Canvas actions")
             let backFrame = back.frame, moreFrame = more.frame, penFrame = pen.frame
+            // The editor follows system orientation until the artist locks it.
+            more.tap()
+            let lock = item("Lock screen rotation")
+            XCTAssertTrue(item("Canvas and layers").waitForExistence(timeout: 8), app.debugDescription)
+            if !lock.exists || !lock.isHittable {
+                item("Gestures and pen").swipeUp()
+            }
+            XCTAssertTrue(lock.waitForExistence(timeout: 8), app.debugDescription)
+            lock.tap()
+            XCTAssertTrue(lock.waitForNonExistence(timeout: 8), app.debugDescription)
             for orientation in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
                 XCUIDevice.shared.orientation = orientation
                 _ = try canvasScreenshot { abs($0 - centerInk) < 20 }
@@ -253,7 +263,11 @@ final class FlutterGalleryTests: XCTestCase {
         let gear = item("Settings")
         XCTAssertTrue(gear.waitForExistence(timeout: 25), app.debugDescription)
         gear.tap()
-        item("About and privacy").tap()
+        // Flutter can combine the settings title and subtitle into a single label.
+        let about = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH %@", "About and privacy")).firstMatch
+        XCTAssertTrue(about.waitForExistence(timeout: 8), app.debugDescription)
+        about.tap()
         let log = item("Crash and debug log")
         XCTAssertTrue(log.waitForExistence(timeout: 8), app.debugDescription)
         log.tap()
