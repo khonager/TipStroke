@@ -1,5 +1,6 @@
+import 'dart:ui' as ui;
 import 'support/arrange.dart';
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/rendering.dart' show OffsetLayer, RenderRepaintBoundary;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -71,6 +72,81 @@ Future<void> openLayers(
 }
 
 void main() {
+  testWidgets('phone shows artwork for neighbouring modes throughout a swipe', (
+    t,
+  ) async {
+    final doc = Sketch(width: 128, height: 128);
+    Uint32List solid(int color) =>
+        Uint32List(Sketch.tilePixels)..fillRange(0, Sketch.tilePixels, color);
+    doc.addImportedTiles(0, {0: solid(0xffdf9044)});
+    doc.addLayer();
+    doc.addImportedTiles(1, {0: solid(0xff569dde)});
+    var previews = 0;
+    await openLayers(t, doc, const Size(390, 844), preview: () => previews++);
+    await t.tap(find.byTooltip('Expand settings for Layer 2'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Choose blend mode'));
+    await t.pumpAndSettle();
+    final images = find.byWidgetPredicate(
+      (w) => w is CustomPaint && w.key.toString().contains('blend-preview-'),
+    );
+    expect(images.hitTestable().evaluate().length, greaterThanOrEqualTo(3));
+    final center = t.getCenter(
+      find.byKey(const ValueKey('blend-preview-normal')),
+    );
+    final before = doc.undoCount;
+    final drag = await t.startGesture(center);
+    await drag.moveBy(
+      const Offset(-24, 0),
+      timeStamp: const Duration(milliseconds: 50),
+    );
+    await drag.moveBy(
+      const Offset(-92, 0),
+      timeStamp: const Duration(milliseconds: 120),
+    );
+    await t.pump();
+    expect(previews, greaterThan(0));
+    // The scrolling viewport temporarily ignores hit tests. Inspect the
+    // rendered output to verify adjacent previews are not clipped away.
+    final screen = t.binding.renderViews.first;
+    final bytes = await t.runAsync(() async {
+      final image = await (screen.debugLayer! as OffsetLayer).toImage(
+        Offset.zero & screen.size,
+      );
+      final raw = await image.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
+      image.dispose();
+      return raw!;
+    });
+    final displayed = <int>{};
+    for (final element in images.evaluate()) {
+      final box = element.renderObject as RenderBox;
+      final at = box.localToGlobal(box.size.center(Offset.zero));
+      if (at.dx < 0 || at.dx >= 390 || at.dy < 0 || at.dy >= 844) continue;
+      final rgba = bytes!.getUint32((at.dy.floor() * 390 + at.dx.floor()) * 4);
+      displayed.add((rgba >>> 8) | ((rgba & 255) << 24));
+    }
+    for (final mode in [LayerBlendMode.normal, LayerBlendMode.multiply]) {
+      expect(
+        displayed,
+        contains(doc.compositePixel(0, 0, appearance: (1, 1.0, mode))),
+      );
+    }
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
+    expect(
+      doc.compositeTile(0, showAppearancePreview: true)![0],
+      doc.compositePixel(0, 0, appearance: (1, 1.0, LayerBlendMode.multiply)),
+    );
+    expect(doc.undoCount, before);
+    await drag.up(timeStamp: const Duration(milliseconds: 550));
+    await t.pumpAndSettle();
+    expect(doc.layerBlendMode(1), LayerBlendMode.multiply);
+    expect(doc.undoCount, before + 1);
+    doc.undo();
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
+  });
+
   testWidgets('preview choices update all rows without editing the drawing', (t) async {
     final cache = LayerThumbnailCache();
     addTearDown(cache.dispose);

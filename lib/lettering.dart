@@ -1,3 +1,4 @@
+import 'dart:math' show pi;
 import 'dart:ui';
 
 /// Text coordinates and type size are in document pixels, independent of zoom.
@@ -13,10 +14,11 @@ class Lettering {
     this.tracking = 0,
     this.leading = 1.15,
     this.align = 1,
+    this.rotation = 0,
   });
   final String text, family;
   final Offset center;
-  final double size, tracking, leading;
+  final double size, tracking, leading, rotation;
   final int color, align;
   final bool bold, italic;
   Lettering shifted(Offset by) => Lettering(
@@ -26,6 +28,7 @@ class Lettering {
     size: size,
     color: color,
     align: align,
+    rotation: rotation,
     bold: bold,
     italic: italic,
     tracking: tracking,
@@ -44,6 +47,7 @@ class Lettering {
     'tracking': tracking,
     'leading': leading,
     'align': align,
+    if (rotation != 0) 'rotation': rotation,
   };
 
   static Lettering? read(Object? data) {
@@ -70,6 +74,7 @@ class Lettering {
       size: number('size', 1, 4096, 48),
       color: color,
       align: number('align', 0, 2, 1).toInt(),
+      rotation: number('rotation', -pi, pi, 0),
       bold: data['bold'] == true,
       italic: data['italic'] == true,
       tracking: number('tracking', -.1, .5, 0),

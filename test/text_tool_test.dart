@@ -114,6 +114,7 @@ void main() {
         family: 'UserFont',
         center: Offset(64, 64),
         size: 42,
+        rotation: .7,
         color: 0xff123456,
       );
       expect(
@@ -154,6 +155,7 @@ void main() {
       expect(shared.lettering(2)!.metadata, recipe.metadata);
       expect(shared.deleteLayer(2), isTrue);
       expect(shared.resizeCanvas(166, 160, offsetX: 24, offsetY: 6), isTrue);
+      expect(shared.lettering(1)!.rotation, .7);
       expect(shared.lettering(1)!.center, const Offset(88, 70));
       expect(shared.layerPixel(1, 25, 6), 0xff456789);
       shared.undo();
@@ -319,6 +321,57 @@ void main() {
     await tap(t, find.byTooltip('Cancel text'));
     await t.pumpAndSettle();
     expect(doc.layerCount, 2);
+    await view.close();
+  });
+  testWidgets('pan, pinch mid-drag and rotate editable text independently', (
+    t,
+  ) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 512, height: 512));
+    await tap(t, find.byKey(const ValueKey('dock-tools')));
+    await tap(t, find.text('Text'));
+    final handle = find.byKey(const ValueKey('text-rotation-handle'));
+    await until(
+      t,
+      () =>
+          handle.evaluate().isNotEmpty &&
+          find.byType(LinearProgressIndicator).evaluate().isEmpty,
+    );
+    Lettering draft() =>
+        (t.state(find.byType(TextTool)) as dynamic).draft as Lettering;
+    Offset center() => view.screen(draft().center.dx, draft().center.dy);
+    final first = draft();
+    final offset = view.paper.origin as Offset;
+    await t.dragFrom(const Offset(80, 100), const Offset(20, 12));
+    await t.pumpAndSettle();
+    expect(view.paper.origin, isNot(offset));
+    expect(draft().center, first.center);
+    final drag = await t.startGesture(center());
+    await drag.moveBy(const Offset(25, 0));
+    await t.pump();
+    expect(draft().center.dx, greaterThan(first.center.dx));
+    final moved = draft();
+    final zoom = view.paper.zoom as double;
+    final second = await t.startGesture(center() + const Offset(90, 0));
+    await second.moveBy(const Offset(45, 0));
+    await t.pump();
+    await second.up();
+    await drag.up();
+    await t.pumpAndSettle();
+    expect(view.paper.zoom, greaterThan(zoom));
+    expect(draft().center, moved.center);
+    expect(draft().rotation, 0);
+    final turn = await t.startGesture(t.getCenter(handle));
+    await turn.moveTo(center() + const Offset(65, 0));
+    await turn.up();
+    await t.pumpAndSettle();
+    expect(draft().rotation, closeTo(1.5708, .02));
+    await tap(t, find.text('Layout'));
+    expect(find.text('90°'), findsOneWidget);
+    await tap(t, find.text('Done'));
+    await until(t, () => find.byType(TextTool).evaluate().isEmpty);
+    final doc = view.paper.widget.doc as Sketch;
+    expect(doc.lettering(1)!.rotation, closeTo(1.5708, .02));
     await view.close();
   });
 }

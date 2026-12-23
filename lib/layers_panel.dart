@@ -41,7 +41,10 @@ Future<void> showLayersPanel(
           EditorPanel(
             anchor: anchor,
             size: Size(
-              (window.width * .78).clamp(276.0, 374.0),
+              (window.width * (window.width < 600 ? .90 : .78)).clamp(
+                276.0,
+                374.0,
+              ),
               math.min(
                 560,
                 window.height * (window.height > window.width ? .55 : .84),
@@ -146,6 +149,8 @@ class _LayerControlsState extends State<_LayerControls>
   static const accent = AppAccents.layerActive;
   static const dropColor = AppAccents.moveBlue;
   double rowHeight = 58;
+  bool get phone =>
+      widget.floating && MediaQuery.sizeOf(context).shortestSide < 600;
   static const groupHeadingHeight = 44.0;
   Sketch get doc => widget.doc;
   static final _autoName = RegExp(r'^Layer [0-9]+$');
@@ -198,7 +203,10 @@ class _LayerControlsState extends State<_LayerControls>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scaler = MediaQuery.textScalerOf(context);
-    rowHeight = math.max(62, (scaler.scale(16) + scaler.scale(12)) * 1.5 + 10);
+    rowHeight = math.max(
+      phone ? 70 : 62,
+      (scaler.scale(phone ? 18 : 16) + scaler.scale(12)) * 1.5 + 10,
+    );
   }
 
   @override
@@ -920,11 +928,17 @@ class _LayerControlsState extends State<_LayerControls>
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),
           side: BorderSide(
-            width: active || selected ? 2 : 1,
+            width: phone
+                ? 1
+                : active || selected
+                ? 2
+                : 1,
             color: active
                 ? marker
                 : selected
                 ? dropColor
+                : phone
+                ? Colors.transparent
                 : const Color(0xff414349),
           ),
         ),
@@ -945,8 +959,8 @@ class _LayerControlsState extends State<_LayerControls>
                   child: InkWell(
                     onTap: picking ? null : () => toggleSelection(i),
                     child: SizedBox(
-                      width: 46,
-                      height: 48,
+                      width: phone ? 64 : 46,
+                      height: phone ? 62 : 48,
                       child: Center(
                         child: Stack(
                           clipBehavior: Clip.none,
@@ -960,7 +974,7 @@ class _LayerControlsState extends State<_LayerControls>
                               child: LayerArtworkThumbnail(
                                 doc: doc,
                                 index: i,
-                                size: layerThumbnailSize,
+                                size: phone ? 52 : layerThumbnailSize,
                                 cache: thumbnails,
                               ),
                             ),
@@ -978,7 +992,8 @@ class _LayerControlsState extends State<_LayerControls>
                                   ),
                                 ),
                               ),
-                            if (selected)
+                            if (selected &&
+                                (!phone || doc.selectedLayerCount > 1))
                               Positioned(
                                 right: -3,
                                 bottom: -3,
@@ -1026,7 +1041,7 @@ class _LayerControlsState extends State<_LayerControls>
                                 'Layer ${i + 1} of ${doc.layerCount}',
                             style: TextStyle(
                               color: textColor,
-                              fontSize: 16,
+                              fontSize: phone ? 18 : 16,
                               height: 1.15,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1170,6 +1185,7 @@ class _LayerControlsState extends State<_LayerControls>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (phone) _opacitySlider(i, label: 'Layer opacity'),
               _InlineLayerBlend(
                 doc: doc,
                 index: i,
@@ -1188,13 +1204,13 @@ class _LayerControlsState extends State<_LayerControls>
                   _opacityTrack.value = Rect.fromCenter(
                     center: center,
                     width: box.size.width,
-                    height: 40,
+                    height: box.size.height,
                   );
                 },
                 onPreview: widget.onPreview,
                 onChanged: () => update(true),
               ),
-              _opacitySlider(i, label: 'Layer opacity'),
+              if (!phone) _opacitySlider(i, label: 'Layer opacity'),
               if (photo != null)
                 PhotoScaleSlider(
                   key: ValueKey(doc.layerId(i)),
@@ -1517,8 +1533,18 @@ class _LayerControlsState extends State<_LayerControls>
                   section('EDIT', [
                     if (text) ...[
                       if (widget.onEditText != null)
-                        command('edit-text', 'Edit text', Icons.text_fields, enabled: !locked && doc.isLayerShown(i)),
-                      command('paint-text', 'Convert to paint', Icons.brush, enabled: !locked),
+                        command(
+                          'edit-text',
+                          'Edit text',
+                          Icons.text_fields,
+                          enabled: !locked && doc.isLayerShown(i),
+                        ),
+                      command(
+                        'paint-text',
+                        'Convert to paint',
+                        Icons.brush,
+                        enabled: !locked,
+                      ),
                     ],
                     command('settings', 'Layer settings', Icons.tune),
                     command('rename', 'Rename', Icons.edit_outlined),
@@ -1963,7 +1989,46 @@ class _LayerControlsState extends State<_LayerControls>
             ),
             child: Row(
               children: [
-                Expanded(child: title),
+                Expanded(
+                  child: phone && selectedCount == 1
+                      ? FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            children: [
+                              const Text(
+                                'Layers',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 19,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: AppAccents.layerSelection,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  child: Text(
+                                    doc.layerPosition,
+                                    style: const TextStyle(
+                                      color: AppAccents.onAccentSurface,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : title,
+                ),
                 if (!floating && doc.canGroupSelection)
                   actionIcon(
                     'Group selected layers',
@@ -2031,8 +2096,12 @@ class _LayerControlsState extends State<_LayerControls>
                     icon: const TipIcon(Icons.add, size: 17),
                     label: const Text('Add layer'),
                     style: TextButton.styleFrom(
-                      backgroundColor: const Color(0xff34343b),
-                      foregroundColor: const Color(0xfff6f3f0),
+                      backgroundColor: phone
+                          ? AppAccents.layerActive
+                          : const Color(0xff34343b),
+                      foregroundColor: phone
+                          ? AppAccents.onAccent
+                          : const Color(0xfff6f3f0),
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                     ),
                   ),
@@ -2551,7 +2620,22 @@ class _LayerControlsState extends State<_LayerControls>
     );
     return ClipRRect(
       clipper: _OpacityClip(_opacityTrack),
-      child: ChromeIsland(key: const ValueKey('layers-palette'), child: panel),
+      child: ChromeIsland(
+        key: const ValueKey('layers-palette'),
+        child: phone
+            ? ValueListenableBuilder<Rect?>(
+                valueListenable: _opacityTrack,
+                child: panel,
+                builder: (_, track, child) => Material(
+                  animationDuration: Duration.zero,
+                  color: track == null
+                      ? const Color(0xe6222328)
+                      : Colors.transparent,
+                  child: child!,
+                ),
+              )
+            : panel,
+      ),
     );
   }
 }
@@ -2576,6 +2660,7 @@ class _InlineLayerBlend extends StatefulWidget {
 }
 
 class _InlineLayerBlendState extends State<_InlineLayerBlend> {
+  final _wheelKey = GlobalKey();
   FixedExtentScrollController? controller;
   LayerBlendMode? draft;
 
@@ -2604,8 +2689,14 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
       widget.begin();
       setState(() {
         controller = FixedExtentScrollController(
-          initialItem: widget.doc.layerBlendMode(widget.index).index,
+          initialItem:
+              LayerBlendMode.values.length * 100 +
+              widget.doc.layerBlendMode(widget.index).index,
         );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final wheel = _wheelKey.currentContext;
+          if (wheel != null) Scrollable.ensureVisible(wheel, alignment: .5);
+        });
       });
     }
   }
@@ -2637,13 +2728,17 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
               : NotificationListener<ScrollNotification>(
                   onNotification: (event) {
                     if (event is ScrollStartNotification) {
-                      widget.isolate(event.context);
+                      widget.isolate(_wheelKey.currentContext);
                     } else if (event is ScrollEndNotification) {
                       widget.isolate(null);
                     }
                     return false;
                   },
                   child: _BlendWheel(
+                    key: _wheelKey,
+                    doc: widget.doc,
+                    layer: widget.index,
+                    opacity: widget.doc.layerOpacity(widget.index),
                     controller: controller!,
                     mode: mode,
                     onChanged: (next) {

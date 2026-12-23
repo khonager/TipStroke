@@ -65,6 +65,7 @@ import 'tool_dock.dart';
 import 'laser_pointer.dart';
 import 'icon_legend.dart';
 import 'editor_chrome.dart';
+import 'clone_stamp_panel.dart';
 import 'canvas_preview.dart';
 import 'canvas_presets.dart';
 import 'canvas_diagnostics.dart';
@@ -1417,6 +1418,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         DrawingTool.pencil => "Pencil",
         DrawingTool.eraser => "Eraser",
         DrawingTool.smudge => "Smudge",
+        DrawingTool.cloneStamp => "Clone Stamp",
         DrawingTool.blur => "Blur",
         DrawingTool.pixelate => "Pixelate",
         DrawingTool.select => "Select",
@@ -1894,6 +1896,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             sketchFile: file, brushDirectory: file.parent.parent,
             title: 'Draw $glyph', iconDraft: true, glyphGuide: glyph,
           ),
+          navigate: (from, to, factor, angle) {
+            final box = canvas.context.findRenderObject();
+            if (box is! RenderBox || !box.attached) return;
+            canvas._interruptFit();
+            canvas._navigate(box.globalToLocal(from), box.globalToLocal(to), factor, angle);
+          },
+          endNavigation: canvas.saveOrientation,
           view: (root) {
             final paper = surface.currentState;
             final box = surface.currentContext?.findRenderObject();
@@ -1925,7 +1934,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       transforming: _transform != null,
       filling: colorAction == 'fill',
       smudging: drawingAction == null && doc.tool == DrawingTool.smudge,
-      filter: doc.tool.filtersPixels ? doc.tool : null,
+      filter: doc.tool.filtersPixels || doc.tool == DrawingTool.cloneStamp ? doc.tool : null,
     );
     if (mounted && choice != null) await _chooseDrawingTool(choice);
   }
@@ -3302,7 +3311,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 reference.image.dispose();
               },
             ),
-        if (timelineVisible && timelineInCanvas) timelineDock,
+        if (doc.tool == DrawingTool.cloneStamp && _tipDockAvailable && !_replacing &&
+            vector == null && !animationPlaying && _photoSession == null)
+          UprightPanel(
+            child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+              Flexible(child: CloneStampPanel(
+                doc: doc,
+                done: () => _chooseDrawingTool('draw'),
+                save: _saveBrushPreferences,
+              )),
+              if (timelineVisible && timelineInCanvas) timelineDock,
+            ]),
+          )
+        else if (timelineVisible && timelineInCanvas) timelineDock,
         if (_controlsHidden)
           Positioned(
             top: 8,
@@ -5516,6 +5537,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       pendingSmudge = null;
       if (target == null) return;
       widget.doc.extend(target, _lastPressure, _lastTilt, _lastDirection);
+      if (widget.doc.tool == DrawingTool.cloneStamp) widget.doc.cloneStamp.refresh();
       _schedule();
     });
   }
@@ -6093,6 +6115,16 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           }
         }
       }
+      if (widget.doc.tool == DrawingTool.cloneStamp) {
+        holdTimer?.cancel();
+        if (!widget.doc.cloneStamp.picking && (widget.doc.isLayerLocked(widget.doc.activeLayer) ||
+            !widget.doc.activeLayerVisible)) {
+          active = null;
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Choose an unlocked, visible layer to stamp on.')));
+          return;
+        }
+      }
       widget.doc.start(
         p,
         pressure(e),
@@ -6654,7 +6686,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   painter: SelectionTransformPainter(tool, origin, rotation, base * zoom),
                 ),
               ),
-            if (_showBrushHover)
+            if (doc.tool == DrawingTool.cloneStamp && widget.vector == null)
+              IgnorePointer(child: RepaintBoundary(child: CustomPaint(
+                painter: CloneCursor(doc, origin, rotation, base * zoom, hoverPoint),
+              )))
+            else if (_showBrushHover)
               IgnorePointer(
                 child: RepaintBoundary(
                   child: CustomPaint(

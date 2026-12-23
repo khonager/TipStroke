@@ -40,8 +40,16 @@ class LetterProof {
     width: size.width,
     height: size.height,
   );
+  void orient(Canvas canvas) {
+    final c = value.center;
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(value.rotation);
+    canvas.translate(-c.dx, -c.dy);
+  }
+
   void paint(Canvas canvas) {
     canvas.save();
+    orient(canvas);
     canvas.translate(bounds.left, bounds.top);
     canvas.scale(value.size / 100);
     paragraph.paint(canvas, Offset.zero);
@@ -51,9 +59,15 @@ class LetterProof {
   void dispose() => paragraph.dispose();
 
   Future<Map<int, Uint32List>> rasterize(Sketch doc) async {
-    final area = bounds
-        .inflate(value.size * .4)
-        .intersect(
+    final c = math.cos(value.rotation).abs(),
+        s = math.sin(value.rotation).abs();
+    final rect = bounds.inflate(value.size * .4);
+    final area =
+        Rect.fromCenter(
+          center: value.center,
+          width: rect.width * c + rect.height * s,
+          height: rect.height * c + rect.width * s,
+        ).intersect(
           Rect.fromLTWH(0, 0, doc.width.toDouble(), doc.height.toDouble()),
         );
     if (area.isEmpty) return {};

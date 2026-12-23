@@ -1,10 +1,10 @@
 # Clone Stamp concepts
 
-These mockups show three proposed layouts for the same tool. Clone Stamp would let you paint with pixels sampled from another part of your drawing.
+The [implemented tool](../INPUT.md#clone-stamp) combines the toolbar in option 1 with an expandable source magnifier and sampling controls from option 2. Option 3 remains a concept.
 
 ## Copy a star
 
-1. Choose **Tools → Clone Stamp**. Tap **Set source**, then tap the centre of a star. The white crosshair marks the pixels you’ll copy.
+1. Choose **Tools → Clone Stamp**. Tap the centre of a star to set the first source. The white crosshair marks the pixels you’ll copy.
 2. Set **Size** just wide enough to cover the star. The brush copies the surrounding sky too, so choose a destination with a similar background.
 3. Turn **Aligned** off. Tap where you want another star. The coral ring shows where the copy goes. Each new stroke starts from the original star.
 4. To change the source, lift the pen, tap **Set source** and pick a different spot. Use **Undo** to remove a single stroke or **Done** to leave the tool.

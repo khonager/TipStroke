@@ -25,6 +25,7 @@ enum TrayTool {
   fill('Bucket fill', TipIcon(Icons.format_color_fill_outlined)),
   colorize('Colorize mask', StudioIcon(StudioGlyph.mask)),
   smudge('Smudge', StudioIcon(StudioGlyph.smudge)),
+  cloneStamp('Clone Stamp', TipIcon(Icons.approval_outlined)),
   blur('Blur', TipIcon(Icons.blur_circular)),
   strokeEraser('Stroke eraser', TipIcon(Icons.gesture)),
   pixelate('Pixelate', TipIcon(Icons.grid_view_rounded)),
@@ -49,6 +50,7 @@ const _toolLabels = {
   DrawingTool.pen: 'Tips',
   DrawingTool.eraser: 'Eraser',
   DrawingTool.smudge: 'Smudge',
+  DrawingTool.cloneStamp: 'Clone Stamp',
   DrawingTool.blur: 'Blur',
   DrawingTool.pixelate: 'Pixelate',
   DrawingTool.select: 'Select',
@@ -386,6 +388,7 @@ class ToolGlyph extends StatelessWidget implements ReplaceableIcon {
   Widget build(BuildContext context) => switch (tool) {
     DrawingTool.pencil => const TipIcon(Icons.edit_outlined),
     DrawingTool.smudge => const StudioIcon(StudioGlyph.smudge),
+    DrawingTool.cloneStamp => TrayTool.cloneStamp.icon,
     DrawingTool.blur => TrayTool.blur.icon,
     DrawingTool.pixelate => TrayTool.pixelate.icon,
     DrawingTool.select => const TipIcon(Icons.select_all),
@@ -458,7 +461,7 @@ Future<String?> showDrawingToolsTray(
 }) => showEditorPanel<String>(
   context,
   anchor: anchor,
-  size: const Size(400, 496),
+  size: const Size(400, 534),
   builder: (context) {
     Widget choice(
       String label,
@@ -526,7 +529,7 @@ Future<String?> showDrawingToolsTray(
               final width = (bounds.maxWidth - (cols - 1) * 8) / cols;
               return Wrap(
                 spacing: 8,
-                runSpacing: 8,
+                runSpacing: 5,
                 children: [
                   for (final item in TrayTool.values)
                     SizedBox(

@@ -1,5 +1,9 @@
 # Native project format
 
+## Editable text angle
+
+A layer’s optional `lettering.rotation` is a clockwise angle in radians around the text centre. Missing or invalid angles default to zero. Both the local drawing and editable exchange keep this value and the rotated raster tiles. Resizing the canvas translates the centre without changing the angle.
+
 ## Paint coverage
 
 When buildup is off, a mixed pixel may need its undercolour and the last applied pigment with alpha. Clear single-colour layers already store coverage in their pixels. Older files open without additional data. Their previous colour mixtures cannot be separated retrospectively.

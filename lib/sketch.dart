@@ -9,7 +9,7 @@ export 'video_edit.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
-import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals, mapEquals;
+import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier, listEquals, mapEquals;
 import 'photo_layer.dart';
 import 'photo_mask_projection.dart';
 import 'layer_blend.dart';
@@ -40,6 +40,7 @@ part 'fill_grain.dart';
 part 'smart_selection.dart';
 part 'color_push.dart';
 part 'retouch_filter.dart';
+part 'clone_stamp.dart';
 part 'pixel_tip.dart';
 part 'bubble_tip.dart';
 part 'plume_tip.dart';
@@ -68,10 +69,10 @@ int? _readLinkedColor(Object? value) {
 }
 
 enum DrawingTool {
-  pencil, pen, eraser, smudge, select, blur, pixelate;
+  pencil, pen, eraser, smudge, select, blur, pixelate, cloneStamp;
 
   bool get filtersPixels => this == blur || this == pixelate;
-  bool get retouches => this == smudge || filtersPixels;
+  bool get retouches => this == smudge || filtersPixels || this == cloneStamp;
 }
 
 enum InkNib { pressure, direct, chisel, stabilized, tiltShading }
@@ -1451,6 +1452,7 @@ class Sketch {
       : size;
     return activePixelTip == null ? diameter : diameter.roundToDouble().clamp(1, 32);
   }
+  final cloneStamp = CloneStamp();
   TipAdjustments tips = TipAdjustments();
   static const _pixelEraserKey = 'eraser.pixel';
   bool colorPushTip = false;
@@ -1468,6 +1470,7 @@ class Sketch {
               DrawingTool.pencil => 9,
               DrawingTool.eraser || DrawingTool.smudge => 34,
               DrawingTool.blur || DrawingTool.pixelate => 64,
+              DrawingTool.cloneStamp => 32,
               _ => 10,
             };
   void changeTipSize(double value) {
@@ -1593,7 +1596,7 @@ class Sketch {
 
   // Raster masks form acyclic chains; source coverage ignores visibility, opacity
   // and blend as in the native document's clipping semantics.
-  List<Uint32List>? _maskTiles(_Layer layer, int key, {bool preview = false, String? frame}) {
+  List<Uint32List>? _maskTiles(_Layer layer, int key, {bool preview = false, String? frame, bool original = false}) {
     var sourceId = layer.clipSourceId;
     final masks = <Uint32List>[];
     while (sourceId != null) {
@@ -1601,7 +1604,9 @@ class Sketch {
       if (index < 0) return null;
       final source = _layers[index];
       if (frame == null && !mediaDrawingActive && source.backgroundTiles == null) return null;
-      final tile = frame == null
+      final tile = original && index == _active && _strokeBase?.containsKey(key) == true
+          ? _strokeBase![key]
+          : frame == null
           ? _displayTile(source, key, preview)
           : _framePreviewTile(source, frame, key);
       if (tile == null) return null;
@@ -1647,6 +1652,8 @@ class Sketch {
     int? baseColor,
     double previewErase = 0,
     int? previewActivePixel,
+    bool originalMasks = false,
+    (int, double, LayerBlendMode)? appearance,
     int Function(int layer, int pixel)? previewColor,
     bool? selectedLayers,
     bool photosOnlySelection = false,
@@ -1681,7 +1688,7 @@ class Sketch {
       final photo = layer.activePhoto;
       if (selectedLayers != null &&
           (isLayerSelected(i) && (!photosOnlySelection || photo != null)) != selectedLayers) continue;
-      var opacity = originalImageColors && photo != null
+      var opacity = appearance?.$1 == i ? appearance!.$2 : originalImageColors && photo != null
           ? 1.0
           : layer.strength;
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
@@ -1698,7 +1705,7 @@ class Sketch {
           : layer.paintPixel(layer.existingTiles[key]?[offset] ?? 0);
       if (previewColor != null) src = previewColor(i, src);
       if (src == 0) continue;
-      final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
+      final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key, original: originalMasks);
       if (layer.clipSourceId != null && masks == null) continue;
       // A clipped layer also loses coverage when its source is erased.
       if (previewErase > 0 && masks != null) {
@@ -1717,6 +1724,7 @@ class Sketch {
         offset,
         masks,
         opacityOverride: opacity,
+        modeOverride: appearance?.$1 == i ? appearance!.$3 : null,
       );
     }
     return result;
@@ -2120,7 +2128,7 @@ class Sketch {
       if (cover == 0) return;
       if (cover != 255) {
         final old = tile?[offset] ?? 0;
-        final prior = _pixelAnchor == null ? old : _beforePixel(x, y, old);
+        final prior = _pixelAnchor == null && tool != DrawingTool.cloneStamp ? old : _beforePixel(x, y, old);
         final a = (prior >>> 24) * (255 - cover), b = (value >>> 24) * cover;
         final total = a + b;
         int channel(int shift) => total == 0
@@ -2204,6 +2212,10 @@ class Sketch {
     DeskStroke? desk,
   }) {
     cancel();
+    if (tool == DrawingTool.cloneStamp && cloneStamp.picking) {
+      if ((Offset.zero & documentSize).contains(point)) cloneStamp._pick(point);
+      return;
+    }
     _strokeScale = canvasScale;
     _strokeDiameter = diameterAtScale(canvasScale);
     final layer = _layers[_active];
@@ -2255,7 +2267,8 @@ class Sketch {
     _strokeBase = tipOpacity < 1 || singleCoverage || brush?.stampGrain != null
         ? _before
         : null;
-    if (tool.filtersPixels) _strokeBase = _before;
+    if (tool.filtersPixels || tool == DrawingTool.cloneStamp) _strokeBase = _before;
+    if (tool == DrawingTool.cloneStamp) cloneStamp._begin(point);
     if (!tool.retouches && _imageErase == null) {
       beginPaintInside();
       if (aids.hasRuler) {
@@ -2303,10 +2316,15 @@ class Sketch {
       _connectTip(tip, point, point, pressure, tilt, first: true);
     } else if (tool != DrawingTool.smudge) {
       _dab(point, point, pressure, tilt, direction);
+      if (tool == DrawingTool.cloneStamp) cloneStamp.refresh();
     }
   }
 
   void extend(Offset point, double pressure, double tilt, double direction) {
+    if (cloneStamp._candidate != null) {
+      if ((Offset.zero & documentSize).contains(point)) cloneStamp._pick(point);
+      return;
+    }
     final previous = _last;
     if (previous == null || _before == null) return;
     point = _magnet?.project(point) ?? point;
@@ -2482,6 +2500,10 @@ class Sketch {
           strokeColor: strokeColor,
         ),
       );
+      return;
+    }
+    if (tool == DrawingTool.cloneStamp) {
+      _cloneDab(center);
       return;
     }
     if (tool.filtersPixels) {
@@ -3823,6 +3845,7 @@ class Sketch {
   }
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    cloneStamp._end(commit: true);
     _finishPendingMark();
     if (_before != null) _evenPaint?.commit(_before!, _paintingLayer.tiles);
     _desk = null;
@@ -4035,6 +4058,7 @@ class Sketch {
   }
 
   void cancel() {
+    cloneStamp._end(commit: false);
     _pendingContact = null;
     _pendingStamp = false;
     _desk = null;

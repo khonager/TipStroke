@@ -137,6 +137,16 @@ void main() {
 
       await t.tap(tools);
       await t.pumpAndSettle();
+      await t.tap(find.text('Clone Stamp'));
+      await t.pumpAndSettle();
+      await checkPanel(find.byKey(const ValueKey('clone-toolbar')));
+      await t.tap(find.byTooltip('Show source preview'));
+      await checkPanel(find.byKey(const ValueKey('clone-preview')));
+      await t.tap(find.text('Done'));
+      await t.pumpAndSettle();
+
+      await t.tap(tools);
+      await t.pumpAndSettle();
       await t.ensureVisible(find.text('Text'));
       await t.tap(find.text('Text'));
       await t.pump(const Duration(milliseconds: 350));
@@ -318,6 +328,7 @@ void main() {
       await t.tap(tools);
       await t.pumpAndSettle();
       await t.ensureVisible(find.text('Replace color'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Replace color'));
       await t.pump();
       final preview = find.descendant(

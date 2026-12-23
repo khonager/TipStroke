@@ -6,7 +6,9 @@ The default orientation policy is the system policy. Opening a drawing leaves th
 
 ## Text and Font Studio
 
-Open **Tools → Text** and type in the field. Tap the canvas to position the text, drag to move it, or drag the large lower-right handle to resize it. The panel sits beside the artwork on wide screens and below it on phones. **Font** previews your first line in each face and offers search, favorites and imported fonts. **Style** controls bold and italic. **Layout** adjusts tracking, line height and centering. Size, alignment and the color picker are available on every tab.
+Open **Tools → Text** and type in the field. Tap the canvas to position the text, drag the lettering to move it, or drag the large lower-right handle to resize it. Drag the circular arrow above the box to rotate the text around its centre. **Layout → Rotation** adjusts the angle and **Reset rotation** returns it to zero.
+
+Drag empty space to pan. A two-finger pinch navigates the canvas, even when the first contact is moving the type. The text stays at its current document position as you zoom. Lift both fingers and drag the text again to resume placement. The panel sits beside the artwork on wide screens and below it on phones. **Font** previews your first line in each face and offers search, favorites and imported fonts. **Style** controls bold and italic. **Layout** adjusts tracking, line height and centering. Size, alignment and the color picker are available on every tab.
 
 **Import font → Browse Files…** accepts TTF and OTF files up to 20 MiB each. Select a file to preview it on the canvas. Switch **Preview on canvas** off to compare it with the original. Only **Import & use** writes the selected font to the local library. A canceled preview can remain registered in the current Flutter process until restart.
 
@@ -379,6 +381,14 @@ the mark for navigation. An extra finger never ends an active stylus stroke.
 
 The Layers button shows the active position and total in Japanese numerals. For example, 三 / 五 means the third layer from the bottom in a stack of five.
 
+### Clone Stamp
+
+Choose **Tools → Clone Stamp**. The first contact sets the source. Drag to refine it before lifting. The white crosshair shows the sample, the coral ring shows the destination, and the dashed line connects them. Tap **Set source** to pick again. Adjust **Size** in document pixels and **Opacity** in the bottom toolbar.
+
+- Open the magnifier for a closer view of the source. **All visible** samples the composited drawing, including visible paper. Add an empty layer and paint there to preserve the original. **Current layer** uses the active layer alone and skips transparent pixels.
+- With **Aligned** on, the source follows the brush at the same offset across strokes. Turn it off to start each new stroke from the original point.
+- Each stroke reads pixels as they were at contact, so dragging over the source cannot feed new pixels back into that stroke. The tool respects selections and locks. On photos it uses the existing retouch overlay. Undo removes one stroke. **Done** returns to drawing.
+
 ### Blur and Pixelate
 
 Select the paint or image layer you want to edit. In **Tools**, choose **Blur** to soften detail or **Pixelate** to average colors into square blocks. Tap or drag over the area. A selection limits where the tool writes. Hold the tool button for **Size** and **Strength**. Size has the same upper range as drawing tips. Strength runs from 0% (no change) to 100% (full local average). Raising it increases both the blend and the blur radius or square block size without widening the stroke. A blur samples up to 255 × 255 pixels and a mosaic block spans up to 255 pixels. Each tool remembers its settings.
@@ -602,7 +612,7 @@ Layer positions start at 一 at the bottom and update after a move. An optional 
 **Clip to layer** uses the existing rows and thumbnails in Layers. Tap an eligible row to use its alpha. The linked layer is marked, and the source layer and circular links are disabled. Use Remove clip to unlink or Cancel clipping to keep the current source. When opened from Layer settings, pending edits return with you and stay pending until Apply.
 
 Expanded settings show blend/opacity and image scale without a repeated name.
-The Layers popup uses the same translucent background as the canvas controls. The compact blend wheel highlights the current mode. While scrolling, only the center strip remains over the live canvas. Settling commits one change.
+The Layers popup uses the same translucent background as the canvas controls. Tap **Blend** to compare neighbouring modes using thumbnails of the actual drawing. Swipe horizontally on a phone or vertically on a tablet. The canvas previews the highlighted mode as it passes through the centre. Settling commits one change.
 Dragging a layer or group opacity slider leaves only the slider and its translucent
 background visible over the live canvas. Release to commit the change
 or cancel to restore the previous opacity. Both bring back the full popup.

@@ -16,6 +16,8 @@ import 'tip_icon.dart';
 
 typedef TextView = ({Offset origin, Offset unit, Rect area});
 
+enum _Contact { move, rotate, resize, canvas }
+
 class TextTool extends StatefulWidget {
   const TextTool({
     super.key,
@@ -27,9 +29,14 @@ class TextTool extends StatefulWidget {
     required this.start,
     required this.initialSize,
     this.replace,
+    this.navigate,
+    this.endNavigation,
     this.sampleDrawing,
     this.pick = pickTypefaces,
   });
+  final void Function(Offset from, Offset to, double factor, double angle)?
+  navigate;
+  final VoidCallback? endNavigation;
   final Sketch doc;
   final Directory support;
   final TextView? Function(RenderBox) view;
@@ -67,7 +74,23 @@ class _TextToolState extends State<TextTool> with WidgetsBindingObserver {
   List<PlatformFile> files = [];
   TextView? view;
   LetterProof? proof;
-  bool resizing = false;
+  final contacts = <int, Offset>{};
+  late _Contact action;
+  late Offset startCenter;
+  late double handleAngle;
+  late double rotation = original?.rotation ?? 0;
+  bool moved = false;
+  double trackScale = 1, trackAngle = 0;
+
+  void navigate(Offset from, Offset to, double factor, double angle) {
+    widget.navigate?.call(from, to, factor, angle);
+    final box = host.currentContext?.findRenderObject();
+    if (box is RenderBox && box.hasSize) {
+      final next = widget.view(box);
+      if (next != null) setState(() => view = next);
+    }
+  }
+
   late Offset handleStart;
   late double handleSize;
   final controls = ScrollController();
@@ -147,6 +170,7 @@ class _TextToolState extends State<TextTool> with WidgetsBindingObserver {
     tracking: tracking,
     leading: leading,
     align: align,
+    rotation: rotation,
   );
   void done() => run(() async {
     final value = draft;
@@ -573,6 +597,19 @@ class _TextToolState extends State<TextTool> with WidgetsBindingObserver {
               ],
               if (tab == 'Layout') ...[
                 slider(
+                  'Rotation',
+                  rotation,
+                  -math.pi,
+                  math.pi,
+                  (v) => rotation = v,
+                  '${(rotation * 180 / math.pi).round()}°',
+                ),
+                if (rotation != 0)
+                  TextButton(
+                    onPressed: () => setState(() => rotation = 0),
+                    child: const Text('Reset rotation'),
+                  ),
+                slider(
                   'Tracking',
                   tracking,
                   -.1,
@@ -788,52 +825,169 @@ class _TextToolState extends State<TextTool> with WidgetsBindingObserver {
                 angle + center.direction,
                 center.distance * scale,
               );
+          final turnHandle =
+              screen +
+              Offset.fromDirection(
+                angle + rotation - math.pi / 2,
+                next.bounds.height * scale / 2 + 34,
+              );
           final corner =
               screen +
               Offset.fromDirection(
-                angle + (next.bounds.bottomRight - center).direction,
+                angle + rotation + (next.bounds.bottomRight - center).direction,
                 (next.bounds.bottomRight - center).distance * scale,
               );
           return Stack(
             key: host,
             fit: StackFit.expand,
             children: [
-              GestureDetector(
+              Listener(
                 behavior: HitTestBehavior.opaque,
-                onTapUp: (event) {
-                  if (next.bounds.contains(toDoc(event.localPosition)) &&
-                      !importing) {
+                onPointerDown: (event) {
+                  contacts[event.pointer] = event.position;
+                  if (contacts.length > 1) {
+                    action = _Contact.canvas;
+                    moved = true;
+                    return;
+                  }
+                  final point = event.localPosition;
+                  moved = false;
+                  handleStart = point;
+                  handleSize = size;
+                  handleAngle = rotation;
+                  startCenter = center;
+                  final local = toDoc(point) - center;
+                  final inside = next.bounds
+                      .inflate(6 / scale)
+                      .contains(
+                        center +
+                            Offset.fromDirection(
+                              local.direction - rotation,
+                              local.distance,
+                            ),
+                      );
+                  action = (turnHandle - point).distance < 22
+                      ? _Contact.rotate
+                      : (corner - point).distance < 21
+                      ? _Contact.resize
+                      : inside
+                      ? _Contact.move
+                      : _Contact.canvas;
+                },
+                onPointerMove: (event) {
+                  final old = contacts[event.pointer];
+                  if (old == null) return;
+                  final point = event.localPosition;
+                  if (!moved && (point - handleStart).distance < 4) return;
+                  moved = true;
+                  contacts[event.pointer] = event.position;
+                  if (contacts.length == 2) {
+                    final other = contacts.entries
+                        .firstWhere((e) => e.key != event.pointer)
+                        .value;
+                    final a = old - other, b = event.position - other;
+                    if (a.distance > 1 && b.distance > 1) {
+                      navigate(
+                        (old + other) / 2,
+                        (event.position + other) / 2,
+                        b.distance / a.distance,
+                        b.direction - a.direction,
+                      );
+                    }
+                    return;
+                  }
+                  if (contacts.length != 1) return;
+                  switch (action) {
+                    case _Contact.canvas:
+                      navigate(old, event.position, 1, 0);
+                    case _Contact.move:
+                      setState(
+                        () => center = clampCenter(
+                          startCenter + toDoc(point) - toDoc(handleStart),
+                        ),
+                      );
+                    case _Contact.rotate:
+                      final delta =
+                          (point - screen).direction -
+                          (handleStart - screen).direction;
+                      setState(
+                        () => rotation = math.atan2(
+                          math.sin(handleAngle + delta),
+                          math.cos(handleAngle + delta),
+                        ),
+                      );
+                    case _Contact.resize:
+                      setState(
+                        () => size =
+                            (handleSize *
+                                    (point - screen).distance /
+                                    math.max(
+                                      1,
+                                      (handleStart - screen).distance,
+                                    ))
+                                .clamp(1, 4096),
+                      );
+                  }
+                },
+                onPointerUp: (event) {
+                  if (contacts.remove(event.pointer) == null ||
+                      contacts.isNotEmpty)
+                    return;
+                  if (moved) {
+                    if (action == _Contact.canvas) widget.endNavigation?.call();
+                  } else if (action == _Contact.move && !importing) {
                     field.requestFocus();
-                  } else {
+                  } else if (action == _Contact.canvas) {
                     field.unfocus();
                     setState(
                       () => center = clampCenter(toDoc(event.localPosition)),
                     );
                   }
                 },
-                onPanStart: (event) {
-                  resizing = (corner - event.localPosition).distance < 23;
-                  handleStart = event.localPosition;
-                  handleSize = size;
+                onPointerCancel: (event) => contacts.remove(event.pointer),
+                onPointerPanZoomStart: (_) {
+                  trackScale = 1;
+                  trackAngle = 0;
                 },
-                onPanUpdate: (event) => setState(() {
-                  if (resizing) {
-                    size =
-                        (handleSize *
-                                (event.localPosition - screen).distance /
-                                math.max(1, (handleStart - screen).distance))
-                            .clamp(1, 4096);
-                  } else {
-                    center = clampCenter(
-                      center +
-                          toDoc(event.localPosition) -
-                          toDoc(event.localPosition - event.delta),
-                    );
-                  }
-                }),
+                onPointerPanZoomUpdate: (event) {
+                  final focus = event.position + event.pan;
+                  navigate(
+                    focus - event.panDelta,
+                    focus,
+                    event.scale / trackScale,
+                    event.rotation - trackAngle,
+                  );
+                  trackScale = event.scale;
+                  trackAngle = event.rotation;
+                },
+                onPointerPanZoomEnd: (_) => widget.endNavigation?.call(),
                 child: CustomPaint(
                   key: const ValueKey('text-proof'),
                   painter: _ProofPainter(current, next, widget.doc),
+                ),
+              ),
+              Positioned(
+                left: turnHandle.dx - 14,
+                top: turnHandle.dy - 14,
+                child: IgnorePointer(
+                  child: Semantics(
+                    label: 'Rotate text',
+                    child: const DecoratedBox(
+                      key: ValueKey('text-rotation-handle'),
+                      decoration: BoxDecoration(
+                        color: canvasAccent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: SizedBox.square(
+                        dimension: 28,
+                        child: TipIcon(
+                          Icons.rotate_right,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
               Positioned(
@@ -904,7 +1058,15 @@ class _ProofPainter extends CustomPainter {
     );
     proof.paint(canvas);
     canvas.restore();
+    proof.orient(canvas);
     final rect = proof.bounds;
+    canvas.drawLine(
+      rect.topCenter,
+      rect.topCenter - Offset(0, 34 / scale),
+      Paint()
+        ..color = canvasAccent
+        ..strokeWidth = 1.5 / scale,
+    );
     canvas.drawRect(
       rect,
       Paint()

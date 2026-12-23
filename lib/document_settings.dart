@@ -1,12 +1,16 @@
 import 'app_accents.dart' show AppAccents;
+
 import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+
 import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'editor_chrome.dart';
 import 'editor_panel.dart';
 import 'studio_icon.dart';
+
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 
@@ -163,7 +167,10 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
-          onPressed: !reducing && doc.canReduceToPercent(doc.maximumResolutionPercent) ? reduce : null,
+          onPressed:
+              !reducing && doc.canReduceToPercent(doc.maximumResolutionPercent)
+              ? reduce
+              : null,
           icon: const TipIcon(Icons.photo_size_select_small),
           label: const Text('Reduce resolution'),
         ),
@@ -296,7 +303,9 @@ class _LayerSettingsState extends State<_LayerSettings> {
       widget.draft?.clip ?? widget.doc.layerClip(widget.index) ?? -1;
   late LayerBlendMode mode =
       widget.draft?.mode ?? widget.doc.layerBlendMode(widget.index);
-  late final blendScroll = FixedExtentScrollController(initialItem: mode.index);
+  late final blendScroll = FixedExtentScrollController(
+    initialItem: LayerBlendMode.values.length * 100 + mode.index,
+  );
   bool comparingBlends = false;
 
   @override
@@ -363,6 +372,9 @@ class _LayerSettingsState extends State<_LayerSettings> {
           if (comparingBlends)
             _BlendWheel(
               controller: blendScroll,
+              doc: widget.doc,
+              layer: widget.index,
+              opacity: opacity.value,
               mode: mode,
               onChanged: (next) {
                 if (next == mode) return;
@@ -441,78 +453,189 @@ class _LayerSettingsState extends State<_LayerSettings> {
   );
 }
 
+/// The phone layout scrolls across the page, leaving vertical movement to
+/// the layer list. Tablets keep the vertical wheel and full-width names.
 class _BlendWheel extends StatelessWidget {
   const _BlendWheel({
+    super.key,
     required this.controller,
     required this.mode,
+    required this.doc,
+    required this.layer,
+    required this.opacity,
     required this.onChanged,
     this.onSettled,
   });
 
   final FixedExtentScrollController controller;
+  final Sketch doc;
+  final int layer;
+  final double opacity;
   final LayerBlendMode mode;
   final ValueChanged<LayerBlendMode> onChanged;
   final VoidCallback? onSettled;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 108,
-    child: NotificationListener<ScrollEndNotification>(
-      onNotification: (_) {
-        final settle = onSettled;
-        if (settle != null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => settle());
-        }
-        return false;
-      },
-      child: ListWheelScrollView.useDelegate(
-        controller: controller,
-        itemExtent: 36,
-        physics: const FixedExtentScrollPhysics(),
-        diameterRatio: 40,
-        onSelectedItemChanged: (index) =>
-            onChanged(LayerBlendMode.values[index]),
-        childDelegate: ListWheelChildBuilderDelegate(
-          childCount: LayerBlendMode.values.length,
-          builder: (context, index) {
-            final value = LayerBlendMode.values[index];
-            final selected = value == mode;
-            return Semantics(
-              selected: selected,
-              child: TextButton(
-                style: TextButton.styleFrom(
-                  backgroundColor: selected ? AppAccents.canvasAccent : null,
-                  foregroundColor: selected
-                      ? const Color(0xff211516)
-                      : Colors.white70,
-                  minimumSize: const Size.fromHeight(34),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: () async {
-                  await controller.animateToItem(
-                    index,
-                    duration: const Duration(milliseconds: 150),
-                    curve: Curves.easeOut,
-                  );
-                  onSettled?.call();
-                },
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    value.label,
-                    style: TextStyle(
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                    ),
+  Widget build(BuildContext context) {
+    final across = MediaQuery.sizeOf(context).shortestSide < 600;
+    final modes = LayerBlendMode.values;
+    return SizedBox(
+      height: across ? 86 : 108,
+      child: LayoutBuilder(
+        builder: (context, bounds) =>
+            NotificationListener<ScrollEndNotification>(
+              onNotification: (_) {
+                final settle = onSettled;
+                if (settle != null) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) => settle());
+                }
+                return false;
+              },
+              child: RotatedBox(
+                quarterTurns: across ? 3 : 0,
+                child: ListWheelScrollView.useDelegate(
+                  controller: controller,
+                  itemExtent: across ? bounds.maxWidth / 3 : 36,
+                  physics: const FixedExtentScrollPhysics(),
+                  diameterRatio: 100,
+                  onSelectedItemChanged: (index) =>
+                      onChanged(modes[index % modes.length]),
+                  childDelegate: ListWheelChildBuilderDelegate(
+                    builder: (context, index) {
+                      final value = modes[index % modes.length];
+                      final selected = value == mode;
+                      final image = ClipRRect(
+                        borderRadius: BorderRadius.circular(5),
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            key: ValueKey('blend-preview-${value.name}'),
+                            size: across
+                                ? const Size(58, 42)
+                                : const Size(40, 28),
+                            painter: _BlendSample(doc, layer, opacity, value),
+                          ),
+                        ),
+                      );
+                      final label = FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          value.label,
+                          style: TextStyle(
+                            fontSize: across ? 12 : 14,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      );
+                      return RotatedBox(
+                        quarterTurns: across ? 1 : 0,
+                        child: Semantics(
+                          selected: selected,
+                          child: TextButton(
+                            style: TextButton.styleFrom(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              backgroundColor: selected
+                                  ? AppAccents.layerSelection
+                                  : null,
+                              foregroundColor: selected
+                                  ? AppAccents.onAccentSurface
+                                  : Colors.white,
+                              minimumSize: const Size.fromHeight(34),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () async {
+                              await controller.animateToItem(
+                                index,
+                                duration: const Duration(milliseconds: 150),
+                                curve: Curves.easeOut,
+                              );
+                              onSettled?.call();
+                            },
+                            child: across
+                                ? Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      image,
+                                      const SizedBox(height: 4),
+                                      label,
+                                    ],
+                                  )
+                                : Row(
+                                    children: [
+                                      image,
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: label,
+                                        ),
+                                      ),
+                                      if (selected)
+                                        const TipIcon(
+                                          Icons.check,
+                                          size: 17,
+                                          color: AppAccents.onAccentSurface,
+                                        ),
+                                    ],
+                                  ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
-            );
-          },
-        ),
+            ),
       ),
-    ),
-  );
+    );
+  }
+}
+
+/// Sample the real stack, including layers above the choice. Never install a
+/// temporary mode on the document just to paint an adjacent thumbnail.
+class _BlendSample extends CustomPainter {
+  _BlendSample(this.doc, this.layer, this.opacity, this.mode)
+    : revision = doc.artworkRevision;
+  final Sketch doc;
+  final int layer, revision;
+  final double opacity;
+  final LayerBlendMode mode;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..isAntiAlias = false;
+    canvas.drawRect(Offset.zero & size, paint..color = const Color(0xff17181b));
+    final scale = math.min(size.width / doc.width, size.height / doc.height);
+    final width = (scale * doc.width).round().clamp(1, 64);
+    final height = (scale * doc.height).round().clamp(1, 48);
+    final start = (size.center(Offset.zero) - Offset(width / 2, height / 2));
+    final override = (layer, opacity * doc.groupOpacity(layer), mode);
+    for (var y = 0; y < height; y++) {
+      final sy = ((y + .5) * doc.height / height).floor();
+      for (var x = 0; x < width; x++) {
+        final sx = ((x + .5) * doc.width / width).floor();
+        final color = doc.compositePixel(sx, sy, appearance: override);
+        canvas.drawRect(
+          Rect.fromLTWH(start.dx + x, start.dy + y, 1, 1),
+          paint..color = Color(color),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BlendSample old) =>
+      old.doc != doc ||
+      old.layer != layer ||
+      old.mode != mode ||
+      old.revision != revision ||
+      old.opacity != opacity;
 }
 
 Future<bool> _editPaper(
@@ -595,7 +718,9 @@ class _PaperSettingsState extends State<_PaperSettings> {
             decoration: InputDecoration(
               labelText: 'Hex color',
               suffixIcon: CopyHexButton(
-                digits: argb == null ? null : hex.text.trim().replaceFirst('#', ''),
+                digits: argb == null
+                    ? null
+                    : hex.text.trim().replaceFirst('#', ''),
               ),
               helperText: 'RRGGBB or AARRGGBB',
               prefixIcon: TipIcon(Icons.circle, color: Color(argb ?? 0)),
