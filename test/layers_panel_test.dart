@@ -72,6 +72,60 @@ Future<void> openLayers(
 }
 
 void main() {
+  testWidgets('blend list stops at Normal and Luminosity without wrapping', (t) async {
+    final doc = Sketch(width: 128, height: 128)..addLayer();
+    await openLayers(t, doc, const Size(390, 844));
+    await t.tap(find.byTooltip('Expand settings for Layer 2'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Choose blend mode'));
+    await t.pumpAndSettle();
+    final list = find.byKey(const ValueKey('blend-list'));
+    final normal = find.byKey(const ValueKey('blend-preview-normal'));
+    final last = find.byKey(const ValueKey('blend-preview-luminosity'));
+    final before = doc.undoCount;
+    expect(t.getCenter(normal).dy - t.getTopLeft(list).dy, closeTo(18, 1));
+    expect(last, findsNothing);
+    await t.drag(list, const Offset(0, 180));
+    await t.pumpAndSettle();
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
+    expect(doc.undoCount, before);
+    await t.drag(list, const Offset(0, -800));
+    await t.pumpAndSettle();
+    expect(doc.layerBlendMode(1), LayerBlendMode.luminosity);
+    expect(t.getBottomLeft(list).dy - t.getCenter(last).dy, closeTo(18, 1));
+    expect(normal, findsNothing);
+    await t.drag(list, const Offset(0, -160));
+    await t.pumpAndSettle();
+    expect(doc.undoCount, before + 1);
+    await t.drag(list, const Offset(0, 800));
+    await t.pumpAndSettle();
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
+    expect(t.getCenter(normal).dy - t.getTopLeft(list).dy, closeTo(18, 1));
+  });
+
+  testWidgets('Layer settings reopens at the draft blend and cancels cleanly', (t) async {
+    final doc = Sketch(width: 128, height: 128)..addLayer();
+    await openLayers(t, doc, const Size(780, 940));
+    await t.tap(find.byTooltip('Options for Layer 2'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Layer settings'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Blend · Normal'));
+    await t.pumpAndSettle();
+    final list = find.byKey(const ValueKey('blend-list'));
+    await t.drag(list, const Offset(0, -800));
+    await t.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await t.tap(find.text('Blend · Luminosity'));
+      await t.pumpAndSettle();
+    }
+    expect(find.text('Luminosity').hitTestable(), findsOneWidget);
+    expect(find.text('Normal').hitTestable(), findsNothing);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
+  });
+
   testWidgets('phone shows artwork for neighbouring modes throughout a swipe', (
     t,
   ) async {
@@ -97,11 +151,11 @@ void main() {
     final before = doc.undoCount;
     final drag = await t.startGesture(center);
     await drag.moveBy(
-      const Offset(-24, 0),
+      const Offset(0, -24),
       timeStamp: const Duration(milliseconds: 50),
     );
     await drag.moveBy(
-      const Offset(-92, 0),
+      const Offset(0, -36),
       timeStamp: const Duration(milliseconds: 120),
     );
     await t.pump();
@@ -638,7 +692,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Choose blend mode'));
     await tester.pumpAndSettle();
-    final wheel = find.byType(ListWheelScrollView);
+    final wheel = find.byKey(const ValueKey('blend-list'));
     expect(tester.getSize(wheel).height, lessThanOrEqualTo(108));
     final scroll = await tester.startGesture(tester.getCenter(wheel));
     await scroll.moveBy(

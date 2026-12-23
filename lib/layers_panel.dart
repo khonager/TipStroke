@@ -2689,13 +2689,11 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
       widget.begin();
       setState(() {
         controller = FixedExtentScrollController(
-          initialItem:
-              LayerBlendMode.values.length * 100 +
-              widget.doc.layerBlendMode(widget.index).index,
+          initialItem: widget.doc.layerBlendMode(widget.index).index,
         );
         WidgetsBinding.instance.addPostFrameCallback((_) {
           final wheel = _wheelKey.currentContext;
-          if (wheel != null) Scrollable.ensureVisible(wheel, alignment: .5);
+          if (wheel != null) Scrollable.ensureVisible(wheel, alignment: .68);
         });
       });
     }

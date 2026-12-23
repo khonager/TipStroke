@@ -304,7 +304,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
   late LayerBlendMode mode =
       widget.draft?.mode ?? widget.doc.layerBlendMode(widget.index);
   late final blendScroll = FixedExtentScrollController(
-    initialItem: LayerBlendMode.values.length * 100 + mode.index,
+    initialItem: mode.index,
   );
   bool comparingBlends = false;
 
@@ -371,6 +371,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
           ),
           if (comparingBlends)
             _BlendWheel(
+              key: const PageStorageKey('settings-blend'),
               controller: blendScroll,
               doc: widget.doc,
               layer: widget.index,
@@ -453,8 +454,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
   );
 }
 
-/// The phone layout scrolls across the page, leaving vertical movement to
-/// the layer list. Tablets keep the vertical wheel and full-width names.
+/// A finite vertical list shared by the inline picker and Layer settings.
 class _BlendWheel extends StatelessWidget {
   const _BlendWheel({
     super.key,
@@ -477,121 +477,116 @@ class _BlendWheel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final across = MediaQuery.sizeOf(context).shortestSide < 600;
-    final modes = LayerBlendMode.values;
+    const modes = LayerBlendMode.values;
+    const row = 36.0;
     return SizedBox(
-      height: across ? 86 : 108,
-      child: LayoutBuilder(
-        builder: (context, bounds) =>
-            NotificationListener<ScrollEndNotification>(
-              onNotification: (_) {
-                final settle = onSettled;
-                if (settle != null) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) => settle());
-                }
-                return false;
-              },
-              child: RotatedBox(
-                quarterTurns: across ? 3 : 0,
-                child: ListWheelScrollView.useDelegate(
-                  controller: controller,
-                  itemExtent: across ? bounds.maxWidth / 3 : 36,
-                  physics: const FixedExtentScrollPhysics(),
-                  diameterRatio: 100,
-                  onSelectedItemChanged: (index) =>
-                      onChanged(modes[index % modes.length]),
-                  childDelegate: ListWheelChildBuilderDelegate(
-                    builder: (context, index) {
-                      final value = modes[index % modes.length];
-                      final selected = value == mode;
-                      final image = ClipRRect(
-                        borderRadius: BorderRadius.circular(5),
-                        child: RepaintBoundary(
-                          child: CustomPaint(
-                            key: ValueKey('blend-preview-${value.name}'),
-                            size: across
-                                ? const Size(58, 42)
-                                : const Size(40, 28),
-                            painter: _BlendSample(doc, layer, opacity, value),
-                          ),
+      key: const ValueKey('blend-list'),
+      height: row * 3,
+      child: NotificationListener<ScrollEndNotification>(
+        onNotification: (_) {
+          final settle = onSettled;
+          if (settle != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => settle());
+          }
+          return false;
+        },
+        child: ClipRect(
+          // Crop one spare row at either side of the selection. At the ends,
+          // shift the crop so Normal is flush with the top and the final
+          // mode is flush with the bottom, keeping three previews visible.
+          child: AnimatedBuilder(
+            animation: controller,
+            builder: (_, child) {
+              final offset = controller.hasClients
+                  ? controller.offset
+                  : mode.index * row;
+              final last = (modes.length - 1) * row;
+              final alignment = (1 - offset / row).clamp(0.0, 1.0) -
+                  (1 - (last - offset) / row).clamp(0.0, 1.0);
+              return OverflowBox(
+                alignment: Alignment(0, alignment),
+                minHeight: row * 5,
+                maxHeight: row * 5,
+                child: child,
+              );
+            },
+            child: ListWheelScrollView.useDelegate(
+              controller: controller,
+              itemExtent: row,
+              physics: const FixedExtentScrollPhysics(
+                parent: ClampingScrollPhysics(),
+              ),
+              diameterRatio: 100,
+              onSelectedItemChanged: (index) => onChanged(modes[index]),
+              childDelegate: ListWheelChildBuilderDelegate(
+                childCount: modes.length,
+                builder: (context, index) {
+                  final value = modes[index];
+                  final selected = value == mode;
+                  return Semantics(
+                    selected: selected,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                      );
-                      final label = FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          value.label,
-                          style: TextStyle(
-                            fontSize: across ? 12 : 14,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                        ),
-                      );
-                      return RotatedBox(
-                        quarterTurns: across ? 1 : 0,
-                        child: Semantics(
-                          selected: selected,
-                          child: TextButton(
-                            style: TextButton.styleFrom(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
+                        backgroundColor: selected ? AppAccents.layerSelection : null,
+                        foregroundColor: selected ? AppAccents.onAccentSurface : Colors.white,
+                        minimumSize: const Size.fromHeight(34),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () async {
+                        await controller.animateToItem(
+                          index,
+                          duration: const Duration(milliseconds: 150),
+                          curve: Curves.easeOut,
+                        );
+                        onSettled?.call();
+                      },
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(5),
+                            child: RepaintBoundary(
+                              child: CustomPaint(
+                                key: ValueKey('blend-preview-${value.name}'),
+                                size: const Size(44, 30),
+                                painter: _BlendSample(doc, layer, opacity, value),
                               ),
-                              backgroundColor: selected
-                                  ? AppAccents.layerSelection
-                                  : null,
-                              foregroundColor: selected
-                                  ? AppAccents.onAccentSurface
-                                  : Colors.white,
-                              minimumSize: const Size.fromHeight(34),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                              ),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
-                            onPressed: () async {
-                              await controller.animateToItem(
-                                index,
-                                duration: const Duration(milliseconds: 150),
-                                curve: Curves.easeOut,
-                              );
-                              onSettled?.call();
-                            },
-                            child: across
-                                ? Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      image,
-                                      const SizedBox(height: 4),
-                                      label,
-                                    ],
-                                  )
-                                : Row(
-                                    children: [
-                                      image,
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: label,
-                                        ),
-                                      ),
-                                      if (selected)
-                                        const TipIcon(
-                                          Icons.check,
-                                          size: 17,
-                                          color: AppAccents.onAccentSurface,
-                                        ),
-                                    ],
-                                  ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  value.label,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (selected)
+                            const TipIcon(
+                              Icons.check,
+                              size: 17,
+                              color: AppAccents.onAccentSurface,
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
+          ),
+        ),
       ),
     );
   }
