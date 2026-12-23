@@ -115,6 +115,9 @@ void main() {
     await tapStudio(t, 'effects-Liquid glass');
     expect(tip.finish!.rim, .23);
     await tapStudio(t, 'effects-None');
+    // None restores the tip active just before the effect was selected.
+    expect(tip.style, TipStyle.pencil);
+    await tapStudio(t, 'switch-pencil');
     expect(tip.configurableInk, isTrue);
     await t.tap(find.text('Done'));
     await t.pumpAndSettle();
