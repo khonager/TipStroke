@@ -1,10 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.type.pc" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen.multitouch.distinct" android:required="false" />
     <application android:name=".TipStrokeApplication" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:icon="@drawable/tipstroke_launcher" android:roundIcon="@drawable/tipstroke_launcher" android:label="${appLabel}" android:theme="@style/Theme.TipStroke" android:supportsRtl="true">
+        <service android:name=".BrushTestService" android:exported="false"
+            android:foregroundServiceType="specialUse" android:stopWithTask="true">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started local drawing brush CPU benchmark with visible progress and cancellation. Continues during screen lock until the batch finishes." />
+        </service>
         <receiver android:name=".FlutterDiagnosticsReceiver" android:exported="false" />
         <meta-data android:name="flutterEmbedding" android:value="2" />
         <activity android:name=".MainActivity" android:exported="true"

@@ -8,6 +8,8 @@ Opening a `.tipstroke` file from Files imports a copy into the gallery. TipStrok
 
 The current Xcode app target builds the Flutter host, generated registrant and plugins. The shared editor handles drawing and storage. The host manages Pencil input, display orientation, drag and drop, document URLs and scene lifecycle. Earlier UIKit code is [archived](../legacy/README.md) outside the target.
 
+The [tip test](BRUSH_LIBRARY.md#brush-performance-in-the-shared-editor) requests continued processing on iOS 26 during a user-started batch. The host registers the task at launch and reports each completed size. Cancellation from the system ends the batch. If scheduling is unavailable, the host requests short background time and tells the runner when it expires. On a device, test locking, switching apps and returning during a large sweep. Check that the report retains completed sizes and the system progress indicator disappears after Stop.
+
 ## Upload to TestFlight with GitHub Actions
 
 **TipStroke TestFlight** runs on iOS-related pushes to `unstable` on a standard

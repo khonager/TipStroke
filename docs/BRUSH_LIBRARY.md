@@ -367,26 +367,30 @@ Libraries from earlier versions have no ownership or original-import record. The
 
 ## Brush performance in the shared editor
 
-Choose **Test brush performance** from a brush’s menu or its adjustment sheet
-to try the current settings, including unsaved edits. In **Library actions**,
-**Test visible brushes** checks the current search or category. **Test default
-brushes** reloads the factory presets, pixel tools, sketch pencil and pen nibs
-independently of saved changes. Results list the slowest brushes first. Use
-**Copy report** to share timings, brush IDs, sizes, platform and build mode.
-Nothing is uploaded. Compare release builds on the same device.
+In **Manage library**, choose **Test default tips** for factory settings,
+**Test visible tips** for the current selection of tips or **Test tip performance**
+for one tip. Studio can test an unsaved draft. The test takes a snapshot of the
+settings at the start. Edits and drawing during the run leave that snapshot intact.
 
-Each brush runs in a worker isolate on a private 1024 × 768 sketch at 1× zoom.
-One warm-up and three measured strokes vary pressure and tilt. Each measured
-stroke has 16 pairs of input samples, including pen-down. The meter shows the
-95th percentile of CPU paint time per pair, modeling 120 Hz input at 60 Hz
-display refresh. Green leaves at least half the frame for other work. Orange
-starts at half a frame (8.3 ms) and red at a full frame (16.7 ms). A test that
-exceeds three seconds stops after the current sample and shows a red warning.
-Closing the dialog stops the queue after the current brush.
+Tap **Run in background**, close the dialog or use Back to keep drawing.
+Switching apps or locking the screen also requests background execution.
+Android runs a foreground service with a CPU wake lock and a **Stop** action
+when notifications are allowed. iOS 26 can grant continued processing.
+When only limited background time is available, the test waits for the app
+to return after that time runs out and retries any interrupted size.
 
-The estimate excludes compositing, presentation, undo finalization and other
-project work. Zoom, layer complexity, device load and heat can change drawing
-performance. Try reducing size or increasing stamp spacing and running again.
+Open **Manage library** or Studio and tap **Tip test** to check progress or
+**View test report** after completion. **Stop** keeps all completed sizes
+and discards the size in progress. One test runs at a time. The latest report
+stays in memory until a new test starts or the app process ends. Use
+**Copy report** to keep a copy. Nothing is uploaded.
+
+[Stress v2.2](BRUSH_ENGINE.md#brush-stress-tests) uses a private 1024 × 768
+sketch at 1× zoom. A worker measures CPU paint across a curve, a fast sweep
+and, for pencil tips, a tilted side sweep. Each path gets 750 ms including
+warmup and measures up to 48 frames. Drawing at the same time, changing apps,
+device heat and power management can all affect timing. For comparisons,
+leave the same release device idle with TipStroke visible.
 
 The eraser chooser uses the drawing library, including pixel and custom tips. Select a tip to erase with its shape and texture. Eraser size and opacity are saved separately. The default is Round, or the matching pixel tip when drawing with a pixel tool. Existing Clean edge, Fine point and Soft fade selections migrate to Round, Ink and Airbrush respectively. Existing adjustments on the replacement take precedence.
 

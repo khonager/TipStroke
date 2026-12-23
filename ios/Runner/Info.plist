@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+    <key>UIBackgroundModes</key>
+    <array><string>processing</string></array>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array><string>$(PRODUCT_BUNDLE_IDENTIFIER).brush-test.*</string></array>
     <key>NSCameraUsageDescription</key>
     <string>TipStroke’s video library supports camera capture. Editing imported clips does not require camera access.</string>
 	<key>NSMicrophoneUsageDescription</key>

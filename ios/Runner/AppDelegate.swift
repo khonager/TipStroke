@@ -1,3 +1,4 @@
+import BackgroundTasks
 import UniformTypeIdentifiers
 import UIKit
 import Flutter
@@ -9,10 +10,128 @@ import tipstroke_media
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        BrushTestHost.shared.register()
         #if canImport(tipstroke_media)
         VaultResetNotice.shared.install()
         #endif
         return true
+    }
+}
+
+// Scheduling belongs to the host. The same Flutter worker measures all tips.
+private final class BrushTestHost {
+    static let shared = BrushTestHost()
+    private let identifier = (Bundle.main.bundleIdentifier ?? "dev.tipstroke.app") + ".brush-test.batch"
+    private var channel: FlutterMethodChannel?
+    private var continuous: BGTask?
+    private var registered = false
+    private var submitted = false
+    private var temporary: UIBackgroundTaskIdentifier = .invalid
+    private var total = 0
+    private var completed = 0
+
+    func register() {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { [weak self] task in
+                guard let self, self.submitted, let job = task as? BGContinuedProcessingTask else {
+                    task.setTaskCompleted(success: false)
+                    return
+                }
+                self.continuous = job
+                job.expirationHandler = { [weak self, weak job] in
+                    DispatchQueue.main.async {
+                        guard let self, let job, self.continuous === job else { return }
+                        self.finish(false)
+                        self.channel?.invokeMethod("stop", arguments: nil)
+                    }
+                }
+                job.progress.totalUnitCount = Int64(self.total)
+                self.update()
+            }
+        }
+        #endif
+    }
+
+    func attach(_ messenger: FlutterBinaryMessenger) {
+        let connection = FlutterMethodChannel(name: "dev.tipstroke/brush-test", binaryMessenger: messenger)
+        channel = connection
+        connection.setMethodCallHandler { [weak self] call, reply in
+            guard let self else { reply(FlutterMethodNotImplemented); return }
+            switch call.method {
+            case "start":
+                self.total = (call.arguments as? Int) ?? 0
+                self.completed = 0
+                reply(self.start())
+            case "progress":
+                self.completed = (call.arguments as? Int) ?? 0
+                self.update()
+                reply(nil)
+            case "finish":
+                self.finish(call.arguments as? Bool ?? false)
+                reply(nil)
+            default:
+                reply(FlutterMethodNotImplemented)
+            }
+        }
+    }
+
+    private func start() -> Bool {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), registered {
+            let request = BGContinuedProcessingTaskRequest(
+                identifier: identifier, title: "Testing tips", subtitle: "0 of \(total) sizes")
+            // Measurements already run in Flutter. Never enqueue another run.
+            request.strategy = .fail
+            do {
+                try BGTaskScheduler.shared.submit(request)
+                submitted = true
+                return true
+            } catch {
+                // Use the ordinary, time-limited background allowance below.
+            }
+        }
+        #endif
+        temporary = UIApplication.shared.beginBackgroundTask(withName: "Testing tips") { [weak self] in
+            guard let self else { return }
+            self.channel?.invokeMethod("suspend", arguments: nil)
+            self.endTemporary()
+        }
+        return temporary != .invalid
+    }
+
+    private func update() {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), let job = continuous as? BGContinuedProcessingTask {
+            job.progress.completedUnitCount = Int64(completed)
+            job.updateTitle("Testing tips", subtitle: "\(completed) of \(total) sizes")
+        }
+        #endif
+    }
+
+    private func endTemporary() {
+        if temporary != .invalid {
+            UIApplication.shared.endBackgroundTask(temporary)
+            temporary = .invalid
+        }
+    }
+
+    private func finish(_ success: Bool) {
+        if let job = continuous {
+            job.expirationHandler = nil
+            job.setTaskCompleted(success: success)
+            continuous = nil
+        } else if submitted {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+        }
+        submitted = false
+        endTemporary()
+    }
+
+    func detach() {
+        finish(false)
+        channel?.setMethodCallHandler(nil)
+        channel = nil
     }
 }
 
@@ -281,12 +400,17 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
     }
 
+    func sceneDidDisconnect(_ scene: UIScene) {
+        BrushTestHost.shared.detach()
+    }
+
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
         let engine = FlutterEngine(name: "TipStroke.Drawing", project: nil, allowHeadlessExecution: false)
         precondition(engine.run(), "Could not start Flutter")
         GeneratedPluginRegistrant.register(with: engine)
+        BrushTestHost.shared.attach(engine.binaryMessenger)
         projects = FlutterMethodChannel(name: "dev.tipstroke/incoming-projects", binaryMessenger: engine.binaryMessenger)
         projects?.setMethodCallHandler { [weak self] call, result in
             guard call.method == "take", let self else { result(FlutterMethodNotImplemented); return }

@@ -16,6 +16,8 @@
 
 **Current stage** · M4 rolling session implemented, device validation pending. **Next task** · Measure the number of usable strokes, preview latency, and RAM on the S25 during a long mixed-brush drawing. M3 is deferred to keep project files small.
 
+**M4 stress checks** · [Background tests](../test/brush_background_test.dart) cover keeping a frozen tip separate from live edits. Stress v2.2 still times stroke capture on a private sketch. On S25, check that Undo and Edit strokes target only the drawing during a hidden test. Run timing comparisons separately with the device idle and TipStroke visible.
+
 **M4 input check** · The desk preview now uses the live renderer’s brush footprints. Shape adjustments replace the preview, and editable stroke replay and saved drawings omit it. The renderer captures the Pencil tilt confirmed over three readings and retains the original pressure, speed and bearing for queued samples. Replay uses that recorded tilt directly. Soft airbrush and ink previews use bounded temporary gradient dabs. Edge tests cover undo as one stroke and cancellation. On the S25, draw a tilted Pencil stroke across the edge twice, recolor it in Edit strokes and check that shading and crossings stay aligned. Measure pen-up latency with pending paint.
 
 **M4 graphite verification** · Tilt shader and Sketch pencil now cache mixed pigment blends during a stroke. The recorded gesture format stays unchanged. The [side sweep benchmark](../tool/graphite_benchmark_test.dart) checks final pixels against `cf2521fa` with editable strokes enabled. Next, compare Stress v2.2 on S25, then recolor a tilted stroke over another pigment and check tile boundaries and Undo.

@@ -74,7 +74,7 @@ class BrushTiming {
   }
 }
 
-// Run one size per worker so dismissing a batch stops between sizes. Bound
+// Run one size per worker so a Stop request takes effect between sizes. Bound
 // each path independently so a pathological sweep cannot skip the maximum.
 BrushTiming measureBrush(BrushTrial trial) {
   final probe = trial.probe;

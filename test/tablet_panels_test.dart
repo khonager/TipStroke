@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/display_rotation.dart';
 import 'package:ink_lab/brush_library_panel.dart';
+import 'package:ink_lab/brush_performance.dart';
+import 'package:ink_lab/brush_performance_dialog.dart';
+import 'package:ink_lab/brush_performance_run.dart';
 import 'package:ink_lab/brush_specimen.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/main.dart';
@@ -183,10 +186,56 @@ void main() {
           expect(t.takeException(), isNull);
         }
       }
+      final testHost = tipTestHost!;
+      messenger.setMockMethodCallHandler(
+        testHost,
+        (call) async => call.method == 'start' ? true : null,
+      );
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(testHost, null);
+        tipTest.value = null;
+      });
+      final pending = Completer<BrushTiming>();
+      final running = showBrushPerformance(
+        t.element(find.byType(StudioSurface)),
+        [BrushProbe.library(shelf.brushes.firstWhere((b) => b.id == 'ink-v1'))],
+        measure: (_) => pending.future,
+      );
+      await t.pumpAndSettle();
+      for (final size in [const Size(720, 1152), const Size(1152, 720)]) {
+        t.view.physicalSize = size;
+        for (final turn in [1, 3, 2, 0]) {
+          turns.add(turn);
+          await t.pumpAndSettle();
+          expect(find.text('Run in background').hitTestable(), findsOneWidget);
+          expect(find.text('Stop').hitTestable(), findsOneWidget);
+          expect(find.byTooltip('Hide test').hitTestable(), findsOneWidget);
+          expect(t.takeException(), isNull);
+        }
+      }
+      await t.tap(find.text('Run in background'));
+      await t.pumpAndSettle();
+      await running;
+      expect(tipTest.value!.active, isTrue);
+      await t.pump(const Duration(seconds: 5));
+      await t.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
       t.platformDispatcher.clearTextScaleFactorTestValue();
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
       expect(await studio, isFalse);
+      await t.tap(find.byTooltip('Manage library'));
+      await t.pumpAndSettle();
+      expect(find.text('Test default tips'), findsNothing);
+      await t.tap(find.text('Tip test · 0/6'));
+      await t.pumpAndSettle();
+      expect(find.byType(BrushPerformanceDialog), findsOneWidget);
+      pending.complete(const BrushTiming(1, 2, 3));
+      await t.pumpAndSettle();
+      expect(tipTest.value!.finished, isTrue);
+      expect(find.text('Copy report').hitTestable(), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('Collapse library'));
       await t.pumpAndSettle();
       await t.tap(slot);

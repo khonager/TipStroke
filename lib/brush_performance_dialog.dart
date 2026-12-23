@@ -1,72 +1,124 @@
-import 'app_accents.dart' show AppAccents;
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'tip_icon.dart';
 import 'package:flutter/services.dart';
 
+import 'app_accents.dart' show AppAccents;
 import 'brush_performance.dart';
+import 'brush_performance_run.dart';
+import 'tip_icon.dart';
 
 Future<void> showBrushPerformance(
   BuildContext context,
   List<BrushProbe> probes, {
   String scope = 'Current tuning',
-}) => showDialog<void>(
-  context: context,
-  builder: (_) => BrushPerformanceDialog(probes, scope),
-);
+  BrushMeasurement measure = measureTipInWorker,
+}) {
+  if (tipTest.value?.active != true) {
+    final run = BrushPerformanceRun(
+      probes,
+      scope,
+      measure: measure,
+      host: tipTestHost,
+    );
+    tipTest.value = run;
+    unawaited(run.start());
+  }
+  return viewTipTest(context);
+}
 
-Future<BrushTiming> _measure(BrushTrial trial) => compute(measureBrush, trial);
+Future<void> viewTipTest(BuildContext context) async {
+  final run = tipTest.value;
+  if (run == null) return;
+  await showDialog<void>(
+    context: context,
+    builder: (_) => BrushPerformanceDialog.view(run),
+  );
+  if (!context.mounted || run.finished || run.stopped) return;
+  final navigator = Navigator.of(context, rootNavigator: true);
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    SnackBar(
+      // A persistent action would cover the drawing controls after leaving Studio.
+      persist: false,
+      duration: const Duration(seconds: 3),
+      content: ListenableBuilder(
+        listenable: run,
+        builder: (_, _) => Text(
+          run.stopped
+              ? 'Tip test stopped'
+              : run.finished
+              ? 'Tip test complete'
+              : 'Tip test running in the background',
+        ),
+      ),
+      action: SnackBarAction(
+        label: 'View',
+        onPressed: () {
+          if (navigator.mounted && navigator.overlay != null) {
+            viewTipTest(navigator.overlay!.context);
+          }
+        },
+      ),
+    ),
+  );
+}
+
+// Keep the report reachable from the same Studio even after a test finishes.
+class StudioTestButton extends StatelessWidget {
+  const StudioTestButton({super.key, required this.start});
+  final VoidCallback start;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: tipTest,
+    builder: (context, run, _) => ListenableBuilder(
+      listenable: run ?? tipTest,
+      builder: (context, _) => Wrap(
+        children: [
+          if (run != null)
+            TextButton.icon(
+              icon: const TipIcon(Icons.speed, size: 16),
+              label: Text(run.label),
+              onPressed: () => viewTipTest(context),
+            ),
+          if (run == null || run.finished)
+            TextButton.icon(
+              icon: const TipIcon(Icons.speed, size: 16),
+              label: const Text('Test tip performance'),
+              onPressed: start,
+            ),
+        ],
+      ),
+    ),
+  );
+}
 
 class BrushPerformanceDialog extends StatefulWidget {
-  const BrushPerformanceDialog(
-    this.probes,
-    this.scope, {
+  BrushPerformanceDialog(
+    List<BrushProbe> probes,
+    String scope, {
     super.key,
-    this.measure = _measure,
-  });
-  final List<BrushProbe> probes;
-  final String scope;
-  final Future<BrushTiming> Function(BrushTrial) measure;
+    BrushMeasurement measure = measureTipInWorker,
+  }) : run = BrushPerformanceRun(probes, scope, measure: measure);
 
+  const BrushPerformanceDialog.view(this.run, {super.key});
+  final BrushPerformanceRun run;
   @override
   State<BrushPerformanceDialog> createState() => _BrushPerformanceDialogState();
 }
 
 class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
-  final results = <BrushProbe, Map<int, BrushTiming?>>{};
-  late final total = widget.probes.fold<int>(0, (n, p) => n + p.sizes.length);
-  int completed = 0;
-  String testing = '';
+  BrushPerformanceRun get run => widget.run;
+  Map<BrushProbe, Map<int, BrushTiming?>> get results => run.results;
   String copyLabel = 'Copy report';
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => run());
-  }
-
-  Future<void> run() async {
-    for (final probe in widget.probes) {
-      for (final diameter in probe.sizes) {
-        if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
-        setState(() => testing = '${probe.name} · $diameter px');
-        BrushTiming? result;
-        try {
-          result = await widget.measure((probe: probe, diameter: diameter));
-        } catch (error) {
-          debugPrint(
-            'Tip test failed for ${probe.id} at $diameter px — $error',
-          );
-        }
-        if (!mounted) return;
-        setState(() {
-          (results[probe] ??= {})[diameter] = result;
-          completed++;
-        });
-      }
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(run.start());
+    });
   }
 
   double score(BrushProbe p) => results[p]!.values
@@ -95,7 +147,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
     final status = rows.containsValue(null) || empty && ms < 1000 / 120
         ? 'Incomplete'
         : rows.length < p.sizes.length
-        ? 'Testing'
+        ? (run.stopped ? 'Incomplete' : 'Testing')
         : rating;
     final spike = rows.values.whereType<BrushTiming>().fold<double>(
       0,
@@ -124,7 +176,9 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
               (r == null
                   ? 'Test failed'
                   : 'curve ${time(r.curve, r.curveFrames)} · sweep ${time(r.sweep, r.sweepFrames)}' +
-                        (r.side == null ? '' : ' · side ${time(r.side!, r.sideFrames)}') +
+                        (r.side == null
+                            ? ''
+                            : ' · side ${time(r.side!, r.sideFrames)}') +
                         (r.peak > 0 && r.worst >= 0
                             ? ' · observed peak ${r.peak.toStringAsFixed(2)} ms'
                             : ''));
@@ -153,7 +207,13 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
           children: [
             TableRow(
               children: [
-                for (final label in ['Size (px)', 'Curve', 'Sweep', if (probe.testSide) 'Side', 'Peak'])
+                for (final label in [
+                  'Size (px)',
+                  'Curve',
+                  'Sweep',
+                  if (probe.testSide) 'Side',
+                  'Peak',
+                ])
                   cell(label),
               ],
             ),
@@ -165,7 +225,11 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                     cell(time(timing.curve, timing.curveFrames)),
                     cell(time(timing.sweep, timing.sweepFrames)),
                     if (probe.testSide)
-                      cell(timing.side == null ? '—' : time(timing.side!, timing.sideFrames)),
+                      cell(
+                        timing.side == null
+                            ? '—'
+                            : time(timing.side!, timing.sideFrames),
+                      ),
                     cell(
                       timing.peak > 0 && timing.worst >= 0
                           ? timing.peak.toStringAsFixed(2)
@@ -192,9 +256,11 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
         ? 'profile'
         : 'debug';
     final report = [
-      'TipStroke • ${widget.scope} • ${defaultTargetPlatform.name} ($mode)',
+      'TipStroke • ${run.scope} • ${defaultTargetPlatform.name} ($mode)',
       'Stress v2.2 · CPU paint p95, 2 samples/frame at 60 Hz, 1024×768, 1× zoom',
       '48 frames/path · 750 ms per path including warmup · no mark means no changed pixels',
+      if (run.stopped) 'Stopped after ${run.completed}/${run.total} sizes',
+      if (run.ranOffscreen) 'App backgrounded during this test',
       for (final p in ordered)
         '${p.name} [${p.id}] — ${summary(p)}\n${details(p)}',
     ].join('\n');
@@ -216,8 +282,15 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: run,
+      builder: (context, _) => panel(context),
+    );
+  }
+
+  Widget panel(BuildContext context) {
     final theme = Theme.of(context);
-    final done = completed == total;
+    final done = run.finished;
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       backgroundColor: theme.colorScheme.surfaceContainerHigh,
@@ -237,7 +310,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Close',
+                  tooltip: done ? 'Close' : 'Hide test',
                   onPressed: () => Navigator.pop(context),
                   icon: const TipIcon(Icons.close, size: 18),
                 ),
@@ -248,14 +321,30 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                 shrinkWrap: true,
                 children: [
                   Text(
-                    '${widget.scope} · This device',
+                    '${run.scope} · This device',
                     style: theme.textTheme.labelLarge,
                   ),
                   const SizedBox(height: 8),
                   if (!done) ...[
                     const SizedBox(height: 16),
-                    LinearProgressIndicator(value: completed / total),
-                    Text('Testing ${completed + 1} of $total · $testing'),
+                    LinearProgressIndicator(
+                      value: run.total == 0 ? 0 : run.completed / run.total,
+                    ),
+                    Text(
+                      run.stopped
+                          ? 'Stopping…'
+                          : run.paused
+                          ? 'Paused'
+                          : 'Testing ${math.min(run.completed + 1, run.total)} of ${run.total} · ${run.testing}',
+                    ),
+                    if (run.limited)
+                      const Text(
+                        'This device may pause the test outside TipStroke.',
+                      ),
+                  ] else if (run.stopped) ...[
+                    Text(
+                      'Stopped after ${run.completed} of ${run.total} sizes',
+                    ),
                   ],
                   for (final probe in ordered) ...[
                     const Divider(height: 24),
@@ -288,7 +377,21 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                 ],
               ),
             ),
-            if (done)
+            if (!done)
+              Wrap(
+                alignment: WrapAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: run.stopped ? null : run.stop,
+                    child: const Text('Stop'),
+                  ),
+                  FilledButton.tonal(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Run in background'),
+                  ),
+                ],
+              )
+            else if (results.isNotEmpty)
               Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton.tonalIcon(
@@ -319,7 +422,11 @@ class _Gauge extends CustomPainter {
     canvas.save();
     canvas.scale(size.width / 64);
     const center = Offset(32, 34);
-    const colors = [AppAccents.performanceGood, AppAccents.performanceBusy, AppAccents.performanceSlow];
+    const colors = [
+      AppAccents.performanceGood,
+      AppAccents.performanceBusy,
+      AppAccents.performanceSlow,
+    ];
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 8;

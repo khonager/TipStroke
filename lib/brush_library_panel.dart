@@ -965,10 +965,8 @@ Future<bool> tuneLibraryBrush(
                       ),
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        icon: const TipIcon(Icons.speed, size: 16),
-                        label: const Text('Test tip performance'),
-                        onPressed: () => showBrushPerformance(context, [
+                      child: StudioTestButton(
+                        start: () => showBrushPerformance(context, [
                           BrushProbe.library(
                             brush,
                             title: title.trim().isEmpty ? null : title.trim(),

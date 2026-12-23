@@ -12,6 +12,7 @@ import 'color_tools.dart';
 import 'brush_exchange.dart';
 import 'brush_preferences.dart';
 import 'brush_performance.dart';
+import 'brush_performance_run.dart';
 import 'brush_performance_dialog.dart';
 import 'export_destination.dart';
 import 'tip_group_picker.dart';
@@ -104,14 +105,12 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
     final defaults = await shelf.factoryShelf();
     if (!mounted) return;
     await showBrushPerformance(context, [
-      for (final b in defaults.brushes)
-        BrushProbe.library(b),
+      for (final b in defaults.brushes) BrushProbe.library(b),
     ], scope: 'Factory defaults');
   }
 
-  Future<void> testBrush(LibraryBrush brush) => showBrushPerformance(context, [
-    BrushProbe.library(brush),
-  ]);
+  Future<void> testBrush(LibraryBrush brush) =>
+      showBrushPerformance(context, [BrushProbe.library(brush)]);
 }
 
 class TipLibraryMenu extends StatefulWidget {
@@ -220,8 +219,7 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           refresh = true;
         case 'visible':
           await showBrushPerformance(context, [
-            for (final b in shelf.brushesIn(null))
-              BrushProbe.library(b),
+            for (final b in shelf.brushesIn(null)) BrushProbe.library(b),
           ], scope: 'Visible tips');
         case 'groups':
           widget.organize(TipLibraryEdit.groups);
@@ -268,6 +266,8 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             if (!shelf.favorites.remove(tip.id)) shelf.favorites.add(tip.id);
           });
           refresh = true;
+        case 'report':
+          await viewTipTest(context);
         case 'test':
           await testBrush(tip);
         case 'defaults':
@@ -294,6 +294,14 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
       icon: const TipIcon(Icons.folder_open),
       onSelected: choose,
       itemBuilder: (_) => [
+        if (tipTest.value case final run?)
+          PopupMenuItem(
+            value: 'report',
+            child: ListenableBuilder(
+              listenable: run,
+              builder: (_, _) => Text(run.label),
+            ),
+          ),
         const PopupMenuItem(value: 'create', child: Text('Create tip')),
         const PopupMenuItem(value: 'groups', child: Text('Manage tip groups')),
         const PopupMenuItem(value: 'import', child: Text('Import tip or pack')),
@@ -335,13 +343,21 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             enabled: shelf.brushesIn(null).length > 1,
             child: const Text('Delete tip'),
           ),
-        const PopupMenuDivider(),
-        const PopupMenuItem(value: 'visible', child: Text('Test visible tips')),
-        const PopupMenuItem(value: 'test', child: Text('Test tip performance')),
-        const PopupMenuItem(
-          value: 'defaults',
-          child: Text('Test default tips'),
-        ),
+        if (tipTest.value?.active != true) ...[
+          const PopupMenuDivider(),
+          const PopupMenuItem(
+            value: 'visible',
+            child: Text('Test visible tips'),
+          ),
+          const PopupMenuItem(
+            value: 'test',
+            child: Text('Test tip performance'),
+          ),
+          const PopupMenuItem(
+            value: 'defaults',
+            child: Text('Test default tips'),
+          ),
+        ],
       ],
     );
   }
