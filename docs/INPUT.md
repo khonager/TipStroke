@@ -553,9 +553,12 @@ fixed-height slot so repeated seeks cannot move the scrubber under the finger.
 
 ## Blend-mode comparisons
 
-The layer Blend control shows three rows of artwork previews in a vertical
-list. Normal is the first row and Luminosity is the last. Scrolling stops at
-both ends. Swipe or tap a row to preview the highlighted mode on the canvas.
+The Blend list shows 3–11 rows depending on the available height. Normal is
+the first row and Luminosity is the last. Scrolling stops at both ends.
+Every row blends the same gradient disc over a miniature sunset. These examples
+stay consistent and never read drawing tiles. The highlight follows each swipe.
+Holding a mode for 80 ms previews it on the actual canvas, so a fast flick
+can skip full redraws for intermediate modes. Tap a row to select it directly.
 The inline picker records a single undo step when it settles on a different
 mode. In Layer settings, Apply commits the change and Cancel discards it.
 
@@ -611,7 +614,7 @@ Layer positions start at 一 at the bottom and update after a move. An optional 
 **Clip to layer** uses the existing rows and thumbnails in Layers. Tap an eligible row to use its alpha. The linked layer is marked, and the source layer and circular links are disabled. Use Remove clip to unlink or Cancel clipping to keep the current source. When opened from Layer settings, pending edits return with you and stay pending until Apply.
 
 Expanded settings show blend/opacity and image scale without a repeated name.
-The Layers popup uses the same translucent background as the canvas controls. Tap **Blend** to compare neighbouring modes using thumbnails of the actual drawing. Swipe vertically on phones and tablets. The list starts at Normal and stops at Luminosity. The canvas previews each highlighted mode. Settling commits one change.
+The Layers popup uses the same translucent background as the canvas controls. Tap **Blend** to compare neighbouring modes using a consistent sample scene. Swipe vertically on phones and tablets. The list starts at Normal and stops at Luminosity. The canvas previews each highlighted mode. Settling commits one change.
 Dragging a layer or group opacity slider leaves only the slider and its translucent
 background visible over the live canvas. Release to commit the change
 or cancel to restore the previous opacity. Both bring back the full popup.

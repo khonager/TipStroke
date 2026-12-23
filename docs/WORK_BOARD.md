@@ -2,7 +2,7 @@
 
 **Clone Stamp** · [Toolbar and sampling](INPUT.md#clone-stamp) combine designs 1 and 2. [Tests](../test/clone_stamp_test.dart) cover sampling into a blank layer, alignment, cancellation, overlap, photo persistence and undo. Check large dabs on multi-layer drawings with a physical stylus.
 
-**Placement and layer previews** · [Text gestures](../test/text_tool_test.dart) cover moving text, pinching mid-drag and rotating the lettering. [Layer tests](../test/layers_panel_test.dart) check a vertical blend list with Normal at the top and Luminosity at the bottom, visible previews during a swipe, a live canvas and a single undo. Verify thumb reach on smaller phones.
+**Placement and layer previews** · [Text gestures](../test/text_tool_test.dart) cover moving text, pinching mid-drag and rotating the lettering. [Layer tests](../test/layers_panel_test.dart) check a vertical blend list with Normal at the top and Luminosity at the bottom, fixed example swatches, an 8192 × 8192 sweep without thumbnail tile reads, a live canvas and a single undo. Verify thumb reach on smaller phones.
 
 **Text and Font Studio** · [Text tests](../test/text_tool_test.dart) cover preview before import, local favorites, drawing a glyph in the editor, rendering a TrueType counter, editing, undo, canvas resizing and project exchange. [Tablet tests](../test/tablet_panels_test.dart) check the text and import panels in all four rotations. [Input guide](INPUT.md#text-and-font-studio) describes the workflow and export limits. Remaining device checks on Android and iOS include the keyboard and stylus, picking third-party TTF and OTF files, saving a font through Files and reopening it in another app.
 
@@ -28,7 +28,7 @@
 
 **Tools → Stroke eraser** · [Recent marks](EDITABLE_STROKES.md) can be removed by touch or sweep in drawings and animations. Verify accuracy and replay latency on a physical tablet. Tap the active eraser again to open its group and use the chevron for the full library. Check migrated tip sizes on device. Longer disk-backed history remains open.
 
-**In-place controls** · Clipping uses existing layer rows. Blend scrubbing keeps the three preview rows visible. Layers, video clips, overlays, tip categories and drawing tips stage order changes in their existing panels. Verify clipping and arranging in a narrow split view on device.
+**In-place controls** · Clipping uses existing layer rows. Blend scrubbing shows up to eleven examples and skips intermediate canvas redraws during fast flicks. Layers, video clips, overlays, tip categories and drawing tips stage order changes in their existing panels. Verify clipping and arranging in a narrow split view on device.
 
 **Layer groups** · [Drag a selection](../test/drag_selected_test.dart) from a member or collapsed folder to move it in one step. [Delete](../test/delete_selected_test.dart) handles the whole selection and restores it with Undo. Swipe right on expanded or collapsed headings to toggle whole folders alongside other layers. [Merge tests](../test/merge_selected_test.dart) cover multi-folder selection, opacity, clipping, frame changes, undo and compact layouts. Check large document merge times on a physical tablet. Drag a folder heading as a unit or drop between members at the indicated line. [Tests](../test/layer_group_controls_test.dart) cover collapse, insertion, retained opacity and undo.
 

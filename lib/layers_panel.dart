@@ -45,10 +45,8 @@ Future<void> showLayersPanel(
                 276.0,
                 374.0,
               ),
-              math.min(
-                560,
-                window.height * (window.height > window.width ? .55 : .84),
-              ),
+              // EditorPanel clamps this to the gap between header and dock.
+              math.min(780, window.height * .90),
             ),
             child: scoped(
               LayoutBuilder(
@@ -1187,6 +1185,9 @@ class _LayerControlsState extends State<_LayerControls>
             children: [
               if (phone) _opacitySlider(i, label: 'Layer opacity'),
               _InlineLayerBlend(
+                availableHeight: widget.floating
+                    ? widget.height - 306
+                    : MediaQuery.sizeOf(context).height - 246,
                 doc: doc,
                 index: i,
                 begin: clearOpacity,
@@ -2642,6 +2643,7 @@ class _LayerControlsState extends State<_LayerControls>
 
 class _InlineLayerBlend extends StatefulWidget {
   const _InlineLayerBlend({
+    required this.availableHeight,
     required this.doc,
     required this.index,
     required this.begin,
@@ -2649,6 +2651,7 @@ class _InlineLayerBlend extends StatefulWidget {
     required this.onChanged,
     this.onPreview,
   });
+  final double availableHeight;
   final Sketch doc;
   final int index;
   final VoidCallback begin, onChanged;
@@ -2663,8 +2666,10 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
   final _wheelKey = GlobalKey();
   FixedExtentScrollController? controller;
   LayerBlendMode? draft;
+  final _preview = _BlendPreviewDelay();
 
   void _discard() {
+    _preview.cancel();
     if (draft == null) return;
     draft = null;
     if (widget.doc.clearLayerAppearancePreview()) widget.onPreview?.call();
@@ -2734,9 +2739,7 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
                   },
                   child: _BlendWheel(
                     key: _wheelKey,
-                    doc: widget.doc,
-                    layer: widget.index,
-                    opacity: widget.doc.layerOpacity(widget.index),
+                    availableHeight: widget.availableHeight,
                     controller: controller!,
                     mode: mode,
                     onChanged: (next) {
@@ -2745,12 +2748,14 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
                         return;
                       widget.begin();
                       setState(() => draft = next);
-                      widget.doc.previewLayerAppearance(
-                        widget.index,
-                        widget.doc.layerOpacity(widget.index),
-                        next,
-                      );
-                      widget.onPreview?.call();
+                      _preview.schedule(() {
+                        widget.doc.previewLayerAppearance(
+                          widget.index,
+                          widget.doc.layerOpacity(widget.index),
+                          next,
+                        );
+                        widget.onPreview?.call();
+                      });
                     },
                     onSettled: _settle,
                   ),

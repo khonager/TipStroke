@@ -1,5 +1,6 @@
 import 'app_accents.dart' show AppAccents;
 
+import 'dart:async' show Timer;
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -307,6 +308,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
     initialItem: mode.index,
   );
   bool comparingBlends = false;
+  final _blendPreview = _BlendPreviewDelay();
 
   @override
   void initState() {
@@ -320,6 +322,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
   });
 
   void _clearPreview() {
+    _blendPreview.cancel();
     _previewFrame.cancel();
     if (widget.doc.clearLayerAppearancePreview()) widget.onPreview?.call();
   }
@@ -373,14 +376,12 @@ class _LayerSettingsState extends State<_LayerSettings> {
             _BlendWheel(
               key: const PageStorageKey('settings-blend'),
               controller: blendScroll,
-              doc: widget.doc,
-              layer: widget.index,
-              opacity: opacity.value,
+              availableHeight: MediaQuery.sizeOf(context).height - 460,
               mode: mode,
               onChanged: (next) {
                 if (next == mode) return;
                 setState(() => mode = next);
-                _preview();
+                _blendPreview.schedule(_preview);
               },
             ),
           ListTile(
@@ -454,23 +455,32 @@ class _LayerSettingsState extends State<_LayerSettings> {
   );
 }
 
+/// Keep the highlight under the finger. Only composite full canvas tiles
+/// when a mode stays highlighted long enough to inspect during a drag.
+class _BlendPreviewDelay {
+  Timer? _timer;
+
+  void schedule(VoidCallback draw) {
+    cancel();
+    _timer = Timer(const Duration(milliseconds: 80), draw);
+  }
+
+  void cancel() => _timer?.cancel();
+}
+
 /// A finite vertical list shared by the inline picker and Layer settings.
 class _BlendWheel extends StatelessWidget {
   const _BlendWheel({
     super.key,
     required this.controller,
     required this.mode,
-    required this.doc,
-    required this.layer,
-    required this.opacity,
+    required this.availableHeight,
     required this.onChanged,
     this.onSettled,
   });
 
   final FixedExtentScrollController controller;
-  final Sketch doc;
-  final int layer;
-  final double opacity;
+  final double availableHeight;
   final LayerBlendMode mode;
   final ValueChanged<LayerBlendMode> onChanged;
   final VoidCallback? onSettled;
@@ -479,9 +489,12 @@ class _BlendWheel extends StatelessWidget {
   Widget build(BuildContext context) {
     const modes = LayerBlendMode.values;
     const row = 36.0;
+    final half = ((availableHeight / row - 1) / 2).floor().clamp(1, 5);
+    final height = (2 * half + 1) * row;
+    final margin = half * row;
     return SizedBox(
       key: const ValueKey('blend-list'),
-      height: row * 3,
+      height: height,
       child: NotificationListener<ScrollEndNotification>(
         onNotification: (_) {
           final settle = onSettled;
@@ -491,9 +504,8 @@ class _BlendWheel extends StatelessWidget {
           return false;
         },
         child: ClipRect(
-          // Crop one spare row at either side of the selection. At the ends,
-          // shift the crop so Normal is flush with the top and the final
-          // mode is flush with the bottom, keeping three previews visible.
+          // Let the highlight move to the first and last row without
+          // leaving blank space above Normal or below Luminosity.
           child: AnimatedBuilder(
             animation: controller,
             builder: (_, child) {
@@ -501,12 +513,12 @@ class _BlendWheel extends StatelessWidget {
                   ? controller.offset
                   : mode.index * row;
               final last = (modes.length - 1) * row;
-              final alignment = (1 - offset / row).clamp(0.0, 1.0) -
-                  (1 - (last - offset) / row).clamp(0.0, 1.0);
+              final alignment = (1 - offset / margin).clamp(0.0, 1.0) -
+                  (1 - (last - offset) / margin).clamp(0.0, 1.0);
               return OverflowBox(
                 alignment: Alignment(0, alignment),
-                minHeight: row * 5,
-                maxHeight: row * 5,
+                minHeight: height + 2 * margin,
+                maxHeight: height + 2 * margin,
                 child: child,
               );
             },
@@ -516,7 +528,7 @@ class _BlendWheel extends StatelessWidget {
               physics: const FixedExtentScrollPhysics(
                 parent: ClampingScrollPhysics(),
               ),
-              diameterRatio: 100,
+              diameterRatio: 1000,
               onSelectedItemChanged: (index) => onChanged(modes[index]),
               childDelegate: ListWheelChildBuilderDelegate(
                 childCount: modes.length,
@@ -552,7 +564,7 @@ class _BlendWheel extends StatelessWidget {
                               child: CustomPaint(
                                 key: ValueKey('blend-preview-${value.name}'),
                                 size: const Size(44, 30),
-                                painter: _BlendSample(doc, layer, opacity, value),
+                                painter: _BlendSample(value),
                               ),
                             ),
                           ),
@@ -592,45 +604,70 @@ class _BlendWheel extends StatelessWidget {
   }
 }
 
-/// Sample the real stack, including layers above the choice. Never install a
-/// temporary mode on the document just to paint an adjacent thumbnail.
+/// A consistent sunset and a contrasting disc show how each blend treats
+/// shadows, highlights and colours, even on an empty or single-colour layer.
+/// All four draws are local to the swatch and never sample document tiles.
 class _BlendSample extends CustomPainter {
-  _BlendSample(this.doc, this.layer, this.opacity, this.mode)
-    : revision = doc.artworkRevision;
-  final Sketch doc;
-  final int layer, revision;
-  final double opacity;
+  const _BlendSample(this.mode);
   final LayerBlendMode mode;
+
+  static const _sky = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xff6647ac), Color(0xffff8090), Color(0xffffdc8c)],
+    stops: [0, .48, .72],
+  );
+  static const _disc = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xfffff8ba), Color(0xff63e0e0), Color(0xff3764c7)],
+  );
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..isAntiAlias = false;
-    canvas.drawRect(Offset.zero & size, paint..color = const Color(0xff17181b));
-    final scale = math.min(size.width / doc.width, size.height / doc.height);
-    final width = (scale * doc.width).round().clamp(1, 64);
-    final height = (scale * doc.height).round().clamp(1, 48);
-    final start = (size.center(Offset.zero) - Offset(width / 2, height / 2));
-    final override = (layer, opacity * doc.groupOpacity(layer), mode);
-    for (var y = 0; y < height; y++) {
-      final sy = ((y + .5) * doc.height / height).floor();
-      for (var x = 0; x < width; x++) {
-        final sx = ((x + .5) * doc.width / width).floor();
-        final color = doc.compositePixel(sx, sy, appearance: override);
-        canvas.drawRect(
-          Rect.fromLTWH(start.dx + x, start.dy + y, 1, 1),
-          paint..color = Color(color),
-        );
-      }
-    }
+    canvas.save();
+    canvas.scale(size.width / 44, size.height / 30);
+    const rect = Rect.fromLTWH(0, 0, 44, 30);
+    canvas.drawRect(rect, Paint()..shader = _sky.createShader(rect));
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, 18)
+        ..lineTo(11, 9)
+        ..lineTo(24, 21)
+        ..lineTo(37, 14)
+        ..lineTo(44, 16)
+        ..lineTo(44, 30)
+        ..lineTo(0, 30)
+        ..close(),
+      Paint()..color = const Color(0xff964173),
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, 24)
+        ..lineTo(14, 21)
+        ..lineTo(23, 24)
+        ..lineTo(44, 12)
+        ..lineTo(44, 30)
+        ..lineTo(0, 30)
+        ..close(),
+      Paint()..color = const Color(0xff242049),
+    );
+    const sun = Rect.fromLTWH(10, 3, 24, 24);
+    canvas.drawOval(
+      sun,
+      Paint()
+        ..shader = _disc.createShader(sun)
+        ..blendMode = switch (mode) {
+          LayerBlendMode.normal => BlendMode.srcOver,
+          LayerBlendMode.add => BlendMode.plus,
+          _ => BlendMode.values.byName(mode.name),
+        },
+    );
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_BlendSample old) =>
-      old.doc != doc ||
-      old.layer != layer ||
-      old.mode != mode ||
-      old.revision != revision ||
-      old.opacity != opacity;
+  bool shouldRepaint(_BlendSample old) => old.mode != mode;
 }
 
 Future<bool> _editPaper(

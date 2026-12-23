@@ -126,7 +126,37 @@ void main() {
     expect(doc.layerBlendMode(1), LayerBlendMode.normal);
   });
 
-  testWidgets('phone shows artwork for neighbouring modes throughout a swipe', (
+  testWidgets('a fast blend sweep skips intermediate canvas redraws and tile reads', (t) async {
+    final doc = Sketch(width: 8192, height: 8192)..addLayer();
+    var reads = 0, redraws = 0;
+    doc.previewBase = (x, y) {
+      reads++;
+      return 0xff232323;
+    };
+    await openLayers(t, doc, const Size(1024, 1024), preview: () => redraws++);
+    await t.tap(find.byTooltip('Expand settings for Layer 2'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Choose blend mode'));
+    await t.pumpAndSettle();
+    final list = find.byKey(const ValueKey('blend-list'));
+    expect(t.getSize(list).height, 11 * 36);
+    final drag = await t.startGesture(t.getCenter(list));
+    await drag.moveBy(const Offset(0, -24));
+    for (var i = 1; i < LayerBlendMode.values.length; i++) {
+      await drag.moveBy(const Offset(0, -36));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    expect(reads, 0);
+    expect(redraws, 0);
+    await t.pump(const Duration(milliseconds: 85));
+    expect(redraws, 1);
+    expect(reads, 0);
+    await drag.up();
+    await t.pumpAndSettle();
+    expect(doc.layerBlendMode(1), LayerBlendMode.luminosity);
+  });
+
+  testWidgets('phone keeps distinct examples visible and previews a held mode', (
     t,
   ) async {
     final doc = Sketch(width: 128, height: 128);
@@ -144,7 +174,7 @@ void main() {
     final images = find.byWidgetPredicate(
       (w) => w is CustomPaint && w.key.toString().contains('blend-preview-'),
     );
-    expect(images.hitTestable().evaluate().length, greaterThanOrEqualTo(3));
+    expect(images.hitTestable().evaluate().length, greaterThanOrEqualTo(7));
     final center = t.getCenter(
       find.byKey(const ValueKey('blend-preview-normal')),
     );
@@ -159,7 +189,9 @@ void main() {
       timeStamp: const Duration(milliseconds: 120),
     );
     await t.pump();
-    expect(previews, greaterThan(0));
+    expect(previews, 0);
+    await t.pump(const Duration(milliseconds: 85));
+    expect(previews, 1);
     // The scrolling viewport temporarily ignores hit tests. Inspect the
     // rendered output to verify adjacent previews are not clipped away.
     final screen = t.binding.renderViews.first;
@@ -173,20 +205,18 @@ void main() {
       image.dispose();
       return raw!;
     });
+    final list = t.getRect(find.byKey(const ValueKey('blend-list')));
     final displayed = <int>{};
+    var count = 0;
     for (final element in images.evaluate()) {
       final box = element.renderObject as RenderBox;
       final at = box.localToGlobal(box.size.center(Offset.zero));
-      if (at.dx < 0 || at.dx >= 390 || at.dy < 0 || at.dy >= 844) continue;
-      final rgba = bytes!.getUint32((at.dy.floor() * 390 + at.dx.floor()) * 4);
-      displayed.add((rgba >>> 8) | ((rgba & 255) << 24));
+      if (!list.contains(at)) continue;
+      count++;
+      displayed.add(bytes!.getUint32((at.dy.floor() * 390 + at.dx.floor()) * 4));
     }
-    for (final mode in [LayerBlendMode.normal, LayerBlendMode.multiply]) {
-      expect(
-        displayed,
-        contains(doc.compositePixel(0, 0, appearance: (1, 1.0, mode))),
-      );
-    }
+    expect(count, greaterThanOrEqualTo(7));
+    expect(displayed.length, greaterThanOrEqualTo(5));
     expect(doc.layerBlendMode(1), LayerBlendMode.normal);
     expect(
       doc.compositeTile(0, showAppearancePreview: true)![0],
@@ -693,7 +723,7 @@ void main() {
     await tester.tap(find.byTooltip('Choose blend mode'));
     await tester.pumpAndSettle();
     final wheel = find.byKey(const ValueKey('blend-list'));
-    expect(tester.getSize(wheel).height, lessThanOrEqualTo(108));
+    expect(tester.getSize(wheel).height, greaterThanOrEqualTo(180));
     final scroll = await tester.startGesture(tester.getCenter(wheel));
     await scroll.moveBy(
       const Offset(0, -22),
@@ -705,6 +735,7 @@ void main() {
     );
     await tester.pump();
     expect(find.byTooltip('Close layers').hitTestable(), findsNothing);
+    await tester.pump(const Duration(milliseconds: 85));
     expect(doc.layerBlendMode(1), LayerBlendMode.normal);
     expect(
       doc.compositeTile(0, showAppearancePreview: true)![0],
