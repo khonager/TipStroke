@@ -1,7 +1,7 @@
 # Importing Procreate brushes
 
 Open the expanded **Tip Library → Manage library → Import tip or pack**.
-Choose a local `.brush` or `.brushset`, check the source counts and choose
+Choose a local `.brush`, `.brushset` or `.zip` containing them, check the source counts and choose
 **Import**. Cancel leaves the shelf unchanged. A set uses the filename as its
 group and follows ZIP directory order. Reimporting creates independent copies.
 Use **Edit tip** in the folder menu to tune Shape & grain and see examples of
@@ -20,7 +20,7 @@ These community observations do not specify Procreate's renderer.
 
 | Feature | Translation | Fidelity boundary |
 | --- | --- | --- |
-| Single and set | Binary NSKeyedArchiver root in Brush.archive, sibling Shape.png and Grain.png. Skip Reset and __MACOSX | Synthetic fixtures only. No nested ZIPs, XML plists, manifest ordering or combined brush composition |
+| Single and set | Binary NSKeyedArchiver root in Brush.archive, sibling Shape.png and Grain.png. Skip Reset and __MACOSX | Synthetic fixtures only. One ZIP wrapper may contain brushes or sets in folders. No deeper archives, XML plists, manifest ordering or combined brush composition |
 | Masks | White luminance times alpha, fitted to 256 px square. Edit, invert or replace in Studio | No thumbnails or bundled assets. Absent shape becomes round, absent grain becomes none. Resampling and polarity need comparison |
 | Size and spacing | Start at 32 px, plotSpacing as diameter fraction, limited to .001–2 | Match diameter manually. UI percentages and size limits are uncalibrated |
 | Pressure | Positive size response sets minimum width. Positive opacity and flow responses combine into minimum opacity. Fit up to six x/y pressure points in log space to one Studio exponent (.25–2) | No inverse response, distinct curves, spline or Pencil calibration. Unknown curve forms use linear |
@@ -38,7 +38,7 @@ First measure a reference that isolates each difference.
 ZIP and plist processing runs in an isolate. Read only stored or deflated
 entries in memory. Reject unsafe paths, duplicates, encryption on used entries,
 bad checksums and inconsistent inflated sizes. Limits are 32 MiB input, 4096
-entries, 200 brushes, 64 MiB total selected data, 1 MiB per settings file
+entries, 200 brushes, 64 MiB total selected data including inner archives, 1 MiB per settings file
 (8 MiB total), 16 MiB per PNG, 4096 px per side and 128 Mi pixels in aggregate.
 Bound plist references, nesting and strings. Decode validated PNG headers
 sequentially through Flutter. A malformed selected source fails the conversion

@@ -1,6 +1,6 @@
 # TipStroke work board
 
-**Procreate brush import** · [Compatibility matrix](PROCREATE_BRUSHES.md) and [Tip Library checks](../test/export_destination_test.dart) cover editable synthetic single brushes and sets on phone and tablet. Pending one authorized Procreate export with matching reference PNG, followed by Android and iPad Files and stylus checks.
+**Procreate brush import** · [Compatibility matrix](PROCREATE_BRUSHES.md) and [Tip Library checks](../test/export_destination_test.dart) cover editable synthetic single brushes, sets and ZIP collections on phone and tablet. Pending one authorized Procreate export with matching reference PNG, followed by Android and iPad Files and stylus checks.
 
 **Clone Stamp** · [Toolbar and sampling](INPUT.md#clone-stamp) combine designs 1 and 2. [Tests](../test/clone_stamp_test.dart) cover sampling into a blank layer, alignment, cancellation, overlap, photo persistence and undo. Check large dabs on multi-layer drawings with a physical stylus.
 

@@ -31,7 +31,7 @@ class _LimitedSink implements Sink<List<int>> {
 
 List<BrushRecord> readProcreateArchive(Uint8List bytes) {
   try {
-    return _records(bytes);
+    return _Collection().records(bytes);
   } on FormatException {
     rethrow;
   } catch (_) {
@@ -39,122 +39,162 @@ List<BrushRecord> readProcreateArchive(Uint8List bytes) {
   }
 }
 
-List<BrushRecord> _records(Uint8List bytes) {
-  if (bytes.length > maxBrushFileBytes) _invalid('File exceeds 32 MiB.');
-  final b = ByteData.sublistView(bytes);
-  int short(int p) => b.getUint16(p, Endian.little);
-  int word(int p) => b.getUint32(p, Endian.little);
-  int end = bytes.length - 22;
-  while (end >= 0 &&
-      end >= bytes.length - 65557 &&
-      (word(end) != 0x06054b50 || end + 22 + short(end + 20) != bytes.length)) {
-    end--;
-  }
-  if (end < 0 ||
-      end < bytes.length - 65557 ||
-      word(end + 4) != 0 ||
-      short(end + 8) != short(end + 10))
-    _invalid('Expected a single ZIP archive.');
-  final count = short(end + 10), directory = word(end + 16);
-  if (count > 4096 || directory + word(end + 12) != end)
-    _invalid('Invalid or oversized ZIP directory.');
-  final files = <String, Uint8List>{};
-  final seen = <String>{};
-  var total = 0, pos = directory, pixels = 0, brushes = 0, metadata = 0;
-  for (int i = 0; i < count; i++) {
-    final p = pos;
-    if (word(p) != 0x02014b50) _invalid('Invalid ZIP entry.');
-    final n = short(p + 28);
-    pos += 46 + n + short(p + 30) + short(p + 32);
-    if (pos > end || n > 512 || n == 0) _invalid('Invalid ZIP name.');
-    final name = utf8.decoder.convert(bytes, p + 46, p + 46 + n).toLowerCase();
-    final parts = name.split('/');
-    if (RegExp(r'[\\:\x00-\x1f]').hasMatch(name) ||
-        name.startsWith('/') ||
-        parts.contains('..') ||
-        parts.contains('.') ||
-        name.contains('//') ||
-        !seen.add(name))
-      _invalid('Unsafe or duplicate ZIP path.');
-    if (parts.contains('reset') ||
-        parts.contains('__macosx') ||
-        !const ['brush.archive', 'shape.png', 'grain.png'].contains(parts.last))
-      continue;
-    final settings = parts.last == 'brush.archive';
-    if (settings && ++brushes > maxBrushPackMembers)
-      _invalid('More than 200 brushes.');
-    final local = word(p + 42),
-        method = short(p + 10),
-        packed = word(p + 20),
-        size = word(p + 24);
-    total += size;
-    if (settings) metadata += size;
-    if (metadata > 8 * 1024 * 1024)
-      _invalid('Too much brush metadata. Export a smaller set.');
-    if (size > (settings ? 1024 * 1024 : 16 * 1024 * 1024) ||
-        total > 64 * 1024 * 1024) {
-      _invalid('Brush data too large. Export a smaller set.');
+// Shared limits across the envelope and all nested brushes. A ZIP can wrap
+// multiple .brush/.brushset files, but no arbitrary recursive archives.
+class _Collection {
+  int total = 0,
+      pixels = 0,
+      brushes = 0,
+      metadata = 0,
+      references = 0,
+      entries = 0;
+
+  List<BrushRecord> records(Uint8List bytes, {bool nested = false}) {
+    if (bytes.length > maxBrushFileBytes) _invalid('File exceeds 32 MiB.');
+    final b = ByteData.sublistView(bytes);
+    int short(int p) => b.getUint16(p, Endian.little);
+    int word(int p) => b.getUint32(p, Endian.little);
+    int end = bytes.length - 22;
+    while (end >= 0 &&
+        end >= bytes.length - 65557 &&
+        (word(end) != 0x06054b50 ||
+            end + 22 + short(end + 20) != bytes.length)) {
+      end--;
     }
-    final start = local + 30 + n + short(local + 28);
-    if (word(local) != 0x04034b50 ||
-        short(local + 26) != n ||
-        start + packed > directory ||
-        short(local + 8) != method ||
-        short(local + 6) != short(p + 8) ||
-        short(p + 8) & 1 != 0 ||
-        (method != 0 && method != 8) ||
-        utf8.decoder.convert(bytes, local + 30, local + 30 + n).toLowerCase() !=
-            name) {
-      _invalid('Unsupported or inconsistent ZIP entry.');
-    }
-    final data = Uint8List.sublistView(bytes, start, start + packed);
-    final sink = _LimitedSink(size);
-    if (method == 0) {
-      sink
-        ..add(data)
-        ..close();
-    } else {
-      final decoder = ZLibDecoder(raw: true).startChunkedConversion(sink);
-      for (int j = 0; j < data.length; j += 4096) {
-        decoder.addSlice(data, j, (j + 4096).clamp(0, data.length), false);
+    if (end < 0 ||
+        end < bytes.length - 65557 ||
+        word(end + 4) != 0 ||
+        short(end + 8) != short(end + 10))
+      _invalid('Expected a single ZIP archive.');
+    final count = short(end + 10), directory = word(end + 16);
+    entries += count;
+    if (entries > 4096 || directory + word(end + 12) != end)
+      _invalid('Invalid or oversized ZIP directory.');
+    final files = <String, Uint8List>{};
+    final seen = <String>{};
+    var pos = directory;
+    for (int i = 0; i < count; i++) {
+      final p = pos;
+      if (word(p) != 0x02014b50) _invalid('Invalid ZIP entry.');
+      final n = short(p + 28);
+      pos += 46 + n + short(p + 30) + short(p + 32);
+      if (pos > end || n > 512 || n == 0) _invalid('Invalid ZIP name.');
+      final name = utf8.decoder
+          .convert(bytes, p + 46, p + 46 + n)
+          .toLowerCase();
+      final parts = name.split('/');
+      if (RegExp(r'[\\:\x00-\x1f]').hasMatch(name) ||
+          name.startsWith('/') ||
+          parts.contains('..') ||
+          parts.contains('.') ||
+          name.contains('//') ||
+          !seen.add(name))
+        _invalid('Unsafe or duplicate ZIP path.');
+      final child = name.endsWith('.brush') || name.endsWith('.brushset');
+      if (parts.last.startsWith('._') ||
+          parts.contains('reset') ||
+          parts.contains('__macosx') ||
+          !child &&
+              !const [
+                'brush.archive',
+                'shape.png',
+                'grain.png',
+              ].contains(parts.last))
+        continue;
+      if (child && nested)
+        _invalid('Too many nested archives. Open the brush set separately.');
+      final settings = parts.last == 'brush.archive';
+      if (settings && ++brushes > maxBrushPackMembers)
+        _invalid('More than 200 brushes.');
+      final local = word(p + 42),
+          method = short(p + 10),
+          packed = word(p + 20),
+          size = word(p + 24);
+      total += size;
+      if (settings) metadata += size;
+      if (metadata > 8 * 1024 * 1024)
+        _invalid('Too much brush metadata. Export a smaller set.');
+      if (size >
+              (child
+                  ? maxBrushFileBytes
+                  : settings
+                  ? 1024 * 1024
+                  : 16 * 1024 * 1024) ||
+          total > 64 * 1024 * 1024) {
+        _invalid('Brush data too large. Export a smaller set.');
       }
-      decoder.close();
+      final start = local + 30 + n + short(local + 28);
+      if (word(local) != 0x04034b50 ||
+          short(local + 26) != n ||
+          start + packed > directory ||
+          short(local + 8) != method ||
+          short(local + 6) != short(p + 8) ||
+          short(p + 8) & 1 != 0 ||
+          (method != 0 && method != 8) ||
+          utf8.decoder
+                  .convert(bytes, local + 30, local + 30 + n)
+                  .toLowerCase() !=
+              name) {
+        _invalid('Unsupported or inconsistent ZIP entry.');
+      }
+      final data = Uint8List.sublistView(bytes, start, start + packed);
+      final sink = _LimitedSink(size);
+      if (method == 0) {
+        sink
+          ..add(data)
+          ..close();
+      } else {
+        final decoder = ZLibDecoder(raw: true).startChunkedConversion(sink);
+        for (int j = 0; j < data.length; j += 4096) {
+          decoder.addSlice(data, j, (j + 4096).clamp(0, data.length), false);
+        }
+        decoder.close();
+      }
+      if (sink.written != size || getCrc32(sink.bytes) != word(p + 16))
+        _invalid('Damaged brush data.');
+      if (!settings && !child) {
+        final png = ByteData.sublistView(sink.bytes);
+        if (size < 33 ||
+            png.getUint32(0) != 0x89504e47 ||
+            png.getUint32(4) != 0x0d0a1a0a ||
+            png.getUint32(8) != 13 ||
+            png.getUint32(12) != 0x49484452)
+          _invalid('Invalid PNG source.');
+        final w = png.getUint32(16), h = png.getUint32(20);
+        pixels += w * h;
+        if (w < 1 ||
+            h < 1 ||
+            w > 4096 ||
+            h > 4096 ||
+            pixels > 128 * 1024 * 1024)
+          _invalid('Texture dimensions too large. Export a smaller set.');
+      }
+      files[name] = sink.bytes;
     }
-    if (sink.written != size || getCrc32(sink.bytes) != word(p + 16))
-      _invalid('Damaged brush data.');
-    if (!settings) {
-      final png = ByteData.sublistView(sink.bytes);
-      if (size < 33 ||
-          png.getUint32(0) != 0x89504e47 ||
-          png.getUint32(4) != 0x0d0a1a0a ||
-          png.getUint32(8) != 13 ||
-          png.getUint32(12) != 0x49484452)
-        _invalid('Invalid PNG source.');
-      final w = png.getUint32(16), h = png.getUint32(20);
-      pixels += w * h;
-      if (w < 1 || h < 1 || w > 4096 || h > 4096 || pixels > 128 * 1024 * 1024)
-        _invalid('Texture dimensions too large. Export a smaller set.');
+    if (pos != end) _invalid('Invalid ZIP directory size.');
+    final result = <BrushRecord>[];
+
+    for (final entry in files.entries) {
+      if (entry.key.endsWith('.brush') || entry.key.endsWith('.brushset')) {
+        result.addAll(records(entry.value, nested: true));
+        continue;
+      }
+      if (!entry.key.endsWith('brush.archive')) continue;
+      final prefix = entry.key.substring(0, entry.key.lastIndexOf('/') + 1);
+      final reader = _Plist(entry.value);
+      final settings = reader.root();
+      references += 65536 - reader.remaining;
+      if (references > 524288)
+        _invalid('Too many settings. Export a smaller set.');
+      result.add((
+        settings: settings,
+        shape: files['${prefix}shape.png'],
+        grain: files['${prefix}grain.png'],
+      ));
     }
-    files[name] = sink.bytes;
+    if (result.isEmpty) _invalid('No readable Brush.archive found.');
+    return result;
   }
-  if (pos != end || brushes == 0) _invalid('No readable Brush.archive found.');
-  final result = <BrushRecord>[];
-  var references = 0;
-  for (final entry in files.entries) {
-    if (!entry.key.endsWith('brush.archive')) continue;
-    final prefix = entry.key.substring(0, entry.key.lastIndexOf('/') + 1);
-    final reader = _Plist(entry.value);
-    final settings = reader.root();
-    references += 65536 - reader.remaining;
-    if (references > 524288)
-      _invalid('Too many settings. Export a smaller set.');
-    result.add((
-      settings: settings,
-      shape: files['${prefix}shape.png'],
-      grain: files['${prefix}grain.png'],
-    ));
-  }
-  return result;
 }
 
 // Read only binary plist primitives and references. Bound object visits,

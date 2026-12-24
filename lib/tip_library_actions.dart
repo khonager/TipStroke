@@ -80,7 +80,7 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
         throw const FormatException('Tip pack exceeds 32 MB.');
       buffer.add(part);
     }
-    if (RegExp(r'\.brush(set)?$', caseSensitive: false).hasMatch(file.name)) {
+    if (RegExp(r'\.(brush(set)?|zip)$', caseSensitive: false).hasMatch(file.name)) {
       final result = await convertProcreate(file.name, buffer.takeBytes());
       if (!mounted) return null;
       final accepted = await showDialog<bool>(

@@ -326,6 +326,7 @@ void main() {
   for (final (size, suffix) in [
     (const Size(360, 760), 'brush'),
     (const Size(1180, 820), 'brushset'),
+    (const Size(780, 360), 'zip'),
   ]) {
     testWidgets('Tip Library reviews and installs .$suffix at $size', (t) async {
       t.view.devicePixelRatio = 1;
@@ -337,7 +338,14 @@ void main() {
         File('assets/brushes/android_presets.json').readAsStringSync(),
       );
       final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
-      final source = File('test/fixtures/procreate/Weave.$suffix');
+      final source = suffix == 'zip'
+          ? (File('${dir.path}/Weave.zip')..writeAsBytesSync(
+              ZipEncoder().encodeBytes(Archive()..addFile(ArchiveFile.bytes(
+                'Folder/Set.brushset',
+                File('test/fixtures/procreate/Weave.brushset').readAsBytesSync(),
+              ))),
+            ))
+          : File('test/fixtures/procreate/Weave.$suffix');
       final original = source.readAsBytesSync();
       final previous = FilePickerPlatform.instance;
       FilePickerPlatform.instance = _Files()
@@ -373,7 +381,7 @@ void main() {
       final restored = (await t.runAsync(() => BrushPreferences.load(dir)))!;
       final tip = restored.brushes.singleWhere((b) => b.name == 'Weave 絹');
       expect(restored.custom, contains(tip.id));
-      if (suffix == 'brushset') expect(restored.categories['Weave'], contains(tip.id));
+      if (suffix != 'brush') expect(restored.categories['Weave'], contains(tip.id));
       expect(tip.shapePixels!.first, 255);
       expect(tip.mask!.last, 255);
       await t.pumpWidget(

@@ -31,6 +31,40 @@ List<int> stroke(BrushPack pack) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'ZIP accepts one collection level and enforces a global brush limit',
+    () async {
+      Uint8List wrap(Map<String, Uint8List> files) {
+        final a = Archive();
+        files.forEach(
+          (name, bytes) => a.addFile(ArchiveFile.bytes(name, bytes)),
+        );
+        return ZipEncoder().encodeBytes(a);
+      }
+
+      final bytes = wrap({
+        'Inks/one.BRUSH': fixture(),
+        'Inks/._one.BRUSH': Uint8List(3),
+        '__MACOSX/._Untitled.brush': Uint8List(4),
+        'set.brushset': fixture('brushset'),
+      });
+      final pack = (await convertProcreate('My Inks.ZIP', bytes)).pack;
+      expect(pack.group, 'My Inks');
+      expect(pack.brushes.map((b) => b.id).toSet(), hasLength(3));
+      expect(pack.brushes.map((b) => b.name), ['Weave 絹', 'Weave 絹', 'Plain']);
+      expect(
+        () => readProcreateArchive(wrap({'more.brush': bytes})),
+        throwsFormatException,
+      );
+      final one = fixture('brushset');
+      expect(
+        () => readProcreateArchive(
+          wrap({for (int i = 0; i < 101; i++) '$i.brushset': one}),
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+  test(
     'single brush decodes real keyed references, masks and pressure response',
     () async {
       final result = await convertProcreate('weave.BRUSH', fixture());

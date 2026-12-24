@@ -151,7 +151,10 @@ Future<BrushConversion> convertProcreate(
     bytes,
   );
   final base = _label(
-    filename.replaceFirst(RegExp(r'\.brush(set)?$', caseSensitive: false), ''),
+    filename.replaceFirst(
+      RegExp(r'\.(brush(set)?|zip)$', caseSensitive: false),
+      '',
+    ),
     52,
   );
   final title = base.isEmpty ? 'Procreate' : base;
@@ -196,7 +199,7 @@ Future<BrushConversion> convertProcreate(
   return (
     pack: (
       brushes: tips,
-      group: tips.length > 1 || filename.toLowerCase().endsWith('.brushset')
+      group: tips.length > 1 || !filename.toLowerCase().endsWith('.brush')
           ? title
           : null,
     ),

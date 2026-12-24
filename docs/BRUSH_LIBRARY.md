@@ -1,6 +1,6 @@
 # Tip creation, selection, and sharing
 
-**Procreate** · Choose **Manage library → Import tip or pack** for a .brush or .brushset. Review embedded sources before importing. [Compatibility and reference checks](PROCREATE_BRUSHES.md) explain which settings need adjustment.
+**Procreate** · Choose **Manage library → Import tip or pack** for a .brush, .brushset or ZIP collection. Review embedded sources before importing. [Compatibility and reference checks](PROCREATE_BRUSHES.md) explain which settings need adjustment.
 
 ## Fur and Fire
 
