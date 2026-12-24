@@ -132,7 +132,7 @@ Uint8List encodeArtwork(
     compressor = ZLibEncoder().startChunkedConversion(png);
   }
   const size = Sketch.tileSize;
-  final backdrop = request.whitePaper ? doc.effectiveBackground : 0;
+  int backdrop(int x, int y) => request.whitePaper ? doc.backgroundAt(x, y) : 0;
   // Scan one source tile row (or column for portrait turns) at a time.
   final vertical = page.turns.isOdd;
   var band = -1;
@@ -160,8 +160,8 @@ Uint8List encodeArtwork(
           : media == null
           ? (tiles[(vertical ? sy : sx) ~/ size]?[(sy % size) * size +
                     sx % size] ??
-                backdrop)
-          : compositeMediaPixel(doc, sx, sy, media, offset, backdrop);
+                backdrop(sx, sy))
+          : compositeMediaPixel(doc, sx, sy, media, offset, backdrop(sx, sy));
       final alpha = p >>> 24;
       int channel(int shift) {
         final c = (p >>> shift) & 255;

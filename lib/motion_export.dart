@@ -472,7 +472,7 @@ typedef _FrameInput = ({
 });
 Uint8List _render(_FrameInput input) {
   final doc = Sketch()..restoreFromDisk(input.snapshot);
-  final paper = input.includePaper ? doc.effectiveBackground : 0;
+  int paper(int x, int y) => input.includePaper ? doc.backgroundAt(x, y) : 0;
   final bytes = Uint8List(input.w * input.h * 4);
   final page = PageOrientation(input.w, input.h, input.turns);
   const tile = Sketch.tileSize;
@@ -496,9 +496,9 @@ Uint8List _render(_FrameInput input) {
       final v = input.video;
       final int p;
       if (v == null) {
-        p = tiles[sx ~/ tile]?[(sy % tile) * tile + sx % tile] ?? paper;
+        p = tiles[sx ~/ tile]?[(sy % tile) * tile + sx % tile] ?? paper(sx, sy);
       } else {
-        p = compositeMediaPixel(doc, sx, sy, v, (y * input.w + x) * 4, paper);
+        p = compositeMediaPixel(doc, sx, sy, v, (y * input.w + x) * 4, paper(sx, sy));
       }
       bytes[i] = p >> 16 & 255;
       bytes[i + 1] = p >> 8 & 255;
@@ -614,7 +614,7 @@ Uint8List _renderDepth(
 ) {
   final doc = Sketch()..restoreFromDisk(input.paint);
   final out = input.previous ?? Uint8List(input.width * input.height * 4);
-  final paper = input.includePaper ? doc.effectiveBackground : 0;
+  int paper(int x, int y) => input.includePaper ? doc.backgroundAt(x, y) : 0;
   final step = input.sampleStep;
   for (var y = 0; y < input.height; y++) {
     final sy = step != null
@@ -622,12 +622,12 @@ Uint8List _renderDepth(
         : ((y + .5) * doc.height / input.height).floor();
     for (var x = 0; x < input.width; x++) {
       final i = 4 * (y * input.width + x);
-      var base = input.previous == null ? paper : rgbaPixel(out, i);
-      final media = input.media;
-      if (media != null) base = Sketch.blend(base, rgbaPixel(media, i), 1);
       final sx = step != null
           ? x * step
           : ((x + .5) * doc.width / input.width).floor();
+      var base = input.previous == null ? paper(sx, sy) : rgbaPixel(out, i);
+      final media = input.media;
+      if (media != null) base = Sketch.blend(base, rgbaPixel(media, i), 1);
       final p = doc.compositePixel(
         sx,
         sy,

@@ -1,3 +1,4 @@
+import 'paper_preview.dart';
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -167,7 +168,7 @@ class BlendPreview {
     if (!_ready || _work.cancelled || mode == initial) return false;
     // Isolate transparent paper from the desk and from any previous frame.
     canvas.saveLayer(_bounds, ui.Paint()..blendMode = ui.BlendMode.src);
-    canvas.drawColor(ui.Color(doc.displayBackground), ui.BlendMode.src);
+    paintPaper(canvas, _bounds, doc.displaySurface, ui.Color(doc.displayBackground));
     final paint = ui.Paint()
       ..isAntiAlias = false
       ..filterQuality =

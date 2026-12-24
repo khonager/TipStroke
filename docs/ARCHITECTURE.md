@@ -6,6 +6,14 @@ The repository root is a Flutter application. [lib/main.dart](../lib/main.dart) 
 
 The Android app uses Flutter’s Gradle plugin directly. It compiles the historical replay reader, bounded diagnostics and common Kotlin sources from `legacy/core`. The original native editor and its C++ eraser are isolated in the separate legacy Gradle build. On iOS the Runner scheme builds the TipStroke product, registers plugins through CocoaPods and uses the legacy Apple framework for old documents. [Platform boundaries](MULTIPLATFORM.md)
 
+### Drawing backgrounds
+
+Layers and Canvas settings open the same artist picker on a private color draft. Apply swaps tint, opacity and material in one undo command. Only the editor paints transparency checks behind the clipped result, after background-aware blend tiles have replaced the backdrop.
+
+SketchStore and editable `.tipstroke` manifests carry an optional `paperSurface` name alongside `backgroundColor` and `backgroundOpacity`. Missing or unknown surfaces use solid color with the original alpha. The compact Sketch codec carries the optional name in its first metadata record, preserving the existing binary header. Transparent paper has zero effective alpha.
+
+Each [material](../lib/paper_surface.dart) defines a periodic 128 × 128 channel offset field in document coordinates. The editor and surface samples repeat a cached grayscale texture with a tint matrix. CPU sampling, compositing, previews and exports use the same offsets, including sparse regions with no paint tiles. The pattern is part of the drawing format. Preserve existing algorithms when adding new materials.
+
 ## Historical native architecture
 
 The hosts launch Flutter directly. The following sections describe the editors that produced the legacy formats. The app keeps the format readers and replay renderers for upgrades.

@@ -152,6 +152,7 @@ class _FramePreview extends ValueNotifier<ui.Image?> {
       snapshot.height,
       snapshot.backgroundColor,
       snapshot.backgroundOpacity,
+      snapshot.paperSurface,
       for (final layer in snapshot.layers)
         (
           layer.metadata['id'],

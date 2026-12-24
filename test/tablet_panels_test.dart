@@ -141,6 +141,12 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.bySemanticsIdentifier('editor-layers'));
       await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Canvas background'));
+      await checkPanel(find.byKey(const ValueKey('color-palette')));
+      await t.tap(find.text('Surfaces'));
+      await checkPanel(find.text('Rough paper'));
+      await t.tap(find.byTooltip('Close canvas background'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('Options for Layer 1'));
       await checkPanel(find.byKey(const ValueKey('layer-actions')));
       await t.tap(find.byTooltip('Close layer actions'));

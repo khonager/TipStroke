@@ -507,17 +507,29 @@ Future<bool> _editPaper(
   final host = context.findAncestorStateOfType<_PaperHostState>()!;
   host.showPicker(true);
   try {
-    final result = await showEditorPanel<(int, double)>(
+    final result = await showEditorPanel<(int, double, PaperSurface)>(
       context,
       anchor: host.widget.anchor,
-      size: const Size(384, 558),
-      builder: (_) => _PaperSettings(
-        doc: doc,
-        colors: host.widget.colors,
-        onPreview: preview,
+      size: const Size(490, 576),
+      fitWidth: true,
+      ownChrome: true,
+      builder: (context) => SizedBox(
+        width: MediaQuery.sizeOf(context).height < 450 ? 490 : 384,
+        child: _PaperSettings(
+          doc: doc,
+          colors: host.widget.colors,
+          onPreview: preview,
+        ),
       ),
     );
-    return result != null && doc.setBackground(result.$1, result.$2);
+    if (result == null) return false;
+    final (color, opacity, surface) = result;
+    // Keep an older drawing's separate ARGB and opacity values on a no-op.
+    if (color == (doc.backgroundColor | 0xff000000) &&
+        opacity == (doc.backgroundColor >>> 24) / 255 * doc.backgroundOpacity &&
+        surface == doc.paperSurface)
+      return false;
+    return doc.setBackground(color, opacity, surface: surface);
   } finally {
     if (doc.clearPaperPreview()) preview?.call();
     if (host.mounted) host.showPicker(false);
@@ -539,6 +551,130 @@ class _PaperSettingsState extends State<_PaperSettings> {
       (widget.doc.backgroundColor >>> 24) / 255 * widget.doc.backgroundOpacity;
   late int color = start;
   late double opacity = initialOpacity;
+  late PaperSurface surface = widget.doc.paperSurface;
+  bool materials = false, adjusting = false;
+  late double lastVisible = initialOpacity > 0 ? initialOpacity : 1;
+
+  void select(PaperSurface? next) {
+    if (opacity > 0) lastVisible = opacity;
+    if (next == null) {
+      opacity = 0;
+    } else {
+      surface = next;
+      if (opacity == 0) opacity = lastVisible;
+    }
+    preview();
+  }
+
+  Widget sample(PaperSurface? choice) {
+    final selected = opacity == 0 ? choice == null : surface == choice;
+    final label = choice?.label ?? 'Transparent';
+    final tint = choice == null
+        ? Colors.transparent
+        : Color(color).withValues(alpha: opacity == 0 ? lastVisible : opacity);
+    return Expanded(
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: GestureDetector(
+          onLongPressStart: (_) {
+            select(choice);
+            setState(() => adjusting = true);
+          },
+          onLongPressEnd: (_) => setState(() => adjusting = false),
+          onLongPressCancel: () {
+            if (adjusting) setState(() => adjusting = false);
+          },
+          child: InkWell(
+            onTap: () => select(choice),
+            borderRadius: BorderRadius.circular(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  height: MediaQuery.sizeOf(context).height < 450 ? 52 : 76,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  foregroundDecoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      width: selected ? 3 : 1,
+                      color: selected ? canvasAccent : Colors.white24,
+                    ),
+                  ),
+                  child: PaperPreview(
+                    tint,
+                    surface: choice ?? PaperSurface.solid,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(5, 3, 2, 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label),
+                      if (choice == null &&
+                          MediaQuery.sizeOf(context).height >= 450)
+                        Text(
+                          'Exports with alpha',
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget surfaces() => SingleChildScrollView(
+    primary: false,
+    child: Column(
+      children: [
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            sample(null),
+            const SizedBox(width: 10),
+            sample(PaperSurface.solid),
+          ],
+        ),
+        Row(
+          children: [
+            sample(PaperSurface.smooth),
+            const SizedBox(width: 10),
+            sample(PaperSurface.rough),
+          ],
+        ),
+        Row(
+          children: [
+            sample(PaperSurface.linen),
+            const SizedBox(width: 10),
+            const Spacer(),
+          ],
+        ),
+        const Divider(height: 8),
+        if (opacity > 0)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => materials = false),
+              icon: Text('Tint', style: Theme.of(context).textTheme.bodyMedium),
+              label: SizedBox.square(
+                dimension: 26,
+                child: PaperPreview(Color(color), circle: true),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
   bool valid = true;
   late final drawn = drawingPalette(widget.doc, maxAverageColors);
   // Palette and history actions are local to the draft, never to the ink shelf.
@@ -559,7 +695,7 @@ class _PaperSettingsState extends State<_PaperSettings> {
 
   void preview() {
     setState(() {});
-    widget.doc.previewPaper(color, opacity);
+    widget.doc.previewPaper(color, opacity, surface: surface);
     widget.onPreview?.call();
   }
 
@@ -570,6 +706,13 @@ class _PaperSettingsState extends State<_PaperSettings> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).height < 450;
+    final apply = FilledButton(
+      onPressed: valid
+          ? () => Navigator.pop(context, (color, opacity, surface))
+          : null,
+      child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Apply')),
+    );
     final picker = ArtistColorPanel(
       start: start,
       colors: shelf,
@@ -578,7 +721,8 @@ class _PaperSettingsState extends State<_PaperSettings> {
       addLinkedLayer: null,
       linkedLayerName: null,
       bookColors: false,
-      live: false,
+      live: true,
+      onAdjusting: (value) => setState(() => adjusting = value),
       paperOpacity: opacity,
       previousOpacity: initialOpacity,
       onPaperAlpha: alpha,
@@ -589,7 +733,10 @@ class _PaperSettingsState extends State<_PaperSettings> {
       },
       paperControls: Row(
         children: [
-          const Text('Opacity'),
+          if (MediaQuery.textScalerOf(context).scale(14) <= 21)
+            const Text('Opacity'),
+          if (MediaQuery.textScalerOf(context).scale(14) > 21)
+            const Tooltip(message: 'Opacity', child: TipIcon(Icons.opacity)),
           Expanded(
             child: Stack(
               alignment: Alignment.center,
@@ -600,8 +747,21 @@ class _PaperSettingsState extends State<_PaperSettings> {
                     borderRadius: BorderRadius.circular(5),
                     child: SizedBox(
                       height: 9,
-                      child: PaperPreview(
-                        Color(color).withValues(alpha: opacity),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          const PaperPreview(Colors.transparent),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Color(color).withValues(alpha: 0),
+                                  Color(color),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -612,6 +772,8 @@ class _PaperSettingsState extends State<_PaperSettings> {
                     key: const ValueKey('paper-opacity'),
                     value: opacity,
                     onChanged: alpha,
+                    onChangeStart: (_) => setState(() => adjusting = true),
+                    onChangeEnd: (_) => setState(() => adjusting = false),
                     semanticFormatterCallback: (v) =>
                         'Background opacity ${(v * 100).round()}%',
                   ),
@@ -619,51 +781,147 @@ class _PaperSettingsState extends State<_PaperSettings> {
               ],
             ),
           ),
-          Text('${(opacity * 100).round()}%'),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 82),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('${(opacity * 100).round()}%'),
+            ),
+          ),
         ],
       ),
     );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Canvas background',
-                    style: Theme.of(context).textTheme.titleMedium,
+    return AnimatedOpacity(
+      opacity: adjusting ? .4 : 1,
+      duration: const Duration(milliseconds: 110),
+      child: ChromeIsland(
+        child: Material(
+          color: const Color(0xbe222328),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Canvas background',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                    ),
+                    if (compact) apply,
+                    IconButton(
+                      tooltip: 'Close canvas background',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const TipIcon(Icons.close),
+                    ),
+                  ],
+                ),
+                SegmentedButton<bool>(
+                  expandedInsets: EdgeInsets.zero,
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(
+                    selectedBackgroundColor: canvasAccent.withValues(
+                      alpha: .52,
+                    ),
+                    selectedForegroundColor: Colors.white,
+                  ),
+                  segments: [
+                    ButtonSegment(
+                      value: false,
+                      label: FittedBox(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 16,
+                              height: 16,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: SweepGradient(
+                                  colors: [
+                                    Colors.red,
+                                    Colors.yellow,
+                                    Colors.green,
+                                    Colors.cyan,
+                                    Colors.blue,
+                                    Colors.purple,
+                                    Colors.red,
+                                  ],
+                                ),
+                              ),
+                              child: Center(
+                                child: Container(
+                                  width: 9,
+                                  height: 9,
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Color(0xff28292d),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            const Text('Color'),
+                          ],
+                        ),
+                      ),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      label: FittedBox(child: Text('Surfaces')),
+                    ),
+                  ],
+                  selected: {materials},
+                  onSelectionChanged: (v) {
+                    FocusScope.of(context).unfocus();
+                    setState(() => materials = v.single);
+                  },
+                ),
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      for (final isGrid in [false, true])
+                        IgnorePointer(
+                          ignoring: isGrid != materials,
+                          child: ExcludeFocus(
+                            excluding: isGrid != materials,
+                            child: AnimatedOpacity(
+                              duration: const Duration(milliseconds: 140),
+                              opacity: isGrid == materials ? 1 : 0,
+                              child: isGrid ? surfaces() : picker,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              ),
-              IconButton(
-                tooltip: 'Close canvas background',
-                onPressed: () => Navigator.pop(context),
-                icon: const TipIcon(Icons.close),
-              ),
-            ],
+                if (!compact)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Flexible(
+                        child: TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('Cancel'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(child: apply),
+                    ],
+                  ),
+              ],
+            ),
           ),
-          Expanded(child: picker),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: valid
-                    ? () => Navigator.pop(context, (color, opacity))
-                    : null,
-                child: const Text('Apply'),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }

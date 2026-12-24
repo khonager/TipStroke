@@ -451,6 +451,22 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(ArtistColorPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.paperOpacity != oldWidget.paperOpacity &&
+        error == null &&
+        hex.text.trim().replaceFirst('#', '').length == 8) {
+      final alpha = (widget.paperOpacity! * 255)
+          .round()
+          .toRadixString(16)
+          .padLeft(2, '0');
+      final next = '${alpha.toUpperCase()}${code(argb)}';
+      if (hex.text.trim().replaceFirst('#', '').toUpperCase() != next)
+        hex.text = next;
+    }
+  }
+
   void apply(HSVColor value, {bool keepAnchor = false}) => setState(() {
     hsv = value;
     if (!keepAnchor) harmonyAnchor = value;
@@ -505,7 +521,11 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
     if (!(alpha ? RegExp(r'^[a-fA-F0-9]{8}$') : RegExp(r'^[a-fA-F0-9]{6}$'))
         .hasMatch(s)) {
       widget.onDraft(null);
-      setState(() => error = 'Enter six hex digits');
+      setState(
+        () => error = widget.paperOpacity == null
+            ? 'Enter six hex digits'
+            : 'RRGGBB or AARRGGBB',
+      );
       return;
     }
     setState(() {
@@ -691,6 +711,7 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
 
   Widget paletteCard(int i, {bool single = false}) {
     final shelf = widget.colors, entry = shelf.palettes[i];
+    final writable = widget.paperOpacity == null;
     final active = i == shelf.activePalette;
     final edit = !single && editing == i;
     return Container(
@@ -743,7 +764,7 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
                   ),
                 ),
               ),
-              if (active && !edit)
+              if (writable && active && !edit)
                 IconButton(
                   tooltip: 'Save current color',
                   onPressed:
@@ -754,7 +775,7 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
                       : () => setState(() => shelf.toggle(argb)),
                   icon: const TipIcon(Icons.add),
                 ),
-              if (!single)
+              if (writable && !single)
                 TextButton(
                   onPressed: () => setState(() => editing = edit ? null : i),
                   child: Text(edit ? 'Done' : 'Edit'),
@@ -777,7 +798,9 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
             ),
           if (entry.colors.isEmpty)
             Text(
-              active
+              !writable
+                  ? 'Empty palette'
+                  : active
                   ? 'Tap + to save the current color'
                   : 'Tap the name to select',
               style: Theme.of(context).textTheme.bodySmall,
@@ -811,7 +834,9 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
     Widget surface(bool wheel, HSVColor color, ValueChanged<HSVColor> update) =>
         Center(
           child: SizedBox(
-            width: short
+            width: paper && shelf.mode == 'Harmony'
+                ? 140
+                : short
                 ? (viewport.height * .39).clamp(112, 160)
                 : sidePanel
                 ? 204
@@ -837,35 +862,37 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
         Row(
           children: [
             const Expanded(child: Text('Recent colors')),
-            PopupMenuButton<int>(
-              tooltip: 'Recent color slots',
-              onSelected: (n) => setState(() => shelf.configureSlots(n)),
-              itemBuilder: (_) => [
-                for (int i = 2; i <= 16; i++)
-                  CheckedPopupMenuItem(
-                    value: i,
-                    checked: i == shelf.slots,
-                    child: Text('$i'),
+            if (!paper)
+              PopupMenuButton<int>(
+                tooltip: 'Recent color slots',
+                onSelected: (n) => setState(() => shelf.configureSlots(n)),
+                itemBuilder: (_) => [
+                  for (int i = 2; i <= 16; i++)
+                    CheckedPopupMenuItem(
+                      value: i,
+                      checked: i == shelf.slots,
+                      child: Text('$i'),
+                    ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('${shelf.slots}'),
+                      const TipIcon(Icons.arrow_drop_down, size: 16),
+                    ],
                   ),
-              ],
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('${shelf.slots}'),
-                    const TipIcon(Icons.arrow_drop_down, size: 16),
-                  ],
                 ),
               ),
-            ),
-            IconButton(
-              tooltip: 'Clear history',
-              onPressed: shelf.recent.isEmpty
-                  ? null
-                  : () => setState(shelf.clearRecent),
-              icon: const TipIcon(Icons.history_toggle_off, size: 20),
-            ),
+            if (!paper)
+              IconButton(
+                tooltip: 'Clear history',
+                onPressed: shelf.recent.isEmpty
+                    ? null
+                    : () => setState(shelf.clearRecent),
+                icon: const TipIcon(Icons.history_toggle_off, size: 20),
+              ),
           ],
         ),
         if (shelf.recent.isEmpty)
@@ -927,11 +954,12 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (shelf.mode == 'Palettes') ...[
-          TextButton.icon(
-            onPressed: () => namePalette(),
-            icon: const TipIcon(Icons.add),
-            label: const Text('New palette'),
-          ),
+          if (!paper)
+            TextButton.icon(
+              onPressed: () => namePalette(),
+              icon: const TipIcon(Icons.add),
+              label: const Text('New palette'),
+            ),
           for (int i = 0; i < shelf.palettes.length; i++) paletteCard(i),
         ],
         if (shelf.mode == 'Wheel') surface(true, hsv, apply),
@@ -997,9 +1025,14 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
                     apply(HSVColor.fromColor(Color(previous)));
                   },
                 ),
+                if (paper)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 6),
+                    child: TipIcon(Icons.arrow_forward, size: 16),
+                  ),
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: c,
+                    color: paper ? null : c,
                     shape: BoxShape.circle,
                     border: Border.all(color: Colors.white54),
                   ),
@@ -1087,6 +1120,29 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
             ),
           ],
         );
+        if (paper &&
+            bounds.maxWidth >= 428 &&
+            bounds.maxHeight < 280 &&
+            shelf.mode == 'Wheel') {
+          return Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: Column(
+                    children: [
+                      bar,
+                      widget.paperControls!,
+                      if (showHistory) extras,
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(width: bounds.maxWidth - 300, child: selector),
+            ],
+          );
+        }
         final main = SizedBox(
           width: bounds.maxWidth,
           child: Padding(

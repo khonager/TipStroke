@@ -74,6 +74,25 @@ Future<void> openLayers(
 }
 
 void main() {
+  for (final size in [const Size(320, 568), const Size(640, 320)]) {
+    testWidgets('Canvas background stays usable at 200% text on $size', (t) async {
+      final doc = Sketch();
+      await openLayers(t, doc, size, textScale: 2);
+      await t.tap(find.byTooltip('Canvas background'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Surfaces'));
+      await t.pumpAndSettle();
+      final linen = find.text('Linen canvas');
+      await t.ensureVisible(linen);
+      await t.pumpAndSettle();
+      await t.tap(linen);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Apply'));
+      await t.pumpAndSettle();
+      expect(doc.paperSurface, PaperSurface.linen);
+    });
+  }
+
   final wheel = find.byKey(const ValueKey('blend-wheel'));
   final blend = find.byTooltip('Choose blend mode');
   final layers = find.byKey(const ValueKey('layers-palette'));

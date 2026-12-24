@@ -480,6 +480,7 @@ class SketchStore {
             : (index['vectorFrames'] as List?)?.cast<String>(),
         galleryRotationQuarterTurns:
             index['galleryRotationQuarterTurns'] as int? ?? 0,
+        paperSurface: PaperSurface.parse(index['paperSurface']),
         backgroundColor: (index['backgroundColor'] ?? 0xffffffff) as int,
         backgroundOpacity: ((index['backgroundOpacity'] ?? 1) as num)
             .toDouble(),
@@ -825,6 +826,7 @@ class SketchStore {
         'timeline': image.timeline,
         if (image.vectorFrames != null) 'vectorFrames': image.vectorFrames,
         'galleryRotationQuarterTurns': image.galleryRotationQuarterTurns,
+        'paperSurface': image.paperSurface.name,
         'backgroundColor': image.backgroundColor,
         'backgroundOpacity': image.backgroundOpacity,
       });

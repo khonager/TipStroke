@@ -4947,7 +4947,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             mediaImage?.dispose();
             mediaImage = layered.image;
             final base = layered.base;
-            doc.previewBase = base == null ? null : (x,y) => Sketch.blend(doc.displayBackground, base(x,y), 1);
+            doc.previewBase = base == null ? null : (x,y) => Sketch.blend(doc.displayBackgroundAt(x, y), base(x,y), 1);
             doc.previewMediaAbove = layered.above;
             versions.clear();
             mediaError = null;
@@ -4987,7 +4987,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                       (frame[pos] << 16) |
                       (frame[pos + 1] << 8) |
                       frame[pos + 2];
-                  return Sketch.blend(doc.effectiveBackground, pixel, 1);
+                  return Sketch.blend(doc.displayBackgroundAt(x, y), pixel, 1);
                 };
           if (doc.displayNeedsBackgroundInTiles) versions.clear();
           mediaError = null;
@@ -5435,9 +5435,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final paper = Rect.fromLTWH(0, 0, doc.width.toDouble(), doc.height.toDouble());
     final video = mediaImage;
     if (doc.videoEdit != null && video == null) return;
-    final back = Paint()
-      ..isAntiAlias = false
-      ..color = Color.alphaBlend(Color(doc.displayBackground), const Color(0xff45464a));
     final ink = Paint()..isAntiAlias = false..filterQuality = FilterQuality.low;
     final baked = doc.displayNeedsBackgroundInTiles;
     const side = Sketch.tileSize;
@@ -5447,7 +5444,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       final rect = Rect.fromLTWH((index % doc.columns * side).toDouble(),
           (index ~/ doc.columns * side).toDouble(), side.toDouble(), side.toDouble());
       if (!baked || image == null) {
-        canvas.drawRect(rect, back);
+        paintPaper(canvas, rect, doc.displaySurface, Color(doc.displayBackground));
+        if (doc.displayBackground >>> 24 < 255) {
+          canvas.drawRect(rect, Paint()
+            ..color = const Color(0xff45464a)
+            ..blendMode = BlendMode.dstOver);
+        }
         if (video != null) {
           canvas.save();
           canvas.clipRect(rect, doAntiAlias: false);
@@ -6901,7 +6903,7 @@ class _CanvasPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(paper);
     if (!nativeVideo)
-      canvas.drawColor(Color(doc.displayBackground), BlendMode.src);
+      paintPaper(canvas, paper, doc.displaySurface, Color(doc.displayBackground));
     final video = mediaImage;
     if (video != null && !nativeVideo)
       canvas.drawImageRect(

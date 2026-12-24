@@ -97,7 +97,8 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
   if (turns is! int) throw const FormatException('Invalid gallery rotation.');
   final sketch = Sketch(width: width, height: height)
     ..galleryRotationQuarterTurns = turns % 4;
-  sketch.setBackground(paper.toUnsigned(32), opacity.toDouble());
+  sketch.setBackground(paper.toUnsigned(32), opacity.toDouble(),
+      surface: PaperSurface.parse(manifest['paperSurface']));
   final ids = <String>{};
   final clips = <int, String>{};
   int selected = 0;

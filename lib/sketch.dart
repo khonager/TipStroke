@@ -1,3 +1,5 @@
+import 'paper_surface.dart';
+export 'paper_surface.dart';
 import 'lettering.dart';
 import 'tip_studio_settings.dart';
 
@@ -377,6 +379,7 @@ class SketchDiskImage {
     this.galleryRotationQuarterTurns = 0,
     this.backgroundColor = 0xffffffff,
     this.backgroundOpacity = 1,
+    this.paperSurface = PaperSurface.solid,
     this.videoSources = const {},
     this.nativeReplayDirectory,
     this.progressDirectory,
@@ -386,6 +389,7 @@ class SketchDiskImage {
   final int galleryRotationQuarterTurns;
   final int backgroundColor;
   final double backgroundOpacity;
+  final PaperSurface paperSurface;
   final Map<String, File> videoSources;
   final Directory? nativeReplayDirectory, progressDirectory;
   final int width, height, active;
@@ -602,6 +606,7 @@ class Sketch {
                       File('${videoDirectory!.path}/media/${a.fileName}'),
             },
       galleryRotationQuarterTurns: galleryRotationQuarterTurns,
+      paperSurface: showAppearancePreview ? displaySurface : paperSurface,
       backgroundColor: showAppearancePreview
           ? _paperPreview?.$1 ?? backgroundColor
           : backgroundColor,
@@ -684,6 +689,7 @@ class Sketch {
     galleryRotationQuarterTurns = image.galleryRotationQuarterTurns % 4;
     _backgroundColor = image.backgroundColor;
     _backgroundOpacity = image.backgroundOpacity;
+    _surface = image.paperSurface;
     _active = image.active;
     _clearHistory();
     _before = null;
@@ -907,6 +913,11 @@ class Sketch {
     return true;
   }
 
+  PaperSurface _surface = PaperSurface.solid;
+  PaperSurface get paperSurface => _surface;
+  PaperSurface get displaySurface => _paperPreview?.$3 ?? _surface;
+  int backgroundAt(int x, int y) => _surface.pixel(effectiveBackground, x, y);
+  int displayBackgroundAt(int x, int y) => displaySurface.pixel(displayBackground, x, y);
   int _backgroundColor = 0xffffffff;
   double _backgroundOpacity = 1;
   int get backgroundColor => _backgroundColor;
@@ -987,10 +998,10 @@ class Sketch {
   // tiles with the same two inputs also share the exact composed pixels.
   ({Uint32List below, Uint32List above, Uint32List pixels})? _lastOpacityBlend;
   final _opacityPrefix = <int, Uint32List>{};
-  (int, double)? _paperPreview;
+  (int, double, PaperSurface)? _paperPreview;
 
   int get displayBackground => switch (_paperPreview) {
-    (final color, final opacity) => _paperColor(color, opacity),
+    (final color, final opacity, _) => _paperColor(color, opacity),
     null => effectiveBackground,
   };
 
@@ -1209,8 +1220,8 @@ class Sketch {
     return true;
   }
 
-  void previewPaper(int color, double opacity) {
-    final next = (color, opacity);
+  void previewPaper(int color, double opacity, {PaperSurface? surface}) {
+    final next = (color, opacity, surface ?? paperSurface);
     if (next == _paperPreview) return;
     _paperPreview = next;
     if (displayNeedsBackgroundInTiles) _touchDisplay();
@@ -1223,14 +1234,18 @@ class Sketch {
     return true;
   }
 
-  bool setBackground(int color, double opacity) {
+  bool setBackground(int color, double opacity, {PaperSurface? surface}) {
+    var next = surface ?? paperSurface;
     if (!opacity.isFinite || opacity < 0 || opacity > 1) return false;
     color = color.toUnsigned(32);
-    if (color == _backgroundColor && opacity == _backgroundOpacity)
+    if (color == _backgroundColor && opacity == _backgroundOpacity && next == _surface)
       return false;
     cancel();
     void swap() {
       final oldColor = _backgroundColor, oldOpacity = _backgroundOpacity;
+      final oldSurface = _surface;
+      _surface = next;
+      next = oldSurface;
       _backgroundColor = color;
       _backgroundOpacity = opacity;
       color = oldColor;
@@ -1681,7 +1696,7 @@ class Sketch {
     var result =
         baseColor ??
         (includeBackground
-            ? (previewBase?.call(x, y) ?? effectiveBackground)
+            ? (previewBase?.call(x, y) ?? backgroundAt(x, y))
             : 0);
     if (previewErase > 0) {
       if (_region != null && !_region!.contains(x, y)) previewErase = 0;
@@ -1879,14 +1894,15 @@ class Sketch {
         ? _layers.indexOf(layerPreview.layer)
         : -1;
     void fillBackdrop(Uint32List tile) {
-      if (media == null) {
+      final surface = showAppearancePreview ? displaySurface : paperSurface;
+      if (media == null && (paper >>> 24 == 0 || surface == PaperSurface.solid)) {
         if (paper != 0) tile.fillRange(0, tilePixels, paper);
         return;
       }
       final ox = (key % _stride) * tileSize, oy = (key ~/ _stride) * tileSize;
       for (int y = 0; y < tileSize; y++)
         for (int x = 0; x < tileSize; x++)
-          tile[y * tileSize + x] = media(ox + x, oy + y);
+          tile[y * tileSize + x] = media?.call(ox + x, oy + y) ?? surface.pixel(paper, ox + x, oy + y);
     }
 
     var start = fromLayer;
@@ -5680,6 +5696,8 @@ class Sketch {
         utf8.encode(
           jsonEncode({
             ...layer.metadata(),
+            if (identical(layer, _layers.first) && paperSurface != PaperSurface.solid)
+              'paperSurface': paperSurface.name,
             if (PaintCoverage.serialized(layer.existingTiles) case final saved?)
               'paintCoverage': saved,
             if (layer.photo != null)
@@ -5741,6 +5759,7 @@ class Sketch {
     }
     var w = 768, h = 1024, active = 0, paper = 0xffffffff;
     var paperOpacity = 1.0;
+    var surface = PaperSurface.solid;
     final layers = <_Layer>[];
     final words = ByteData.sublistView(bytes);
     int offset = 8;
@@ -5811,6 +5830,7 @@ class Sketch {
           );
           if (details is! Map<String, dynamic>)
             throw const FormatException('Invalid layer metadata');
+          if (i == 0) surface = PaperSurface.parse(details['paperSurface']);
           layer.restoreMetadata(details);
           paint = details['paintCoverage'];
           offset += header;
@@ -5838,6 +5858,7 @@ class Sketch {
     galleryRotationQuarterTurns = bytes[5] == 3 ? bytes[7] % 4 : 0;
     _backgroundColor = paper;
     _backgroundOpacity = paperOpacity;
+    _surface = surface;
     _layers
       ..clear()
       ..addAll(layers);

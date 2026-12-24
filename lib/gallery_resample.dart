@@ -117,11 +117,11 @@ Future<Uint8List?> resamplePreview(
   // Completed tile buffers are immutable, so the preview can yield without
   // copying a canvas or following a stroke committed later in the editor.
   final doc = Sketch()..restoreFromDisk(source);
-  final paper = doc.effectiveBackground;
   int base(int x, int y) {
+    final sx = (x * doc.width + w - 1) ~/ w, sy = (y * doc.height + h - 1) ~/ h;
+    final paper = doc.backgroundAt(sx, sy);
     if (video == null) {
       if (mediaBelow == null && mediaAbove.isEmpty) return paper;
-      final sx = (x * doc.width + w - 1) ~/ w, sy = (y * doc.height + h - 1) ~/ h;
       var result = mediaBelow == null
           ? paper
           : Sketch.blend(paper, mediaBelow(sx, sy), 1);
@@ -143,7 +143,7 @@ Future<Uint8List?> resamplePreview(
 
   doc.previewMediaAbove = mediaAbove;
   if (mediaBelow != null) {
-    doc.previewBase = (x, y) => Sketch.blend(paper, mediaBelow(x, y), 1);
+    doc.previewBase = (x, y) => Sketch.blend(doc.backgroundAt(x, y), mediaBelow(x, y), 1);
   } else if (video != null) {
     doc.previewBase = (x, y) => base(
       (x * w ~/ doc.width).clamp(0, w - 1),

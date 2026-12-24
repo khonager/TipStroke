@@ -305,6 +305,7 @@ void _addNativeDrawing(
     'widthPx': image.width,
     'heightPx': image.height,
     'selectedLayerId': layers[image.active]['id'],
+    'paperSurface': image.paperSurface.name,
     'backgroundColor': image.backgroundColor.toSigned(32),
     'backgroundOpacity': image.backgroundOpacity,
     'galleryRotationQuarterTurns': image.galleryRotationQuarterTurns,
@@ -469,7 +470,7 @@ void _addNativeDrawing(
         () => doc.compositeTile(key, includeBackground: true),
       );
       final pixel =
-          (tile?[(py % 128) * 128 + px % 128] ?? doc.effectiveBackground);
+          (tile?[(py % 128) * 128 + px % 128] ?? doc.backgroundAt(px, py));
       thumb.setPixelRgba(
         x,
         y,
