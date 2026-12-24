@@ -12,21 +12,30 @@ import 'layer_blend.dart';
 Future<LayerBlendMode?> chooseLayerBlend(
   BuildContext context,
   LayerBlendMode initial,
-  ValueChanged<LayerBlendMode> preview,
-) => showGeneralDialog<LayerBlendMode>(
+  ValueChanged<LayerBlendMode> preview, {
+  required void Function(bool, LayerBlendMode) onAdjusting,
+  required ValueChanged<Offset> onTapOutside,
+}) => showGeneralDialog<LayerBlendMode>(
   context: context,
   barrierColor: Colors.transparent,
-  barrierDismissible: true,
-  barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+  barrierDismissible: false,
   transitionDuration: Duration.zero,
-  pageBuilder: (_, _, _) => _BlendWheel(initial, preview),
+  pageBuilder: (_, _, _) =>
+      _BlendWheel(initial, preview, onAdjusting, onTapOutside),
 );
 
 class _BlendWheel extends StatefulWidget {
-  const _BlendWheel(this.initial, this.preview);
+  const _BlendWheel(
+    this.initial,
+    this.preview,
+    this.onAdjusting,
+    this.onTapOutside,
+  );
 
   final LayerBlendMode initial;
   final ValueChanged<LayerBlendMode> preview;
+  final void Function(bool, LayerBlendMode) onAdjusting;
+  final ValueChanged<Offset> onTapOutside;
 
   @override
   State<_BlendWheel> createState() => _BlendWheelState();
@@ -36,6 +45,7 @@ class _BlendWheelState extends State<_BlendWheel> with WidgetsBindingObserver {
   static const modes = LayerBlendMode.values;
   late double position = widget.initial.index.toDouble();
   int get selected => position.round();
+  bool dragging = false;
 
   @override
   void initState() {
@@ -70,8 +80,19 @@ class _BlendWheelState extends State<_BlendWheel> with WidgetsBindingObserver {
     if (selected != old) widget.preview(modes[selected]);
   }
 
-  void previous() => move(selected - 1.0);
-  void next() => move(selected + 1.0);
+  void release() {
+    dragging = false;
+    move(selected.toDouble());
+    widget.onAdjusting(false, modes[selected]);
+  }
+
+  void select(int index) {
+    move(index.toDouble());
+    release();
+  }
+
+  void previous() => select(selected - 1);
+  void next() => select(selected + 1);
   void accept() => finish(modes[selected]);
 
   @override
@@ -84,11 +105,30 @@ class _BlendWheelState extends State<_BlendWheel> with WidgetsBindingObserver {
     },
     child: Focus(
       autofocus: true,
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: LayoutBuilder(builder: wheel),
-        ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Semantics(
+            button: true,
+            label: 'Keep blend mode',
+            onTap: accept,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTapUp: (event) {
+                if (dragging) return;
+                widget.onTapOutside(event.globalPosition);
+                accept();
+              },
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: LayoutBuilder(builder: wheel),
+            ),
+          ),
+        ],
       ),
     ),
   );
@@ -130,16 +170,21 @@ class _BlendWheelState extends State<_BlendWheel> with WidgetsBindingObserver {
                 onPointerSignal: (event) {
                   if (event is PointerScrollEvent) {
                     move(position + event.scrollDelta.dy / extent);
+                    widget.onAdjusting(false, modes[selected]);
                   }
                 },
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   dragStartBehavior: DragStartBehavior.down,
+                  onVerticalDragStart: (_) {
+                    dragging = true;
+                    widget.onAdjusting(true, modes[selected]);
+                  },
                   onVerticalDragUpdate: (event) {
                     final y = event.localPosition.dy;
                     move(position + travel(y - event.delta.dy) - travel(y));
                   },
-                  onVerticalDragEnd: (_) => accept(),
+                  onVerticalDragEnd: (_) => release(),
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -184,7 +229,7 @@ class _BlendWheelState extends State<_BlendWheel> with WidgetsBindingObserver {
         selected: active,
         excludeSemantics: true,
         label: active ? 'Blend mode' : mode.label,
-        onTap: () => finish(mode),
+        onTap: () => select(index),
         button: true,
         onIncrease: active && index < modes.length - 1 ? next : null,
         onDecrease: active && index > 0 ? previous : null,
@@ -195,7 +240,7 @@ class _BlendWheelState extends State<_BlendWheel> with WidgetsBindingObserver {
         decreasedValue: active && index > 0 ? modes[index - 1].label : null,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => finish(mode),
+          onTap: () => select(index),
           child: Opacity(
             opacity: fade,
             child: Transform.scale(

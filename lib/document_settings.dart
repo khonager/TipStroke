@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'blend_preview.dart';
 import 'blend_wheel.dart';
 
 import 'fine_slider.dart';
@@ -38,7 +39,7 @@ Future<void> showDocumentSettings(
   BuildContext? anchor,
   LayerThumbnailCache? thumbnails,
   VoidCallback? onPreview,
-  ValueChanged<bool>? onBlending,
+  BlendVisibility? onBlending,
 }) => showEditorPanel<void>(
   context,
   anchor: anchor,
@@ -64,7 +65,7 @@ class _DocumentSettings extends StatefulWidget {
   final VoidCallback onChanged;
   final LayerThumbnailCache? thumbnails;
   final VoidCallback? onPreview;
-  final ValueChanged<bool>? onBlending;
+  final BlendVisibility? onBlending;
   @override
   State<_DocumentSettings> createState() => _DocumentSettingsState();
 }
@@ -277,6 +278,7 @@ typedef _SettingsDraft = ({
 class _LayerSettings extends StatefulWidget {
   const _LayerSettings({
     required this.chooseBlend,
+    required this.blendDraft,
     required this.doc,
     required this.index,
     required this.onChanged,
@@ -285,6 +287,7 @@ class _LayerSettings extends StatefulWidget {
   });
   final Future<LayerBlendMode?> Function(BuildContext, LayerBlendMode, double)
       chooseBlend;
+  final ValueNotifier<LayerBlendMode?> blendDraft;
   final _SettingsDraft? draft;
   final Sketch doc;
   final int index;
@@ -381,7 +384,10 @@ class _LayerSettingsState extends State<_LayerSettings> {
               if (next != null) setState(() => mode = next);
               _drawPreview();
             },
-            child: Text('Blend · ${mode.label}'),
+            child: ValueListenableBuilder<LayerBlendMode?>(
+              valueListenable: widget.blendDraft,
+              builder: (_, draft, _) => Text('Blend · ${(draft ?? mode).label}'),
+            ),
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,

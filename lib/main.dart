@@ -72,6 +72,7 @@ import 'canvas_diagnostics.dart';
 import 'editor_log.dart';
 import 'brush_aids_panel.dart';
 import 'document_settings.dart';
+import 'blend_preview.dart';
 import 'filter_dialogs.dart';
 import 'replace_color_panel.dart';
 import 'selection_geometry.dart';
@@ -618,6 +619,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     _shortcutScroll.dispose();
+    _blending.dispose();
     _photoSession?.cancel();
     doc.clearStrokeSession();
     _transform?.dispose();
@@ -2267,10 +2269,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _pages = GlobalKey<PageDeskState>();
   bool turningPage = false;
   bool _layersOpen = false;
-  bool _blending = false;
+  final _blending = ValueNotifier(false);
 
-  void _showBlendWheel(bool visible) {
-    if (mounted) setState(() => _blending = visible);
+  void _showBlendWheel(BlendPreview? preview, bool adjusting) {
+    if (!mounted) return;
+    surface.currentState?.setBlendPreview(preview);
+    _blending.value = adjusting;
   }
 
   Future<void> _turnPage(int index) => _changePage(() => widget.book!.select(index));
@@ -3489,8 +3493,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
             else if (vector == null) paper,
             if (_photoSession case final session?) session.child,
-            Offstage(
-              offstage: _blending,
+            ValueListenableBuilder<bool>(
+              valueListenable: _blending,
+              builder: (_, hidden, child) => Offstage(offstage: hidden, child: child),
               child: followDevice ? UprightPanel(child: chrome) : chrome,
             ),
           ],
@@ -4067,6 +4072,21 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   final images = <int, ui.Image>{};
   final versions = <int, int>{};
   final rawVersions = <int, (int, int)>{};
+  BlendPreview? _blendPreview;
+
+  void setBlendPreview(BlendPreview? preview) {
+    if (_blendPreview == preview) return;
+    _blendPreview = preview;
+    if (preview != null) {
+      cancelOpacityWarmup();
+      _clearOpacityTextures();
+      preview.prepare(
+        _visibleDocumentRect(),
+        overviewStep(base * zoom * View.of(context).devicePixelRatio, Sketch.tileSize),
+      );
+    }
+  }
+
   final opacityTextures = <int, _OpacityTextures>{};
   (int, int, int, int)? _opacityContext;
   int _preparedOpacityTiles = 0;
@@ -4578,7 +4598,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   @override
+  void didChangeMetrics() => _blendPreview?.discardCache();
+
+  @override
   void didHaveMemoryPressure() {
+    _blendPreview?.discardCache();
     fillFeedback.endRetraction();
     widget.doc.reportMemoryPressure();
     texturePressureEpoch++;
@@ -6663,6 +6687,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   filterOverlay,
                   imageFor,
                   _opacityTexturesFor,
+                  (canvas) => _blendPreview?.paint(canvas) ?? false,
                   (index) => rawVersions[index]?.$1,
                   _beginTilePaint,
                   _endTilePaint,
@@ -6826,6 +6851,7 @@ class _CanvasPainter extends CustomPainter {
     this.filterOverlay,
     this.imageFor,
     this.opacityTexturesFor,
+    this.paintBlendPreview,
     this.rawImageLayer,
     this.beginTilePaint,
     this.endTilePaint,
@@ -6847,6 +6873,7 @@ class _CanvasPainter extends CustomPainter {
   final Sketch doc;
   final ui.Image? Function(int, int, bool, int?) imageFor;
   final (ui.Image, ui.Image)? Function(int, int) opacityTexturesFor;
+  final bool Function(Canvas) paintBlendPreview;
   final int? Function(int) rawImageLayer;
   final VoidCallback beginTilePaint, endTilePaint;
   final Offset origin;
@@ -6996,7 +7023,7 @@ class _CanvasPainter extends CustomPainter {
     }
 
     beginTilePaint();
-    drawTiles();
+    if (!paintBlendPreview(canvas)) drawTiles();
     endTilePaint();
     if (filterOverlay case final draft?) {
       final image = draft.image;

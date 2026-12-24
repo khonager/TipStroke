@@ -11,7 +11,7 @@ Future<void> showLayersPanel(
   Rect Function()? visibleDocumentRect,
   LayerThumbnailCache? thumbnails,
   VoidCallback? onPreview,
-  ValueChanged<bool>? onBlending,
+  BlendVisibility? onBlending,
   Future<void> Function(String layerId)? onCanvasTransform,
   Future<void> Function(String layerId)? onCanvasFilter,
   Future<void> Function(int)? onEditText,
@@ -131,7 +131,7 @@ class _LayerControls extends StatefulWidget {
   final VoidCallback onChanged;
   final LayerThumbnailCache? thumbnails;
   final VoidCallback? onPreview;
-  final ValueChanged<bool>? onBlending;
+  final BlendVisibility? onBlending;
   final ValueChanged<bool>? onImporting;
   final Future<void> Function(String layerId)? onCanvasTransform,
       onCanvasFilter;
@@ -187,6 +187,7 @@ class _LayerControlsState extends State<_LayerControls>
   final _collapsed = <String>{};
   Offset _dragPoint = Offset.zero, _dragStart = Offset.zero;
   final draftOpacity = ValueNotifier<double?>(null);
+  final blendDraft = ValueNotifier<LayerBlendMode?>(null);
   final _opacityFrame = _LayerPreviewFrame();
   final _focusedControl = ValueNotifier<Rect?>(null);
   String? opacityLayer;
@@ -225,6 +226,7 @@ class _LayerControlsState extends State<_LayerControls>
     clearOpacity();
     doc.releaseOpacityPreviewCache();
     draftOpacity.dispose();
+    blendDraft.dispose();
     _focusedControl.dispose();
     _localThumbnails?.dispose();
     scroll.dispose();
@@ -762,27 +764,59 @@ class _LayerControlsState extends State<_LayerControls>
     final id = target.layerId(index);
     final onBlending = widget.onBlending;
     final redraw = widget.onPreview;
-    // Keep both the panel and any settings draft mounted at their exact
-    // scroll positions. The transparent wheel reveals the real editor canvas.
     final panel = ModalRoute.of(context)!;
     final dialog = settings == null ? null : ModalRoute.of(settings);
-    void preview(LayerBlendMode value) {
-      if (!mounted || _findLayer(id) != index) return;
-      target.previewLayerAppearance(index, opacity, value);
-      redraw?.call();
+    final session = BlendPreview(target, index, opacity, mode, () => redraw?.call());
+    final frame = _LayerPreviewFrame();
+    var latest = mode;
+    var closeLayers = false;
+
+    void adjusting(bool hide, LayerBlendMode value) {
+      if (!mounted) return;
+      if (!hide) blendDraft.value = value;
+      panel.offstage = hide;
+      dialog?.offstage = hide;
+      onBlending?.call(session, hide);
     }
 
-    panel.offstage = true;
-    dialog?.offstage = true;
-    onBlending?.call(true);
+    // Wheel motion is synchronous. Of all the positions crossed before a
+    // frame, only the newest centre needs to reach the artwork.
+    void preview(LayerBlendMode value) {
+      latest = value;
+      frame.schedule(() {
+        if (mounted && _findLayer(id) == index) session.select(latest);
+      });
+    }
+
+    if (settings != null) {
+      target.previewLayerAppearance(index, opacity, mode);
+      redraw?.call();
+    }
+    adjusting(true, mode);
     try {
-      if (settings != null) preview(mode);
-      return await chooseLayerBlend(context, mode, preview);
+      final result = await chooseLayerBlend(
+        context, mode, preview,
+        onAdjusting: adjusting,
+        onTapOutside: (point) {
+          if (!mounted || !widget.floating || dialog != null) return;
+          final box = context.findRenderObject() as RenderBox;
+          closeLayers = panel.offstage ||
+              !(Offset.zero & box.size).contains(box.globalToLocal(point));
+        },
+      );
+      if (result != null && closeLayers && mounted && panel.isCurrent) {
+        Navigator.pop(context);
+      }
+      return result;
     } finally {
+      frame.cancel();
       if (panel.isActive) panel.offstage = false;
       if (dialog != null && dialog.isActive) dialog.offstage = false;
-      onBlending?.call(false);
-      if (target.clearLayerAppearancePreview()) redraw?.call();
+      if (mounted) blendDraft.value = null;
+      onBlending?.call(null, false);
+      session.dispose();
+      target.clearLayerAppearancePreview();
+      redraw?.call();
     }
   }
 
@@ -790,6 +824,7 @@ class _LayerControlsState extends State<_LayerControls>
     final next = await showDialog<_SettingsDraft>(
       context: context,
       builder: (_) => _LayerSettings(
+        blendDraft: blendDraft,
         chooseBlend: (context, mode, opacity) =>
             _chooseBlend(i, mode, opacity, settings: context),
         doc: doc,
@@ -1139,11 +1174,14 @@ class _LayerControlsState extends State<_LayerControls>
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Text(
-                                      '${mode.label} · ',
-                                      style: TextStyle(
-                                        color: active ? marker : secondary,
-                                        fontSize: 12,
+                                    ValueListenableBuilder<LayerBlendMode?>(
+                                      valueListenable: blendDraft,
+                                      builder: (_, draft, _) => Text(
+                                        '${(active && draft != null ? draft : mode).label} · ',
+                                        style: TextStyle(
+                                          color: active ? marker : secondary,
+                                          fontSize: 12,
+                                        ),
                                       ),
                                     ),
                                     if (active)
@@ -1247,7 +1285,13 @@ class _LayerControlsState extends State<_LayerControls>
                   update(doc.setLayerBlendMode(i, next));
                 },
                 child: Row(children: [
-                  Expanded(child: Text('Blend · ${doc.layerBlendMode(i).label}')),
+                  Expanded(
+                    child: ValueListenableBuilder<LayerBlendMode?>(
+                      valueListenable: blendDraft,
+                      builder: (_, draft, _) =>
+                          Text('Blend · ${(draft ?? doc.layerBlendMode(i)).label}'),
+                    ),
+                  ),
                   const Tooltip(message: 'Choose blend mode',
                       child: StudioIcon(StudioGlyph.blend, size: 19)),
                 ]),

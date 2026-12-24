@@ -143,6 +143,10 @@ void main() {
       await checkPanel(wheel);
       await t.tap(find.text('Normal'));
       await t.pumpAndSettle();
+      expect(wheel, findsOneWidget);
+      expect(find.byKey(const ValueKey('layers-palette')), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       expect(find.byTooltip('Choose blend mode').hitTestable(), findsOneWidget);
       await t.tap(find.byTooltip('Close layers'));
       await t.pumpAndSettle();

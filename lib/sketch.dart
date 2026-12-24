@@ -1100,6 +1100,21 @@ class Sketch {
     _opacityPrefixLayer = null;
   }
 
+  bool get canCacheBlendPreview =>
+      tileCount > 1 && !_hasOnionNeighbors && _motionLayer == null &&
+      _videoEdit == null && previewBase == null && previewMediaAbove.isEmpty &&
+      _fillPreview == null && guides.subject == null;
+
+  // Isolate one source over transparent black using the normal mask and
+  // linked-colour paths. The display texture applies opacity when drawn.
+  Uint32List? blendSourceTile(int layer, int index) => _compositeTile(
+    index,
+    fromLayer: layer,
+    beforeLayer: layer + 1,
+    opacityOverride: (layer, 1),
+    showPhotoPreview: true,
+  );
+
   bool get _canCacheOpacity =>
       !displayNeedsBackgroundInTiles &&
       !_hasOnionNeighbors &&

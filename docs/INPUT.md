@@ -561,14 +561,22 @@ fixed-height slot so repeated seeks cannot move the scrubber under the finger.
 ## Blend-mode comparisons
 
 Tap **Blend** in an expanded layer to hide the controls and open a five-row
-wheel on the right. Drag vertically to preview the centred mode on the live
-drawing. The wheel stops at Normal and Luminosity. Release to keep the nearest
-mode and return to the same place in Layers, or tap a row to choose it directly.
-Tap outside Layers to close it. Reopen Blend and scroll back to Normal to reset.
+wheel on the right. Drag vertically to preview the centred mode on the drawing.
+Lift to bring Layers back at the same scroll position. The wheel stays open
+with your draft selected. Drag again to hide the controls and keep comparing,
+or tap a row to preview it. The wheel stops at Normal and Luminosity.
 
-Back or an interrupted gesture cancels the preview. Only a changed selection
-adds an undo step. In Layer settings the selection stays in the draft until
-**Apply**. The two circles show the mode's effect on a fixed pair of colours.
+Tap outside the wheel to keep the draft. A tap outside Layers closes both.
+Back or an interrupted gesture discards the entire session. All drags together
+add one undo step if the mode changed. In Layer settings the selection stays
+in the draft until **Apply**. The two circles show the mode's effect on a
+fixed pair of colours.
+
+Only the latest centre each frame reaches the canvas. For multi-tile drawings,
+the [preview](../lib/blend_preview.dart) caches the visible layer sources once,
+including masks and linked colours. It samples down to fit a 16 MiB texture
+budget. The editor uses its regular compositor for single tiles, live media,
+onion skins, cache fallback and the accepted full-resolution result.
 
 ## Apple shared-controls integration
 
