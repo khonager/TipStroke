@@ -77,7 +77,7 @@ class ProgressSpeedPicker extends StatelessWidget {
   final ValueChanged<ProgressExportSpeed>? onChanged;
   final int? steps;
 
-  Future<void> _custom(BuildContext context) async {
+  Future<void> chooseDuration(BuildContext context) async {
     final form = GlobalKey<FormState>();
     var input = (value.seconds ?? 30).toString();
     final seconds = await showDialog<int>(
@@ -142,7 +142,7 @@ class ProgressSpeedPicker extends StatelessWidget {
         ],
         onChanged: onChanged == null ? null : (fps) {
           if (fps == 0) {
-            _custom(context);
+            chooseDuration(context);
           } else {
             onChanged!(ProgressExportSpeed.values.firstWhere((v) => v.fps == fps));
           }
@@ -967,6 +967,7 @@ Future<void> showClipExport(
   String title, {
   ClipSource Function(ProgressExportSpeed)? progressAtSpeed,
   ProgressRecording? backgroundRecording,
+  ProgressExportSpeed initialSpeed = ProgressExportSpeed.normal,
   Future<void> Function()? exportCurrentFrame,
   ClipSource Function(VideoExportTiming, ClipFormat)? videoSource,
 }) async {
@@ -979,6 +980,7 @@ Future<void> showClipExport(
       title: title,
       progressAtSpeed: progressAtSpeed,
       backgroundRecording: backgroundRecording,
+      initialSpeed: initialSpeed,
       allowStill: exportCurrentFrame != null,
       videoSource: videoSource,
     ),
@@ -999,6 +1001,7 @@ class _ClipDialog extends StatefulWidget {
     required this.source,
     required this.title,
     required this.allowStill,
+    required this.initialSpeed,
     this.progressAtSpeed,
     this.backgroundRecording,
     this.videoSource,
@@ -1006,6 +1009,7 @@ class _ClipDialog extends StatefulWidget {
   final ClipSource source;
   final String title;
   final bool allowStill;
+  final ProgressExportSpeed initialSpeed;
   final ClipSource Function(ProgressExportSpeed)? progressAtSpeed;
   final ProgressRecording? backgroundRecording;
   final ClipSource Function(VideoExportTiming, ClipFormat)? videoSource;
@@ -1014,7 +1018,7 @@ class _ClipDialog extends StatefulWidget {
 }
 
 class _ClipDialogState extends State<_ClipDialog> {
-  var speed = ProgressExportSpeed.normal;
+  late var speed = widget.initialSpeed;
   var format = ClipFormat.gif;
   late String fileName = exportBaseName(widget.title);
   int get longest => math.max(widget.source.width, widget.source.height);

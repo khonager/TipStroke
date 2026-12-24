@@ -4,7 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'blend_strip.dart';
 
 import 'fine_slider.dart';
 import 'tip_icon.dart';
@@ -24,7 +24,6 @@ import 'canvas_resize.dart';
 import 'photo_import.dart';
 import 'resolution_dialog.dart';
 import 'layer_thumbnail.dart';
-import 'layer_preview_options.dart';
 import 'layer_preview_dialog.dart';
 import 'layer_drop.dart';
 import 'hsv_surface.dart';
@@ -307,8 +306,6 @@ class _LayerSettingsState extends State<_LayerSettings> {
       widget.draft?.clip ?? widget.doc.layerClip(widget.index) ?? -1;
   late LayerBlendMode mode =
       widget.draft?.mode ?? widget.doc.layerBlendMode(widget.index);
-  bool comparingBlends = false;
-  LayerBlendMode? previewMode;
 
   @override
   void initState() {
@@ -320,7 +317,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
 
   void _drawPreview() {
     widget.doc.previewLayerAppearance(
-      widget.index, opacity.value, previewMode ?? mode,
+      widget.index, opacity.value, mode,
     );
     widget.onPreview?.call();
   }
@@ -371,31 +368,15 @@ class _LayerSettingsState extends State<_LayerSettings> {
             ),
           ),
           TextButton(
-            onPressed: () {
-              setState(() => comparingBlends = !comparingBlends);
-              if (previewMode != null) {
-                previewMode = null;
-                _preview();
-              }
+            onPressed: () async {
+              final next = await chooseLayerBlend(context, widget.doc, widget.index,
+                  widget.thumbnails, mode, opacity.value);
+              if (!mounted || next == null) return;
+              setState(() => mode = next);
+              _preview();
             },
             child: Text('Blend · ${mode.label}'),
           ),
-          if (comparingBlends)
-            _BlendList(
-              thumbnails: widget.thumbnails,
-              canvasColor: Color(widget.doc.effectiveBackground),
-              availableHeight: MediaQuery.sizeOf(context).height - 460,
-              mode: mode,
-              onPreview: (next, _) {
-                previewMode = next;
-                _drawPreview();
-              },
-              onSelected: (next) {
-                previewMode = null;
-                setState(() => mode = next);
-                _preview();
-              },
-            ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Clip to layer'),
@@ -465,253 +446,6 @@ class _LayerSettingsState extends State<_LayerSettings> {
       ),
     ],
   );
-}
-
-/// A fast reversal can leave the velocity estimate pointing against the
-/// final drag. Drop only that backward fling, keeping ordinary momentum.
-class _BlendScrollPhysics extends ClampingScrollPhysics {
-  const _BlendScrollPhysics({super.parent});
-
-  @override
-  _BlendScrollPhysics applyTo(ScrollPhysics? ancestor) =>
-      _BlendScrollPhysics(parent: buildParent(ancestor));
-
-  @override
-  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
-    if (position is ScrollPosition && !position.outOfRange) {
-      final direction = position.userScrollDirection;
-      if (direction == ScrollDirection.forward && velocity > 0 ||
-          direction == ScrollDirection.reverse && velocity < 0) {
-        return null;
-      }
-    }
-    return super.createBallisticSimulation(position, velocity);
-  }
-}
-
-/// Scrolling only moves the examples. Rendering the actual drawing is reserved
-/// for an intentional hold or tap, independent of list position and velocity.
-class _BlendList extends StatefulWidget {
-  const _BlendList({
-    super.key,
-    required this.mode,
-    required this.thumbnails,
-    required this.canvasColor,
-    required this.availableHeight,
-    required this.onPreview,
-    required this.onSelected,
-  });
-
-  final LayerThumbnailCache thumbnails;
-  final Color canvasColor;
-  final double availableHeight;
-  final LayerBlendMode mode;
-  final void Function(LayerBlendMode? mode, BuildContext? row) onPreview;
-  final ValueChanged<LayerBlendMode> onSelected;
-
-  @override
-  State<_BlendList> createState() => _BlendListState();
-}
-
-class _BlendListState extends State<_BlendList> {
-  static const _modes = LayerBlendMode.values;
-  double get _row => widget.availableHeight < 210 ? 36 : 42;
-  int get _rows => (widget.availableHeight / _row).round().clamp(5, 10);
-  late final _scroll = ScrollController(
-    keepScrollOffset: false,
-    initialScrollOffset:
-        (widget.mode.index - _rows ~/ 2).clamp(0, _modes.length - _rows) * _row,
-  );
-  LayerBlendMode? _held;
-
-  void _release(LayerBlendMode value) {
-    if (_held != value) return;
-    setState(() => _held = null);
-    widget.onPreview(null, null);
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    key: const ValueKey('blend-list'),
-    width: 336,
-    height: _rows * _row,
-    child: Material(
-      color: const Color(0xff292a30),
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: ListView.builder(
-        controller: _scroll,
-        dragStartBehavior: DragStartBehavior.down,
-        padding: EdgeInsets.zero,
-        physics: const _BlendScrollPhysics(),
-        itemExtent: _row,
-        itemCount: _modes.length,
-        itemBuilder: (_, index) => Builder(
-          builder: (context) => _item(context, _modes[index]),
-        ),
-      ),
-    ),
-  );
-
-  Widget _item(BuildContext context, LayerBlendMode value) {
-    final selected = value == widget.mode;
-    final held = _held == value;
-    return Semantics(
-      selected: selected,
-      child: Listener(
-        // A system cancellation after a recognised long press has no up event.
-        onPointerCancel: (_) => _release(value),
-        child: GestureDetector(
-          excludeFromSemantics: true,
-          onLongPressStart: (_) {
-            if (_held != null) return;
-            setState(() => _held = value);
-            widget.onPreview(value, context);
-          },
-          onLongPressEnd: (_) => _release(value),
-          child: _button(value, selected, held),
-        ),
-      ),
-    );
-  }
-
-  Widget _button(LayerBlendMode value, bool selected, bool held) => TextButton(
-        style: TextButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-          animationDuration: Duration.zero,
-          backgroundColor: held ? AppAccents.accentSurface : selected ? AppAccents.layerSelection : null,
-          foregroundColor: selected ? AppAccents.onAccentSurface : Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        onPressed: () {
-          if (_held == null) widget.onSelected(value);
-        },
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(5),
-              child: RepaintBoundary(
-                child: ValueListenableBuilder<LayerPreviewOptions>(
-                  valueListenable: widget.thumbnails.options,
-                  builder: (_, options, _) => LayerPreviewBackdrop(
-                    background: options.background,
-                    canvasColor: widget.canvasColor,
-                    child: CustomPaint(
-                      key: ValueKey('blend-preview-${value.name}'),
-                      size: const Size(44, 28),
-                      painter: _BlendSample(value, options.artworkOnly),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    value.label,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (held || selected)
-              TipIcon(
-                held ? Icons.visibility_outlined : Icons.check,
-                size: 17,
-                color: AppAccents.onAccentSurface,
-              ),
-          ],
-        ),
-      );
-}
-
-/// A consistent sunset and a contrasting disc show how each blend treats
-/// shadows, highlights and colours, even on an empty or single-colour layer.
-/// All four draws are local to the swatch and never sample document tiles.
-class _BlendSample extends CustomPainter {
-  const _BlendSample(this.mode, this.artworkOnly);
-  final LayerBlendMode mode;
-  final bool artworkOnly;
-
-  static const _sky = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [Color(0xff6647ac), Color(0xffff8090), Color(0xffffdc8c)],
-    stops: [0, .48, .72],
-  );
-  static const _disc = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xfffff8ba), Color(0xff63e0e0), Color(0xff3764c7)],
-  );
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 44, size.height / 30);
-    if (artworkOnly) {
-      canvas.translate(-3.4, -2.3);
-      canvas.scale(1.155);
-    }
-    const rect = Rect.fromLTWH(3, 2, 26, 26);
-    canvas.save();
-    canvas.clipPath(Path()..addOval(rect));
-    canvas.drawRect(rect, Paint()..shader = _sky.createShader(rect));
-    canvas.drawPath(
-      Path()
-        ..moveTo(0, 18)
-        ..lineTo(11, 9)
-        ..lineTo(24, 21)
-        ..lineTo(37, 14)
-        ..lineTo(44, 16)
-        ..lineTo(44, 30)
-        ..lineTo(0, 30)
-        ..close(),
-      Paint()..color = const Color(0xff964173),
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(0, 24)
-        ..lineTo(14, 21)
-        ..lineTo(23, 24)
-        ..lineTo(44, 12)
-        ..lineTo(44, 30)
-        ..lineTo(0, 30)
-        ..close(),
-      Paint()..color = const Color(0xff242049),
-    );
-    canvas.restore();
-    const sun = Rect.fromLTWH(15, 2, 26, 26);
-    canvas.drawOval(
-      sun,
-      Paint()
-        ..shader = _disc.createShader(sun)
-        ..blendMode = switch (mode) {
-          LayerBlendMode.normal => BlendMode.srcOver,
-          LayerBlendMode.add => BlendMode.plus,
-          _ => BlendMode.values.byName(mode.name),
-        },
-    );
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_BlendSample old) =>
-      old.mode != mode || old.artworkOnly != artworkOnly;
 }
 
 Future<bool> _editPaper(

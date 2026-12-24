@@ -1196,17 +1196,21 @@ class _LayerControlsState extends State<_LayerControls>
             mainAxisSize: MainAxisSize.min,
             children: [
               if (phone) _opacitySlider(i, label: 'Layer opacity'),
-              _InlineLayerBlend(
-                thumbnails: thumbnails,
-                availableHeight: widget.floating
-                    ? widget.height - 306
-                    : MediaQuery.sizeOf(context).height - 246,
-                doc: doc,
-                index: i,
-                begin: clearOpacity,
-                focus: _focusControl,
-                onPreview: widget.onPreview,
-                onChanged: () => update(true),
+              TextButton(
+                style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+                onPressed: () async {
+                  clearOpacity();
+                  final id = doc.layerId(i);
+                  final next = await chooseLayerBlend(context, doc, i, thumbnails,
+                      doc.layerBlendMode(i), doc.layerOpacity(i));
+                  if (!mounted || next == null || _findLayer(id) != i) return;
+                  update(doc.setLayerBlendMode(i, next));
+                },
+                child: Row(children: [
+                  Expanded(child: Text('Blend · ${doc.layerBlendMode(i).label}')),
+                  const Tooltip(message: 'Choose blend mode',
+                      child: StudioIcon(StudioGlyph.blend, size: 19)),
+                ]),
               ),
               if (!phone) _opacitySlider(i, label: 'Layer opacity'),
               if (photo != null)
@@ -2614,149 +2618,20 @@ class _LayerControlsState extends State<_LayerControls>
       clipper: _ControlClip(_focusedControl),
       child: ChromeIsland(
         key: const ValueKey('layers-palette'),
-        child: phone
-            ? ValueListenableBuilder<Rect?>(
-                valueListenable: _focusedControl,
-                child: panel,
-                builder: (_, track, child) => Material(
-                  animationDuration: Duration.zero,
-                  color: track == null
-                      ? const Color(0xe6222328)
-                      : Colors.transparent,
-                  child: child!,
-                ),
-              )
-            : panel,
-      ),
-    );
-  }
-}
-
-class _InlineLayerBlend extends StatefulWidget {
-  const _InlineLayerBlend({
-    required this.thumbnails,
-    required this.availableHeight,
-    required this.doc,
-    required this.index,
-    required this.begin,
-    required this.focus,
-    required this.onChanged,
-    this.onPreview,
-  });
-  final LayerThumbnailCache thumbnails;
-  final double availableHeight;
-  final Sketch doc;
-  final int index;
-  final VoidCallback begin, onChanged;
-  final ValueChanged<BuildContext?> focus;
-  final VoidCallback? onPreview;
-
-  @override
-  State<_InlineLayerBlend> createState() => _InlineLayerBlendState();
-}
-
-class _InlineLayerBlendState extends State<_InlineLayerBlend> {
-  final _listKey = GlobalKey();
-  bool open = false, previewing = false;
-
-  void _discard() {
-    if (!previewing) return;
-    previewing = false;
-    widget.focus(null);
-    if (widget.doc.clearLayerAppearancePreview()) widget.onPreview?.call();
-  }
-
-  void _toggle() {
-    if (open) {
-      _discard();
-    } else {
-      widget.begin();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final list = _listKey.currentContext;
-        if (list != null) Scrollable.ensureVisible(list, alignment: .99);
-      });
-    }
-    setState(() => open = !open);
-  }
-
-  @override
-  void dispose() {
-    _discard();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final doc = widget.doc, index = widget.index;
-    final mode = doc.layerBlendMode(index);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextButton(
-                style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-                onPressed: _toggle,
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text('Blend · ${mode.label}'),
-                        ),
-                      ),
-                    ),
-                    if (open) ...[
-                      const SizedBox(width: 8),
-                      const Flexible(
-                        flex: 2,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            'Hold to preview',
-                            style: TextStyle(fontSize: 12, color: Color(0xffc7c7cc)),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: open ? 'Close blend modes' : 'Choose blend mode',
-              icon: open
-                  ? const TipIcon(Icons.expand_less, size: 20)
-                  : const StudioIcon(StudioGlyph.blend, size: 19),
-              onPressed: _toggle,
-            ),
-          ],
-        ),
-        if (open)
-          _BlendList(
-            key: _listKey,
-            thumbnails: widget.thumbnails,
-            canvasColor: Color(doc.effectiveBackground),
-            availableHeight: widget.availableHeight - 44,
-            mode: mode,
-            onPreview: (next, row) {
-              if (next == null) return _discard();
-              widget.begin();
-              previewing = true;
-              widget.focus(row);
-              doc.previewLayerAppearance(index, doc.layerOpacity(index), next);
-              widget.onPreview?.call();
-            },
-            onSelected: (next) {
-              _discard();
-              if (doc.setLayerBlendMode(index, next)) widget.onChanged();
-            },
+        // Preserve the keyed rows when a resizable window crosses the
+        // phone breakpoint while a blend preview is open.
+        child: ValueListenableBuilder<Rect?>(
+          valueListenable: _focusedControl,
+          child: panel,
+          builder: (_, track, child) => Material(
+            animationDuration: Duration.zero,
+            color: phone && track == null
+                ? const Color(0xe6222328)
+                : Colors.transparent,
+            child: child!,
           ),
-      ],
+        ),
+      ),
     );
   }
 }

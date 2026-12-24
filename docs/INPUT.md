@@ -216,6 +216,13 @@ Gestures and pen → Drawing progress defaults sets the warning and recording
 policy across drawings. Choose Keep all steps, Off, or a pause limit. Saved
 steps remain available in all modes.
 
+**Replay drawing progress** opens a full-screen playback canvas. Press Play
+or scrub to an edit. Tap the drawing to hide or restore the controls.
+Quick targets up to 15 seconds. Full visits every retained step. Custom
+sets a duration from 1 to 3600 seconds. Timed playback can skip intermediate
+steps to keep pace. Speed changes affect viewing only. Export starts with
+the selected duration and offers independent playback settings.
+
 **Replay drawing progress → Export** returns to the canvas when rendering
 starts. Continue drawing while the export runs. Only steps saved at the start
 appear in the movie or sequence. Use the small export indicator to cancel.
@@ -553,17 +560,16 @@ fixed-height slot so repeated seeks cannot move the scrubber under the finger.
 
 ## Blend-mode comparisons
 
-The Blend list shows 5–10 rows depending on available height. Swipe up
-to reveal later modes or down to return to Normal. A flick carries on in the
-same direction and stops at Normal or Luminosity. Scrolling moves only the
-examples. Each shows two overlapping discs on the layer preview background.
-Artwork only tightens the crop. Scrolling never requests a canvas preview.
+Phones and tablets share a horizontal strip below the artwork. Swipe to
+compare modes on the canvas or tap an example to centre it. The strip starts
+at Normal and ends at Luminosity. Pinch to inspect the preview. The checkmark
+applies a single change. Close or go back to cancel. In Layer settings the
+checkmark updates the draft, which Apply commits.
 
-Hold any row to preview its effect on your drawing. In the floating Layers
-panel, the rest of the panel hides while you hold. Release to restore the
-drawing and the list at the same position. Tap to choose a mode. The checkmark
-shows your selection. In the inline list a change records one undo step.
-In Layer settings, Apply commits the draft and Cancel discards it.
+The preview caches a flattened backdrop and separate textures for the chosen
+layer and those above it. It samples up to 1024 pixels per side, targeting four
+million pixels across textures. Switching modes reuses the textures. Fine
+details may differ from the full-resolution composite after confirmation.
 
 ## Apple shared-controls integration
 
@@ -617,7 +623,7 @@ Layer positions start at 一 at the bottom and update after a move. An optional 
 **Clip to layer** uses the existing rows and thumbnails in Layers. Tap an eligible row to use its alpha. The linked layer is marked, and the source layer and circular links are disabled. Use Remove clip to unlink or Cancel clipping to keep the current source. When opened from Layer settings, pending edits return with you and stay pending until Apply.
 
 Expanded settings show blend/opacity and image scale without a repeated name.
-The Layers popup uses the same translucent background as the canvas controls. Tap **Blend** to compare neighbouring modes using a consistent sample scene. Swipe vertically on phones and tablets. The list starts at Normal and stops at Luminosity. Hold any mode for a temporary canvas preview. Tap to choose it.
+The Layers popup uses the same translucent background as the canvas controls. Tap **Blend** to compare neighbouring modes using a consistent sample scene. Swipe horizontally or tap an example to preview, then confirm with the checkmark.
 Dragging a layer or group opacity slider leaves only the slider and its translucent
 background visible over the live canvas. Release to commit the change
 or cancel to restore the previous opacity. Both bring back the full popup.

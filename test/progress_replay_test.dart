@@ -8,6 +8,10 @@ import 'package:ink_lab/progress_replay.dart';
 import 'package:ink_lab/sketch.dart';
 
 class _Recording extends ProgressRecording {
+  @override
+  int get width => 8;
+  @override
+  int get height => 8;
   _Recording() : super(Directory.systemTemp) {
     bytes = 1024;
   }
@@ -21,17 +25,62 @@ class _Recording extends ProgressRecording {
 }
 
 void main() {
-  testWidgets('recording options are reachable with large text on a phone', (
-    t,
-  ) async {
+  testWidgets('on-canvas replay switches length and carries custom time to export', (t) async {
+    final recording = _Recording();
+    recording.frames.addAll(List.generate(297, (_) => Completer<Sketch>()));
+    recording.frames.first.complete(Sketch(width: 8, height: 8));
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDrawingProgress(context, recording, 'Replay'),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Open'));
+    await t.pump();
+    for (var i = 0; i < 80 && find.text("1 / 300 steps · 1.0 KiB").evaluate().isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 12)));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('00:15'), findsOneWidget);
+    await t.tapAt(const Offset(300, 220));
+    await t.pump();
+    expect(find.text('Export'), findsNothing);
+    await t.tapAt(const Offset(300, 220));
+    await t.pump();
+    Future<void> length(String label) async {
+      await t.tap(find.byTooltip('Replay length'));
+      await t.pumpAndSettle();
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+    }
+
+    await length('Full · all steps');
+    expect(find.text('00:25'), findsOneWidget);
+    await length('Custom duration…');
+    await t.enterText(find.byType(TextFormField), '8');
+    await t.tap(find.text('Apply'));
+    await t.pumpAndSettle();
+    expect(find.text('00:08'), findsOneWidget);
+    await t.tap(find.text('Export'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Custom · 8 s'), findsOneWidget);
+  });
+
+  testWidgets('recording options are reachable with large text on a phone', (t) async {
     await t.binding.setSurfaceSize(const Size(360, 720));
     addTearDown(() => t.binding.setSurfaceSize(null));
     final recording = _Recording();
     await t.pumpWidget(
       MaterialApp(
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(1.4)),
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.4)),
           child: child!,
         ),
         home: Builder(
@@ -45,7 +94,7 @@ void main() {
     await t.tap(find.text('Open'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 350));
-    final control = find.text('Recording settings');
+    final control = find.byTooltip('Recording settings');
     await t.ensureVisible(control);
     await t.pump();
     await t.tap(control);
@@ -58,67 +107,57 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets(
-    'scrubbing reports the displayed frame and keeps controls in place',
-    (t) async {
-      final recording = _Recording();
-      await t.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) => TextButton(
-              onPressed: () =>
-                  showDrawingProgress(context, recording, 'Replay'),
-              child: const Text('Open'),
-            ),
+  testWidgets('scrubbing reports the displayed frame and keeps controls in place', (t) async {
+    final recording = _Recording();
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDrawingProgress(context, recording, 'Replay'),
+            child: const Text('Open'),
           ),
         ),
-      );
-      await t.tap(find.text('Open'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 300));
-      expect(find.text('0 / 3 steps · 1.0 KiB'), findsOneWidget);
-      final slider = find.byType(Slider);
-      final position = t.getCenter(slider);
-      Future<void> waitFor(String label) async {
-        for (var i = 0; i < 160 && find.text(label).evaluate().isEmpty; i++) {
-          await t.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 12)),
-          );
-          await t.pump(const Duration(milliseconds: 16));
-        }
-        expect(find.text(label), findsOneWidget);
+      ),
+    );
+    await t.tap(find.text('Open'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('0 / 3 steps · 1.0 KiB'), findsOneWidget);
+    final slider = find.byType(Slider);
+    final position = t.getCenter(slider);
+    Future<void> waitFor(String label) async {
+      for (var i = 0; i < 160 && find.text(label).evaluate().isEmpty; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 12)));
+        await t.pump(const Duration(milliseconds: 16));
       }
+      expect(find.text(label), findsOneWidget);
+    }
 
-      recording.frames.first.complete(Sketch(width: 8, height: 8));
-      await waitFor('1 / 3 steps · 1.0 KiB');
-      expect(t.getCenter(slider), position);
-      t.widget<Slider>(slider).onChanged!(1);
-      await t.pump();
-      t.widget<Slider>(slider).onChanged!(2);
-      recording.frames[1].completeError(
-        const FormatException('Damaged skipped step'),
-      );
-      await t.pump();
-      expect(find.text('1 / 3 steps · 1.0 KiB'), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
-      recording.frames.last.complete(Sketch(width: 8, height: 8));
-      await waitFor('3 / 3 steps · 1.0 KiB');
-      expect(t.getCenter(slider), position);
-      expect(find.textContaining('could not be replayed'), findsNothing);
-      await t.tap(find.byTooltip('Play'));
-      await t.pump();
-      await t.tap(find.byTooltip('Restart'));
-      await t.pump();
-      expect(find.byTooltip('Play'), findsOneWidget);
-      await t.tap(find.text('Close'));
-      await t.pumpAndSettle();
-      expect(t.takeException(), isNull);
-    },
-  );
+    recording.frames.first.complete(Sketch(width: 8, height: 8));
+    await waitFor('1 / 3 steps · 1.0 KiB');
+    expect(t.getCenter(slider), position);
+    t.widget<Slider>(slider).onChanged!(1);
+    await t.pump();
+    t.widget<Slider>(slider).onChanged!(2);
+    recording.frames[1].completeError(const FormatException('Damaged skipped step'));
+    await t.pump();
+    expect(find.text('1 / 3 steps · 1.0 KiB'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    recording.frames.last.complete(Sketch(width: 8, height: 8));
+    await waitFor('3 / 3 steps · 1.0 KiB');
+    expect(t.getCenter(slider), position);
+    expect(find.textContaining('could not be replayed'), findsNothing);
+    await t.tap(find.byTooltip('Play'));
+    await t.pump();
+    await t.tap(find.byTooltip('Restart'));
+    await t.pump();
+    expect(find.byTooltip('Play'), findsOneWidget);
+    await t.tap(find.byTooltip('Close'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
 
-  testWidgets('warning marks both the canvas actions icon and menu row', (
-    t,
-  ) async {
+  testWidgets('warning marks both the canvas actions icon and menu row', (t) async {
     final recording = _Recording();
     for (final size in [const Size(320, 640), const Size(1024, 768)]) {
       await t.binding.setSurfaceSize(size);
@@ -128,10 +167,7 @@ void main() {
           home: Scaffold(
             body: Column(
               children: [
-                ProgressWarning(
-                  recording: recording,
-                  child: const Icon(Icons.more_horiz),
-                ),
+                ProgressWarning(recording: recording, child: const Icon(Icons.more_horiz)),
                 ProgressWarning(
                   recording: recording,
                   menu: true,
