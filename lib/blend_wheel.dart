@@ -20,6 +20,14 @@ class BlendButton extends StatefulWidget {
     this.style,
   });
 
+  static Size dockSize(BuildContext context) {
+    final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+      1.0,
+      1.5,
+    );
+    return Size(148 + (scale - 1) * 160, 200 * scale);
+  }
+
   final ValueChanged<BlendButtonState> open;
   final Widget child;
   final ButtonStyle? style;
@@ -40,8 +48,10 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
   late void Function(bool, LayerBlendMode) _adjust;
   late ValueChanged<Offset> _outside;
   GlobalKey? _space;
-  bool _expanded = false;
+  bool _adjusting = false;
   bool _dragging = false;
+  bool _outsidePress = false;
+  int _motionGeneration = 0;
   bool _reduceMotion = false;
   double _extent = 40;
   late double _position;
@@ -60,9 +70,9 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
     _outside = onTapOutside;
     _space = panelSpace;
     _position = initial.index.toDouble();
-    _expanded = true;
+    _adjusting = true;
     _reduceMotion = MediaQuery.disableAnimationsOf(context);
-    _extent = _rowHeight(context);
+    _extent = BlendButton.dockSize(context).height / 5;
     _result = Completer<LayerBlendMode?>();
     _motion = AnimationController.unbounded(vsync: Navigator.of(context))
       ..addListener(() => _move(_motion.value));
@@ -93,10 +103,11 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
   void _finish(LayerBlendMode? mode) {
     final entry = _entry;
     if (entry == null) return;
+    _stop();
     _entry = null;
     _dragging = false;
+    _outsidePress = false;
     WidgetsBinding.instance.removeObserver(this);
-    _scrollEnd?.cancel();
     _motion.dispose();
     entry.remove();
     entry.dispose();
@@ -104,11 +115,11 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
     _result.complete(mode);
   }
 
-  void _expand() {
+  void _beginAdjustment() {
     if (_entry == null) {
       widget.open(this);
-    } else if (!_expanded) {
-      _expanded = true;
+    } else if (!_adjusting) {
+      _adjusting = true;
       _adjust(true, _mode);
       _entry!.markNeedsBuild();
     }
@@ -124,23 +135,26 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
     _entry!.markNeedsBuild();
   }
 
-  void _collapse() {
-    if (_entry == null) return;
+  // The entry owns the whole draft. Settling only restores the other
+  // controls, leaving the same wheel mounted for the next gesture.
+  void _settle() {
+    if (_entry == null || _dragging) return;
     _scrollEnd?.cancel();
     _move(_index.toDouble());
-    _expanded = false;
+    _adjusting = false;
     _adjust(false, _mode);
     _entry!.markNeedsBuild();
   }
 
   void _stop() {
+    _motionGeneration++;
     _scrollEnd?.cancel();
     if (_entry != null) _motion.stop();
   }
 
   void _step(int delta) {
     _stop();
-    _expand();
+    _beginAdjustment();
     _move((_index + delta).toDouble());
   }
 
@@ -148,12 +162,13 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
     if (_entry == null) return;
     _stop();
     _move(index.toDouble());
-    _collapse();
+    _settle();
   }
 
   void _start(DragStartDetails details) {
-    _expand();
+    _beginAdjustment();
     _stop();
+    _outsidePress = false;
     _dragging = true;
   }
 
@@ -164,7 +179,7 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
   void _release(DragEndDetails details) {
     if (!_dragging) return;
     _dragging = false;
-    if (_reduceMotion) return _collapse();
+    if (_reduceMotion) return _settle();
 
     // Constant deceleration in rows/s². Round the destination before
     // starting so a flick ends directly on a mode without a second bounce.
@@ -175,10 +190,11 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
     final coast = speed.abs() < 6 ? 0.0 : speed * speed.abs() / (2 * 80);
     final target = (_position + coast).round().clamp(0, modes.length - 1);
     final distance = (target - _position).abs();
-    if (distance < .001) return _collapse();
+    if (distance < .001) return _settle();
     final ms = coast == 0
         ? 100
         : (2000 * distance / speed.abs()).round().clamp(85, 600);
+    final generation = _motionGeneration;
     _motion.value = _position;
     _motion
         .animateTo(
@@ -186,7 +202,9 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
           duration: Duration(milliseconds: ms),
           curve: Curves.decelerate,
         )
-        .then((_) => _collapse());
+        .then((_) {
+          if (generation == _motionGeneration) _settle();
+        });
   }
 
   Widget _draggable(Widget child) => Listener(
@@ -203,7 +221,11 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => _draggable(
-    TextButton(style: widget.style, onPressed: _expand, child: widget.child),
+    TextButton(
+      style: widget.style,
+      onPressed: _beginAdjustment,
+      child: widget.child,
+    ),
   );
 
   Widget _overlay(BuildContext context) => BlockSemantics(
@@ -229,45 +251,33 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
                 onTap: _accept,
                 child: ClipPath(
                   clipper: _OutsideRow(
-                    _expanded ? null : this.context,
+                    _adjusting ? null : this.context,
                     context,
                   ),
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    excludeFromSemantics: true,
-                    onTapUp: (event) {
-                      if (_dragging) return;
-                      _outside(event.globalPosition);
-                      _accept();
-                    },
+                  child: Listener(
+                    // A second finger already down when a drag ends isn't
+                    // a fresh tap-out, even if it lifts after Layers returns.
+                    onPointerDown: (_) => _outsidePress = !_dragging,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      onTapUp: (event) {
+                        if (!_outsidePress || _dragging || _entry == null)
+                          return;
+                        _outside(event.globalPosition);
+                        _accept();
+                      },
+                    ),
                   ),
                 ),
               ),
-              if (_expanded)
-                LayoutBuilder(builder: _wheel)
-              else
-                Semantics(
-                  label: 'Blend mode',
-                  value: _mode.label,
-                  increasedValue: _index < modes.length - 1
-                      ? modes[_index + 1].label
-                      : null,
-                  decreasedValue: _index > 0 ? modes[_index - 1].label : null,
-                  button: true,
-                  onTap: _expand,
-                  onIncrease: _index < modes.length - 1 ? () => _step(1) : null,
-                  onDecrease: _index > 0 ? () => _step(-1) : null,
-                  child: const IgnorePointer(child: SizedBox.expand()),
-                ),
+              LayoutBuilder(builder: _wheel),
             ],
           ),
         ),
       ),
     ),
   );
-
-  double _rowHeight(BuildContext context) =>
-      40 * (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 1.5);
 
   Rect? _measured;
   bool _checking = false;
@@ -311,8 +321,9 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
         ? free
         : screen;
     if (area.isEmpty) return const SizedBox.shrink();
-    _extent = math.min(_rowHeight(context), area.height / 5);
-    final width = math.min(area.width, 148 + (_rowHeight(context) - 40) * 4);
+    final preferred = BlendButton.dockSize(context);
+    _extent = math.min(preferred.height, area.height) / 5;
+    final width = math.min(area.width, preferred.width);
     final center = _reduceMotion ? _index.toDouble() : _position;
     return Padding(
       padding: EdgeInsets.only(
@@ -329,11 +340,12 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
             child: Listener(
               onPointerSignal: (event) {
                 if (event is PointerScrollEvent) {
+                  _beginAdjustment();
                   _stop();
                   _move(_position + event.scrollDelta.dy / _extent);
                   _scrollEnd = Timer(
                     const Duration(milliseconds: 150),
-                    _collapse,
+                    _settle,
                   );
                 }
               },
@@ -427,8 +439,8 @@ class BlendButtonState extends State<BlendButton> with WidgetsBindingObserver {
   }
 }
 
-// At rest only the actual row remains interactive. The transparent area
-// around it accepts a tap without forwarding it to Layers or the canvas.
+// Keep the original Blend row available alongside the dock. Swallow taps
+// elsewhere so closing the draft never also paints or edits another control.
 class _OutsideRow extends CustomClipper<Path> {
   const _OutsideRow(this.row, this.overlay);
   final BuildContext? row;

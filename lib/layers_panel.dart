@@ -27,6 +27,7 @@ Future<void> showLayersPanel(
           panelSpace: scope.panelSpace,
           child: child,
         );
+  final besideWheel = ValueNotifier(false);
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -39,15 +40,19 @@ Future<void> showLayersPanel(
         fit: StackFit.expand,
         children: [
           if (navigationSurface != null) navigationSurface(context),
-          EditorPanel(
-            anchor: anchor,
-            size: Size(
-              (window.width * (window.width < 600 ? .90 : .78)).clamp(
-                276.0,
-                374.0,
+          ValueListenableBuilder<bool>(
+            valueListenable: besideWheel,
+            builder: (context, reserve, child) => EditorPanel(
+              anchor: anchor,
+              reserveBottomRight: reserve ? BlendButton.dockSize(context) : null,
+              size: Size(
+                (window.width * (window.width < 600 ? .90 : .78)).clamp(
+                  276.0,
+                  374.0,
+                ),
+                math.min(780, window.height * .90),
               ),
-              // EditorPanel clamps this to the gap between header and dock.
-              math.min(780, window.height * .90),
+              child: child!,
             ),
             child: scoped(
               LayoutBuilder(
@@ -55,7 +60,10 @@ Future<void> showLayersPanel(
                   doc: doc,
                   thumbnails: thumbnails,
                   onPreview: onPreview,
-                  onBlending: onBlending,
+                  onBlending: (session, adjusting) {
+                    if (!adjusting) besideWheel.value = session != null;
+                    onBlending?.call(session, adjusting);
+                  },
                   onCanvasTransform: onCanvasTransform,
                   onCanvasFilter: onCanvasFilter,
                   onEditText: onEditText,
@@ -73,7 +81,7 @@ Future<void> showLayersPanel(
         ],
       );
     },
-  );
+  ).whenComplete(besideWheel.dispose);
 }
 
 /// Keep the track and adjacent controls fixed as the percentage changes.

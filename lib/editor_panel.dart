@@ -166,12 +166,14 @@ class EditorPanel extends StatefulWidget {
     this.anchor,
     required this.size,
     this.fitWidth = false,
+    this.reserveBottomRight,
     required this.child,
   });
 
   final BuildContext? anchor;
   final Size size;
   final bool fitWidth;
+  final Size? reserveBottomRight;
   final Widget child;
 
   @override
@@ -257,6 +259,17 @@ class _EditorPanelState extends State<EditorPanel> {
           fitsWidth ? free.right : viewport.right,
           fitsHeight ? free.bottom : viewport.bottom,
         );
+      }
+      // Leave room beside a companion control on wide screens, above
+      // it on narrow ones. Neither changes the canvas or its safe area.
+      if (widget.reserveBottomRight case final dock?) {
+        final room = area.width - dock.width - gap;
+        if (room >= math.min(widget.size.width, 276)) {
+          area = Rect.fromLTWH(area.left, area.top, room, area.height);
+        } else {
+          final height = math.max(0.0, area.height - dock.height - gap);
+          area = Rect.fromLTWH(area.left, area.top, area.width, height);
+        }
       }
       return CustomSingleChildLayout(
         delegate: _PanelLayout(

@@ -567,11 +567,12 @@ the drawing. A quick flick coasts to a stop. Touch the wheel to stop it or
 reverse direction. Normal and Luminosity are the two ends. Reduced motion
 turns off coasting and animated snapping.
 
-When the wheel settles, it folds back into **Blend** and Layers returns at
-the same scroll position. Tap a mode for the same result. Drag the row
-again to keep comparing. The two circles show how the mode mixes two colours.
+When the wheel settles, Layers returns alongside the open wheel. The centred
+mode is still a draft. Drag the wheel again or tap another mode to keep
+comparing. The two circles show how the mode mixes two colours.
 
-Tap outside the active control to keep the draft, including during a flick.
+Tap outside the wheel and Blend row to keep the draft. During a flick, the
+tap stops the wheel and keeps the mode under the centre at contact.
 A tap outside Layers also closes the panel. Back or an interrupted gesture
 discards the entire session. All drags together add one undo step if the mode
 changed. In Layer settings the selection stays in the draft until **Apply**.

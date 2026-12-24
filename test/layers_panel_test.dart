@@ -169,6 +169,7 @@ void main() {
       expect(find.byType(PageView), findsNothing);
       expect(t.getCenter(wheel).dx, greaterThan(size.width / 2));
       final bounds = t.getRect(wheel);
+      final selector = t.element(wheel);
       expect(bounds.top, greaterThan(size.height / 2));
       expect(bounds.width, lessThanOrEqualTo(152));
       expect(bounds.height, lessThanOrEqualTo(205));
@@ -221,7 +222,11 @@ void main() {
       await drag.up();
       await t.pumpAndSettle();
       void restored(LayerBlendMode draft) {
-        expect(wheel, findsNothing);
+        expect(wheel, findsOneWidget, reason: 'Lifting must leave the draft selector open');
+        expect(t.element(wheel), same(selector));
+        expect(t.getRect(wheel), bounds);
+        expect(t.getRect(layers).overlaps(bounds), isFalse);
+        centered(draft);
         expect(t.element(layers), same(panel));
         expect(t.getRect(blend), button);
         expect(scroll.pixels, offset);
@@ -235,7 +240,27 @@ void main() {
       }
 
       restored(LayerBlendMode.add);
-      final sweep = await t.startGesture(button.center);
+      // Catch a second, ballistic gesture on the same dock. A contact that
+      // began during the drag must not become a tap-out after it settles.
+      await t.flingFrom(bounds.center, Offset(0, -2 * row), 1280);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 80));
+      expect(layers, findsNothing);
+      final catchWheel = await t.startGesture(bounds.center);
+      final moving = LayerBlendMode.values.singleWhere((mode) =>
+          sample(mode).evaluate().isNotEmpty &&
+          (t.getCenter(sample(mode)).dy - bounds.center.dy).abs() < row / 2);
+      expect(moving.index, greaterThan(LayerBlendMode.softLight.index));
+      await catchWheel.moveBy(Offset(0, row));
+      await t.pump();
+      final other = await t.startGesture(const Offset(4, 4));
+      await catchWheel.up();
+      await t.pumpAndSettle();
+      await other.up();
+      await t.pumpAndSettle();
+      restored(LayerBlendMode.values[moving.index - 1]);
+
+      final sweep = await t.startGesture(t.getCenter(wheel));
       await sweep.moveBy(Offset(0, -12 * row));
       await t.pump();
       expect(layers, findsNothing);
@@ -251,7 +276,7 @@ void main() {
       await t.pumpAndSettle();
       restored(LayerBlendMode.normal);
 
-      final end = await t.startGesture(button.center);
+      final end = await t.startGesture(t.getCenter(wheel));
       for (final rows in [-1, -2, 2]) {
         await end.moveBy(Offset(0, rows * row));
       }
@@ -261,9 +286,6 @@ void main() {
       await end.up();
       await t.pumpAndSettle();
       restored(LayerBlendMode.multiply);
-      await t.tap(blend);
-      await t.pumpAndSettle();
-      centered(LayerBlendMode.multiply);
       await t.tap(find.text('Normal'));
       await t.pumpAndSettle();
       restored(LayerBlendMode.normal);
@@ -323,7 +345,8 @@ void main() {
     }
 
     Future<void> flick(double direction) async {
-      await t.flingFrom(button, Offset(0, 80 * direction), 1280);
+      final from = wheel.evaluate().isEmpty ? button : t.getCenter(wheel);
+      await t.flingFrom(from, Offset(0, 80 * direction), 1280);
       await t.pump();
       expect(wheel, findsOneWidget);
       expect(layers, findsNothing);
@@ -344,18 +367,21 @@ void main() {
     expect(reversed.index, moving.index - 2);
     await grab.up();
     await t.pumpAndSettle();
-    expect(wheel, findsNothing);
+    expect(wheel, findsOneWidget);
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
     expect(t.element(layers), same(panel));
     expect(find.text('Blend · ${reversed.label}'), findsOneWidget);
     expect(doc.undoCount, history);
 
     await flick(1);
     await t.pumpAndSettle();
-    expect(wheel, findsNothing);
+    expect(wheel, findsOneWidget);
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
     expect(find.text('Blend · Normal'), findsOneWidget);
     await flick(-1);
     await t.pumpAndSettle();
-    expect(wheel, findsNothing);
+    expect(wheel, findsOneWidget);
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
     expect(find.text('Blend · Overlay'), findsOneWidget);
     expect(doc.undoCount, history);
     expect(doc.revisions, orderedEquals(revisions));
@@ -409,7 +435,9 @@ void main() {
     await t.pumpAndSettle();
     await t.flingFrom(t.getCenter(blend), const Offset(0, -60), 1400);
     await t.pump();
-    expect(wheel, findsNothing);
+    expect(wheel, findsOneWidget);
+    expect(t.getRect(layers).overlaps(t.getRect(wheel)), isFalse);
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
     expect(find.text('Blend · Multiply'), findsOneWidget);
     expect(doc.undoCount, before);
     await t.binding.handlePopRoute();
@@ -441,7 +469,7 @@ void main() {
       }
       await t.pumpAndSettle();
       if (action == 'tap' || action == 'reverse' || action == 'back after lift') {
-        expect(wheel, findsNothing);
+        expect(wheel, findsOneWidget);
         expect(doc.undoCount, before);
         if (action == 'back after lift') {
           await t.binding.handlePopRoute();
@@ -519,7 +547,7 @@ void main() {
     await t.pump();
     await t.tap(find.text('Multiply'));
     await t.pumpAndSettle();
-    expect(wheel, findsNothing);
+    expect(wheel, findsOneWidget);
     await t.tapAt(const Offset(4, 4));
     await t.pumpAndSettle();
     expect(find.text('Blend · Multiply'), findsOneWidget);

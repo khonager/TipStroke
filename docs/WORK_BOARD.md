@@ -2,7 +2,7 @@
 
 **Clone Stamp** · [Toolbar and sampling](INPUT.md#clone-stamp) combine designs 1 and 2. [Tests](../test/clone_stamp_test.dart) cover sampling into a blank layer, alignment, cancellation, overlap, photo persistence and undo. Check large dabs on multi-layer drawings with a physical stylus.
 
-**Placement and layer previews** · [Text gestures](../test/text_tool_test.dart) cover moving text, pinching mid-drag and rotating the lettering. [Layer tests](../test/layers_panel_test.dart) check live canvas pixels during vertical drags on phone and tablet, direct drags from Blend, catching and reversing flicks, collapse into the row, cancellation and one undo step on tap-out. Verify thumb reach on smaller phones.
+**Placement and layer previews** · [Text gestures](../test/text_tool_test.dart) cover moving text, pinching mid-drag and rotating the lettering. [Layer tests](../test/layers_panel_test.dart) check live canvas pixels during vertical drags on phone and tablet, direct drags from Blend, catching and reversing flicks, keeping the dock open beside Layers after settling, cancellation and one undo step on tap-out. Verify thumb reach on smaller phones.
 
 **Text and Font Studio** · [Text tests](../test/text_tool_test.dart) cover preview before import, local favorites, drawing a glyph in the editor, rendering a TrueType counter, editing, undo, canvas resizing and project exchange. [Tablet tests](../test/tablet_panels_test.dart) check the text and import panels in all four rotations. [Input guide](INPUT.md#text-and-font-studio) describes the workflow and export limits. Remaining device checks on Android and iOS include the keyboard and stylus, picking third-party TTF and OTF files, saving a font through Files and reopening it in another app.
 
