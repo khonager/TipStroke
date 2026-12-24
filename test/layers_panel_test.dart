@@ -99,6 +99,28 @@ void main() {
   final layers = find.byKey(const ValueKey('layers-palette'));
   Finder sample(LayerBlendMode mode) => find.byKey(ValueKey('blend-preview-${mode.name}'));
 
+  // Inspect the very first frame after pointer-up as well as the fade.
+  // If the wheel was coasting, Layers must stay offstage throughout.
+  Future<void> checkBlendDismissal(WidgetTester t, {Rect? bounds}) async {
+    var gone = bounds == null;
+    var seen = false;
+    for (var ms = 0; ms <= 160; ms += 8) {
+      await t.pump(ms == 0 ? Duration.zero : const Duration(milliseconds: 8));
+      if (layers.evaluate().isEmpty) {
+        gone = true;
+      } else {
+        expect(gone, isFalse, reason: 'Layers flashed back at ${ms}ms');
+        expect(t.getRect(layers), bounds, reason: 'Layers moved during dismissal at ${ms}ms');
+        seen = true;
+      }
+    }
+    if (bounds != null && !t.platformDispatcher.accessibilityFeatures.disableAnimations) {
+      expect(seen, isTrue, reason: 'Keep the normal Layers fade');
+    }
+    expect(layers, findsNothing);
+    expect(wheel, findsNothing);
+  }
+
   for (final size in [const Size(390, 844), const Size(1024, 768)]) {
     testWidgets('Layers → Blend previews under the finger and restores Layers on $size', (
       t,
@@ -310,10 +332,9 @@ void main() {
       await t.pumpAndSettle();
       restored(LayerBlendMode.normal);
 
+      final compact = t.getRect(layers);
       await t.tapAt(const Offset(4, 4));
-      await t.pumpAndSettle();
-      expect(layers, findsNothing);
-      expect(wheel, findsNothing);
+      await checkBlendDismissal(t, bounds: compact);
       expect(doc.layerBlendMode(1), LayerBlendMode.normal);
       expect(doc.layerOpacity(1), .6);
       expect(doc.layerClip(1), 0);
@@ -428,7 +449,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 120));
     expect(nearest(), accepted);
     await outside.up();
-    await t.pumpAndSettle();
+    await checkBlendDismissal(t);
     await t.pump(const Duration(seconds: 1));
     expect(layers, findsNothing);
     expect(wheel, findsNothing);
@@ -511,6 +532,16 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.enter);
     await t.pumpAndSettle();
     expect(doc.layerBlendMode(1), LayerBlendMode.multiply);
+    expect(doc.undoCount, before + 1);
+
+    // Reduced motion still dismisses directly from the compact layout.
+    await t.tap(blend);
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: wheel, matching: find.text('Multiply')));
+    await t.pumpAndSettle();
+    final compact = t.getRect(layers);
+    await t.tapAt(const Offset(4, 4));
+    await checkBlendDismissal(t, bounds: compact);
     expect(doc.undoCount, before + 1);
   });
 

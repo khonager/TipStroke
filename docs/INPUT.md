@@ -573,9 +573,10 @@ comparing. The two circles show how the mode mixes two colours.
 
 Tap outside the wheel and Blend row to keep the draft. During a flick, the
 tap stops the wheel and keeps the mode under the centre at contact.
-A tap outside Layers also closes the panel. Back or an interrupted gesture
-discards the entire session. All drags together add one undo step if the mode
-changed. In Layer settings the selection stays in the draft until **Apply**.
+A tap outside Layers also closes the panel. It fades in place without
+expanding into the wheel’s space. Back or an interrupted gesture discards
+the entire session. All drags together add one undo step if the mode changed.
+In Layer settings the selection stays in the draft until **Apply**.
 
 Only the latest centre each frame reaches the canvas. For multi-tile drawings,
 the [preview](../lib/blend_preview.dart) caches the visible layer sources once,

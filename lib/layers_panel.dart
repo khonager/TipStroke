@@ -36,6 +36,7 @@ Future<void> showLayersPanel(
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     transitionDuration: const Duration(milliseconds: 130),
     pageBuilder: (context, _, _) {
+      final route = ModalRoute.of(context)!;
       final window = MediaQuery.sizeOf(context);
       return Stack(
         fit: StackFit.expand,
@@ -62,7 +63,11 @@ Future<void> showLayersPanel(
                   thumbnails: thumbnails,
                   onPreview: onPreview,
                   onBlending: (session, adjusting) {
-                    if (!adjusting) besideWheel.value = session != null;
+                    // A tap outside pops Layers before preview cleanup.
+                    // Keep its current bounds throughout the outgoing fade.
+                    if (!adjusting && route.isActive) {
+                      besideWheel.value = session != null;
+                    }
                     onBlending?.call(session, adjusting);
                   },
                   onCanvasTransform: onCanvasTransform,
