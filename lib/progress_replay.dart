@@ -57,27 +57,36 @@ class ProgressWarning extends StatelessWidget {
   }
 }
 
+typedef ReplayNavigation = Widget Function(BuildContext, VoidCallback);
+
 Future<void> showDrawingProgress(
   BuildContext context,
   ProgressRecording recording,
   String name, {
   int turns = 0,
+  ValueNotifier<ui.Image?>? frame,
+  ReplayNavigation? navigation,
 }) async {
-  await recording.drained;
-  if (!context.mounted) return;
-  final ready = recording.prepareOriginalPlayback();
+  final ready = recording.drained.then((_) => recording.prepareOriginalPlayback());
   try {
     await Navigator.push(
       context,
       PageRouteBuilder<void>(
+        opaque: false,
         transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
         pageBuilder: (_, _, _) => FutureBuilder<void>(
           future: ready,
           builder: (_, state) => state.connectionState == ConnectionState.done
-              ? _Replay(recording: recording, name: name, turns: turns)
+              ? _Replay(
+                  recording: recording,
+                  name: name,
+                  turns: turns,
+                  frame: frame,
+                  navigation: navigation,
+                )
               : const Scaffold(
-                  backgroundColor: canvasDesk,
+                  backgroundColor: Colors.transparent,
                   body: Center(child: CircularProgressIndicator()),
                 ),
         ),
@@ -90,7 +99,15 @@ Future<void> showDrawingProgress(
 }
 
 class _Replay extends StatefulWidget {
-  const _Replay({required this.recording, required this.name, required this.turns});
+  const _Replay({
+    required this.recording,
+    required this.name,
+    required this.turns,
+    this.frame,
+    this.navigation,
+  });
+  final ValueNotifier<ui.Image?>? frame;
+  final ReplayNavigation? navigation;
   final int turns;
   final ProgressRecording recording;
   final String name;
@@ -100,6 +117,14 @@ class _Replay extends StatefulWidget {
 
 class _ReplayState extends State<_Replay> {
   ui.Image? image;
+
+  // Keep the contact map alive across ticks, seeks and control changes.
+  void toggleControls() {
+    if (mounted) setState(() => controls = !controls);
+  }
+
+  late final backdrop = widget.navigation?.call(context, toggleControls) ??
+      GestureDetector(behavior: HitTestBehavior.opaque, onTap: toggleControls);
   int desired = 0, displayed = -1;
   bool loading = false, playing = false;
   String? error;
@@ -144,6 +169,7 @@ class _ReplayState extends State<_Replay> {
           image = next;
           error = null;
         });
+        widget.frame?.value = next;
         old?.dispose();
       } catch (e) {
         if (!mounted) break;
@@ -282,40 +308,16 @@ class _ReplayState extends State<_Replay> {
         : '${seconds}s';
     final position = n <= 1 ? 0.0 : duration * desired / (n - 1);
     return Scaffold(
-      backgroundColor: canvasDesk,
-      body: SafeArea(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => controls = !controls),
-              child: InteractiveViewer(
-                maxScale: 8,
-                child: Center(
-                  child: n == 0
-                      ? const Text('No recorded steps yet')
-                      : image == null
-                      ? const SizedBox.shrink()
-                      : Semantics(
-                          image: true,
-                          label: 'Drawing progress replay',
-                          child: RotatedBox(
-                            quarterTurns: widget.turns,
-                            child: RawImage(
-                              image: image,
-                              filterQuality: image!.width < 256 ? FilterQuality.none : FilterQuality.low,
-                              fit: BoxFit.contain,
-                              width: double.infinity,
-                              height: double.infinity,
-                            ),
-                          ),
-                        ),
-                ),
-              ),
-            ),
-            if (controls)
-              Padding(
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          backdrop,
+          if (n == 0)
+            const IgnorePointer(child: Center(child: Text('No recorded steps yet'))),
+          if (controls)
+            SafeArea(
+              child: Padding(
                 padding: const EdgeInsets.all(8),
                 child: Column(
                   children: [
@@ -505,8 +507,8 @@ class _ReplayState extends State<_Replay> {
                   ],
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

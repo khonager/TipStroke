@@ -216,7 +216,10 @@ Gestures and pen → Drawing progress defaults sets the warning and recording
 policy across drawings. Choose Keep all steps, Off, or a pause limit. Saved
 steps remain available in all modes.
 
-**Replay drawing progress** opens a full-screen playback canvas. Press Play
+**Replay drawing progress** plays in place on the current canvas. Pan, pinch,
+rotate or use the mouse or trackpad during playback or while paused. Closing
+keeps the last view. Navigation does not change the recorded art or export.
+Press Play
 or scrub to an edit. Tap the drawing to hide or restore the controls.
 Quick targets up to 15 seconds. Full visits every retained step. Custom
 sets a duration from 1 to 3600 seconds. Timed playback can skip intermediate

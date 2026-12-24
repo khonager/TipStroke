@@ -1066,6 +1066,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   SketchStore? store;
+  ValueNotifier<ui.Image?>? _replay;
   ProgressRecording? recording;
   String? recordingError;
   Future<void>? writing;
@@ -2465,7 +2466,29 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (v == 'progress') {
       final history = recording;
       if (history != null) {
-        await showDrawingProgress(context, history, widget.title, turns: doc.galleryRotationQuarterTurns);
+        final canvas = surface.currentState;
+        if (canvas == null || _replay != null) return;
+        canvas._interruptFit();
+        final frame = ValueNotifier<ui.Image?>(null);
+        // Leave the artwork visible until the first frame is decoded.
+        // Subsequent frames invalidate only the replay painter.
+        void firstFrame() {
+          frame.removeListener(firstFrame);
+          if (mounted) setState(() {});
+        }
+        frame.addListener(firstFrame);
+        setState(() => _replay = frame);
+        try {
+          await showDrawingProgress(
+            context, history, widget.title,
+            turns: doc.galleryRotationQuarterTurns,
+            frame: frame,
+            navigation: (dialog, toggle) => canvas.panelNavigation(dialog, replayTap: toggle),
+          );
+        } finally {
+          if (mounted) setState(() => _replay = null);
+          frame.dispose();
+        }
       } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -3150,6 +3173,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final drawingSurface = vector != null || ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
+            replay: _replay,
             glyphGuide: widget.glyphGuide,
             showPhotoTransform: _showPhotoTransform,
             replacement: !_replacing ? null : (camera) => ReplaceColorPanel(
@@ -3498,7 +3522,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             if (_photoSession case final session?) session.child,
             ValueListenableBuilder<bool>(
               valueListenable: _blending,
-              builder: (_, hidden, child) => Offstage(offstage: hidden, child: child),
+              builder: (_, hidden, child) => Offstage(offstage: hidden || _replay != null, child: child),
               child: followDevice ? UprightPanel(child: chrome) : chrome,
             ),
           ],
@@ -3977,7 +4001,9 @@ class _Paper extends StatefulWidget {
   final Future<bool> Function(PhotoTransformSession) showPhotoTransform;
   final Widget Function(ReplaceCamera)? replacement;
   final String? glyphGuide;
+  final ValueNotifier<ui.Image?>? replay;
   const _Paper({
+    this.replay,
     this.glyphGuide,
     this.replacement,
     required this.showPhotoTransform,
@@ -4687,7 +4713,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void saveOrientation() {
-    if (_beforeGap != null) return;
+    if (_beforeGap != null || widget.replay != null) return;
     final turns = (rotation / (math.pi / 2)).round() % 4;
     if (widget.doc.galleryRotationQuarterTurns == turns) return;
     widget.doc.galleryRotationQuarterTurns = turns;
@@ -5823,6 +5849,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   // Panel backdrops have their own contacts, independent of paper strokes.
   Widget panelNavigation(BuildContext dialog, {
     bool review = false,
+    VoidCallback? replayTap,
     PhotoTransformSession? photo,
     Widget? child,
   }) {
@@ -5841,7 +5868,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         return;
       }
       if (tap != null && event is PointerUpEvent && dialog.mounted) {
-        Navigator.of(dialog).maybePop();
+        if (replayTap != null) {
+          replayTap();
+        } else {
+          Navigator.of(dialog).maybePop();
+        }
       } else if (mounted) {
         saveOrientation();
       }
@@ -5868,6 +5899,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           }
           if (tap != null && (tap! - e.position).distance < kTouchSlop) return;
           tap = null;
+          if (replayTap != null && e.kind == PointerDeviceKind.touch &&
+              widget.gestures.drag == FingerDrag.disabled) return;
           _navigate(old, p, 1, 0);
         } else if (contacts.length == 2) {
           final other = box.globalToLocal(contacts.entries.firstWhere((v) => v.key != e.pointer).value);
@@ -6614,6 +6647,19 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           if (_reportedZoom == percent) widget.zoomPercent.value = percent;
         });
       }
+      if (widget.replay case final frame? when frame.value != null) {
+        return RepaintBoundary(
+          key: const ValueKey('drawing-surface'),
+          child: Semantics(
+            image: true,
+            label: 'Drawing progress replay',
+            child: CustomPaint(
+              size: area,
+              painter: _ReplayPainter(frame, widget.doc.documentSize, origin, base * zoom, rotation),
+            ),
+          ),
+        );
+      }
       if (_clipEditor case final editor?) {
         return editor((
           origin: origin,
@@ -6843,6 +6889,46 @@ class _GuidePainter extends CustomPainter {
   bool shouldRepaint(_GuidePainter oldDelegate) => true;
 }
 
+void _applyPaperCamera(Canvas canvas, Size size, Offset origin, double rotation, double scale) {
+  canvas.save();
+  canvas.clipRect(Offset.zero & size);
+  canvas.translate(origin.dx, origin.dy);
+  canvas.rotate(rotation);
+  canvas.scale(scale);
+}
+
+// The editor owns the camera. Playback invalidates only this paint layer.
+class _ReplayPainter extends CustomPainter {
+  _ReplayPainter(this.frame, this.paperSize, this.origin, this.scale, this.rotation)
+      : super(repaint: frame);
+
+  final ValueNotifier<ui.Image?> frame;
+  final Size paperSize;
+  final Offset origin;
+  final double scale, rotation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _applyPaperCamera(canvas, size, origin, rotation, scale);
+    final paper = Offset.zero & paperSize;
+    canvas.clipRect(paper);
+    drawChecks(canvas, paper, scale: 1 / scale);
+    if (frame.value case final image?) {
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        paper,
+        Paint()..filterQuality = image.width < 256 ? FilterQuality.none : FilterQuality.low,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_ReplayPainter old) => old.frame != frame || old.paperSize != paperSize ||
+      old.origin != origin || old.scale != scale || old.rotation != rotation;
+}
+
 class _CanvasPainter extends CustomPainter {
   final DeskStroke deskStroke;
   final ProcessingTrail processing;
@@ -6889,17 +6975,8 @@ class _CanvasPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (diagnostics case final measurements?) measurements.paints++;
-    canvas.save();
-    canvas.clipRect(Offset.zero & size);
-    canvas.translate(origin.dx, origin.dy);
-    canvas.rotate(rotation);
-    canvas.scale(scale);
-    final paper = Rect.fromLTWH(
-      0,
-      0,
-      doc.width.toDouble(),
-      doc.height.toDouble(),
-    );
+    _applyPaperCamera(canvas, size, origin, rotation, scale);
+    final paper = Offset.zero & doc.documentSize;
     canvas.save();
     canvas.clipRect(paper);
     if (!nativeVideo)
