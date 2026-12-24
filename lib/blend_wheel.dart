@@ -471,49 +471,41 @@ class BlendSample extends CustomPainter {
   const BlendSample(this.mode);
   final LayerBlendMode mode;
 
-  // Opaque blue ink meets two different backdrops, coral and white paper.
-  // Cache both results once for the row and wheel. Only the area outside
-  // the discs is transparent so neither backdrop depends on the chrome.
-  static final _colors = [
+  // Two opaque discs on transparency. Only the lens depends on the
+  // mode, so the row and wheel can share one cached colour per mode.
+  static final _overlaps = [
     for (final mode in LayerBlendMode.values)
-      (
-        overlap: _blueOver(canvasAccent, mode),
-        upper: _blueOver(Colors.white, mode),
+      Color(
+        compositeLayerPixel(
+          canvasAccent.toARGB32(),
+          AppAccents.moveBlue.toARGB32(),
+          1,
+          mode,
+        ),
       ),
   ];
 
-  static Color _blueOver(Color backdrop, LayerBlendMode mode) => Color(
-    compositeLayerPixel(
-      backdrop.toARGB32(),
-      AppAccents.moveBlue.toARGB32(),
-      1,
-      mode,
-    ),
-  );
-
   @override
   void paint(Canvas canvas, Size size) {
-    final colors = _colors[mode.index];
     final radius = size.height / 2;
     final left = Offset(radius, radius);
     final right = Offset(size.width - radius, radius);
     final paint = Paint()..color = canvasAccent;
     canvas.drawCircle(left, radius, paint);
     // The exposed crescent lies entirely right of the midpoint. Leave
-    // coral under the lens's left edge so antialiasing can't add a rim
-    // of the paper colour between the two inks.
+    // coral under the lens's left edge to avoid a blue antialiasing rim.
     canvas.save();
     canvas.clipRect(
       Rect.fromLTRB(size.width / 2, 0, size.width, size.height),
       doAntiAlias: false,
     );
-    canvas.drawCircle(right, radius, paint..color = colors.upper);
+    canvas.drawCircle(right, radius, paint..color = AppAccents.moveBlue);
     canvas.restore();
     canvas.save();
     canvas.clipPath(
       Path()..addOval(Rect.fromCircle(center: left, radius: radius)),
     );
-    canvas.drawCircle(right, radius, paint..color = colors.overlap);
+    canvas.drawCircle(right, radius, paint..color = _overlaps[mode.index]);
     canvas.restore();
   }
 
