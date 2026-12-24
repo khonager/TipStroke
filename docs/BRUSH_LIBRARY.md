@@ -1,5 +1,7 @@
 # Tip creation, selection, and sharing
 
+**Procreate** · Choose **Manage library → Import tip or pack** for a .brush or .brushset. Review embedded sources before importing. [Compatibility and reference checks](PROCREATE_BRUSHES.md) explain which settings need adjustment.
+
 ## Fur and Fire
 
 Find **Fur** and **Fire** in Experimental, or choose **Advanced → Effects** in Create tip. [Compare the tablet strokes](fur-fire-tablet.webp) on light and dark paper. The final row shows the older Fire stamp.
