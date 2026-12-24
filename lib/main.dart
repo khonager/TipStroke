@@ -669,12 +669,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   void _startTransform({bool implicit = false, Set<String>? hiddenParts}) {
     if (_transform != null || !doc.canTransformSelection()) return;
     surface.currentState?.abort();
+    final source = implicit ? doc.region : doc.transformRegion();
+    if (source == null) return;
     setState(() {
       _finishModification();
       _selectionPanelOpen = true;
       _implicitRegion = implicit;
       _lastTrayTool = TrayTool.transform;
-      _transform = SelectionTransform(doc, hiddenParts: hiddenParts);
+      _transform = SelectionTransform(
+        doc,
+        source: source,
+        hiddenParts: hiddenParts,
+      );
     });
   }
 

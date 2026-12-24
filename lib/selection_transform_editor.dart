@@ -13,8 +13,14 @@ import 'sketch.dart';
 /// The editor retains its camera and tiles. Only the transform changes while
 /// dragging. A bounded pair of textures replaces the original patch for display.
 class SelectionTransform extends ChangeNotifier {
-  SelectionTransform(this.doc, {this.floating = false, this.hiddenParts})
-    : region = doc.region!,
+  SelectionTransform(
+    this.doc, {
+    this.floating = false,
+    this.hiddenParts,
+    PixelSelection? source,
+  })
+    : original = doc.region!,
+      region = source ?? doc.transformRegion()!,
       frame = doc.selectedFrame,
       layer = doc.layerId(doc.activeLayer) {
     _capture();
@@ -36,13 +42,13 @@ class SelectionTransform extends ChangeNotifier {
     notifyListeners();
   }
 
-  final PixelSelection region;
+  final PixelSelection original, region;
   final String layer;
   final int frame;
   Rect get source => region.bounds;
   bool get current =>
       (!floating || doc.hasFloatingMove) &&
-      identical(doc.region, region) &&
+      identical(doc.region, original) &&
       doc.selectedFrame == frame &&
       doc.layerId(doc.activeLayer) == layer;
   var mode = SelectionTransformMode.uniform;
@@ -160,7 +166,11 @@ class SelectionTransform extends ChangeNotifier {
   bool apply({bool keepSelection = true}) {
     if (!current || !changed || !doc.canTransformSelection()) return false;
     try {
-      doc.previewSelection(transform, hiddenParts: hiddenParts ?? const {});
+      doc.previewSelection(
+        transform,
+        source: region,
+        hiddenParts: hiddenParts ?? const {},
+      );
       return doc.commitSelectionPreview(keepSelection: keepSelection);
     } finally {
       doc.cancel();

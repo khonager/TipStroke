@@ -295,7 +295,7 @@ palette, and history controls.
 
 ### Selection and Reference strokes
 
-Tap **Select** to open the compact panel. The first picker offers Rectangle, Lasso, Ellipse, Polygon and Magic wand. For shapes other than Magic wand, the second offers New, Add, Subtract and Intersect. **Select all** covers the whole canvas. For a polygon, tap three or more corners and tap the first dot to close it. During a stylus rectangle or ellipse drag, hold a finger on the canvas to constrain it to a square or circle.
+Tap **Select** to open the compact panel. The first picker offers Rectangle, Lasso, Ellipse, Polygon and Magic wand. For shapes other than Magic wand, the second offers New, Add, Subtract and Intersect. **Select all** covers the whole canvas. When moving or transforming paint, the handles and pivot fit the nontransparent pixels on the selected layers. Cancel or undo restores the full selection. A hand-drawn selection keeps its own margins and holes. An empty paint selection stays in place without opening a transform box. For a polygon, tap three or more corners and tap the first dot to close it. During a stylus rectangle or ellipse drag, hold a finger on the canvas to constrain it to a square or circle.
 
 Choose **Select → Selection shape → Magic wand** and tap a visible paint layer.
 Tap to add a connected area. Tap it again to remove just that area. Drag inside the selection to move it. The wand estimates color tolerance from nearby pixels, includes antialiased edges and cleans up small enclosed white or transparent slivers. With a pixel tip active it uses exact color matching and keeps single-pixel holes. The wand leaves the layer pixels untouched.

@@ -5,8 +5,15 @@ typedef _SelectionPixels = ({
   _TileState remaining,
 });
 
+// Only the Select all command implies automatic framing. A drawn mask can
+// span the canvas too, including a lasso or a rectangle with holes.
+class _SelectAll extends PixelSelection {
+  _SelectAll(Rect canvas) : super.rectangle(canvas);
+}
+
 class _SelectionEdit {
-  _SelectionEdit(this.source, this.frame, this.floating);
+  _SelectionEdit(this.original, this.source, this.frame, this.floating);
+  final PixelSelection original;
   final PixelSelection source;
   final String frame;
   final bool floating;
@@ -70,9 +77,20 @@ extension SelectionEdits on Sketch {
     region = previous == null ? drawn : previous.combined(drawn, operation);
   }
 
+  // Measure once at pickup. The original mask stays live for other tools,
+  // cancellation and undo. Photos keep their independent placement geometry.
+  PixelSelection? transformRegion() {
+    if (hasFloatingMove) return _selectionEdit!.source;
+    final mask = region;
+    if (mask == null || !canTransformSelection()) return mask;
+    return paintedSelection(preserve: mask is _SelectAll ? null : mask);
+  }
+
   // An unbounded Transform starts around the ink, even on a large sparse
   // canvas. Skip tiles already enclosed by the running bounds.
-  PixelSelection? paintedSelection() {
+  // For a hand-drawn selection, keep its exact geometry (including holes
+  // and deliberate margins) as soon as we find one selected paint pixel.
+  PixelSelection? paintedSelection({PixelSelection? preserve}) {
     var left = width, top = height, right = 0, bottom = 0;
     const size = Sketch.tileSize;
     for (final layer in _selectedLayers) {
@@ -81,14 +99,29 @@ extension SelectionEdits on Sketch {
         final oy = entry.key ~/ Sketch._stride * size;
         if (ox >= left && ox + size <= right && oy >= top && oy + size <= bottom) continue;
         final pixels = entry.value;
-        for (var y = 0; y < size; y++) {
+        final columns = math.min(size, width - ox);
+        final rows = math.min(size, height - oy);
+        if (preserve != null) {
+          final bounds = preserve.bounds;
+          if (ox >= bounds.right || ox + columns <= bounds.left ||
+              oy >= bounds.bottom || oy + rows <= bounds.top) continue;
+        }
+        for (var y = 0; y < rows; y++) {
           final row = y * size;
           var x = 0;
-          while (x < size && pixels[row + x] == 0) { x++; }
-          if (x == size) continue;
+          while (x < columns) {
+            if (pixels[row + x] >>> 24 != 0) {
+              if (preserve == null) break;
+              if (preserve.contains(ox + x, oy + y)) return preserve;
+            }
+            x++;
+          }
+          if (x == columns) continue;
           left = math.min(left, ox + x);
-          x = size - 1;
-          while (pixels[row + x] == 0) { x--; }
+          x = columns - 1;
+          while (pixels[row + x] >>> 24 == 0) {
+            x--;
+          }
           right = math.max(right, ox + x + 1);
           top = math.min(top, oy + y);
           bottom = math.max(bottom, oy + y + 1);
@@ -101,7 +134,7 @@ extension SelectionEdits on Sketch {
     ).intersect(_canvasRect));
   }
 
-  void selectAllPixels() => region = PixelSelection.rectangle(_canvasRect);
+  void selectAllPixels() => region = _SelectAll(_canvasRect);
   void invertSelection() {
     final all = PixelSelection.rectangle(_canvasRect);
     region = region == null
@@ -212,9 +245,14 @@ extension SelectionEdits on Sketch {
   PixelTransform? get floatingPose => hasFloatingMove ? _selectionEdit!.pose : null;
   Offset get floatingMoveOffset => floatingPose?.offset ?? Offset.zero;
 
-  _SelectionEdit? _captureSelection({required bool floating}) {
+  _SelectionEdit? _captureSelection({
+    required bool floating,
+    PixelSelection? source,
+  }) {
     if (!(floating ? canMoveSelection : canTransformSelection())) return null;
-    final edit = _SelectionEdit(region!, frameId(selectedFrame), floating);
+    source ??= transformRegion();
+    if (source == null) return null;
+    final edit = _SelectionEdit(region!, source, frameId(selectedFrame), floating);
     for (final layer in _selectedLayers) {
       if (layer.activePhoto case final photo?) {
         edit.photos[layer] = photo;
@@ -327,13 +365,17 @@ extension SelectionEdits on Sketch {
     final edit = _selectionEdit;
     if (edit == null) return;
     _restoreSelectionTiles(edit);
-    region = edit.source;
+    region = edit.original;
     _selectionEdit = null;
   }
 
-  void previewSelection(PixelTransform transform, {Set<String> hiddenParts = const {}}) {
+  void previewSelection(
+    PixelTransform transform, {
+    Set<String> hiddenParts = const {},
+    PixelSelection? source,
+  }) {
     if (!transform.valid) return;
-    _selectionEdit ??= _captureSelection(floating: false);
+    _selectionEdit ??= _captureSelection(floating: false, source: source);
     final edit = _selectionEdit;
     if (edit == null || edit.floating) return;
     if (hiddenParts.isNotEmpty && edit.paintLayers.isNotEmpty) {
@@ -550,7 +592,7 @@ extension SelectionEdits on Sketch {
     _remember(
       edit.before.values.fold<int>(0, (n, s) => n + s.length),
       swap,
-      selectedBefore: keepSelection ? edit.source : null,
+      selectedBefore: keepSelection ? edit.original : null,
       selectedAfter: keepSelection ? after : null,
     );
     return true;

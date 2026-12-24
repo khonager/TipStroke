@@ -5647,7 +5647,8 @@ class Sketch {
   }
 
   bool moveSelection(int dx, int dy) {
-    final r = selection;
+    final source = transformRegion();
+    final r = source?.bounds;
     if (!_hasActiveCel ||
         !activeLayerVisible ||
         _layers[_active].locked ||
@@ -5668,6 +5669,7 @@ class Sketch {
         center: r.center,
         offset: Offset(dx.toDouble(), dy.toDouble()),
       ),
+      source: source,
     );
     return commitSelectionPreview();
   }
