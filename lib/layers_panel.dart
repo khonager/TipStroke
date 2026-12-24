@@ -754,6 +754,7 @@ class _LayerControlsState extends State<_LayerControls>
   }
 
   Future<LayerBlendMode?> _chooseBlend(
+    BlendButtonState button,
     int index,
     LayerBlendMode mode,
     double opacity, {
@@ -781,11 +782,20 @@ class _LayerControlsState extends State<_LayerControls>
 
     // Wheel motion is synchronous. Of all the positions crossed before a
     // frame, only the newest centre needs to reach the artwork.
+    void drawLatest() {
+      if (mounted && _findLayer(id) == index) session.select(latest);
+    }
+
     void preview(LayerBlendMode value) {
       latest = value;
-      frame.schedule(() {
-        if (mounted && _findLayer(id) == index) session.select(latest);
-      });
+      // A flick already runs on the frame tick. Waiting for another would
+      // leave the canvas a mode behind the label during a fast coast.
+      if (WidgetsBinding.instance.schedulerPhase == SchedulerPhase.transientCallbacks) {
+        frame.cancel();
+        drawLatest();
+      } else {
+        frame.schedule(drawLatest);
+      }
     }
 
     if (settings != null) {
@@ -794,8 +804,9 @@ class _LayerControlsState extends State<_LayerControls>
     }
     adjusting(true, mode);
     try {
-      final result = await chooseLayerBlend(
-        context, mode, preview,
+      final result = await button.choose(
+        mode, preview,
+        panelSpace: context.getInheritedWidgetOfExactType<CanvasPanelScope>()?.panelSpace,
         onAdjusting: adjusting,
         onTapOutside: (point) {
           if (!mounted || !widget.floating || dialog != null) return;
@@ -825,8 +836,8 @@ class _LayerControlsState extends State<_LayerControls>
       context: context,
       builder: (_) => _LayerSettings(
         blendDraft: blendDraft,
-        chooseBlend: (context, mode, opacity) =>
-            _chooseBlend(i, mode, opacity, settings: context),
+        chooseBlend: (button, mode, opacity) =>
+            _chooseBlend(button, i, mode, opacity, settings: button.context),
         doc: doc,
         index: i,
         draft: draft,
@@ -1274,27 +1285,29 @@ class _LayerControlsState extends State<_LayerControls>
             mainAxisSize: MainAxisSize.min,
             children: [
               if (phone) _opacitySlider(i, label: 'Layer opacity'),
-              TextButton(
+              BlendButton(
                 style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-                onPressed: () async {
+                open: (button) async {
                   final id = doc.layerId(i);
                   final next = await _chooseBlend(
-                    i, doc.layerBlendMode(i), doc.layerOpacity(i),
+                    button, i, doc.layerBlendMode(i), doc.layerOpacity(i),
                   );
                   if (!mounted || next == null || _findLayer(id) != i) return;
                   update(doc.setLayerBlendMode(i, next));
                 },
-                child: Row(children: [
-                  Expanded(
-                    child: ValueListenableBuilder<LayerBlendMode?>(
-                      valueListenable: blendDraft,
-                      builder: (_, draft, _) =>
-                          Text('Blend · ${(draft ?? doc.layerBlendMode(i)).label}'),
-                    ),
-                  ),
-                  const Tooltip(message: 'Choose blend mode',
-                      child: StudioIcon(StudioGlyph.blend, size: 19)),
-                ]),
+                child: ValueListenableBuilder<LayerBlendMode?>(
+                  valueListenable: blendDraft,
+                  builder: (_, draft, _) {
+                    final mode = draft ?? doc.layerBlendMode(i);
+                    return Tooltip(
+                      message: 'Choose blend mode',
+                      child: Row(children: [
+                        Expanded(child: Text('Blend · ${mode.label}')),
+                        CustomPaint(size: const Size(24, 16), painter: BlendSample(mode)),
+                      ]),
+                    );
+                  },
+                ),
               ),
               if (!phone) _opacitySlider(i, label: 'Layer opacity'),
               if (photo != null)

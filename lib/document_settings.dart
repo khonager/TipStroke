@@ -13,7 +13,7 @@ import 'editor_chrome.dart';
 import 'editor_panel.dart';
 import 'studio_icon.dart';
 
-import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/scheduler.dart' show SchedulerPhase, Ticker;
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 
 import 'sketch.dart';
@@ -285,7 +285,7 @@ class _LayerSettings extends StatefulWidget {
     this.onPreview,
     this.draft,
   });
-  final Future<LayerBlendMode?> Function(BuildContext, LayerBlendMode, double)
+  final Future<LayerBlendMode?> Function(BlendButtonState, LayerBlendMode, double)
       chooseBlend;
   final ValueNotifier<LayerBlendMode?> blendDraft;
   final _SettingsDraft? draft;
@@ -376,10 +376,10 @@ class _LayerSettingsState extends State<_LayerSettings> {
               ],
             ),
           ),
-          TextButton(
-            onPressed: () async {
+          BlendButton(
+            open: (button) async {
               _previewFrame.cancel();
-              final next = await widget.chooseBlend(context, mode, opacity.value);
+              final next = await widget.chooseBlend(button, mode, opacity.value);
               if (!mounted) return;
               if (next != null) setState(() => mode = next);
               _drawPreview();

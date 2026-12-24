@@ -15,7 +15,7 @@ The handbook lists Normal plus these families. Its current version distinguishes
 | Difference | Difference, Exclusion | Subtract, Divide |
 | Color | Hue, Saturation, Color, Luminosity | — |
 
-Open a layer's controls and select **Blend**. Drag the [five-row wheel](INPUT.md#blend-mode-comparisons) vertically to compare modes on the drawing. Lift to see Layers while keeping the wheel open. Drag again to compare more modes, then tap outside the wheel to keep the final choice. Modes apply to raster and image layers, persist through save/load and duplication, and participate in undo/redo, image/animation exports, frame thumbnails, process replay, and composite color sampling. Layer thumbnails show the layer's own content without a backdrop. Opacity retains its existing control.
+Drag **Blend** in a layer’s controls or tap it to open the [docked wheel](INPUT.md#blend-mode-comparisons). Flick to scroll and touch to stop. Once the wheel settles, the draft appears in the row. Drag again to compare more modes, then tap outside to keep your choice. Modes apply to raster and image layers, persist through save/load and duplication, and participate in undo/redo, image/animation exports, frame thumbnails, process replay, and composite color sampling. Layer thumbnails show the layer's own content without a backdrop. Opacity retains its existing control.
 
 The 17 implemented modes use Android's native compositor (API 29+). The remaining modes need a dedicated compositor with bounded tile caching and matching export behavior. In particular, Shade is not silently mapped to Darken. No bitmap scans or canvas-sized painting copies are added to pointer handling. Non-normal ink previews use the existing native raster preview path so they are composited with their layer.
 

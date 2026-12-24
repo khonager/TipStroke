@@ -108,6 +108,14 @@ void main() {
             for (final type in [CanvasHeader, CanvasDock, TimelinePanel]) {
               if (panel == wheel) {
                 expect(find.byType(type), findsNothing);
+                if (type == CanvasDock) {
+                  final hidden = find.byType(type, skipOffstage: false);
+                  expect(hidden, findsWidgets);
+                  for (var i = 0; i < hidden.evaluate().length; i++) {
+                    expect(rect.overlaps(screen(hidden.at(i))), isFalse,
+                        reason: 'Reserved dock space at $size, turn $turn');
+                  }
+                }
                 continue;
               }
               expect(
@@ -143,7 +151,7 @@ void main() {
       await checkPanel(wheel);
       await t.tap(find.text('Normal'));
       await t.pumpAndSettle();
-      expect(wheel, findsOneWidget);
+      expect(wheel, findsNothing);
       expect(find.byKey(const ValueKey('layers-palette')), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();

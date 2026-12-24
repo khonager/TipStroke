@@ -560,17 +560,21 @@ fixed-height slot so repeated seeks cannot move the scrubber under the finger.
 
 ## Blend-mode comparisons
 
-Tap **Blend** in an expanded layer to hide the controls and open a five-row
-wheel on the right. Drag vertically to preview the centred mode on the drawing.
-Lift to bring Layers back at the same scroll position. The wheel stays open
-with your draft selected. Drag again to hide the controls and keep comparing,
-or tap a row to preview it. The wheel stops at Normal and Luminosity.
+Drag vertically on **Blend** in an expanded layer, or tap it to open the
+five-row wheel near the lower-right corner. The wheel leaves room for the
+brush bar. The other controls hide while you compare the centred mode on
+the drawing. A quick flick coasts to a stop. Touch the wheel to stop it or
+reverse direction. Normal and Luminosity are the two ends. Reduced motion
+turns off coasting and animated snapping.
 
-Tap outside the wheel to keep the draft. A tap outside Layers closes both.
-Back or an interrupted gesture discards the entire session. All drags together
-add one undo step if the mode changed. In Layer settings the selection stays
-in the draft until **Apply**. The two circles show the mode's effect on a
-fixed pair of colours.
+When the wheel settles, it folds back into **Blend** and Layers returns at
+the same scroll position. Tap a mode for the same result. Drag the row
+again to keep comparing. The two circles show how the mode mixes two colours.
+
+Tap outside the active control to keep the draft, including during a flick.
+A tap outside Layers also closes the panel. Back or an interrupted gesture
+discards the entire session. All drags together add one undo step if the mode
+changed. In Layer settings the selection stays in the draft until **Apply**.
 
 Only the latest centre each frame reaches the canvas. For multi-tile drawings,
 the [preview](../lib/blend_preview.dart) caches the visible layer sources once,
