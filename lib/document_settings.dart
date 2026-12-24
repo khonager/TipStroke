@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import 'fine_slider.dart';
 import 'tip_icon.dart';
@@ -385,7 +386,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
               canvasColor: Color(widget.doc.effectiveBackground),
               availableHeight: MediaQuery.sizeOf(context).height - 460,
               mode: mode,
-              onPreview: (next) {
+              onPreview: (next, _) {
                 previewMode = next;
                 _drawPreview();
               },
@@ -466,7 +467,8 @@ class _LayerSettingsState extends State<_LayerSettings> {
   );
 }
 
-/// This short comparison list stops on the row under the guide at lift-off.
+/// A fast reversal can leave the velocity estimate pointing against the
+/// final drag. Drop only that backward fling, keeping ordinary momentum.
 class _BlendScrollPhysics extends ClampingScrollPhysics {
   const _BlendScrollPhysics({super.parent});
 
@@ -475,11 +477,20 @@ class _BlendScrollPhysics extends ClampingScrollPhysics {
       _BlendScrollPhysics(parent: buildParent(ancestor));
 
   @override
-  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) =>
-      position.outOfRange ? super.createBallisticSimulation(position, 0) : null;
+  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
+    if (position is ScrollPosition && !position.outOfRange) {
+      final direction = position.userScrollDirection;
+      if (direction == ScrollDirection.forward && velocity > 0 ||
+          direction == ScrollDirection.reverse && velocity < 0) {
+        return null;
+      }
+    }
+    return super.createBallisticSimulation(position, velocity);
+  }
 }
 
-/// Scrolling compares modes, only a tap selects one.
+/// Scrolling only moves the examples. Rendering the actual drawing is reserved
+/// for an intentional hold or tap, independent of list position and velocity.
 class _BlendList extends StatefulWidget {
   const _BlendList({
     super.key,
@@ -495,7 +506,8 @@ class _BlendList extends StatefulWidget {
   final Color canvasColor;
   final double availableHeight;
   final LayerBlendMode mode;
-  final ValueChanged<LayerBlendMode> onPreview, onSelected;
+  final void Function(LayerBlendMode? mode, BuildContext? row) onPreview;
+  final ValueChanged<LayerBlendMode> onSelected;
 
   @override
   State<_BlendList> createState() => _BlendListState();
@@ -503,43 +515,23 @@ class _BlendList extends StatefulWidget {
 
 class _BlendListState extends State<_BlendList> {
   static const _modes = LayerBlendMode.values;
-  static const _row = 36.0;
-  int get _rows => ((widget.availableHeight / _row - 1) / 2).floor().clamp(2, 5) * 2 + 1;
+  double get _row => widget.availableHeight < 210 ? 36 : 42;
+  int get _rows => (widget.availableHeight / _row).round().clamp(5, 10);
   late final _scroll = ScrollController(
     keepScrollOffset: false,
     initialScrollOffset:
         (widget.mode.index - _rows ~/ 2).clamp(0, _modes.length - _rows) * _row,
-  )..addListener(_compare);
+  );
+  LayerBlendMode? _held;
 
-  final _frame = _LayerPreviewFrame();
-  final _showGuide = ValueNotifier(false);
-  LayerBlendMode? _preview;
-
-  // Read the latest offset once per display frame, including reversals.
-  // Never enqueue a preview for every row passed on the way there.
-  void _compare() => _frame.schedule(() {
-    if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) return;
-    final position = _scroll.position;
-    final index = ((position.pixels + position.viewportDimension / 2) / _row)
-        .floor().clamp(0, _modes.length - 1);
-    final next = _modes[index];
-    if (next == (_preview ?? widget.mode)) return;
-    _preview = next;
-    _showGuide.value = next != widget.mode;
-    widget.onPreview(next);
-  });
-
-  void _select(LayerBlendMode mode) {
-    _frame.cancel();
-    _preview = null;
-    _showGuide.value = false;
-    widget.onSelected(mode);
+  void _release(LayerBlendMode value) {
+    if (_held != value) return;
+    setState(() => _held = null);
+    widget.onPreview(null, null);
   }
 
   @override
   void dispose() {
-    _frame.cancel();
-    _showGuide.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -553,62 +545,54 @@ class _BlendListState extends State<_BlendList> {
       color: const Color(0xff292a30),
       borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          ListView.builder(
-            controller: _scroll,
-            dragStartBehavior: DragStartBehavior.down,
-            padding: EdgeInsets.zero,
-            physics: const _BlendScrollPhysics(),
-            itemExtent: _row,
-            itemCount: _modes.length,
-            itemBuilder: (_, index) => _item(_modes[index]),
-          ),
-          // A stationary guide avoids chasing a moving row with a second
-          // animated highlight. The checkmark stays on the applied mode.
-          IgnorePointer(
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _showGuide,
-              builder: (_, visible, child) =>
-                  visible ? child! : const SizedBox.shrink(),
-              child: Container(
-                key: const ValueKey('blend-guide'),
-                height: _row,
-                alignment: Alignment.centerRight,
-                padding: const EdgeInsets.only(right: 10),
-                decoration: const BoxDecoration(
-                  color: Color(0x0dffffff),
-                  border: Border.symmetric(
-                    horizontal: BorderSide(color: Color(0x24ffffff)),
-                  ),
-                ),
-                child: const TipIcon(
-                  Icons.visibility_outlined, size: 16,
-                  color: AppAccents.onAccentSurface,
-                ),
-              ),
-            ),
-          ),
-        ],
+      child: ListView.builder(
+        controller: _scroll,
+        dragStartBehavior: DragStartBehavior.down,
+        padding: EdgeInsets.zero,
+        physics: const _BlendScrollPhysics(),
+        itemExtent: _row,
+        itemCount: _modes.length,
+        itemBuilder: (_, index) => Builder(
+          builder: (context) => _item(context, _modes[index]),
+        ),
       ),
     ),
   );
 
-  Widget _item(LayerBlendMode value) {
+  Widget _item(BuildContext context, LayerBlendMode value) {
     final selected = value == widget.mode;
+    final held = _held == value;
     return Semantics(
       selected: selected,
-      child: TextButton(
+      child: Listener(
+        // A system cancellation after a recognised long press has no up event.
+        onPointerCancel: (_) => _release(value),
+        child: GestureDetector(
+          excludeFromSemantics: true,
+          onLongPressStart: (_) {
+            if (_held != null) return;
+            setState(() => _held = value);
+            widget.onPreview(value, context);
+          },
+          onLongPressEnd: (_) => _release(value),
+          child: _button(value, selected, held),
+        ),
+      ),
+    );
+  }
+
+  Widget _button(LayerBlendMode value, bool selected, bool held) => TextButton(
         style: TextButton.styleFrom(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
           animationDuration: Duration.zero,
-          backgroundColor: selected ? AppAccents.layerSelection : null,
+          backgroundColor: held ? AppAccents.accentSurface : selected ? AppAccents.layerSelection : null,
           foregroundColor: selected ? AppAccents.onAccentSurface : Colors.white,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        onPressed: () => _select(value),
+        onPressed: () {
+          if (_held == null) widget.onSelected(value);
+        },
         child: Row(
           children: [
             ClipRRect(
@@ -644,13 +628,15 @@ class _BlendListState extends State<_BlendList> {
                 ),
               ),
             ),
-            if (selected)
-              const TipIcon(Icons.check, size: 17, color: AppAccents.onAccentSurface),
+            if (held || selected)
+              TipIcon(
+                held ? Icons.visibility_outlined : Icons.check,
+                size: 17,
+                color: AppAccents.onAccentSurface,
+              ),
           ],
         ),
-      ),
-    );
-  }
+      );
 }
 
 /// A consistent sunset and a contrasting disc show how each blend treats

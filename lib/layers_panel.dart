@@ -92,9 +92,9 @@ class _OpacityLabel extends StatelessWidget {
   );
 }
 
-// Keep the real slider mounted and stationary, even inside a scrolled row.
-class _OpacityClip extends CustomClipper<RRect> {
-  _OpacityClip(this.track) : super(reclip: track);
+// Reveal the canvas while keeping the held control in its original position.
+class _ControlClip extends CustomClipper<RRect> {
+  _ControlClip(this.track) : super(reclip: track);
 
   final ValueNotifier<Rect?> track;
 
@@ -104,7 +104,7 @@ class _OpacityClip extends CustomClipper<RRect> {
       : RRect.fromRectAndRadius(track.value!, const Radius.circular(15));
 
   @override
-  bool shouldReclip(_OpacityClip oldClipper) => track != oldClipper.track;
+  bool shouldReclip(_ControlClip oldClipper) => track != oldClipper.track;
 }
 
 class _LayerControls extends StatefulWidget {
@@ -184,7 +184,7 @@ class _LayerControlsState extends State<_LayerControls>
   Offset _dragPoint = Offset.zero, _dragStart = Offset.zero;
   final draftOpacity = ValueNotifier<double?>(null);
   final _opacityFrame = _LayerPreviewFrame();
-  final _opacityTrack = ValueNotifier<Rect?>(null);
+  final _focusedControl = ValueNotifier<Rect?>(null);
   String? opacityLayer;
   String? expandedLayer, expandedGroup, editableName;
   bool importing = false;
@@ -221,7 +221,7 @@ class _LayerControlsState extends State<_LayerControls>
     clearOpacity();
     doc.releaseOpacityPreviewCache();
     draftOpacity.dispose();
-    _opacityTrack.dispose();
+    _focusedControl.dispose();
     _localThumbnails?.dispose();
     scroll.dispose();
     super.dispose();
@@ -552,11 +552,22 @@ class _LayerControlsState extends State<_LayerControls>
     );
   }
 
+  void _focusControl(BuildContext? control) {
+    if (!widget.floating || !mounted) return;
+    if (control == null) {
+      _focusedControl.value = null;
+      return;
+    }
+    final box = control.findRenderObject() as RenderBox;
+    final origin = box.localToGlobal(Offset.zero, ancestor: context.findRenderObject());
+    _focusedControl.value = origin & box.size;
+  }
+
   void clearOpacity() {
     if (opacityLayer == null) return;
     _opacityFrame.cancel();
     opacityLayer = null;
-    _opacityTrack.value = null;
+    _focusedControl.value = null;
     draftOpacity.value = null;
     if (doc.clearLayerAppearancePreview()) widget.onPreview?.call();
   }
@@ -1193,6 +1204,7 @@ class _LayerControlsState extends State<_LayerControls>
                 doc: doc,
                 index: i,
                 begin: clearOpacity,
+                focus: _focusControl,
                 onPreview: widget.onPreview,
                 onChanged: () => update(true),
               ),
@@ -1837,13 +1849,7 @@ class _LayerControlsState extends State<_LayerControls>
               inactiveColor: const Color(0xff49484e),
               onChangeStart: (_) {
                 opacityLayer = id;
-                if (!widget.floating) return;
-                final slider = sliderContext.findRenderObject() as RenderBox;
-                final origin = slider.localToGlobal(
-                  Offset.zero,
-                  ancestor: this.context.findRenderObject(),
-                );
-                _opacityTrack.value = origin & slider.size;
+                _focusControl(sliderContext);
               },
               onChanged: (v) {
                 if (opacityLayer != id || !valid()) return;
@@ -2605,12 +2611,12 @@ class _LayerControlsState extends State<_LayerControls>
       ),
     );
     return ClipRRect(
-      clipper: _OpacityClip(_opacityTrack),
+      clipper: _ControlClip(_focusedControl),
       child: ChromeIsland(
         key: const ValueKey('layers-palette'),
         child: phone
             ? ValueListenableBuilder<Rect?>(
-                valueListenable: _opacityTrack,
+                valueListenable: _focusedControl,
                 child: panel,
                 builder: (_, track, child) => Material(
                   animationDuration: Duration.zero,
@@ -2633,6 +2639,7 @@ class _InlineLayerBlend extends StatefulWidget {
     required this.doc,
     required this.index,
     required this.begin,
+    required this.focus,
     required this.onChanged,
     this.onPreview,
   });
@@ -2641,6 +2648,7 @@ class _InlineLayerBlend extends StatefulWidget {
   final Sketch doc;
   final int index;
   final VoidCallback begin, onChanged;
+  final ValueChanged<BuildContext?> focus;
   final VoidCallback? onPreview;
 
   @override
@@ -2654,6 +2662,7 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
   void _discard() {
     if (!previewing) return;
     previewing = false;
+    widget.focus(null);
     if (widget.doc.clearLayerAppearancePreview()) widget.onPreview?.call();
   }
 
@@ -2664,7 +2673,7 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
       widget.begin();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final list = _listKey.currentContext;
-        if (list != null) Scrollable.ensureVisible(list, alignment: .92);
+        if (list != null) Scrollable.ensureVisible(list, alignment: .99);
       });
     }
     setState(() => open = !open);
@@ -2689,10 +2698,32 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
               child: TextButton(
                 style: TextButton.styleFrom(alignment: Alignment.centerLeft),
                 onPressed: _toggle,
-                child: Text(
-                  'Blend · ${mode.label}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Blend · ${mode.label}'),
+                        ),
+                      ),
+                    ),
+                    if (open) ...[
+                      const SizedBox(width: 8),
+                      const Flexible(
+                        flex: 2,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'Hold to preview',
+                            style: TextStyle(fontSize: 12, color: Color(0xffc7c7cc)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -2712,9 +2743,11 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
             canvasColor: Color(doc.effectiveBackground),
             availableHeight: widget.availableHeight - 44,
             mode: mode,
-            onPreview: (next) {
+            onPreview: (next, row) {
+              if (next == null) return _discard();
               widget.begin();
               previewing = true;
+              widget.focus(row);
               doc.previewLayerAppearance(index, doc.layerOpacity(index), next);
               widget.onPreview?.call();
             },

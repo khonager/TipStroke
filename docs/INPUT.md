@@ -553,18 +553,17 @@ fixed-height slot so repeated seeks cannot move the scrubber under the finger.
 
 ## Blend-mode comparisons
 
-The Blend list shows 5–11 flat rows depending on the available height.
-Swipe up to reveal later modes or down to return to Normal. The rows follow
-the finger and stop at Normal and Luminosity. The layer panel stays in place.
-Each example blends two overlapping discs over the chosen layer preview
-background. Artwork only tightens the crop. Examples never read drawing tiles.
+The Blend list shows 5–10 rows depending on available height. Swipe up
+to reveal later modes or down to return to Normal. A flick carries on in the
+same direction and stops at Normal or Luminosity. Scrolling moves only the
+examples. Each shows two overlapping discs on the layer preview background.
+Artwork only tightens the crop. Scrolling never requests a canvas preview.
 
-The list tracks the full drag as soon as the gesture is recognised. It stops
-at finger lift. A fixed centre guide with an eye marks the canvas preview.
-Each display frame samples the latest row under that guide, including after
-a reversal. The checkmark stays on the chosen mode. Tap a row to choose it. In the inline list that records a single
-undo step. Closing without tapping restores the chosen mode. In Layer settings,
-Apply commits the selected mode and Cancel discards it.
+Hold any row to preview its effect on your drawing. In the floating Layers
+panel, the rest of the panel hides while you hold. Release to restore the
+drawing and the list at the same position. Tap to choose a mode. The checkmark
+shows your selection. In the inline list a change records one undo step.
+In Layer settings, Apply commits the draft and Cancel discards it.
 
 ## Apple shared-controls integration
 
@@ -618,7 +617,7 @@ Layer positions start at 一 at the bottom and update after a move. An optional 
 **Clip to layer** uses the existing rows and thumbnails in Layers. Tap an eligible row to use its alpha. The linked layer is marked, and the source layer and circular links are disabled. Use Remove clip to unlink or Cancel clipping to keep the current source. When opened from Layer settings, pending edits return with you and stay pending until Apply.
 
 Expanded settings show blend/opacity and image scale without a repeated name.
-The Layers popup uses the same translucent background as the canvas controls. Tap **Blend** to compare neighbouring modes using a consistent sample scene. Swipe vertically on phones and tablets. The list starts at Normal and stops at Luminosity. The eye marks the canvas preview. Tap to choose a mode.
+The Layers popup uses the same translucent background as the canvas controls. Tap **Blend** to compare neighbouring modes using a consistent sample scene. Swipe vertically on phones and tablets. The list starts at Normal and stops at Luminosity. Hold any mode for a temporary canvas preview. Tap to choose it.
 Dragging a layer or group opacity slider leaves only the slider and its translucent
 background visible over the live canvas. Release to commit the change
 or cancel to restore the previous opacity. Both bring back the full popup.
