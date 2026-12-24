@@ -559,9 +559,10 @@ the finger and stop at Normal and Luminosity. The layer panel stays in place.
 Each example blends two overlapping discs over the chosen layer preview
 background. Artwork only tightens the crop. Examples never read drawing tiles.
 
-When the centre row stays still for 80 ms, the eye marks a temporary canvas
-preview. Fast flicks skip intermediate redraws. The checkmark stays on the
-chosen mode. Tap a row to choose it. In the inline list that records a single
+The list tracks the full drag as soon as the gesture is recognised. It stops
+at finger lift. A fixed centre guide with an eye marks the canvas preview.
+Each display frame samples the latest row under that guide, including after
+a reversal. The checkmark stays on the chosen mode. Tap a row to choose it. In the inline list that records a single
 undo step. Closing without tapping restores the chosen mode. In Layer settings,
 Apply commits the selected mode and Cancel discards it.
 

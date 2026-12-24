@@ -87,16 +87,24 @@ void main() {
     expect(last.hitTestable(), findsNothing);
     final darken = find.byKey(const ValueKey('blend-preview-darken'));
     final start = t.getCenter(darken).dy;
+    final guide = find.byKey(const ValueKey('blend-guide'));
     final drag = await t.startGesture(t.getCenter(list));
-    await drag.moveBy(const Offset(0, -24));
-    await drag.moveBy(const Offset(0, -36));
-    await t.pump();
-    expect(t.getCenter(darken).dy, closeTo(start - 36, 1));
-    await drag.moveBy(const Offset(0, 25));
-    await t.pump();
-    expect(t.getCenter(darken).dy, closeTo(start - 11, 1));
-    await drag.up();
+    var time = Duration.zero;
+    Future<void> move(double delta, double displacement) async {
+      time += const Duration(milliseconds: 12);
+      await drag.moveBy(Offset(0, delta), timeStamp: time);
+      await t.pump(const Duration(milliseconds: 12));
+      expect(t.getCenter(darken).dy, closeTo(start + displacement, 1));
+      expect(t.getCenter(guide), t.getCenter(list));
+    }
+
+    await move(-24, -24);
+    await move(-36, -60);
+    await move(25, -35);
+    await move(-21, -56);
+    await drag.up(timeStamp: time + const Duration(milliseconds: 2));
     await t.pumpAndSettle();
+    expect(t.getCenter(darken).dy, closeTo(start - 56, 1));
     await t.drag(list, const Offset(0, -800));
     await t.pumpAndSettle();
     expect(doc.layerBlendMode(1), LayerBlendMode.normal);
@@ -171,7 +179,7 @@ void main() {
     expect(examples.hitTestable().evaluate().length, 5);
   });
 
-  testWidgets('a fast blend sweep skips intermediate canvas redraws and tile reads', (t) async {
+  testWidgets('a fast sweep previews only the latest row per frame without reading tiles', (t) async {
     final doc = Sketch(width: 8192, height: 8192)..addLayer();
     var reads = 0, redraws = 0;
     doc.previewBase = (x, y) {
@@ -189,11 +197,10 @@ void main() {
     await drag.moveBy(const Offset(0, -24));
     for (var i = 0; i < LayerBlendMode.values.length - 11; i++) {
       await drag.moveBy(const Offset(0, -36));
-      await t.pump(const Duration(milliseconds: 16));
     }
     expect(reads, 0);
     expect(redraws, 0);
-    await t.pump(const Duration(milliseconds: 85));
+    await t.pump(const Duration(milliseconds: 16));
     expect(redraws, 1);
     expect(reads, 0);
     await drag.up();
@@ -233,9 +240,7 @@ void main() {
       const Offset(0, -36),
       timeStamp: const Duration(milliseconds: 120),
     );
-    await t.pump();
-    expect(previews, 0);
-    await t.pump(const Duration(milliseconds: 85));
+    await t.pump(const Duration(milliseconds: 16));
     expect(previews, 1);
     // The scrolling viewport temporarily ignores hit tests. Inspect the
     // rendered output to verify adjacent previews are not clipped away.
@@ -263,14 +268,24 @@ void main() {
     expect(count, greaterThanOrEqualTo(7));
     expect(displayed.length, greaterThanOrEqualTo(5));
     expect(doc.layerBlendMode(1), LayerBlendMode.normal);
-    final middle = LayerBlendMode.values[(list.height / 72).floor() + 1];
+    final middle = LayerBlendMode.values[(list.height / 72).floor() + 2];
     expect(
       doc.compositeTile(0, showAppearancePreview: true)![0],
       doc.compositePixel(0, 0, appearance: (1, 1.0, middle)),
     );
     expect(doc.undoCount, before);
+    // Reverse direction before the old 80 ms timer would have fired.
+    await drag.moveBy(const Offset(0, 36));
+    await t.pump(const Duration(milliseconds: 16));
+    final reversed = LayerBlendMode.values[middle.index - 1];
+    expect(previews, 2);
+    expect(
+      doc.compositeTile(0, showAppearancePreview: true)![0],
+      doc.compositePixel(0, 0, appearance: (1, 1.0, reversed)),
+    );
     await drag.up(timeStamp: const Duration(milliseconds: 550));
     await t.pumpAndSettle();
+    expect(previews, 2);
     expect(doc.layerBlendMode(1), LayerBlendMode.normal);
     await t.tap(find.text('Multiply'));
     await t.pumpAndSettle();
@@ -784,7 +799,6 @@ void main() {
     );
     await tester.pump();
     expect(find.byTooltip('Close layers').hitTestable(), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 85));
     expect(doc.layerBlendMode(1), LayerBlendMode.normal);
     expect(
       doc.compositeTile(0, showAppearancePreview: true)![0],

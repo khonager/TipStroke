@@ -1,6 +1,5 @@
 import 'app_accents.dart' show AppAccents;
 
-import 'dart:async' show Timer;
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -316,10 +315,14 @@ class _LayerSettingsState extends State<_LayerSettings> {
     if (widget.draft != null) _preview();
   }
 
-  void _preview() => _previewFrame.schedule(() {
-    widget.doc.previewLayerAppearance(widget.index, opacity.value, previewMode ?? mode);
+  void _preview() => _previewFrame.schedule(_drawPreview);
+
+  void _drawPreview() {
+    widget.doc.previewLayerAppearance(
+      widget.index, opacity.value, previewMode ?? mode,
+    );
     widget.onPreview?.call();
-  });
+  }
 
   void _clearPreview() {
     _previewFrame.cancel();
@@ -384,7 +387,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
               mode: mode,
               onPreview: (next) {
                 previewMode = next;
-                _preview();
+                _drawPreview();
               },
               onSelected: (next) {
                 previewMode = null;
@@ -463,7 +466,20 @@ class _LayerSettingsState extends State<_LayerSettings> {
   );
 }
 
-/// A regular bounded list. Scrolling compares modes, only a tap selects one.
+/// This short comparison list stops on the row under the guide at lift-off.
+class _BlendScrollPhysics extends ClampingScrollPhysics {
+  const _BlendScrollPhysics({super.parent});
+
+  @override
+  _BlendScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      _BlendScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) =>
+      position.outOfRange ? super.createBallisticSimulation(position, 0) : null;
+}
+
+/// Scrolling compares modes, only a tap selects one.
 class _BlendList extends StatefulWidget {
   const _BlendList({
     super.key,
@@ -495,36 +511,35 @@ class _BlendListState extends State<_BlendList> {
         (widget.mode.index - _rows ~/ 2).clamp(0, _modes.length - _rows) * _row,
   )..addListener(_compare);
 
-  Timer? _delay;
-  LayerBlendMode? _preview, _pending;
+  final _frame = _LayerPreviewFrame();
+  final _showGuide = ValueNotifier(false);
+  LayerBlendMode? _preview;
 
-  void _compare() {
+  // Read the latest offset once per display frame, including reversals.
+  // Never enqueue a preview for every row passed on the way there.
+  void _compare() => _frame.schedule(() {
+    if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) return;
     final position = _scroll.position;
-    if (!position.hasContentDimensions) return;
     final index = ((position.pixels + position.viewportDimension / 2) / _row)
         .floor().clamp(0, _modes.length - 1);
     final next = _modes[index];
-    if (next == _pending) return;
-    _delay?.cancel();
-    _pending = next;
     if (next == (_preview ?? widget.mode)) return;
-    // Keep fast flicks out of the full-canvas compositor.
-    _delay = Timer(const Duration(milliseconds: 80), () {
-      setState(() => _preview = next);
-      widget.onPreview(next);
-    });
-  }
+    _preview = next;
+    _showGuide.value = next != widget.mode;
+    widget.onPreview(next);
+  });
 
   void _select(LayerBlendMode mode) {
-    _delay?.cancel();
-    _pending = null;
-    setState(() => _preview = null);
+    _frame.cancel();
+    _preview = null;
+    _showGuide.value = false;
     widget.onSelected(mode);
   }
 
   @override
   void dispose() {
-    _delay?.cancel();
+    _frame.cancel();
+    _showGuide.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -538,28 +553,57 @@ class _BlendListState extends State<_BlendList> {
       color: const Color(0xff292a30),
       borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
-      child: ListView.builder(
-        controller: _scroll,
-        padding: EdgeInsets.zero,
-        physics: const ClampingScrollPhysics(),
-        itemExtent: _row,
-        itemCount: _modes.length,
-        itemBuilder: (_, index) => _item(_modes[index]),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          ListView.builder(
+            controller: _scroll,
+            dragStartBehavior: DragStartBehavior.down,
+            padding: EdgeInsets.zero,
+            physics: const _BlendScrollPhysics(),
+            itemExtent: _row,
+            itemCount: _modes.length,
+            itemBuilder: (_, index) => _item(_modes[index]),
+          ),
+          // A stationary guide avoids chasing a moving row with a second
+          // animated highlight. The checkmark stays on the applied mode.
+          IgnorePointer(
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _showGuide,
+              builder: (_, visible, child) =>
+                  visible ? child! : const SizedBox.shrink(),
+              child: Container(
+                key: const ValueKey('blend-guide'),
+                height: _row,
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.only(right: 10),
+                decoration: const BoxDecoration(
+                  color: Color(0x0dffffff),
+                  border: Border.symmetric(
+                    horizontal: BorderSide(color: Color(0x24ffffff)),
+                  ),
+                ),
+                child: const TipIcon(
+                  Icons.visibility_outlined, size: 16,
+                  color: AppAccents.onAccentSurface,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     ),
   );
 
   Widget _item(LayerBlendMode value) {
     final selected = value == widget.mode;
-    final comparing = _preview == value && !selected;
     return Semantics(
       selected: selected,
       child: TextButton(
         style: TextButton.styleFrom(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-          backgroundColor: selected
-              ? AppAccents.layerSelection
-              : comparing ? const Color(0xff414249) : null,
+          animationDuration: Duration.zero,
+          backgroundColor: selected ? AppAccents.layerSelection : null,
           foregroundColor: selected ? AppAccents.onAccentSurface : Colors.white,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -601,9 +645,7 @@ class _BlendListState extends State<_BlendList> {
               ),
             ),
             if (selected)
-              const TipIcon(Icons.check, size: 17, color: AppAccents.onAccentSurface)
-            else if (comparing)
-              const TipIcon(Icons.visibility_outlined, size: 16),
+              const TipIcon(Icons.check, size: 17, color: AppAccents.onAccentSurface),
           ],
         ),
       ),
