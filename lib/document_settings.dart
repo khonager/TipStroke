@@ -1,7 +1,6 @@
 import 'app_accents.dart' show AppAccents;
 
 import 'dart:async' show Timer;
-import 'dart:ui' show ImageFilter;
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -308,11 +307,8 @@ class _LayerSettingsState extends State<_LayerSettings> {
       widget.draft?.clip ?? widget.doc.layerClip(widget.index) ?? -1;
   late LayerBlendMode mode =
       widget.draft?.mode ?? widget.doc.layerBlendMode(widget.index);
-  late final blendScroll = FixedExtentScrollController(
-    initialItem: mode.index,
-  );
   bool comparingBlends = false;
-  final _blendPreview = _BlendPreviewDelay();
+  LayerBlendMode? previewMode;
 
   @override
   void initState() {
@@ -321,12 +317,11 @@ class _LayerSettingsState extends State<_LayerSettings> {
   }
 
   void _preview() => _previewFrame.schedule(() {
-    widget.doc.previewLayerAppearance(widget.index, opacity.value, mode);
+    widget.doc.previewLayerAppearance(widget.index, opacity.value, previewMode ?? mode);
     widget.onPreview?.call();
   });
 
   void _clearPreview() {
-    _blendPreview.cancel();
     _previewFrame.cancel();
     if (widget.doc.clearLayerAppearancePreview()) widget.onPreview?.call();
   }
@@ -336,7 +331,6 @@ class _LayerSettingsState extends State<_LayerSettings> {
     _clearPreview();
     widget.doc.releaseOpacityPreviewCache();
     opacity.dispose();
-    blendScroll.dispose();
     name.dispose();
     super.dispose();
   }
@@ -373,21 +367,29 @@ class _LayerSettingsState extends State<_LayerSettings> {
             ),
           ),
           TextButton(
-            onPressed: () => setState(() => comparingBlends = !comparingBlends),
+            onPressed: () {
+              setState(() => comparingBlends = !comparingBlends);
+              if (previewMode != null) {
+                previewMode = null;
+                _preview();
+              }
+            },
             child: Text('Blend · ${mode.label}'),
           ),
           if (comparingBlends)
-            _BlendWheel(
-              key: const PageStorageKey('settings-blend'),
+            _BlendList(
               thumbnails: widget.thumbnails,
               canvasColor: Color(widget.doc.effectiveBackground),
-              controller: blendScroll,
               availableHeight: MediaQuery.sizeOf(context).height - 460,
               mode: mode,
-              onChanged: (next) {
-                if (next == mode) return;
+              onPreview: (next) {
+                previewMode = next;
+                _preview();
+              },
+              onSelected: (next) {
+                previewMode = null;
                 setState(() => mode = next);
-                _blendPreview.schedule(_preview);
+                _preview();
               },
             ),
           ListTile(
@@ -461,196 +463,148 @@ class _LayerSettingsState extends State<_LayerSettings> {
   );
 }
 
-/// Keep the highlight under the finger. Only composite full canvas tiles
-/// when a mode stays highlighted long enough to inspect during a drag.
-class _BlendPreviewDelay {
-  Timer? _timer;
-
-  void schedule(VoidCallback draw) {
-    cancel();
-    _timer = Timer(const Duration(milliseconds: 80), draw);
-  }
-
-  void cancel() => _timer?.cancel();
-}
-
-/// A finite vertical list shared by the inline picker and Layer settings.
-class _BlendWheel extends StatelessWidget {
-  const _BlendWheel({
+/// A regular bounded list. Scrolling compares modes, only a tap selects one.
+class _BlendList extends StatefulWidget {
+  const _BlendList({
     super.key,
-    required this.controller,
     required this.mode,
     required this.thumbnails,
     required this.canvasColor,
     required this.availableHeight,
-    required this.onChanged,
-    this.onSettled,
+    required this.onPreview,
+    required this.onSelected,
   });
 
-  final FixedExtentScrollController controller;
   final LayerThumbnailCache thumbnails;
   final Color canvasColor;
   final double availableHeight;
   final LayerBlendMode mode;
-  final ValueChanged<LayerBlendMode> onChanged;
-  final VoidCallback? onSettled;
+  final ValueChanged<LayerBlendMode> onPreview, onSelected;
 
   @override
-  Widget build(BuildContext context) {
-    const modes = LayerBlendMode.values;
-    const row = 36.0;
-    final half = ((availableHeight / row - 1) / 2).floor().clamp(2, 5);
-    final height = (2 * half + 1) * row;
-    final margin = half * row;
-    return SizedBox(
-      key: const ValueKey('blend-list'),
-      height: height,
-      child: NotificationListener<ScrollEndNotification>(
-        onNotification: (_) {
-          final settle = onSettled;
-          if (settle != null) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => settle());
-          }
-          return false;
-        },
-        child: ClipRect(
-          // Let the highlight move to the first and last row without
-          // leaving blank space above Normal or below Luminosity.
-          child: AnimatedBuilder(
-            animation: controller,
-            builder: (_, child) {
-              final offset = controller.hasClients
-                  ? controller.offset
-                  : mode.index * row;
-              final last = (modes.length - 1) * row;
-              final alignment = (1 - offset / margin).clamp(0.0, 1.0) -
-                  (1 - (last - offset) / margin).clamp(0.0, 1.0);
-              return OverflowBox(
-                alignment: Alignment(0, alignment),
-                minHeight: height + 2 * margin,
-                maxHeight: height + 2 * margin,
-                child: child,
-              );
-            },
-            child: ListWheelScrollView.useDelegate(
-              controller: controller,
-              itemExtent: row,
-              physics: const FixedExtentScrollPhysics(
-                parent: ClampingScrollPhysics(),
-              ),
-              diameterRatio: 1000,
-              onSelectedItemChanged: (index) => onChanged(modes[index]),
-              childDelegate: ListWheelChildBuilderDelegate(
-                childCount: modes.length,
-                builder: (context, index) {
-                  final value = modes[index];
-                  final selected = value == mode;
-                  final button = Semantics(
-                    selected: selected,
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        backgroundColor: selected ? AppAccents.layerSelection : null,
-                        foregroundColor: selected ? AppAccents.onAccentSurface : Colors.white,
-                        minimumSize: const Size.fromHeight(34),
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      onPressed: () async {
-                        await controller.animateToItem(
-                          index,
-                          duration: const Duration(milliseconds: 150),
-                          curve: Curves.easeOut,
-                        );
-                        onSettled?.call();
-                      },
-                      child: Row(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(5),
-                            child: RepaintBoundary(
-                              child: ValueListenableBuilder<LayerPreviewOptions>(
-                                valueListenable: thumbnails.options,
-                                builder: (_, options, _) => LayerPreviewBackdrop(
-                                  background: options.background,
-                                  canvasColor: canvasColor,
-                                  child: CustomPaint(
-                                    key: ValueKey('blend-preview-${value.name}'),
-                                    size: const Size(44, 30),
-                                    painter: _BlendSample(value, options.artworkOnly),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  value.label,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (selected)
-                            const TipIcon(
-                              Icons.check,
-                              size: 17,
-                              color: AppAccents.onAccentSurface,
-                            ),
-                        ],
-                      ),
+  State<_BlendList> createState() => _BlendListState();
+}
+
+class _BlendListState extends State<_BlendList> {
+  static const _modes = LayerBlendMode.values;
+  static const _row = 36.0;
+  int get _rows => ((widget.availableHeight / _row - 1) / 2).floor().clamp(2, 5) * 2 + 1;
+  late final _scroll = ScrollController(
+    keepScrollOffset: false,
+    initialScrollOffset:
+        (widget.mode.index - _rows ~/ 2).clamp(0, _modes.length - _rows) * _row,
+  )..addListener(_compare);
+
+  Timer? _delay;
+  LayerBlendMode? _preview, _pending;
+
+  void _compare() {
+    final position = _scroll.position;
+    if (!position.hasContentDimensions) return;
+    final index = ((position.pixels + position.viewportDimension / 2) / _row)
+        .floor().clamp(0, _modes.length - 1);
+    final next = _modes[index];
+    if (next == _pending) return;
+    _delay?.cancel();
+    _pending = next;
+    if (next == (_preview ?? widget.mode)) return;
+    // Keep fast flicks out of the full-canvas compositor.
+    _delay = Timer(const Duration(milliseconds: 80), () {
+      setState(() => _preview = next);
+      widget.onPreview(next);
+    });
+  }
+
+  void _select(LayerBlendMode mode) {
+    _delay?.cancel();
+    _pending = null;
+    setState(() => _preview = null);
+    widget.onSelected(mode);
+  }
+
+  @override
+  void dispose() {
+    _delay?.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    key: const ValueKey('blend-list'),
+    width: 336,
+    height: _rows * _row,
+    child: Material(
+      color: const Color(0xff292a30),
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: ListView.builder(
+        controller: _scroll,
+        padding: EdgeInsets.zero,
+        physics: const ClampingScrollPhysics(),
+        itemExtent: _row,
+        itemCount: _modes.length,
+        itemBuilder: (_, index) => _item(_modes[index]),
+      ),
+    ),
+  );
+
+  Widget _item(LayerBlendMode value) {
+    final selected = value == widget.mode;
+    final comparing = _preview == value && !selected;
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        style: TextButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+          backgroundColor: selected
+              ? AppAccents.layerSelection
+              : comparing ? const Color(0xff414249) : null,
+          foregroundColor: selected ? AppAccents.onAccentSurface : Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        onPressed: () => _select(value),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(5),
+              child: RepaintBoundary(
+                child: ValueListenableBuilder<LayerPreviewOptions>(
+                  valueListenable: widget.thumbnails.options,
+                  builder: (_, options, _) => LayerPreviewBackdrop(
+                    background: options.background,
+                    canvasColor: widget.canvasColor,
+                    child: CustomPaint(
+                      key: ValueKey('blend-preview-${value.name}'),
+                      size: const Size(44, 28),
+                      painter: _BlendSample(value, options.artworkOnly),
                     ),
-                  );
-                  return AnimatedBuilder(
-                    animation: controller,
-                    child: button,
-                    builder: (_, child) {
-                      final position = controller.hasClients
-                          ? controller.offset / row
-                          : mode.index.toDouble();
-                      final distance = (index - position).abs();
-                      // One crisp row on each side of the selection. Near
-                      // a stop, stretch the falloff over the longer side.
-                      final radius = index < position
-                          ? (position - (modes.length - 1 - 2 * half)).clamp(half, 2 * half)
-                          : (2 * half - position).clamp(half, 2 * half);
-                      final edge = ((distance - 1) / (radius - .5)).clamp(0.0, 1.0);
-                      if (edge == 0) return child!;
-                      if (edge == 1) return const SizedBox.shrink();
-                      final depth = edge * edge;
-                      return Opacity(
-                        opacity: 1 - depth,
-                        child: Transform.scale(
-                          scaleX: 1 - .27 * depth,
-                          scaleY: 1 - .38 * depth,
-                          transformHitTests: false,
-                          child: edge < .45
-                              ? child
-                              : ImageFiltered(
-                                  imageFilter: ImageFilter.blur(
-                                    sigmaX: depth * 1.45,
-                                    sigmaY: depth * 1.45,
-                                  ),
-                                  child: child,
-                                ),
-                        ),
-                      );
-                    },
-                  );
-                },
+                  ),
+                ),
               ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    value.label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (selected)
+              const TipIcon(Icons.check, size: 17, color: AppAccents.onAccentSurface)
+            else if (comparing)
+              const TipIcon(Icons.visibility_outlined, size: 16),
+          ],
         ),
       ),
     );

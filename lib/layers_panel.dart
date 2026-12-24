@@ -1193,23 +1193,6 @@ class _LayerControlsState extends State<_LayerControls>
                 doc: doc,
                 index: i,
                 begin: clearOpacity,
-                isolate: (wheel) {
-                  if (!widget.floating || !mounted) return;
-                  if (wheel == null) {
-                    if (opacityLayer == null) _opacityTrack.value = null;
-                    return;
-                  }
-                  final box = wheel.findRenderObject() as RenderBox;
-                  final center = box.localToGlobal(
-                    box.size.center(Offset.zero),
-                    ancestor: context.findRenderObject(),
-                  );
-                  _opacityTrack.value = Rect.fromCenter(
-                    center: center,
-                    width: box.size.width,
-                    height: box.size.height,
-                  );
-                },
                 onPreview: widget.onPreview,
                 onChanged: () => update(true),
               ),
@@ -2650,7 +2633,6 @@ class _InlineLayerBlend extends StatefulWidget {
     required this.doc,
     required this.index,
     required this.begin,
-    required this.isolate,
     required this.onChanged,
     this.onPreview,
   });
@@ -2659,7 +2641,6 @@ class _InlineLayerBlend extends StatefulWidget {
   final Sketch doc;
   final int index;
   final VoidCallback begin, onChanged;
-  final ValueChanged<BuildContext?> isolate;
   final VoidCallback? onPreview;
 
   @override
@@ -2667,113 +2648,81 @@ class _InlineLayerBlend extends StatefulWidget {
 }
 
 class _InlineLayerBlendState extends State<_InlineLayerBlend> {
-  final _wheelKey = GlobalKey();
-  FixedExtentScrollController? controller;
-  LayerBlendMode? draft;
-  final _preview = _BlendPreviewDelay();
+  final _listKey = GlobalKey();
+  bool open = false, previewing = false;
 
   void _discard() {
-    _preview.cancel();
-    if (draft == null) return;
-    draft = null;
+    if (!previewing) return;
+    previewing = false;
     if (widget.doc.clearLayerAppearancePreview()) widget.onPreview?.call();
   }
 
-  void _settle() {
-    if (!mounted || controller == null) return;
-    final mode = draft;
-    if (mode == null) return;
-    _discard();
-    if (widget.doc.setLayerBlendMode(widget.index, mode)) widget.onChanged();
-    setState(() {});
-  }
-
   void _toggle() {
-    final previous = controller;
-    if (previous != null) {
+    if (open) {
       _discard();
-      setState(() => controller = null);
-      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
     } else {
       widget.begin();
-      setState(() {
-        controller = FixedExtentScrollController(
-          initialItem: widget.doc.layerBlendMode(widget.index).index,
-        );
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final wheel = _wheelKey.currentContext;
-          if (wheel != null) Scrollable.ensureVisible(wheel, alignment: .68);
-        });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final list = _listKey.currentContext;
+        if (list != null) Scrollable.ensureVisible(list, alignment: .92);
       });
     }
+    setState(() => open = !open);
   }
 
   @override
   void dispose() {
-    if (controller != null) widget.isolate(null);
     _discard();
-    controller?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final mode = draft ?? widget.doc.layerBlendMode(widget.index);
-    return Row(
+    final doc = widget.doc, index = widget.index;
+    final mode = doc.layerBlendMode(index);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
-          child: controller == null
-              ? TextButton(
-                  style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-                  onPressed: _toggle,
-                  child: Text(
-                    'Blend · ${mode.label}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                )
-              : NotificationListener<ScrollNotification>(
-                  onNotification: (event) {
-                    if (event is ScrollStartNotification) {
-                      widget.isolate(_wheelKey.currentContext);
-                    } else if (event is ScrollEndNotification) {
-                      widget.isolate(null);
-                    }
-                    return false;
-                  },
-                  child: _BlendWheel(
-                    key: _wheelKey,
-                    thumbnails: widget.thumbnails,
-                    canvasColor: Color(widget.doc.effectiveBackground),
-                    availableHeight: widget.availableHeight,
-                    controller: controller!,
-                    mode: mode,
-                    onChanged: (next) {
-                      if (next ==
-                          (draft ?? widget.doc.layerBlendMode(widget.index)))
-                        return;
-                      widget.begin();
-                      setState(() => draft = next);
-                      _preview.schedule(() {
-                        widget.doc.previewLayerAppearance(
-                          widget.index,
-                          widget.doc.layerOpacity(widget.index),
-                          next,
-                        );
-                        widget.onPreview?.call();
-                      });
-                    },
-                    onSettled: _settle,
-                  ),
+        Row(
+          children: [
+            Expanded(
+              child: TextButton(
+                style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+                onPressed: _toggle,
+                child: Text(
+                  'Blend · ${mode.label}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
+              ),
+            ),
+            IconButton(
+              tooltip: open ? 'Close blend modes' : 'Choose blend mode',
+              icon: open
+                  ? const TipIcon(Icons.expand_less, size: 20)
+                  : const StudioIcon(StudioGlyph.blend, size: 19),
+              onPressed: _toggle,
+            ),
+          ],
         ),
-        IconButton(
-          tooltip: controller == null
-              ? 'Choose blend mode'
-              : 'Close blend modes',
-          icon: const StudioIcon(StudioGlyph.blend, size: 19),
-          onPressed: _toggle,
-        ),
+        if (open)
+          _BlendList(
+            key: _listKey,
+            thumbnails: widget.thumbnails,
+            canvasColor: Color(doc.effectiveBackground),
+            availableHeight: widget.availableHeight - 44,
+            mode: mode,
+            onPreview: (next) {
+              widget.begin();
+              previewing = true;
+              doc.previewLayerAppearance(index, doc.layerOpacity(index), next);
+              widget.onPreview?.call();
+            },
+            onSelected: (next) {
+              _discard();
+              if (doc.setLayerBlendMode(index, next)) widget.onChanged();
+            },
+          ),
       ],
     );
   }
