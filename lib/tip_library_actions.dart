@@ -10,6 +10,7 @@ import 'brush_catalog.dart';
 import 'brush_library_panel.dart';
 import 'color_tools.dart';
 import 'brush_exchange.dart';
+import 'procreate_import.dart';
 import 'brush_preferences.dart';
 import 'brush_performance.dart';
 import 'brush_performance_run.dart';
@@ -78,6 +79,30 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
       if (buffer.length + part.length > maxBrushFileBytes)
         throw const FormatException('Tip pack exceeds 32 MB.');
       buffer.add(part);
+    }
+    if (RegExp(r'\.brush(set)?$', caseSensitive: false).hasMatch(file.name)) {
+      final result = await convertProcreate(file.name, buffer.takeBytes());
+      if (!mounted) return null;
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          scrollable: true,
+          constraints: const BoxConstraints(maxWidth: 560),
+          title: const Text('Import from Procreate?'),
+          content: Text(result.report),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Import'),
+            ),
+          ],
+        ),
+      );
+      return accepted == true && mounted ? result.pack : null;
     }
     final pack = await compute(decodeBrushFile, buffer.takeBytes());
     return mounted ? pack : null;
@@ -304,7 +329,17 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           ),
         const PopupMenuItem(value: 'create', child: Text('Create tip')),
         const PopupMenuItem(value: 'groups', child: Text('Manage tip groups')),
-        const PopupMenuItem(value: 'import', child: Text('Import tip or pack')),
+        const PopupMenuItem(
+          value: 'import',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Import tip or pack'),
+              Text('TipStroke or Procreate', style: TextStyle(fontSize: 12)),
+            ],
+          ),
+        ),
         if (row.isNotEmpty)
           PopupMenuItem(value: 'pack', child: Text('Export $row pack')),
         if (shelf.hasHidden)

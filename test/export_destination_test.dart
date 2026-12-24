@@ -6,6 +6,8 @@ import 'package:ink_lab/background_export.dart';
 import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'support/grouped_library.dart';
+import 'support/studio.dart';
+import 'package:ink_lab/editor_chrome.dart' show tipStrokeTheme;
 import 'package:ink_lab/gallery_export.dart';
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/sketch_store.dart';
@@ -321,6 +323,80 @@ void main() {
       expect(restored.categories['Studio'],prefs.categories['Studio']);
     },
   );
+  for (final (size, suffix) in [
+    (const Size(360, 760), 'brush'),
+    (const Size(1180, 820), 'brushset'),
+  ]) {
+    testWidgets('Tip Library reviews and installs .$suffix at $size', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = size;
+      addTearDown(t.view.reset);
+      final dir = Directory.systemTemp.createTempSync('procreate-picker');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final brushes = LibraryBrush.parse(
+        File('assets/brushes/android_presets.json').readAsStringSync(),
+      );
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
+      final source = File('test/fixtures/procreate/Weave.$suffix');
+      final original = source.readAsBytesSync();
+      final previous = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = _Files()
+        ..nextFile = LinuxPlatformFile.fromPath(source.absolute.path);
+      addTearDown(() => FilePickerPlatform.instance = previous);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: tipStrokeTheme(),
+          builder: (_, child) => MediaQuery(
+            data: MediaQueryData(size: size, textScaler: TextScaler.linear(1.4)),
+            child: child!,
+          ),
+          home: Scaffold(
+            backgroundColor: suffix == 'brush' ? Colors.black : Colors.white,
+            body: libraryMenu(library: prefs, active: brushes.last),
+          ),
+        ),
+      );
+      for (final action in ['Cancel', 'Import']) {
+        await libraryAction(t, 'Import tip or pack');
+        for (var i = 0; i < 250 && find.text('Import').evaluate().isEmpty; i++) {
+          await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 12)));
+          await t.pump(const Duration(milliseconds: 25));
+        }
+        await t.pumpAndSettle();
+        expect(find.text('Import from Procreate?'), findsOneWidget);
+        expect(prefs.custom, isEmpty);
+        await t.tap(find.text(action));
+        await t.pumpAndSettle();
+      }
+      await settleWrites(t, prefs);
+      expect(prefs.custom, hasLength(suffix == 'brush' ? 1 : 2));
+      final restored = (await t.runAsync(() => BrushPreferences.load(dir)))!;
+      final tip = restored.brushes.singleWhere((b) => b.name == 'Weave 絹');
+      expect(restored.custom, contains(tip.id));
+      if (suffix == 'brushset') expect(restored.categories['Weave'], contains(tip.id));
+      expect(tip.shapePixels!.first, 255);
+      expect(tip.mask!.last, 255);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: libraryMenu(library: restored, active: tip)),
+        ),
+      );
+      await libraryAction(t, 'Edit tip');
+      await t.pumpAndSettle();
+      final name = find.widgetWithText(TextFormField, 'Tip name');
+      await revealStudio(t, name);
+      await t.enterText(name, 'My weave');
+      await t.tap(find.text('Done'));
+      await t.pumpAndSettle();
+      await settleWrites(t, restored);
+      final edited = (await t.runAsync(() => BrushPreferences.load(dir)))!;
+      final copy = edited.brushes.singleWhere((b) => b.id == tip.id);
+      expect(copy.name, 'My weave');
+      expect(copy.shapePixels, tip.shapePixels);
+      expect(copy.mask, tip.mask);
+      expect(source.readAsBytesSync(), original);
+    });
+  }
   testWidgets('landscape GIF export keeps Save reachable at large text sizes', (
     t,
   ) async {
