@@ -66,6 +66,8 @@ GitHub Actions runs the requested iPhone and iPad UI suites on separate runners 
 
 The iPhone test turns on **Lock screen rotation** before checking that the canvas and controls stay fixed. It then returns to the gallery and checks that system rotation resumes. If XCTest fails, the simulator script allows up to 45 seconds for extra authentication logs before exiting with a failure.
 
+The simulator tests allow up to 90 seconds for Files to expose its Save button and for a vault reset request to expose Cancel reset after notification permission. Both checks require the controls to become usable. The vault test includes the system UI hierarchy on timeout.
+
 If **Test on iPhone and iPad** fails, check **Simulator test summary** at the
 end of the step for each device's result. Both device families run even if the
 first fails. Use the failing device's output or its `.xcresult` bundle to find

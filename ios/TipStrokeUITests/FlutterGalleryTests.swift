@@ -125,7 +125,9 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertTrue(proceed.waitForExistence(timeout: 10), app.debugDescription)
         proceed.tap()
         let filesSave = app.buttons["Save"].firstMatch
-        XCTAssertTrue(filesSave.waitForExistence(timeout: 30), app.debugDescription)
+        // Files runs out of process. Its first accessibility snapshot alone
+        // can take 30 seconds on a cold hosted simulator.
+        XCTAssertTrue(filesSave.waitForExistence(timeout: 90), app.debugDescription)
         if !filesSave.isEnabled {
             let location = item(app.frame.width < 600 ? "On My iPhone" : "On My iPad")
             if location.exists && location.isHittable { location.tap() }
@@ -403,15 +405,22 @@ final class FlutterGalleryTests: XCTestCase {
         forgot.tap()
         item("Start 24-hour wait").tap()
         let cancelReset = item("Cancel reset")
+        // The system can present the notification prompt over the app or
+        // SpringBoard. Wait for the actual cancellation control in either case.
+        let allowNotifications = NSPredicate(format: "label BEGINSWITH[c] 'Allow'")
         let requested = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             if cancelReset.exists && cancelReset.isHittable { return true }
             for host in [app, system] {
-                let allow = host.alerts.buttons["Allow"].firstMatch
-                if allow.exists { allow.tap() }
+                let allow = host.alerts.buttons.matching(allowNotifications).firstMatch
+                if allow.exists && allow.isHittable {
+                    allow.tap()
+                    break
+                }
             }
             return false
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [requested], timeout: 25), .completed, app.debugDescription)
+        XCTAssertEqual(XCTWaiter.wait(for: [requested], timeout: 90), .completed,
+            "\(app.debugDescription)\nSystem UI: \(system.debugDescription)")
         cancelReset.tap()
         XCTAssertTrue(item("Start 24-hour wait").waitForExistence(timeout: 10))
         item("Cancel").tap()
