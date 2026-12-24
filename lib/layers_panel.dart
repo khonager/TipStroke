@@ -740,6 +740,7 @@ class _LayerControlsState extends State<_LayerControls>
     final next = await showDialog<_SettingsDraft>(
       context: context,
       builder: (_) => _LayerSettings(
+        thumbnails: thumbnails,
         doc: doc,
         index: i,
         draft: draft,
@@ -1185,6 +1186,7 @@ class _LayerControlsState extends State<_LayerControls>
             children: [
               if (phone) _opacitySlider(i, label: 'Layer opacity'),
               _InlineLayerBlend(
+                thumbnails: thumbnails,
                 availableHeight: widget.floating
                     ? widget.height - 306
                     : MediaQuery.sizeOf(context).height - 246,
@@ -2128,7 +2130,7 @@ class _LayerControlsState extends State<_LayerControls>
           );
     final active = doc.activeLayer;
     final compactHeight =
-        270 +
+        350 +
         (doc.hasMemoryWarning ? 72 : 0) +
         (availableLayers == 0 || selectedCount > availableLayers ? 54 : 0);
     final cramped =
@@ -2643,6 +2645,7 @@ class _LayerControlsState extends State<_LayerControls>
 
 class _InlineLayerBlend extends StatefulWidget {
   const _InlineLayerBlend({
+    required this.thumbnails,
     required this.availableHeight,
     required this.doc,
     required this.index,
@@ -2651,6 +2654,7 @@ class _InlineLayerBlend extends StatefulWidget {
     required this.onChanged,
     this.onPreview,
   });
+  final LayerThumbnailCache thumbnails;
   final double availableHeight;
   final Sketch doc;
   final int index;
@@ -2739,6 +2743,8 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
                   },
                   child: _BlendWheel(
                     key: _wheelKey,
+                    thumbnails: widget.thumbnails,
+                    canvasColor: Color(widget.doc.effectiveBackground),
                     availableHeight: widget.availableHeight,
                     controller: controller!,
                     mode: mode,

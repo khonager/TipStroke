@@ -553,10 +553,12 @@ fixed-height slot so repeated seeks cannot move the scrubber under the finger.
 
 ## Blend-mode comparisons
 
-The Blend list shows 3–11 rows depending on the available height. Normal is
+The Blend list shows 5–11 rows depending on the available height. Normal is
 the first row and Luminosity is the last. Scrolling stops at both ends.
-Every row blends the same gradient disc over a miniature sunset. These examples
-stay consistent and never read drawing tiles. The highlight follows each swipe.
+The selected row and its immediate neighbours stay sharp. Farther rows shrink,
+soften and fade towards the edges. Each example blends two overlapping discs
+over the background selected in Layer previews. Artwork only tightens the crop.
+These examples never read drawing tiles. The highlight follows each swipe.
 Holding a mode for 80 ms previews it on the actual canvas, so a fast flick
 can skip full redraws for intermediate modes. Tap a row to select it directly.
 The inline picker records a single undo step when it settles on a different

@@ -126,6 +126,42 @@ void main() {
     expect(doc.layerBlendMode(1), LayerBlendMode.normal);
   });
 
+  testWidgets('compact blends show five rows and share the layer preview settings', (t) async {
+    final cache = LayerThumbnailCache();
+    addTearDown(cache.dispose);
+    final doc = Sketch()..addLayer();
+    await openLayers(t, doc, const Size(320, 540), thumbnails: cache);
+    await t.tap(find.byTooltip('Expand settings for Layer 2'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Choose blend mode'));
+    await t.pumpAndSettle();
+    final list = find.byKey(const ValueKey('blend-list'));
+    final examples = find.descendant(
+      of: list,
+      matching: find.byType(LayerPreviewBackdrop),
+    );
+    expect(t.getSize(list).height, 5 * 36);
+    expect(examples.hitTestable().evaluate().length, 5);
+    for (final background in LayerPreviewBackground.values) {
+      cache.options.value = (background: background, artworkOnly: true);
+      await t.pumpAndSettle();
+      final rows = t.widgetList<LayerPreviewBackdrop>(examples);
+      expect(rows.length, greaterThanOrEqualTo(5));
+      expect(rows.map((w) => w.background), everyElement(background));
+      expect(rows.map((w) => w.canvasColor), everyElement(Color(doc.effectiveBackground)));
+    }
+    await t.tap(find.text('Darken'));
+    await t.pumpAndSettle();
+    expect(doc.layerBlendMode(1), LayerBlendMode.darken);
+    for (final label in ['Multiply', 'Darken', 'Color Burn']) {
+      expect(find.ancestor(of: find.text(label), matching: find.byType(ImageFiltered)), findsNothing);
+    }
+    for (final label in ['Normal', 'Lighten']) {
+      expect(find.ancestor(of: find.text(label), matching: find.byType(ImageFiltered)), findsOneWidget);
+    }
+    expect(examples.hitTestable().evaluate().length, 5);
+  });
+
   testWidgets('a fast blend sweep skips intermediate canvas redraws and tile reads', (t) async {
     final doc = Sketch(width: 8192, height: 8192)..addLayer();
     var reads = 0, redraws = 0;

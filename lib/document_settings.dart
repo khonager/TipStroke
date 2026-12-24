@@ -1,6 +1,7 @@
 import 'app_accents.dart' show AppAccents;
 
 import 'dart:async' show Timer;
+import 'dart:ui' show ImageFilter;
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -24,6 +25,7 @@ import 'canvas_resize.dart';
 import 'photo_import.dart';
 import 'resolution_dialog.dart';
 import 'layer_thumbnail.dart';
+import 'layer_preview_options.dart';
 import 'layer_preview_dialog.dart';
 import 'layer_drop.dart';
 import 'hsv_surface.dart';
@@ -271,12 +273,14 @@ typedef _SettingsDraft = ({
 
 class _LayerSettings extends StatefulWidget {
   const _LayerSettings({
+    required this.thumbnails,
     required this.doc,
     required this.index,
     required this.onChanged,
     this.onPreview,
     this.draft,
   });
+  final LayerThumbnailCache thumbnails;
   final _SettingsDraft? draft;
   final Sketch doc;
   final int index;
@@ -375,6 +379,8 @@ class _LayerSettingsState extends State<_LayerSettings> {
           if (comparingBlends)
             _BlendWheel(
               key: const PageStorageKey('settings-blend'),
+              thumbnails: widget.thumbnails,
+              canvasColor: Color(widget.doc.effectiveBackground),
               controller: blendScroll,
               availableHeight: MediaQuery.sizeOf(context).height - 460,
               mode: mode,
@@ -474,12 +480,16 @@ class _BlendWheel extends StatelessWidget {
     super.key,
     required this.controller,
     required this.mode,
+    required this.thumbnails,
+    required this.canvasColor,
     required this.availableHeight,
     required this.onChanged,
     this.onSettled,
   });
 
   final FixedExtentScrollController controller;
+  final LayerThumbnailCache thumbnails;
+  final Color canvasColor;
   final double availableHeight;
   final LayerBlendMode mode;
   final ValueChanged<LayerBlendMode> onChanged;
@@ -489,7 +499,7 @@ class _BlendWheel extends StatelessWidget {
   Widget build(BuildContext context) {
     const modes = LayerBlendMode.values;
     const row = 36.0;
-    final half = ((availableHeight / row - 1) / 2).floor().clamp(1, 5);
+    final half = ((availableHeight / row - 1) / 2).floor().clamp(2, 5);
     final height = (2 * half + 1) * row;
     final margin = half * row;
     return SizedBox(
@@ -535,7 +545,7 @@ class _BlendWheel extends StatelessWidget {
                 builder: (context, index) {
                   final value = modes[index];
                   final selected = value == mode;
-                  return Semantics(
+                  final button = Semantics(
                     selected: selected,
                     child: TextButton(
                       style: TextButton.styleFrom(
@@ -561,10 +571,17 @@ class _BlendWheel extends StatelessWidget {
                           ClipRRect(
                             borderRadius: BorderRadius.circular(5),
                             child: RepaintBoundary(
-                              child: CustomPaint(
-                                key: ValueKey('blend-preview-${value.name}'),
-                                size: const Size(44, 30),
-                                painter: _BlendSample(value),
+                              child: ValueListenableBuilder<LayerPreviewOptions>(
+                                valueListenable: thumbnails.options,
+                                builder: (_, options, _) => LayerPreviewBackdrop(
+                                  background: options.background,
+                                  canvasColor: canvasColor,
+                                  child: CustomPaint(
+                                    key: ValueKey('blend-preview-${value.name}'),
+                                    size: const Size(44, 30),
+                                    painter: _BlendSample(value, options.artworkOnly),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -594,6 +611,42 @@ class _BlendWheel extends StatelessWidget {
                       ),
                     ),
                   );
+                  return AnimatedBuilder(
+                    animation: controller,
+                    child: button,
+                    builder: (_, child) {
+                      final position = controller.hasClients
+                          ? controller.offset / row
+                          : mode.index.toDouble();
+                      final distance = (index - position).abs();
+                      // One crisp row on each side of the selection. Near
+                      // a stop, stretch the falloff over the longer side.
+                      final radius = index < position
+                          ? (position - (modes.length - 1 - 2 * half)).clamp(half, 2 * half)
+                          : (2 * half - position).clamp(half, 2 * half);
+                      final edge = ((distance - 1) / (radius - .5)).clamp(0.0, 1.0);
+                      if (edge == 0) return child!;
+                      if (edge == 1) return const SizedBox.shrink();
+                      final depth = edge * edge;
+                      return Opacity(
+                        opacity: 1 - depth,
+                        child: Transform.scale(
+                          scaleX: 1 - .27 * depth,
+                          scaleY: 1 - .38 * depth,
+                          transformHitTests: false,
+                          child: edge < .45
+                              ? child
+                              : ImageFiltered(
+                                  imageFilter: ImageFilter.blur(
+                                    sigmaX: depth * 1.45,
+                                    sigmaY: depth * 1.45,
+                                  ),
+                                  child: child,
+                                ),
+                        ),
+                      );
+                    },
+                  );
                 },
               ),
             ),
@@ -608,8 +661,9 @@ class _BlendWheel extends StatelessWidget {
 /// shadows, highlights and colours, even on an empty or single-colour layer.
 /// All four draws are local to the swatch and never sample document tiles.
 class _BlendSample extends CustomPainter {
-  const _BlendSample(this.mode);
+  const _BlendSample(this.mode, this.artworkOnly);
   final LayerBlendMode mode;
+  final bool artworkOnly;
 
   static const _sky = LinearGradient(
     begin: Alignment.topCenter,
@@ -627,7 +681,13 @@ class _BlendSample extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(size.width / 44, size.height / 30);
-    const rect = Rect.fromLTWH(0, 0, 44, 30);
+    if (artworkOnly) {
+      canvas.translate(-3.4, -2.3);
+      canvas.scale(1.155);
+    }
+    const rect = Rect.fromLTWH(3, 2, 26, 26);
+    canvas.save();
+    canvas.clipPath(Path()..addOval(rect));
     canvas.drawRect(rect, Paint()..shader = _sky.createShader(rect));
     canvas.drawPath(
       Path()
@@ -652,7 +712,8 @@ class _BlendSample extends CustomPainter {
         ..close(),
       Paint()..color = const Color(0xff242049),
     );
-    const sun = Rect.fromLTWH(10, 3, 24, 24);
+    canvas.restore();
+    const sun = Rect.fromLTWH(15, 2, 26, 26);
     canvas.drawOval(
       sun,
       Paint()
@@ -667,7 +728,8 @@ class _BlendSample extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BlendSample old) => old.mode != mode;
+  bool shouldRepaint(_BlendSample old) =>
+      old.mode != mode || old.artworkOnly != artworkOnly;
 }
 
 Future<bool> _editPaper(
