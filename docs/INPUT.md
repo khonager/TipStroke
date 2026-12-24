@@ -560,16 +560,15 @@ fixed-height slot so repeated seeks cannot move the scrubber under the finger.
 
 ## Blend-mode comparisons
 
-Phones and tablets share a horizontal strip below the artwork. Swipe to
-compare modes on the canvas or tap an example to centre it. The strip starts
-at Normal and ends at Luminosity. Pinch to inspect the preview. The checkmark
-applies a single change. Close or go back to cancel. In Layer settings the
-checkmark updates the draft, which Apply commits.
+Tap **Blend** in an expanded layer to hide the controls and open a five-row
+wheel on the right. Drag vertically to preview the centred mode on the live
+drawing. The wheel stops at Normal and Luminosity. Release to keep the nearest
+mode and return to the same place in Layers, or tap a row to choose it directly.
+Tap outside Layers to close it. Reopen Blend and scroll back to Normal to reset.
 
-The preview caches a flattened backdrop and separate textures for the chosen
-layer and those above it. It samples up to 1024 pixels per side, targeting four
-million pixels across textures. Switching modes reuses the textures. Fine
-details may differ from the full-resolution composite after confirmation.
+Back or an interrupted gesture cancels the preview. Only a changed selection
+adds an undo step. In Layer settings the selection stays in the draft until
+**Apply**. The two circles show the mode's effect on a fixed pair of colours.
 
 ## Apple shared-controls integration
 
@@ -623,7 +622,7 @@ Layer positions start at 一 at the bottom and update after a move. An optional 
 **Clip to layer** uses the existing rows and thumbnails in Layers. Tap an eligible row to use its alpha. The linked layer is marked, and the source layer and circular links are disabled. Use Remove clip to unlink or Cancel clipping to keep the current source. When opened from Layer settings, pending edits return with you and stay pending until Apply.
 
 Expanded settings show blend/opacity and image scale without a repeated name.
-The Layers popup uses the same translucent background as the canvas controls. Tap **Blend** to compare neighbouring modes using a consistent sample scene. Swipe horizontally or tap an example to preview, then confirm with the checkmark.
+The Layers popup uses the same translucent background as the canvas controls. Tap **Blend** to [compare modes on the canvas](#blend-mode-comparisons).
 Dragging a layer or group opacity slider leaves only the slider and its translucent
 background visible over the live canvas. Release to commit the change
 or cancel to restore the previous opacity. Both bring back the full popup.

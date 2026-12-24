@@ -1,12 +1,14 @@
 import 'dart:ui' as ui;
 import 'support/arrange.dart';
-import 'package:flutter/rendering.dart' show OffsetLayer, RenderRepaintBoundary;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/document_settings.dart';
-import 'package:ink_lab/editor_chrome.dart' show canvasControlSurface;
+import 'package:ink_lab/layer_blend.dart' show compositeLayerPixel;
+import 'package:ink_lab/editor_chrome.dart' show CanvasHeader, canvasControlSurface;
 import 'package:ink_lab/layer_preview_options.dart';
 import 'package:ink_lab/layer_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
@@ -72,83 +74,250 @@ Future<void> openLayers(
 }
 
 void main() {
+  final wheel = find.byKey(const ValueKey('blend-wheel'));
+  final blend = find.byTooltip('Choose blend mode');
+  final layers = find.byKey(const ValueKey('layers-palette'));
+  Finder sample(LayerBlendMode mode) => find.byKey(ValueKey('blend-preview-${mode.name}'));
+
   for (final size in [const Size(390, 844), const Size(1024, 768)]) {
-    testWidgets('horizontal blend strip previews and cancels on $size', (t) async {
-      final doc = Sketch(width: 128, height: 128)..addLayer();
-      for (final (i, color) in [(0, 0xffdb6e45), (1, 0xff4584bb)]) {
-        doc.addImportedTiles(i, {
-          0: Uint32List(Sketch.tilePixels)..fillRange(0, Sketch.tilePixels, color),
-        });
+    testWidgets('Layers → Blend previews under the finger and restores Layers on $size', (
+      t,
+    ) async {
+      final seed = Sketch(width: 128, height: 128);
+      for (final (i, color) in [(0, 0xffdb6e45), (1, 0xff4584bb), (2, 0x60439165)]) {
+        if (i > 0) seed.addLayer();
+        final tile = Uint32List(Sketch.tilePixels)..fillRange(0, Sketch.tilePixels, color);
+        if (i == 0) tile.fillRange(0, 32 * 128, 0); // Gap in the clipping source.
+        seed.addImportedTiles(i, {0: tile});
       }
-      final before = doc.undoCount;
-      final revisions = List.of(doc.revisions);
-      await openLayers(t, doc, size);
+      seed.setLayerClip(1, 0);
+      seed.setLayerAppearance(1, .6, LayerBlendMode.overlay);
+      seed.setLayerBlendMode(2, LayerBlendMode.screen);
+      for (var i = 0; i < 10; i++) seed.addLayer();
+      seed.selectLayer(1);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = size;
+      addTearDown(t.view.reset);
+      final view = CanvasSnapshot(t);
+      await view.open(seed);
+      await t.binding.setSurfaceSize(size);
+      await t.pumpAndSettle();
+      final Sketch doc = view.paper.widget.doc;
+      final history = doc.undoCount;
+      final center = size.center(Offset.zero);
+      final a = await t.startGesture(center - const Offset(100, 0));
+      final b = await t.startGesture(center + const Offset(100, 0));
+      await b.moveBy(const Offset(-24, -23));
+      await t.pump();
+      await a.up();
+      await b.up();
+      await t.pumpAndSettle();
+      expect(view.paper.rotation.abs(), greaterThan(.05));
+      await t.tap(find.bySemanticsIdentifier('editor-layers'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('Expand settings for Layer 2'));
       await t.pumpAndSettle();
-      await t.tap(find.byTooltip('Choose blend mode'));
-      await t.pump();
-      final canvas = find.byKey(const ValueKey('blend-canvas'));
-      for (var i = 0; i < 80 && canvas.evaluate().isEmpty; i++) {
-        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-        await t.pump(const Duration(milliseconds: 16));
-      }
-      expect(canvas, findsOneWidget);
-      final strip = find.byKey(const ValueKey('blend-list'));
-      expect(find.byTooltip('Close layers').hitTestable(), findsNothing);
-      final first = find.byKey(const ValueKey('blend-preview-normal'));
-      expect(t.getCenter(first).dx, t.getCenter(strip).dx);
-      Future<int> pixel() async {
-        final screen = t.binding.renderViews.first;
-        final pt = t.getCenter(canvas);
-        return (await t.runAsync(() async {
-          final image = await (screen.debugLayer! as OffsetLayer).toImage(
-            Offset.zero & screen.size,
-          );
-          final data = await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
-          final color = data!.getUint32((pt.dy.floor() * image.width + pt.dx.floor()) * 4);
-          image.dispose();
-          return color;
-        }))!;
+      final panel = t.element(layers);
+      final button = t.getRect(blend);
+      final scroll = Scrollable.of(t.element(blend)).position;
+      final offset = scroll.pixels;
+      expect(offset, greaterThan(0));
+      final camera = (view.paper.pan, view.paper.zoom, view.paper.rotation, view.screen(0, 0));
+      final original = doc.compositePixel(32, 64);
+
+      void centered(LayerBlendMode mode) {
+        expect(t.getCenter(sample(mode)).dy, closeTo(t.getCenter(wheel).dy, .01));
+        expect(t.getCenter(find.text(mode.label)).dy, closeTo(t.getCenter(wheel).dy, .01));
       }
 
-      final original = await pixel();
-      final drag = await t.startGesture(t.getCenter(strip));
-      final width = t.getSize(strip).width / 5;
-      await drag.moveBy(Offset(-width, 0));
+      Future<void> checkPixels(LayerBlendMode mode) async {
+        final pixels = await view.pixels();
+        for (final y in [16, 64]) {
+          final p = view.screen(32, y.toDouble());
+          final expected = doc.compositePixel(32, y, appearance: (1, .6, mode));
+          expect(pixels(p.dx.floor(), p.dy.floor()), ((expected & 0xffffff) << 8) | 255);
+        }
+      }
+
+      await t.tap(blend);
+      await t.pumpAndSettle();
+      expect(layers, findsNothing);
+      expect(find.byType(CanvasHeader), findsNothing);
+      expect(find.byTooltip('Apply blend'), findsNothing);
+      expect(find.byTooltip('Cancel blend'), findsNothing);
+      expect(find.byType(PageView), findsNothing);
+      expect(t.getCenter(wheel).dx, greaterThan(size.width / 2));
+      expect(t.getCenter(wheel).dy, closeTo(size.height / 2, 1));
+      centered(LayerBlendMode.overlay);
+      for (final mode in LayerBlendMode.values) {
+        expect(
+          sample(mode),
+          (mode.index - LayerBlendMode.overlay.index).abs() <= 2
+              ? findsOneWidget
+              : findsNothing,
+        );
+      }
+      await checkPixels(LayerBlendMode.overlay);
+      final row = t.getSize(wheel).height / 5;
+      final drag = await t.startGesture(t.getCenter(wheel));
+      await drag.moveBy(Offset(0, -row));
       await t.pump();
+      centered(LayerBlendMode.softLight);
+      await checkPixels(LayerBlendMode.softLight);
+      expect(doc.compositePixel(32, 64), original);
+      expect(doc.undoCount, history);
+      await drag.moveBy(Offset(0, row * 2));
       await t.pump();
-      expect(await pixel(), isNot(original));
-      await drag.moveBy(Offset(width, 0));
-      await t.pump();
-      await t.pump();
-      expect(await pixel(), original);
+      centered(LayerBlendMode.add);
+      await checkPixels(LayerBlendMode.add);
+      expect(doc.layerBlendMode(1), LayerBlendMode.overlay);
+      await drag.moveBy(Offset(0, row * .4));
       await drag.up();
       await t.pumpAndSettle();
-      await t.drag(strip, const Offset(-2000, 0));
+      expect(wheel, findsNothing);
+      expect(t.element(layers), same(panel));
+      expect(t.getRect(blend), button);
+      expect(scroll.pixels, offset);
+      expect(find.text('Blend · Add'), findsOneWidget);
+      expect(doc.activeLayer, 1);
+      expect(doc.layerBlendMode(1), LayerBlendMode.add);
+      expect(doc.layerOpacity(1), .6);
+      expect(doc.layerClip(1), 0);
+      expect(doc.layerBlendMode(2), LayerBlendMode.screen);
+      expect(doc.undoCount, history + 1);
+      expect((view.paper.pan, view.paper.zoom, view.paper.rotation, view.screen(0, 0)), camera);
+
+      await t.tap(blend);
       await t.pumpAndSettle();
-      expect(find.byKey(const ValueKey('blend-preview-luminosity')).hitTestable(), findsOneWidget);
-      expect(doc.revisions, revisions);
-      t.view.physicalSize = size.width < 600 ? const Size(1024, 768) : const Size(390, 844);
-      await t.pumpAndSettle();
-      expect(find.byKey(const ValueKey('blend-preview-luminosity')).hitTestable(), findsOneWidget);
-      t.view.physicalSize = size;
-      await t.pumpAndSettle();
-      await t.tap(find.byTooltip('Cancel blend'));
-      await t.pumpAndSettle();
-      expect(doc.undoCount, before);
-      expect(doc.layerBlendMode(1), LayerBlendMode.normal);
-      await t.tap(find.byTooltip('Choose blend mode'));
+      centered(LayerBlendMode.add);
+      final sweep = await t.startGesture(t.getCenter(wheel));
+      await sweep.moveTo(Offset(t.getCenter(wheel).dx, 10));
       await t.pump();
-      await t.tap(find.text('Multiply'));
+      centered(LayerBlendMode.luminosity);
+      expect(sample(LayerBlendMode.normal), findsNothing);
+      await sweep.moveTo(Offset(t.getCenter(wheel).dx, size.height - 10));
+      await t.pump();
+      centered(LayerBlendMode.normal);
+      expect(sample(LayerBlendMode.luminosity), findsNothing);
+      await checkPixels(LayerBlendMode.normal);
+      await sweep.up();
       await t.pumpAndSettle();
-      await t.tap(find.byTooltip('Apply blend'));
-      await t.pumpAndSettle();
-      expect(doc.layerBlendMode(1), LayerBlendMode.multiply);
-      expect(doc.undoCount, before + 1);
-      doc.undo();
       expect(doc.layerBlendMode(1), LayerBlendMode.normal);
+      expect(doc.undoCount, history + 2);
+      await t.tap(blend);
+      await t.pumpAndSettle();
+      centered(LayerBlendMode.normal);
+      final end = await t.startGesture(t.getCenter(wheel));
+      await end.moveTo(Offset(t.getCenter(wheel).dx, 10));
+      await t.pump();
+      centered(LayerBlendMode.luminosity);
+      await end.cancel();
+      await t.pumpAndSettle();
+      expect(doc.layerBlendMode(1), LayerBlendMode.normal);
+      expect((view.paper.pan, view.paper.zoom, view.paper.rotation, view.screen(0, 0)), camera);
+      await t.tapAt(const Offset(4, 4));
+      await t.pumpAndSettle();
+      expect(layers, findsNothing);
+      expect(doc.undoCount, history + 2);
+      doc.undo();
+      expect(doc.layerBlendMode(1), LayerBlendMode.add);
+      doc.undo();
+      expect(doc.compositePixel(32, 64), original);
+      await view.close();
     });
   }
+
+  testWidgets('blend cancellation and unchanged selections leave no history', (t) async {
+    final doc = Sketch(width: 128, height: 128)..addLayer();
+    final before = doc.undoCount;
+    t.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await openLayers(t, doc, const Size(320, 640), textScale: 1.5);
+    await t.tap(find.byTooltip('Expand settings for Layer 2'));
+    await t.pumpAndSettle();
+    for (final action in ['cancel', 'back', 'reverse', 'tap']) {
+      await t.tap(blend);
+      await t.pumpAndSettle();
+      if (action == 'tap') {
+        await t.tap(find.text('Normal'));
+      } else {
+        final drag = await t.startGesture(t.getCenter(wheel));
+        await drag.moveBy(const Offset(0, -100));
+        await t.pump();
+        expect(t.getCenter(sample(LayerBlendMode.multiply)).dy, t.getCenter(wheel).dy);
+        expect(doc.displayNeedsBackgroundInTiles, isTrue);
+        if (action == 'cancel') {
+          await drag.cancel();
+        } else {
+          if (action == 'back') {
+            await t.binding.handlePopRoute();
+            await t.pumpAndSettle();
+          } else {
+            await drag.moveBy(const Offset(0, 100));
+          }
+          await drag.up();
+        }
+      }
+      await t.pumpAndSettle();
+      expect(doc.displayNeedsBackgroundInTiles, isFalse);
+      expect(doc.undoCount, before);
+      expect(wheel, findsNothing);
+      expect(blend.hitTestable(), findsOneWidget);
+    }
+    await t.tap(blend);
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump();
+    expect(doc.displayNeedsBackgroundInTiles, isTrue);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+    expect(doc.layerBlendMode(1), LayerBlendMode.multiply);
+    expect(doc.undoCount, before + 1);
+  });
+
+  testWidgets('overlapping circles use the document blend for every mode', (t) async {
+    final doc = Sketch();
+    await openLayers(t, doc, const Size(390, 844));
+    await t.tap(find.byTooltip('Expand settings for Layer 1'));
+    await t.pumpAndSettle();
+    await t.tap(blend);
+    await t.pumpAndSettle();
+    // Paint each centred swatch into one small image, independent of the
+    // translucent material behind it. Read both source colours and the lens.
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    const modes = LayerBlendMode.values;
+    for (final mode in modes) {
+      expect(t.getCenter(sample(mode)).dy, t.getCenter(wheel).dy);
+      final swatch = t.widget<CustomPaint>(sample(mode));
+      swatch.painter!.paint(canvas, swatch.size);
+      canvas.translate(swatch.size.width, 0);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+    }
+    final picture = recorder.endRecording();
+    final data = (await t.runAsync(() async {
+      final image = await picture.toImage(modes.length * 42, 28);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+      image.dispose();
+      return bytes;
+    }))!;
+    picture.dispose();
+    int color(int x) => (data.getUint32((14 * modes.length * 42 + x) * 4) >> 8) | 0xff000000;
+    final left = color(7), right = color(35);
+    expect(left, isNot(right));
+    for (final mode in modes) {
+      final start = mode.index * 42;
+      expect(color(start + 7), left);
+      expect(color(start + 35), right);
+      expect(color(start + 21), compositeLayerPixel(left, right, 1, mode), reason: mode.label);
+    }
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(doc.undoCount, 0);
+  });
 
   testWidgets('settings keeps the blend in its draft until Apply', (t) async {
     final doc = Sketch()..addLayer();
@@ -161,9 +330,8 @@ void main() {
     await t.pump();
     await t.tap(find.text('Multiply'));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Apply blend'));
-    await t.pumpAndSettle();
     expect(find.text('Blend · Multiply'), findsOneWidget);
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(doc.layerBlendMode(1), LayerBlendMode.normal);

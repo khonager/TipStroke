@@ -4,7 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'blend_strip.dart';
+import 'blend_wheel.dart';
 
 import 'fine_slider.dart';
 import 'tip_icon.dart';
@@ -38,6 +38,7 @@ Future<void> showDocumentSettings(
   BuildContext? anchor,
   LayerThumbnailCache? thumbnails,
   VoidCallback? onPreview,
+  ValueChanged<bool>? onBlending,
 }) => showEditorPanel<void>(
   context,
   anchor: anchor,
@@ -47,6 +48,7 @@ Future<void> showDocumentSettings(
     onChanged: onChanged,
     thumbnails: thumbnails,
     onPreview: onPreview,
+    onBlending: onBlending,
   ),
 );
 
@@ -56,11 +58,13 @@ class _DocumentSettings extends StatefulWidget {
     required this.onChanged,
     this.thumbnails,
     this.onPreview,
+    this.onBlending,
   });
   final Sketch doc;
   final VoidCallback onChanged;
   final LayerThumbnailCache? thumbnails;
   final VoidCallback? onPreview;
+  final ValueChanged<bool>? onBlending;
   @override
   State<_DocumentSettings> createState() => _DocumentSettingsState();
 }
@@ -225,6 +229,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
                 doc: doc,
                 thumbnails: widget.thumbnails,
                 onPreview: widget.onPreview,
+                onBlending: widget.onBlending,
                 onChanged: () {
                   notifyChanged();
                   if (mounted) setState(() {});
@@ -271,14 +276,15 @@ typedef _SettingsDraft = ({
 
 class _LayerSettings extends StatefulWidget {
   const _LayerSettings({
-    required this.thumbnails,
+    required this.chooseBlend,
     required this.doc,
     required this.index,
     required this.onChanged,
     this.onPreview,
     this.draft,
   });
-  final LayerThumbnailCache thumbnails;
+  final Future<LayerBlendMode?> Function(BuildContext, LayerBlendMode, double)
+      chooseBlend;
   final _SettingsDraft? draft;
   final Sketch doc;
   final int index;
@@ -369,11 +375,11 @@ class _LayerSettingsState extends State<_LayerSettings> {
           ),
           TextButton(
             onPressed: () async {
-              final next = await chooseLayerBlend(context, widget.doc, widget.index,
-                  widget.thumbnails, mode, opacity.value);
-              if (!mounted || next == null) return;
-              setState(() => mode = next);
-              _preview();
+              _previewFrame.cancel();
+              final next = await widget.chooseBlend(context, mode, opacity.value);
+              if (!mounted) return;
+              if (next != null) setState(() => mode = next);
+              _drawPreview();
             },
             child: Text('Blend · ${mode.label}'),
           ),

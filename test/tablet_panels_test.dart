@@ -84,6 +84,7 @@ void main() {
         );
       }
 
+      final wheel = find.byKey(const ValueKey('blend-wheel'));
       Future<void> checkPanel(Finder panel) async {
         for (final size in [const Size(1152, 720), const Size(720, 1152)]) {
           t.view.physicalSize = size;
@@ -105,6 +106,10 @@ void main() {
             expect(rect.left, greaterThanOrEqualTo(0));
             expect(rect.right, lessThanOrEqualTo(size.width));
             for (final type in [CanvasHeader, CanvasDock, TimelinePanel]) {
+              if (panel == wheel) {
+                expect(find.byType(type), findsNothing);
+                continue;
+              }
               expect(
                 rect.overlaps(screen(find.byType(type))),
                 isFalse,
@@ -132,6 +137,13 @@ void main() {
       await checkPanel(find.byKey(const ValueKey('layer-actions')));
       await t.tap(find.byTooltip('Close layer actions'));
       await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Expand settings for Layer 1'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Choose blend mode'));
+      await checkPanel(wheel);
+      await t.tap(find.text('Normal'));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Choose blend mode').hitTestable(), findsOneWidget);
       await t.tap(find.byTooltip('Close layers'));
       await t.pumpAndSettle();
 

@@ -2267,6 +2267,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _pages = GlobalKey<PageDeskState>();
   bool turningPage = false;
   bool _layersOpen = false;
+  bool _blending = false;
+
+  void _showBlendWheel(bool visible) {
+    if (mounted) setState(() => _blending = visible);
+  }
+
   Future<void> _turnPage(int index) => _changePage(() => widget.book!.select(index));
 
   Future<void> _managePages() async {
@@ -2545,6 +2551,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             canvas?.cancelOpacityWarmup();
             _redrawAppearance();
           },
+          onBlending: _showBlendWheel,
           onCanvasTransform: _transformPhotoLayer,
           onCanvasFilter: _editCanvasFilter,
           onEditText: _openText,
@@ -2568,6 +2575,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         anchor: _canvasActionsButton.currentContext,
         thumbnails: layerThumbnails,
         onPreview: _redrawAppearance,
+        onBlending: _showBlendWheel,
       );
     } else if (v == 'clear') {
       _clear();
@@ -3481,7 +3489,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
             else if (vector == null) paper,
             if (_photoSession case final session?) session.child,
-            if (followDevice) UprightPanel(child: chrome) else chrome,
+            Offstage(
+              offstage: _blending,
+              child: followDevice ? UprightPanel(child: chrome) : chrome,
+            ),
           ],
         ),
       );

@@ -11,6 +11,7 @@ Future<void> showLayersPanel(
   Rect Function()? visibleDocumentRect,
   LayerThumbnailCache? thumbnails,
   VoidCallback? onPreview,
+  ValueChanged<bool>? onBlending,
   Future<void> Function(String layerId)? onCanvasTransform,
   Future<void> Function(String layerId)? onCanvasFilter,
   Future<void> Function(int)? onEditText,
@@ -54,6 +55,7 @@ Future<void> showLayersPanel(
                   doc: doc,
                   thumbnails: thumbnails,
                   onPreview: onPreview,
+                  onBlending: onBlending,
                   onCanvasTransform: onCanvasTransform,
                   onCanvasFilter: onCanvasFilter,
                   onEditText: onEditText,
@@ -113,6 +115,7 @@ class _LayerControls extends StatefulWidget {
     required this.onChanged,
     this.thumbnails,
     this.onPreview,
+    this.onBlending,
     this.onImporting,
     this.onCanvasTransform,
     this.onCanvasFilter,
@@ -128,6 +131,7 @@ class _LayerControls extends StatefulWidget {
   final VoidCallback onChanged;
   final LayerThumbnailCache? thumbnails;
   final VoidCallback? onPreview;
+  final ValueChanged<bool>? onBlending;
   final ValueChanged<bool>? onImporting;
   final Future<void> Function(String layerId)? onCanvasTransform,
       onCanvasFilter;
@@ -747,11 +751,47 @@ class _LayerControlsState extends State<_LayerControls>
     _revealSettings(doc.layerId(index));
   }
 
+  Future<LayerBlendMode?> _chooseBlend(
+    int index,
+    LayerBlendMode mode,
+    double opacity, {
+    BuildContext? settings,
+  }) async {
+    clearOpacity();
+    final target = doc;
+    final id = target.layerId(index);
+    final onBlending = widget.onBlending;
+    final redraw = widget.onPreview;
+    // Keep both the panel and any settings draft mounted at their exact
+    // scroll positions. The transparent wheel reveals the real editor canvas.
+    final panel = ModalRoute.of(context)!;
+    final dialog = settings == null ? null : ModalRoute.of(settings);
+    void preview(LayerBlendMode value) {
+      if (!mounted || _findLayer(id) != index) return;
+      target.previewLayerAppearance(index, opacity, value);
+      redraw?.call();
+    }
+
+    panel.offstage = true;
+    dialog?.offstage = true;
+    onBlending?.call(true);
+    try {
+      if (settings != null) preview(mode);
+      return await chooseLayerBlend(context, mode, preview);
+    } finally {
+      if (panel.isActive) panel.offstage = false;
+      if (dialog != null && dialog.isActive) dialog.offstage = false;
+      onBlending?.call(false);
+      if (target.clearLayerAppearancePreview()) redraw?.call();
+    }
+  }
+
   Future<void> settings(int i, [_SettingsDraft? draft]) async {
     final next = await showDialog<_SettingsDraft>(
       context: context,
       builder: (_) => _LayerSettings(
-        thumbnails: thumbnails,
+        chooseBlend: (context, mode, opacity) =>
+            _chooseBlend(i, mode, opacity, settings: context),
         doc: doc,
         index: i,
         draft: draft,
@@ -1199,10 +1239,10 @@ class _LayerControlsState extends State<_LayerControls>
               TextButton(
                 style: TextButton.styleFrom(alignment: Alignment.centerLeft),
                 onPressed: () async {
-                  clearOpacity();
                   final id = doc.layerId(i);
-                  final next = await chooseLayerBlend(context, doc, i, thumbnails,
-                      doc.layerBlendMode(i), doc.layerOpacity(i));
+                  final next = await _chooseBlend(
+                    i, doc.layerBlendMode(i), doc.layerOpacity(i),
+                  );
                   if (!mounted || next == null || _findLayer(id) != i) return;
                   update(doc.setLayerBlendMode(i, next));
                 },
