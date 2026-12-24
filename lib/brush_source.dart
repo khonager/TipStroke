@@ -74,7 +74,10 @@ Future<BrushSource?> pickBrushSource() async {
   return decodeBrushSource(bytes.takeBytes());
 }
 
-Future<BrushSource> decodeBrushSource(Uint8List encoded) async {
+Future<BrushSource> decodeBrushSource(
+  Uint8List encoded, {
+  bool whiteOnBlack = false,
+}) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(encoded);
   try {
     final descriptor = await ui.ImageDescriptor.encoded(buffer);
@@ -94,7 +97,7 @@ Future<BrushSource> decodeBrushSource(Uint8List encoded) async {
       try {
         final image = (await codec.getNextFrame()).image;
         try {
-          return await _fitSource(image);
+          return await _fitSource(image, whiteOnBlack);
         } finally {
           image.dispose();
         }
@@ -109,7 +112,7 @@ Future<BrushSource> decodeBrushSource(Uint8List encoded) async {
   }
 }
 
-Future<BrushSource> _fitSource(ui.Image image) async {
+Future<BrushSource> _fitSource(ui.Image image, bool whiteOnBlack) async {
   const edge = 256;
   final raw = (await image.toByteData(
     format: ui.ImageByteFormat.rawStraightRgba,
@@ -143,7 +146,7 @@ Future<BrushSource> _fitSource(ui.Image image) async {
       final data = Uint8List(edge * edge);
       for (int i = 0; i < data.length; i++) {
         final j = i * 4, a = rgba.getUint8(j + 3);
-        data[i] = useAlpha
+        data[i] = useAlpha && !whiteOnBlack
             ? a
             : ((rgba.getUint8(j) * 54 +
                           rgba.getUint8(j + 1) * 183 +

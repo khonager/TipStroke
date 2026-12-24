@@ -1,0 +1,51 @@
+"""Generate original test data with Python 3. No Procreate assets required."""
+import plistlib
+import struct
+import zlib
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED, ZipInfo
+
+root = Path(__file__).parent
+uid = plistlib.UID
+
+
+def settings(name):
+    fields = {
+        '$class': uid(3), 'name': uid(2), 'author': 'Fixture',
+        'plotSpacing': .22, 'plotSmoothing': .18, 'shapeRotation': 1.,
+        'shapeCount': .125, 'shapeScatter': .25, 'shapeAngle': .5,
+        'plotJitter': .1, 'dynamicsJitterSize': .14,
+        'dynamicsPressureSize': .8, 'dynamicsPressureOpacityTransfer': .4,
+        'dynamicsGlazedFlow': .7, 'dynamicsTiltSize': .3,
+        'grainDepth': .85, 'textureScale': .25, 'textureApplication': 1,
+        'dynamicsPressureOverall': uid(4), 'wetEdgesAmount': .2,
+    }
+    return plistlib.dumps({
+        '$archiver': 'NSKeyedArchiver', '$version': 100000,
+        '$top': {'root': uid(1)},
+        '$objects': ['$null', fields, name, {'$classname': 'SilicaBrush'},
+                     {'points': uid(5)}, {'NS.objects': [uid(6), uid(7), uid(8)]},
+                     {'x': 0., 'y': 0.}, {'x': .5, 'y': .25}, {'x': 1., 'y': 1.}],
+    }, fmt=plistlib.FMT_BINARY)
+
+
+def png(rows):
+    def chunk(tag, data):
+        return (struct.pack('>I', len(data)) + tag + data +
+                struct.pack('>I', zlib.crc32(tag + data)))
+    raw = b''.join(bytes([0, *row]) for row in rows)
+    return (b'\x89PNG\r\n\x1a\n' +
+            chunk(b'IHDR', struct.pack('>IIBBBBB', 2, 2, 8, 0, 0, 0, 0)) +
+            chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+
+
+for suffix, folder in [('brush', ''), ('brushset', 'A/')]:
+    with ZipFile(root / ('Weave.' + suffix), 'w') as archive:
+        def add(path, data):
+            archive.writestr(ZipInfo(path), data, compress_type=ZIP_DEFLATED)
+        add(folder + 'Brush.archive', settings('Weave 絹'))
+        add(folder + 'Shape.png', png([[255, 0], [255, 0]]))
+        add(folder + 'Grain.png', png([[255, 0], [0, 255]]))
+        add(folder + 'Reset/Brush.archive', settings('Ignore'))
+        if folder:
+            add('B/Brush.archive', settings('Plain'))

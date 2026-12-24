@@ -1,0 +1,269 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart' show getCrc32;
+
+import 'brush_exchange.dart';
+
+// Only read the three sibling files. Never extract paths or instantiate classes.
+typedef BrushRecord = ({Map settings, Uint8List? shape, Uint8List? grain});
+
+Never _invalid(String reason) => throw FormatException('Procreate: $reason');
+
+class _LimitedSink implements Sink<List<int>> {
+  _LimitedSink(int length) : bytes = Uint8List(length);
+  final Uint8List bytes;
+  int written = 0;
+  @override
+  void add(List<int> block) {
+    if (written + block.length > bytes.length)
+      _invalid('Inflated size mismatch.');
+    bytes.setAll(written, block);
+    written += block.length;
+  }
+
+  @override
+  void close() {
+    if (written != bytes.length) _invalid('Truncated ZIP entry.');
+  }
+}
+
+List<BrushRecord> readProcreateArchive(Uint8List bytes) {
+  try {
+    return _records(bytes);
+  } on FormatException {
+    rethrow;
+  } catch (_) {
+    _invalid('Corrupt ZIP or binary brush settings.');
+  }
+}
+
+List<BrushRecord> _records(Uint8List bytes) {
+  if (bytes.length > maxBrushFileBytes) _invalid('File exceeds 32 MiB.');
+  final b = ByteData.sublistView(bytes);
+  int short(int p) => b.getUint16(p, Endian.little);
+  int word(int p) => b.getUint32(p, Endian.little);
+  int end = bytes.length - 22;
+  while (end >= 0 &&
+      end >= bytes.length - 65557 &&
+      (word(end) != 0x06054b50 || end + 22 + short(end + 20) != bytes.length)) {
+    end--;
+  }
+  if (end < 0 ||
+      end < bytes.length - 65557 ||
+      word(end + 4) != 0 ||
+      short(end + 8) != short(end + 10))
+    _invalid('Expected a single ZIP archive.');
+  final count = short(end + 10), directory = word(end + 16);
+  if (count > 4096 || directory + word(end + 12) != end)
+    _invalid('Invalid or oversized ZIP directory.');
+  final files = <String, Uint8List>{};
+  final seen = <String>{};
+  var total = 0, pos = directory, pixels = 0, brushes = 0, metadata = 0;
+  for (int i = 0; i < count; i++) {
+    final p = pos;
+    if (word(p) != 0x02014b50) _invalid('Invalid ZIP entry.');
+    final n = short(p + 28);
+    pos += 46 + n + short(p + 30) + short(p + 32);
+    if (pos > end || n > 512 || n == 0) _invalid('Invalid ZIP name.');
+    final name = utf8.decoder.convert(bytes, p + 46, p + 46 + n).toLowerCase();
+    final parts = name.split('/');
+    if (RegExp(r'[\\:\x00-\x1f]').hasMatch(name) ||
+        name.startsWith('/') ||
+        parts.contains('..') ||
+        parts.contains('.') ||
+        name.contains('//') ||
+        !seen.add(name))
+      _invalid('Unsafe or duplicate ZIP path.');
+    if (parts.contains('reset') ||
+        parts.contains('__macosx') ||
+        !const ['brush.archive', 'shape.png', 'grain.png'].contains(parts.last))
+      continue;
+    final settings = parts.last == 'brush.archive';
+    if (settings && ++brushes > maxBrushPackMembers)
+      _invalid('More than 200 brushes.');
+    final local = word(p + 42),
+        method = short(p + 10),
+        packed = word(p + 20),
+        size = word(p + 24);
+    total += size;
+    if (settings) metadata += size;
+    if (metadata > 8 * 1024 * 1024)
+      _invalid('Too much brush metadata. Export a smaller set.');
+    if (size > (settings ? 1024 * 1024 : 16 * 1024 * 1024) ||
+        total > 64 * 1024 * 1024) {
+      _invalid('Brush data too large. Export a smaller set.');
+    }
+    final start = local + 30 + n + short(local + 28);
+    if (word(local) != 0x04034b50 ||
+        short(local + 26) != n ||
+        start + packed > directory ||
+        short(local + 8) != method ||
+        short(local + 6) != short(p + 8) ||
+        short(p + 8) & 1 != 0 ||
+        (method != 0 && method != 8) ||
+        utf8.decoder.convert(bytes, local + 30, local + 30 + n).toLowerCase() !=
+            name) {
+      _invalid('Unsupported or inconsistent ZIP entry.');
+    }
+    final data = Uint8List.sublistView(bytes, start, start + packed);
+    final sink = _LimitedSink(size);
+    if (method == 0) {
+      sink
+        ..add(data)
+        ..close();
+    } else {
+      final decoder = ZLibDecoder(raw: true).startChunkedConversion(sink);
+      for (int j = 0; j < data.length; j += 4096) {
+        decoder.addSlice(data, j, (j + 4096).clamp(0, data.length), false);
+      }
+      decoder.close();
+    }
+    if (sink.written != size || getCrc32(sink.bytes) != word(p + 16))
+      _invalid('Damaged brush data.');
+    if (!settings) {
+      final png = ByteData.sublistView(sink.bytes);
+      if (size < 33 ||
+          png.getUint32(0) != 0x89504e47 ||
+          png.getUint32(4) != 0x0d0a1a0a ||
+          png.getUint32(8) != 13 ||
+          png.getUint32(12) != 0x49484452)
+        _invalid('Invalid PNG source.');
+      final w = png.getUint32(16), h = png.getUint32(20);
+      pixels += w * h;
+      if (w < 1 || h < 1 || w > 4096 || h > 4096 || pixels > 128 * 1024 * 1024)
+        _invalid('Texture dimensions too large. Export a smaller set.');
+    }
+    files[name] = sink.bytes;
+  }
+  if (pos != end || brushes == 0) _invalid('No readable Brush.archive found.');
+  final result = <BrushRecord>[];
+  var references = 0;
+  for (final entry in files.entries) {
+    if (!entry.key.endsWith('brush.archive')) continue;
+    final prefix = entry.key.substring(0, entry.key.lastIndexOf('/') + 1);
+    final reader = _Plist(entry.value);
+    final settings = reader.root();
+    references += 65536 - reader.remaining;
+    if (references > 524288)
+      _invalid('Too many settings. Export a smaller set.');
+    result.add((
+      settings: settings,
+      shape: files['${prefix}shape.png'],
+      grain: files['${prefix}grain.png'],
+    ));
+  }
+  return result;
+}
+
+// Read only binary plist primitives and references. Bound object visits,
+// container sizes and string data even for aliased or cyclic references.
+class _Plist {
+  _Plist(Uint8List bytes) : b = ByteData.sublistView(bytes);
+  final ByteData b;
+  late int table, count, offsetWidth, refWidth;
+  final cache = <int, Object?>{};
+  int remaining = 65536, stringBudget = 262144;
+
+  int uint(int p, int width) => switch (width) {
+    1 => b.getUint8(p),
+    2 => b.getUint16(p),
+    4 => b.getUint32(p),
+    8 => b.getUint64(p),
+    _ => _invalid('Invalid plist integer.'),
+  };
+
+  Object? read(int id, [int depth = 0]) {
+    if (id < 0 || id >= count || depth > 24 || --remaining < 0)
+      _invalid('Excessive plist nesting or references.');
+    if (cache.containsKey(id)) return cache[id];
+    int p = uint(table + id * offsetWidth, offsetWidth);
+    if (p < 8 || p >= table) _invalid('Invalid plist offset.');
+    final tag = b.getUint8(p++), type = tag >> 4;
+    int n = tag & 15;
+    Object? child(int i) => read(uint(p + i * refWidth, refWidth), depth + 1);
+    Object? value;
+    if (type == 0) {
+      value = tag == 9
+          ? true
+          : tag == 8
+          ? false
+          : null;
+    } else if (type == 1) {
+      value = n == 3 ? b.getInt64(p) : uint(p, 1 << n);
+    } else if (type == 2) {
+      value = n == 2
+          ? b.getFloat32(p)
+          : n == 3
+          ? b.getFloat64(p)
+          : null;
+    } else if (type == 8) {
+      value = (uid: uint(p, n + 1));
+    } else if (type == 5 || type == 6 || type == 10 || type == 13) {
+      if (n == 15) {
+        final length = b.getUint8(p++);
+        if (length >> 4 != 1) _invalid('Invalid plist length.');
+        final width = 1 << (length & 15);
+        n = uint(p, width);
+        p += width;
+      }
+      if (n < 0 || n > 16384) _invalid('Excessive plist length.');
+      if (type == 5 || type == 6) {
+        stringBudget -= n;
+        if (stringBudget < 0 || p + n * (type == 5 ? 1 : 2) > table)
+          _invalid('Invalid plist string.');
+        value = String.fromCharCodes([
+          for (int i = 0; i < n; i++)
+            type == 5 ? b.getUint8(p + i) : b.getUint16(p + i * 2),
+        ]);
+      } else if (type == 10) {
+        value = [for (int i = 0; i < n; i++) child(i)];
+      } else {
+        final map = <String, Object?>{};
+        for (int i = 0; i < n; i++) {
+          final key = child(i);
+          if (key is! String || key.length > 256 || map.containsKey(key))
+            _invalid('Invalid plist key.');
+          map[key] = child(n + i);
+        }
+        value = map;
+      }
+    }
+    return cache[id] = value;
+  }
+
+  Map root() {
+    final t = b.lengthInBytes - 32;
+    if (t < 8 || b.getUint64(0) != 0x62706c6973743030)
+      _invalid('Expected binary Brush.archive.');
+    offsetWidth = b.getUint8(t + 6);
+    refWidth = b.getUint8(t + 7);
+    count = b.getUint64(t + 8);
+    table = b.getUint64(t + 24);
+    if (count < 1 ||
+        count > 16384 ||
+        table < 8 ||
+        table + count * offsetWidth != t)
+      _invalid('Invalid plist table.');
+    final archive = read(b.getUint64(t + 16)) as Map;
+    if (archive[r'$archiver'] != 'NSKeyedArchiver')
+      _invalid('Unsupported brush archive.');
+    final objects = archive[r'$objects'] as List;
+    Object? resolve(Object? v) =>
+        v is ({int uid}) ? (v.uid == 0 ? null : objects[v.uid]) : v;
+    final root = resolve(archive[r'$top']['root']) as Map;
+    final fields = {for (final e in root.entries) e.key: resolve(e.value)};
+    final curve = fields['dynamicsPressureOverall'];
+    if (curve is Map) {
+      final points = resolve(curve['points']);
+      if (points is Map && points['NS.objects'] is List) {
+        fields['dynamicsPressureOverall'] = (points['NS.objects'] as List)
+            .take(6)
+            .map(resolve)
+            .toList();
+      }
+    }
+    return fields;
+  }
+}
