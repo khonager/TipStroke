@@ -1,3 +1,5 @@
+import 'paper_preview.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -362,7 +364,7 @@ Future<int?> chooseArtistColor(
     ownChrome: onPreview != null,
     builder: (_) => Theme(
       data: tipStrokeTheme(),
-      child: _ColorPanel(
+      child: ArtistColorPanel(
         start: start,
         colors: colors,
         drawn: drawn,
@@ -386,8 +388,13 @@ Future<int?> chooseArtistColor(
   return result;
 }
 
-class _ColorPanel extends StatefulWidget {
-  const _ColorPanel({
+class ArtistColorPanel extends StatefulWidget {
+  const ArtistColorPanel({
+    super.key,
+    this.paperOpacity,
+    this.previousOpacity,
+    this.onPaperAlpha,
+    this.paperControls,
     required this.start,
     required this.colors,
     required this.drawn,
@@ -400,6 +407,9 @@ class _ColorPanel extends StatefulWidget {
     required this.live,
     this.onAdjusting,
   });
+  final double? paperOpacity, previousOpacity;
+  final ValueChanged<double>? onPaperAlpha;
+  final Widget? paperControls;
   final int start;
   final ArtistColors colors;
   final List<int> drawn;
@@ -412,15 +422,15 @@ class _ColorPanel extends StatefulWidget {
   final bool live;
   final ValueChanged<bool>? onAdjusting;
   @override
-  State<_ColorPanel> createState() => _ColorPanelState();
+  State<ArtistColorPanel> createState() => _ArtistColorPanelState();
 }
 
-class _ColorPanelState extends State<_ColorPanel> {
+class _ArtistColorPanelState extends State<ArtistColorPanel> {
   late HSVColor hsv, harmonyAnchor;
   late List<int> drawn;
   late final TextEditingController hex;
   String harmony = 'Complementary';
-  bool expanded = true;
+  late bool expanded = widget.paperOpacity == null;
   int? editing;
   String? error;
   int get argb => hsv.toColor().toARGB32();
@@ -491,7 +501,9 @@ class _ColorPanelState extends State<_ColorPanel> {
 
   void parse(String raw) {
     final s = raw.trim().replaceFirst('#', '');
-    if (!RegExp('^[a-fA-F0-9]{6}\$').hasMatch(s)) {
+    final alpha = widget.paperOpacity != null && s.length == 8;
+    if (!(alpha ? RegExp(r'^[a-fA-F0-9]{8}$') : RegExp(r'^[a-fA-F0-9]{6}$'))
+        .hasMatch(s)) {
       widget.onDraft(null);
       setState(() => error = 'Enter six hex digits');
       return;
@@ -500,6 +512,8 @@ class _ColorPanelState extends State<_ColorPanel> {
       hsv = harmonyAnchor = HSVColor.fromColor(
         Color(0xff000000 | int.parse(s, radix: 16)),
       );
+      if (alpha)
+        widget.onPaperAlpha!(int.parse(s.substring(0, 2), radix: 16) / 255);
       widget.onDraft(argb);
       error = null;
     });
@@ -777,12 +791,17 @@ class _ColorPanelState extends State<_ColorPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final paper = widget.paperOpacity != null;
     final c = hsv.toColor();
     final previous = argb == widget.start
         ? widget.colors.previousPickerColor ?? widget.start
         : widget.start;
     final shelf = widget.colors;
     void useColor() {
+      if (paper) {
+        FocusScope.of(context).unfocus();
+        return;
+      }
       if (error == null) Navigator.pop(context, argb);
     }
 
@@ -963,8 +982,20 @@ class _ColorPanelState extends State<_ColorPanel> {
               children: [
                 IconButton(
                   tooltip: 'Previous color',
-                  icon: TipIcon(Icons.circle, color: Color(previous)),
-                  onPressed: () => apply(HSVColor.fromColor(Color(previous))),
+                  icon: paper
+                      ? SizedBox.square(
+                          dimension: 22,
+                          child: PaperPreview(
+                            Color(previous)
+                                .withValues(alpha: widget.previousOpacity),
+                            circle: true,
+                          ),
+                        )
+                      : TipIcon(Icons.circle, color: Color(previous)),
+                  onPressed: () {
+                    if (paper) widget.onPaperAlpha!(widget.previousOpacity!);
+                    apply(HSVColor.fromColor(Color(previous)));
+                  },
                 ),
                 DecoratedBox(
                   decoration: BoxDecoration(
@@ -972,17 +1003,34 @@ class _ColorPanelState extends State<_ColorPanel> {
                     shape: BoxShape.circle,
                     border: Border.all(color: Colors.white54),
                   ),
-                  child: const SizedBox.square(dimension: 22),
+                  child: SizedBox.square(
+                    dimension: 22,
+                    child: paper
+                        ? PaperPreview(
+                            c.withValues(alpha: widget.paperOpacity),
+                            circle: true,
+                          )
+                        : null,
+                  ),
                 ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: TextField(
                     controller: hex,
                     decoration: InputDecoration(
-                      labelText: 'Hex',
+                      labelText: paper ? 'Hex color' : 'Hex',
                       isDense: true,
                       suffixIcon: CopyHexButton(
-                        digits: error == null ? code(argb) : null,
+                        digits: error == null
+                            ? (paper &&
+                                      hex.text
+                                              .trim()
+                                              .replaceFirst('#', '')
+                                              .length ==
+                                          8
+                                  ? hex.text.trim().replaceFirst('#', '')
+                                  : code(argb))
+                            : null,
                       ),
                       prefixText: '#',
                       errorText: error,
@@ -1005,11 +1053,12 @@ class _ColorPanelState extends State<_ColorPanel> {
                       size: 20,
                     ),
                   ),
-                IconButton(
-                  tooltip: 'Close colors',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const TipIcon(Icons.close, size: 20),
-                ),
+                if (!paper)
+                  IconButton(
+                    tooltip: 'Close colors',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const TipIcon(Icons.close, size: 20),
+                  ),
               ],
             ),
             if (widget.linkedLayerName case final name?)
@@ -1056,6 +1105,7 @@ class _ColorPanelState extends State<_ColorPanel> {
                         if (short) bar,
                         const SizedBox(height: 6),
                         selector,
+                        if (widget.paperControls case final controls?) controls,
                         if (showHistory) ...[const Divider(), extras],
                       ],
                     ),
@@ -1068,6 +1118,11 @@ class _ColorPanelState extends State<_ColorPanel> {
         return main;
       },
     );
+    if (paper)
+      return KeyedSubtree(
+        key: const ValueKey('color-palette'),
+        child: controls,
+      );
     final panel = CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.enter, control: true):

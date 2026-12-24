@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+
 import 'blend_preview.dart';
 import 'blend_wheel.dart';
 
@@ -27,7 +28,8 @@ import 'resolution_dialog.dart';
 import 'layer_thumbnail.dart';
 import 'layer_preview_dialog.dart';
 import 'layer_drop.dart';
-import 'hsv_surface.dart';
+import 'paper_preview.dart';
+import 'drawing_palette.dart';
 import 'color_tools.dart';
 
 part 'layers_panel.dart';
@@ -37,6 +39,7 @@ Future<void> showDocumentSettings(
   Sketch doc,
   VoidCallback onChanged, {
   BuildContext? anchor,
+  ArtistColors? colors,
   LayerThumbnailCache? thumbnails,
   VoidCallback? onPreview,
   BlendVisibility? onBlending,
@@ -44,12 +47,19 @@ Future<void> showDocumentSettings(
   context,
   anchor: anchor,
   size: const Size(560, 660),
-  builder: (context) => _DocumentSettings(
-    doc: doc,
-    onChanged: onChanged,
-    thumbnails: thumbnails,
-    onPreview: onPreview,
-    onBlending: onBlending,
+  ownChrome: true,
+  builder: (context) => _PaperHost(
+    anchor: anchor,
+    colors: colors,
+    child: ChromeIsland(
+      child: _DocumentSettings(
+        doc: doc,
+        onChanged: onChanged,
+        thumbnails: thumbnails,
+        onPreview: onPreview,
+        onBlending: onBlending,
+      ),
+    ),
   ),
 );
 
@@ -285,8 +295,12 @@ class _LayerSettings extends StatefulWidget {
     this.onPreview,
     this.draft,
   });
-  final Future<LayerBlendMode?> Function(BlendButtonState, LayerBlendMode, double)
-      chooseBlend;
+  final Future<LayerBlendMode?> Function(
+    BlendButtonState,
+    LayerBlendMode,
+    double,
+  )
+  chooseBlend;
   final ValueNotifier<LayerBlendMode?> blendDraft;
   final _SettingsDraft? draft;
   final Sketch doc;
@@ -325,9 +339,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
   void _preview() => _previewFrame.schedule(_drawPreview);
 
   void _drawPreview() {
-    widget.doc.previewLayerAppearance(
-      widget.index, opacity.value, mode,
-    );
+    widget.doc.previewLayerAppearance(widget.index, opacity.value, mode);
     widget.onPreview?.call();
   }
 
@@ -379,14 +391,19 @@ class _LayerSettingsState extends State<_LayerSettings> {
           BlendButton(
             open: (button) async {
               _previewFrame.cancel();
-              final next = await widget.chooseBlend(button, mode, opacity.value);
+              final next = await widget.chooseBlend(
+                button,
+                mode,
+                opacity.value,
+              );
               if (!mounted) return;
               if (next != null) setState(() => mode = next);
               _drawPreview();
             },
             child: ValueListenableBuilder<LayerBlendMode?>(
               valueListenable: widget.blendDraft,
-              builder: (_, draft, _) => Text('Blend · ${(draft ?? mode).label}'),
+              builder: (_, draft, _) =>
+                  Text('Blend · ${(draft ?? mode).label}'),
             ),
           ),
           ListTile(
@@ -460,186 +477,194 @@ class _LayerSettingsState extends State<_LayerSettings> {
   );
 }
 
+// Keep the launching panel mounted so its scroll position survives dismissal.
+class _PaperHost extends StatefulWidget {
+  const _PaperHost({
+    required this.anchor,
+    required this.colors,
+    required this.child,
+  });
+  final BuildContext? anchor;
+  final ArtistColors? colors;
+  final Widget child;
+  @override
+  State<_PaperHost> createState() => _PaperHostState();
+}
+
+class _PaperHostState extends State<_PaperHost> {
+  bool editing = false;
+  void showPicker(bool value) => setState(() => editing = value);
+  @override
+  Widget build(BuildContext context) =>
+      Opacity(opacity: editing ? 0 : 1, child: widget.child);
+}
+
 Future<bool> _editPaper(
   BuildContext context,
   Sketch doc,
   VoidCallback? preview,
 ) async {
-  final result = await showDialog<(int, double)>(
-    context: context,
-    builder: (_) => _PaperSettings(doc: doc, onPreview: preview),
-  );
-  return result != null && doc.setBackground(result.$1, result.$2);
+  final host = context.findAncestorStateOfType<_PaperHostState>()!;
+  host.showPicker(true);
+  try {
+    final result = await showEditorPanel<(int, double)>(
+      context,
+      anchor: host.widget.anchor,
+      size: const Size(384, 558),
+      builder: (_) => _PaperSettings(
+        doc: doc,
+        colors: host.widget.colors,
+        onPreview: preview,
+      ),
+    );
+    return result != null && doc.setBackground(result.$1, result.$2);
+  } finally {
+    if (doc.clearPaperPreview()) preview?.call();
+    if (host.mounted) host.showPicker(false);
+  }
 }
 
 class _PaperSettings extends StatefulWidget {
-  const _PaperSettings({required this.doc, this.onPreview});
+  const _PaperSettings({required this.doc, this.colors, this.onPreview});
   final Sketch doc;
+  final ArtistColors? colors;
   final VoidCallback? onPreview;
   @override
   State<_PaperSettings> createState() => _PaperSettingsState();
 }
 
 class _PaperSettingsState extends State<_PaperSettings> {
-  late HSVColor hsv = HSVColor.fromColor(Color(widget.doc.backgroundColor));
-  String mode = 'Wheel', harmony = 'Complementary';
-  late HSVColor anchor = hsv;
-  late final hex = TextEditingController(
-    text: widget.doc.backgroundColor
-        .toRadixString(16)
-        .padLeft(8, '0')
-        .toUpperCase(),
-  );
-  late double opacity = widget.doc.backgroundOpacity;
-  int? get argb {
-    final trimmed = hex.text.trim().replaceFirst('#', '');
-    if (!RegExp(r'^(?:[a-fA-F0-9]{6}|[a-fA-F0-9]{8})$').hasMatch(trimmed))
-      return null;
-    return int.tryParse(
-      trimmed.length == 6 ? 'ff$trimmed' : trimmed,
-      radix: 16,
-    );
-  }
+  late final start = widget.doc.backgroundColor | 0xff000000;
+  late final initialOpacity =
+      (widget.doc.backgroundColor >>> 24) / 255 * widget.doc.backgroundOpacity;
+  late int color = start;
+  late double opacity = initialOpacity;
+  bool valid = true;
+  late final drawn = drawingPalette(widget.doc, maxAverageColors);
+  // Palette and history actions are local to the draft, never to the ink shelf.
+  late final shelf = () {
+    final source = widget.colors;
+    final copy = ArtistColors();
+    if (source != null) {
+      copy.recent.addAll(source.recent);
+      copy.palettes
+        ..clear()
+        ..addAll(source.palettes.map((p) => ColorCollection(p.name, p.colors)));
+      copy.activePalette = source.activePalette;
+      copy.slots = source.slots;
+      copy.drawingCount = source.drawingCount;
+    }
+    return copy;
+  }();
 
-  @override
-  void dispose() {
-    if (widget.doc.clearPaperPreview()) widget.onPreview?.call();
-    hex.dispose();
-    super.dispose();
-  }
-
-  void _preview() {
-    final color = argb;
-    if (color == null) return;
+  void preview() {
+    setState(() {});
     widget.doc.previewPaper(color, opacity);
     widget.onPreview?.call();
   }
 
-  void _pick(HSVColor next) {
-    setState(() {
-      hsv = next;
-      hex.text = next
-          .toColor()
-          .toARGB32()
-          .toRadixString(16)
-          .padLeft(8, '0')
-          .toUpperCase();
-    });
-    _preview();
+  void alpha(double value) {
+    opacity = value;
+    preview();
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Canvas background'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext context) {
+    final picker = ArtistColorPanel(
+      start: start,
+      colors: shelf,
+      drawn: drawn,
+      sampleDrawing: null,
+      addLinkedLayer: null,
+      linkedLayerName: null,
+      bookColors: false,
+      live: false,
+      paperOpacity: opacity,
+      previousOpacity: initialOpacity,
+      onPaperAlpha: alpha,
+      onDraft: (value) {
+        valid = value != null;
+        if (value != null) color = value;
+        preview();
+      },
+      paperControls: Row(
         children: [
-          TextField(
-            controller: hex,
-            decoration: InputDecoration(
-              labelText: 'Hex color',
-              suffixIcon: CopyHexButton(
-                digits: argb == null
-                    ? null
-                    : hex.text.trim().replaceFirst('#', ''),
-              ),
-              helperText: 'RRGGBB or AARRGGBB',
-              prefixIcon: TipIcon(Icons.circle, color: Color(argb ?? 0)),
-            ),
-            onChanged: (_) {
-              setState(() {
-                if (argb case final value?)
-                  anchor = hsv = HSVColor.fromColor(Color(value));
-              });
-              _preview();
-            },
-          ),
-          const SizedBox(height: 8),
-          ColorModeButtons(
-            mode: mode,
-            color: argb == null ? null : hsv,
-            onChanged: (name) => setState(() {
-              mode = name;
-              anchor = hsv;
-            }),
-          ),
-          const SizedBox(height: 8),
-          if (mode == 'Values')
-            ColorValueFields(color: hsv, onChanged: _pick)
-          else
-            SizedBox.square(
-              dimension: (MediaQuery.sizeOf(context).width - 128).clamp(
-                96,
-                216,
-              ),
-              child: HsvSurface(
-                wheel: true,
-                harmony: mode == 'Harmony' ? harmonyOffsets(harmony) : null,
-                color: mode == 'Harmony' ? anchor : hsv,
-                onChanged: (v) {
-                  anchor = v;
-                  _pick(v);
-                },
-              ),
-            ),
-          if (mode == 'Harmony') ...[
-            BrightnessControl(
-              color: anchor,
-              onChanged: (v) {
-                anchor = v;
-                _pick(hsv.withValue(v.value));
-              },
-            ),
-            DropdownButton<String>(
-              value: harmony,
-              isExpanded: true,
-              items: [
-                for (final name in harmonySchemes)
-                  DropdownMenuItem(value: name, child: Text(name)),
-              ],
-              onChanged: (v) => setState(() => harmony = v!),
-            ),
-            Wrap(
+          const Text('Opacity'),
+          Expanded(
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                for (final shift in [0.0, ...harmonyOffsets(harmony)])
-                  Builder(
-                    builder: (_) {
-                      final color = anchor.withHue((anchor.hue + shift) % 360);
-                      return IconButton(
-                        tooltip:
-                            '#${color.toColor().toARGB32().toRadixString(16).substring(2).toUpperCase()}',
-                        icon: TipIcon(Icons.circle, color: color.toColor()),
-                        onPressed: () => _pick(color),
-                      );
-                    },
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(5),
+                    child: SizedBox(
+                      height: 9,
+                      child: PaperPreview(
+                        Color(color).withValues(alpha: opacity),
+                      ),
+                    ),
                   ),
+                ),
+                SliderTheme(
+                  data: SliderTheme.of(context).copyWith(trackHeight: 0),
+                  child: Slider(
+                    key: const ValueKey('paper-opacity'),
+                    value: opacity,
+                    onChanged: alpha,
+                    semanticFormatterCallback: (v) =>
+                        'Background opacity ${(v * 100).round()}%',
+                  ),
+                ),
               ],
             ),
-          ],
-          const SizedBox(height: 12),
-          Text('Background opacity ${(opacity * 100).round()}%'),
-          FineSlider(
-            value: opacity,
-            onChanged: (v) {
-              setState(() => opacity = v);
-              _preview();
-            },
+          ),
+          Text('${(opacity * 100).round()}%'),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Canvas background',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Close canvas background',
+                onPressed: () => Navigator.pop(context),
+                icon: const TipIcon(Icons.close),
+              ),
+            ],
+          ),
+          Expanded(child: picker),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: valid
+                    ? () => Navigator.pop(context, (color, opacity))
+                    : null,
+                child: const Text('Apply'),
+              ),
+            ],
           ),
         ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: argb == null
-            ? null
-            : () => Navigator.pop(context, (argb!, opacity)),
-        child: const Text('Apply'),
-      ),
-    ],
-  );
+    );
+  }
 }

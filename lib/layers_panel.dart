@@ -7,6 +7,7 @@ Future<void> showLayersPanel(
   Sketch doc,
   VoidCallback onChanged, {
   BuildContext? anchor,
+  ArtistColors? colors,
   WidgetBuilder? navigationSurface,
   Rect Function()? visibleDocumentRect,
   LayerThumbnailCache? thumbnails,
@@ -54,7 +55,7 @@ Future<void> showLayersPanel(
               ),
               child: child!,
             ),
-            child: scoped(
+            child: _PaperHost(anchor:anchor,colors:colors,child:scoped(
               LayoutBuilder(
                 builder: (_, bounds) => _LayerControls(
                   doc: doc,
@@ -76,7 +77,7 @@ Future<void> showLayersPanel(
                   height: bounds.maxHeight,
                 ),
               ),
-            ),
+            )),
           ),
         ],
       );
@@ -2150,10 +2151,9 @@ class _LayerControlsState extends State<_LayerControls>
                     icon: DecoratedBox(
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: Color(doc.effectiveBackground),
                         border: Border.all(color: Colors.white70),
                       ),
-                      child: const SizedBox.square(dimension: 20),
+                      child: SizedBox.square(dimension: 20,child:PaperPreview(Color(doc.effectiveBackground),circle:true)),
                     ),
                     onPressed: () async {
                       final changed = await _editPaper(

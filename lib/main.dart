@@ -1,3 +1,4 @@
+import 'paper_preview.dart';
 import 'text_tool.dart';
 import 'app_accents.dart' show AppAccents;
 import 'save_warning.dart';
@@ -2548,6 +2549,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             canvas?.queueOpacityWarmup();
           },
           anchor: anchor,
+          colors: colors,
           navigationSurface: canvas?.panelNavigation,
           visibleDocumentRect: canvas?._visibleDocumentRect,
           thumbnails: layerThumbnails,
@@ -2576,6 +2578,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         context,
         doc,
         _changed,
+        colors: colors,
         anchor: _canvasActionsButton.currentContext,
         thumbnails: layerThumbnails,
         onPreview: _redrawAppearance,
@@ -7025,6 +7028,9 @@ class _CanvasPainter extends CustomPainter {
     beginTilePaint();
     if (!paintBlendPreview(canvas)) drawTiles();
     endTilePaint();
+    if (!nativeVideo && doc.displayBackground >>> 24 < 255) {
+      drawChecks(canvas, paper, scale: 1 / scale, mode: BlendMode.dstOver);
+    }
     if (filterOverlay case final draft?) {
       final image = draft.image;
       canvas.drawImageRect(
