@@ -1,4 +1,5 @@
 import 'paper_preview.dart';
+import 'palette_dialog.dart';
 
 import 'dart:convert';
 import 'dart:io';
@@ -169,8 +170,8 @@ class ArtistColors {
     _save();
   }
 
-  void addPalette(String name) {
-    palettes.add(ColorCollection(name));
+  void addPalette(String name, [Iterable<int> values = const []]) {
+    palettes.add(ColorCollection(name, values));
     selectPalette(palettes.length - 1);
   }
 
@@ -645,6 +646,15 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
     },
   );
 
+  Future<void> importPalette({required bool fromImage}) async {
+    final draft = await choosePalette(context, fromImage: fromImage);
+    if (!mounted || draft == null) return;
+    setState(() {
+      editing = null;
+      widget.colors.addPalette(draft.name, draft.colors);
+    });
+  }
+
   Future<void> namePalette([int? index]) async {
     final shelf = widget.colors;
     var name = index == null ? '' : shelf.palettes[index].name;
@@ -955,10 +965,25 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
       children: [
         if (shelf.mode == 'Palettes') ...[
           if (!paper)
-            TextButton.icon(
-              onPressed: () => namePalette(),
-              icon: const TipIcon(Icons.add),
-              label: const Text('New palette'),
+            Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                TextButton.icon(
+                  onPressed: () => namePalette(),
+                  icon: const TipIcon(Icons.add),
+                  label: const Text('New palette'),
+                ),
+                TextButton.icon(
+                  onPressed: () => importPalette(fromImage: false),
+                  icon: const TipIcon(Icons.move_to_inbox_outlined),
+                  label: const Text('Import palette'),
+                ),
+                TextButton.icon(
+                  onPressed: () => importPalette(fromImage: true),
+                  icon: const TipIcon(Icons.photo_outlined),
+                  label: const Text('From image'),
+                ),
+              ],
             ),
           for (int i = 0; i < shelf.palettes.length; i++) paletteCard(i),
         ],

@@ -35,7 +35,9 @@ TipStroke already supplies wheel/classic/value pickers, HSV/RGB/hex input, ten-c
 
 Procreate has compact/card views, named swatches, create/replace/delete/reorder swatches, a palette library, active/default palettes, create/rename/duplicate/delete/reorder palettes, palette creation from camera/photos/files, and palette import/export/sharing. [Palette reference](https://help.procreate.com/procreate/handbook/colors/colors-palettes).
 
-TipStroke currently has one bounded local saved shelf (64 colors), recent colors and palettes extracted from the drawing. Named multiple palettes, card views, camera extraction and palette file interchange remain unimplemented.
+In **Colors → Palettes**, **Import palette** reads GIMP GPL, Adobe ASE 1.0 with RGB swatches, and UTF-8 TXT or HEX lists of six-digit RGB values with optional # prefixes, separated by whitespace or commas. Files can contain up to 64 distinct colors and must fit within 256 KiB. Duplicate colors are combined in file order. Other formats, including Procreate .swatches, are unsupported.
+
+**From image** opens the preferred photo picker. Drag the handles to sample a region or keep the full frame. **Generate** ranks similar colors by alpha-weighted frequency on a scaled first frame, skipping nearly transparent pixels and close matches. Preview up to eight by default and adjust up to sixteen when available. Both flows let you rename the palette and tap swatches to exclude or restore them. **Save palette** adds a new active collection without changing the selected ink or any existing collection. Processing stays on device.
 
 ## Color adjustments and profiles
 
