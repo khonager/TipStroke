@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/document_settings.dart';
-import 'package:ink_lab/layer_blend.dart' show compositeLayerPixel;
+import 'package:ink_lab/blend_wheel.dart' show BlendSample;
 import 'package:ink_lab/editor_chrome.dart' show CanvasHeader, CanvasDock, canvasControlSurface;
 import 'package:ink_lab/layer_preview_options.dart';
 import 'package:ink_lab/layer_thumbnail.dart';
@@ -494,42 +494,102 @@ void main() {
     expect(doc.undoCount, before + 1);
   });
 
-  testWidgets('overlapping circles use the document blend for every mode', (t) async {
+  testWidgets('overlapping circles match white paper in Layers and the wheel for every mode', (t) async {
+    const paper = 0xffffffff, coral = 0xffed6a5a, blue = 0xff75a7ff;
+    // Independent opaque sRGB blend formula results, (blue on coral, blue
+    // on white). Neither input is inferred from the already blended icon.
+    const expected = {
+      LayerBlendMode.normal: (0xff75a7ff, 0xff75a7ff),
+      LayerBlendMode.multiply: (0xff6d455a, 0xff75a7ff),
+      LayerBlendMode.darken: (0xff756a5a, 0xff75a7ff),
+      LayerBlendMode.colorBurn: (0xffd81b5a, 0xffffffff),
+      LayerBlendMode.lighten: (0xffeda7ff, 0xffffffff),
+      LayerBlendMode.screen: (0xfff5ccff, 0xffffffff),
+      LayerBlendMode.colorDodge: (0xffffffff, 0xffffffff),
+      LayerBlendMode.add: (0xffffffff, 0xffffffff),
+      LayerBlendMode.overlay: (0xffec8bb4, 0xffffffff),
+      LayerBlendMode.softLight: (0xffec7c97, 0xffffffff),
+      LayerBlendMode.hardLight: (0xffd998ff, 0xffeaffff),
+      LayerBlendMode.difference: (0xff783da5, 0xff8a5800),
+      LayerBlendMode.exclusion: (0xff8986a5, 0xff8a5800),
+      LayerBlendMode.hue: (0xff6095f3, 0xffffffff),
+      LayerBlendMode.saturation: (0xffe76c5d, 0xffffffff),
+      LayerBlendMode.color: (0xff6395ed, 0xffffffff),
+      LayerBlendMode.luminosity: (0xffff7c6c, 0xffa2a2a2),
+    };
+    // Four adjacent document pixels stand for paper, lower disc only,
+    // both discs and upper disc only. Check picking and full tile output.
+    final reference = Sketch(width: 128, height: 128)
+      ..setBackground(paper, 1)
+      ..addImportedTiles(0, {0: Uint32List(Sketch.tilePixels)..fillRange(1, 3, coral)})
+      ..addLayer()
+      ..addImportedTiles(1, {0: Uint32List(Sketch.tilePixels)..fillRange(2, 4, blue)});
+    const modes = LayerBlendMode.values;
+    for (final mode in modes) {
+      reference.setLayerBlendMode(1, mode);
+      final (overlap, upper) = expected[mode]!;
+      final colors = [paper, coral, overlap, upper];
+      final tile = reference.compositeTile(0, includeBackground: true)!;
+      expect(tile.take(4), colors, reason: mode.label);
+      expect([for (var x = 0; x < 4; x++) reference.compositePixel(x, 0)], colors, reason: mode.label);
+      expect(reference.compositePixel(3, 0, includeBackground: false), blue, reason: mode.label);
+    }
+
     final doc = Sketch();
     await openLayers(t, doc, const Size(390, 844));
     await t.tap(find.byTooltip('Expand settings for Layer 1'));
     await t.pumpAndSettle();
     await t.tap(blend);
     await t.pumpAndSettle();
-    // Paint each centred swatch into one small image, independent of the
-    // translucent material behind it. Read both source colours and the lens.
+    final inline = find.descendant(
+      of: blend,
+      matching: find.byWidgetPredicate((w) => w is CustomPaint && w.painter is BlendSample),
+    );
+    // Record both actual painters at their own sizes over white and over
+    // transparency. Only the area outside the discs should show through.
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    const modes = LayerBlendMode.values;
+    final width = modes.length * 30;
+    canvas.drawRect(Rect.fromLTWH(0, 0, width.toDouble(), 40), Paint()..color = const Color(paper));
     for (final mode in modes) {
+      await t.tap(find.descendant(of: wheel, matching: find.text(mode.label)));
+      await t.pumpAndSettle();
       expect(t.getCenter(sample(mode)).dy, t.getCenter(wheel).dy);
-      final swatch = t.widget<CustomPaint>(sample(mode));
-      swatch.painter!.paint(canvas, swatch.size);
-      canvas.translate(swatch.size.width, 0);
-      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await t.pump();
+      expect(find.text('Blend · ${mode.label}'), findsOneWidget);
+      for (final (finder, y) in [(sample(mode), 0), (inline, 20)]) {
+        final paint = t.widget<CustomPaint>(finder);
+        for (final offset in [0, 40]) {
+          canvas.save();
+          canvas.translate(mode.index * 30.0, (y + offset).toDouble());
+          paint.painter!.paint(canvas, paint.size);
+          canvas.restore();
+        }
+      }
     }
     final picture = recorder.endRecording();
     final data = (await t.runAsync(() async {
-      final image = await picture.toImage(modes.length * 30, 20);
+      final image = await picture.toImage(width, 80);
       final bytes = await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
       image.dispose();
       return bytes;
     }))!;
     picture.dispose();
-    int color(int x) => (data.getUint32((10 * modes.length * 30 + x) * 4) >> 8) | 0xff000000;
-    final left = color(5), right = color(25);
-    expect(left, isNot(right));
+    int argb(int x, int y) {
+      final rgba = data.getUint32((y * width + x) * 4);
+      return ((rgba & 255) << 24) | (rgba >>> 8);
+    }
     for (final mode in modes) {
-      final start = mode.index * 30;
-      expect(color(start + 5), left);
-      expect(color(start + 25), right);
-      expect(color(start + 15), compositeLayerPixel(left, right, 1, mode), reason: mode.label);
+      final (overlap, upper) = expected[mode]!;
+      final x = mode.index * 30;
+      for (final (name, y, radius) in [('wheel', 0, 10), ('Layers', 20, 8)]) {
+        for (final offset in [0, 40]) {
+          final top = y + offset;
+          expect([
+            argb(x, top),
+            for (final i in [1, 3, 5]) argb(x + i * radius ~/ 2, top + radius),
+          ], [offset == 0 ? paper : 0, coral, overlap, upper], reason: '${mode.label} in $name at $offset');
+        }
+      }
     }
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pumpAndSettle();

@@ -471,28 +471,49 @@ class BlendSample extends CustomPainter {
   const BlendSample(this.mode);
   final LayerBlendMode mode;
 
+  // Opaque blue ink meets two different backdrops, coral and white paper.
+  // Cache both results once for the row and wheel. Only the area outside
+  // the discs is transparent so neither backdrop depends on the chrome.
+  static final _colors = [
+    for (final mode in LayerBlendMode.values)
+      (
+        overlap: _blueOver(canvasAccent, mode),
+        upper: _blueOver(Colors.white, mode),
+      ),
+  ];
+
+  static Color _blueOver(Color backdrop, LayerBlendMode mode) => Color(
+    compositeLayerPixel(
+      backdrop.toARGB32(),
+      AppAccents.moveBlue.toARGB32(),
+      1,
+      mode,
+    ),
+  );
+
   @override
   void paint(Canvas canvas, Size size) {
-    const back = canvasAccent, front = AppAccents.moveBlue;
+    final colors = _colors[mode.index];
     final radius = size.height / 2;
     final left = Offset(radius, radius);
     final right = Offset(size.width - radius, radius);
-    final paint = Paint()..color = back;
+    final paint = Paint()..color = canvasAccent;
     canvas.drawCircle(left, radius, paint);
-    canvas.drawCircle(right, radius, paint..color = front);
-    // Use the document's exact sRGB math just in the intersection. Never
-    // blend either disc with the translucent island or the artwork below.
-    final mixed = compositeLayerPixel(
-      back.toARGB32(),
-      front.toARGB32(),
-      1,
-      mode,
+    // The exposed crescent lies entirely right of the midpoint. Leave
+    // coral under the lens's left edge so antialiasing can't add a rim
+    // of the paper colour between the two inks.
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTRB(size.width / 2, 0, size.width, size.height),
+      doAntiAlias: false,
     );
+    canvas.drawCircle(right, radius, paint..color = colors.upper);
+    canvas.restore();
     canvas.save();
     canvas.clipPath(
       Path()..addOval(Rect.fromCircle(center: left, radius: radius)),
     );
-    canvas.drawCircle(right, radius, paint..color = Color(mixed));
+    canvas.drawCircle(right, radius, paint..color = colors.overlap);
     canvas.restore();
   }
 

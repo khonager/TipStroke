@@ -17,6 +17,8 @@ The handbook lists Normal plus these families. Its current version distinguishes
 
 Drag **Blend** in a layer’s controls or tap it to open the [docked wheel](INPUT.md#blend-mode-comparisons). Flick to scroll and touch to stop. Layers returns when the wheel settles. The wheel stays open with the draft selected. Drag it again to compare more modes, then tap outside to keep your choice. Modes apply to raster and image layers, persist through save/load and duplication, and participate in undo/redo, image/animation exports, frame thumbnails, process replay, and composite color sampling. Layer thumbnails show the layer's own content without a backdrop. Opacity retains its existing control.
 
+The two-circle samples in Layers and the wheel use the same opaque white paper, coral lower disc (`#ED6A5A`) and blue upper disc (`#75A7FF`) for every mode. The editor computes the upper disc over both coral and white once per mode. For Color Burn the overlap is `#D81B5A` and the rest of the upper disc is white. Only the area outside both discs shows the panel underneath.
+
 The 17 implemented modes use Android's native compositor (API 29+). The remaining modes need a dedicated compositor with bounded tile caching and matching export behavior. In particular, Shade is not silently mapped to Darken. No bitmap scans or canvas-sized painting copies are added to pointer handling. Non-normal ink previews use the existing native raster preview path so they are composited with their layer.
 
 ## Color selection and filling
