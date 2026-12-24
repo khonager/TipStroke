@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'media_preferences.dart';
 
 import 'photo_layer.dart';
+import 'quick_crop.dart';
 import 'resolution_dialog.dart';
 import 'sketch.dart';
 
@@ -28,12 +29,31 @@ void _checkTarget(Sketch doc) {
   }
 }
 
-Future<bool> importLayerPhoto(Sketch doc) async {
+Future<bool> importLayerPhoto(BuildContext context, Sketch doc) async {
   _checkTarget(doc);
   final target = _target(doc);
   final file = await choosePhoto();
-  if (file == null) return false;
-  return _place(doc, await _readPhoto(file), file.name, target);
+  if (file == null || !context.mounted) return false;
+  final selection = await _selectPhoto(context, file, 'Import');
+  if (selection == null || !context.mounted) return false;
+  final (photo, area) = selection;
+  final bytes = await photo.cropped(area);
+  if (!context.mounted) return false;
+  return _place(doc, bytes, file.name, target);
+}
+
+Future<(ImportPhoto, Crop)?> _selectPhoto(
+  BuildContext context,
+  PlatformFile file,
+  String action,
+) async {
+  final photo = await ImportPhoto.open(await readPhoto(file));
+  if (photo.bounds.width * photo.bounds.height > 64 * 1024 * 1024) {
+    throw const FormatException('Image too large. Choose a smaller image.');
+  }
+  if (!context.mounted) return null;
+  final area = await photo.select(context, action);
+  return area == null ? null : (photo, area);
 }
 
 enum ImageImportPicker { library, files }
@@ -79,7 +99,7 @@ Future<PlatformFile?> choosePhoto({String title = 'Import photo'}) async {
   );
 }
 
-Future<Uint8List> _readPhoto(PlatformFile file) async {
+Future<Uint8List> readPhoto(PlatformFile file) async {
   final length = await file.length();
   if (length != null && length > 128 * 1024 * 1024) {
     throw const FormatException('The selected photo exceeds 128 MiB.');
@@ -102,7 +122,7 @@ class ReferenceImage {
   static Future<ReferenceImage?> pick() async {
     final file = await choosePhoto(title: 'Add image reference');
     if (file == null) return null;
-    return decode(await _readPhoto(file), file.name);
+    return decode(await readPhoto(file), file.name);
   }
 
   static Future<ReferenceImage> decode(Uint8List bytes, String name) async {
@@ -160,8 +180,10 @@ Future<Sketch?> choosePhotoDrawing(
   BuildContext context,
   PlatformFile file,
 ) async {
-  final bytes = await _readPhoto(file);
-  final (width, height) = await _photoSize(bytes);
+  final selection = await _selectPhoto(context, file, 'Next');
+  if (selection == null) return null;
+  final (photo, area) = selection;
+  final width = area.width, height = area.height;
   if (!context.mounted) return null;
   final maximum = maxPhotoPercent(width, height);
   final percent = await chooseResolution(
@@ -175,7 +197,13 @@ Future<Sketch?> choosePhotoDrawing(
     importing: true,
   );
   if (percent == null || !context.mounted) return null;
-  return _photoDrawing(bytes, file.name, width, height, percent);
+  return _photoDrawing(
+    await photo.cropped(area),
+    file.name,
+    width,
+    height,
+    percent,
+  );
 }
 
 double maxPhotoPercent(int width, int height) =>
@@ -235,18 +263,8 @@ Future<bool> _place(
 }
 
 Future<(int, int)> _photoSize(Uint8List bytes) async {
-  ui.ImmutableBuffer? buffer;
-  ui.ImageDescriptor? descriptor;
-  try {
-    buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    descriptor = await ui.ImageDescriptor.encoded(buffer);
-    return (descriptor.width, descriptor.height);
-  } on Exception {
-    throw const FormatException('This file could not be opened as an image.');
-  } finally {
-    descriptor?.dispose();
-    buffer?.dispose();
-  }
+  final photo = await ImportPhoto.open(bytes);
+  return (photo.bounds.width, photo.bounds.height);
 }
 
 Future<bool> _insert(

@@ -660,7 +660,7 @@ class _LayerControlsState extends State<_LayerControls>
       importError = null;
     });
     try {
-      if (await importLayerPhoto(doc)) {
+      if (await importLayerPhoto(context, doc)) {
         changed();
         if (mounted) revealActive();
       }

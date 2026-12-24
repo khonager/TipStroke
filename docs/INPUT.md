@@ -1017,3 +1017,7 @@ Recent lists the last 12 distinct tips in stroke order. Tap any ranked tip to us
 Gallery options → Year in review builds a chronological mosaic from current gallery previews and the same creation dates as gallery sorting. It excludes trash and vault artwork. Choose a year and swipe to Tools for that year’s local totals.
 
 Sharing counts successful share-sheet target selections for artwork exports on hosts that report them. A batch counts once. These numbers cannot verify delivery. Tip exports, dismissals and unavailable results are excluded. Only the reported destination app is recorded, without a prompt. Forget recipient names removes previously entered labels while retaining app counts. No contacts or message contents are read.
+
+### Quick crop
+
+Choose **From image** for a new drawing or **Import photo** in Layers. Leave the handles alone to keep the original file bytes, or drag an edge or corner and move the selection by dragging inside. **Reset** restores the whole frame. **Next** previews the new drawing resolution using the selected dimensions. In Layers, **Import** fits the selection to the drawing. A partial selection becomes a lossless PNG of the first frame in the editable photo layer. The source file stays unchanged.

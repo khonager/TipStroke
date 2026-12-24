@@ -276,14 +276,23 @@ void main() {
     },
   );
 
-  test(
-    'cancelled picker and invalid data leave the layer stack untouched',
-    () async {
+  testWidgets(
+    'cancelled picker leaves the layer stack untouched',
+    (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
       final doc = Sketch();
       final original = FilePickerPlatform.instance;
       FilePickerPlatform.instance = _CancelPicker();
       addTearDown(() => FilePickerPlatform.instance = original);
-      expect(await importLayerPhoto(doc), false);
+      final context = tester.element(find.byType(SizedBox).first);
+      expect(await tester.runAsync(() => importLayerPhoto(context, doc)), false);
+    },
+  );
+
+  test(
+    'invalid image data leaves the layer stack untouched',
+    () async {
+      final doc = Sketch();
       await expectLater(
         importLayerPhotoBytes(
           doc,

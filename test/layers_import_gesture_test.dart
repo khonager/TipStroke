@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:file_picker/file_picker.dart';
@@ -16,68 +15,38 @@ import 'support/canvas_snapshot.dart';
 
 import 'package:ink_lab/canvas_preview.dart';
 
-class _Paths extends PathProviderPlatform {
-  _Paths(this.path);
-  final String path;
-  @override
-  Future<String?> getApplicationSupportPath() async => path;
-}
-
-final class _Photo extends PlatformFile {
-  _Photo(this.bytes);
-  final Uint8List bytes;
-  @override
-  String get name => 'Ocean.png';
-  @override
-  Future<int?> length() async => bytes.length;
-  @override
-  Future<Uint8List> readAsBytes() async => bytes;
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Picker extends FilePickerPlatform {
-  _Photo? result;
-  int visits = 0;
-
-  @override
-  Future<PlatformFile?> pickFile({
-    String? dialogTitle,
-    String? initialDirectory,
-    FileType type = FileType.any,
-    List<String>? allowedExtensions,
-    Function(FilePickerStatus)? onFileLoading,
-    int compressionQuality = 0,
-    AndroidOptions androidOptions = const AndroidOptions(),
-    DarwinOptions darwinOptions = const DarwinOptions(),
-    WindowsOptions windowsOptions = const WindowsOptions(),
-    LinuxOptions linuxOptions = const LinuxOptions(),
-    WebOptions webOptions = const WebOptions(),
-  }) async {
-    expect(type, FileType.image);
-    visits++;
-    return result;
-  }
-}
-
-Future<void> waitFor(WidgetTester t, bool Function() ready) async {
-  final deadline = Stopwatch()..start();
-  while (!ready() && deadline.elapsed < const Duration(seconds: 25)) {
-    await t.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
-    );
-    await t.pump(const Duration(milliseconds: 30));
-  }
-  expect(ready(), isTrue);
-}
+import 'support/photo_picker.dart';
 
 void main() {
+  for (final size in [const Size(390, 844), const Size(1180, 820)]) {
+    testWidgets('Layers imports just the selected half on $size', (t) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 128, height: 128));
+      await t.binding.setSurfaceSize(size);
+      await t.pumpAndSettle();
+      final doc = editorDocument(t);
+      final page = t.widget<DrawingPage>(find.byType(DrawingPage));
+      setupPicker(page.brushDirectory!.path).result = FixturePhoto(twoColors());
+      await t.tap(find.byTooltip('Layers'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Import photo'));
+      await cropLeftHalf(t);
+      await t.tap(find.text('Import'));
+      await waitFor(t, () => doc.layerCount == 2);
+      final layer = doc.layerPhoto(0)!;
+      expect((layer.width, layer.height), (64, 64));
+      expect(doc.layerPixel(0, 64, 64), 0xffff0000);
+      expect(doc.layerPixel(0, 31, 64), 0);
+      await view.close();
+    });
+  }
+
   testWidgets(
     'image references tuck independently without editing the drawing',
     (t) async {
       final view = CanvasSnapshot(t);
       final original = FilePickerPlatform.instance;
-      final picker = _Picker();
+      final picker = FixturePicker();
       FilePickerPlatform.instance = picker;
       addTearDown(() => FilePickerPlatform.instance = original);
       await view.open(Sketch(width: 128, height: 128));
@@ -86,7 +55,7 @@ void main() {
       final before = (doc.layerCount, doc.undoCount, doc.artworkRevision);
       final windows = find.byKey(const ValueKey('canvas-preview-window'));
       Future<void> add(img.Color color, int count) async {
-        picker.result = _Photo(
+        picker.result = FixturePhoto(
           img.encodePng(
             img.Image(width: 1280, height: 640, numChannels: 4)..clear(color),
           ),
@@ -150,13 +119,13 @@ void main() {
       final directory = Directory.systemTemp.createTempSync('layer-import');
       addTearDown(() => directory.deleteSync(recursive: true));
       final previousPaths = PathProviderPlatform.instance;
-      PathProviderPlatform.instance = _Paths(directory.path);
+      PathProviderPlatform.instance = FixturePaths(directory.path);
       addTearDown(() => PathProviderPlatform.instance = previousPaths);
       final file = File('${directory.path}/sketch.bin');
       final store = SketchStore(file);
       await t.runAsync(() => store.save(Sketch(width: 128, height: 128)));
       final originalPicker = FilePickerPlatform.instance;
-      final picker = _Picker();
+      final picker = FixturePicker();
       FilePickerPlatform.instance = picker;
       addTearDown(() => FilePickerPlatform.instance = originalPicker);
 
@@ -191,8 +160,11 @@ void main() {
         img.Image(width: 48, height: 48, numChannels: 4)
           ..clear(img.ColorRgba8(35, 86, 170, 255)),
       );
-      picker.result = _Photo(bytes);
+      picker.result = FixturePhoto(bytes);
       await t.tap(importAction);
+      await waitFor(t, () => find.text('Quick crop').evaluate().isNotEmpty);
+      await t.pump(const Duration(milliseconds: 400));
+      await t.tap(find.text('Import'));
       await waitFor(t, () => doc.layerCount == 2);
       expect(picker.visits, 2);
       expect(find.text('Ocean.png'), findsOneWidget);
