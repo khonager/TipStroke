@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**M4 · Glaze flow** · [Transfer checks](../test/glaze_flow_test.dart) found the buildup correction for generated sources was lowering capped flow. Removing it on new imports changed nine primary flows and one mask in the 41 ramps. Previous packages retained all pixels. How does opposing pressure response compare on a real pen? Next compare matched samples with original sources before changing transfer curves.
+
 **M4 · Shared sampling** · [Filtering tests](../test/mask_sampling_test.dart) cover power-of-two and irregular repeats across negative seams. The 41 fixed gestures matched every pixel after sharing the fast sampler and skipping transparent single-tip paint. Are tablet stalls during input or at lift? Next compare one dense single and one scattered pair in the same document, recording batch p95 separately from finish time.
 
 **M4 · Secondary sampling** · [Mask tests](../test/mask_path_test.dart) cover smooth interior and border samples. The full private 41-tip ramp stayed pixel-identical. The scattered pair dropped from 92 to 63 ms on the Flutter test host. Does this hold under sustained stylus input? Next check tablet timings on the release build.

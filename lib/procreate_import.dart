@@ -146,7 +146,11 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
   final family = sourceFamily(shapeId, false);
   final grainFamily = sourceFamily(grainId, true);
   final supplied = record.shape != null;
-  final flowScale = supplied
+  // Generated footprints compensate for repeated source-over buildup.
+  // Maximum transfer cannot build up. Scaling flow there permanently
+  // lowers the stroke ceiling even if the missing source is later supplied.
+  final capped = rendering == 'Light glaze' || rendering == 'Uniform glaze';
+  final flowScale = supplied || capped
       ? 1.0
       : switch (family) {
           'bristle' || 'blades' => .32,
