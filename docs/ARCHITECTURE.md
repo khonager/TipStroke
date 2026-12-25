@@ -12,7 +12,7 @@ Layers and Canvas settings open the same artist picker on a private color draft.
 
 SketchStore and editable `.tipstroke` manifests carry an optional `paperSurface` name alongside `backgroundColor` and `backgroundOpacity`. Missing or unknown surfaces use solid color with the original alpha. The compact Sketch codec carries the optional name in its first metadata record, preserving the existing binary header. Transparent paper has zero effective alpha.
 
-Each [material](../lib/paper_surface.dart) defines a periodic 128 × 128 channel offset field in document coordinates. The editor and surface samples repeat a cached grayscale texture with a tint matrix. CPU sampling, compositing, previews and exports use the same offsets, including sparse regions with no paint tiles. The pattern is part of the drawing format. Preserve existing algorithms when adding new materials.
+Each [material](../lib/paper_surface.dart) defines a periodic 128 × 128 channel offset field in document coordinates. The editor and surface samples draw visible repeats in one atlas batch. Each cached texture wraps the grain into a three-pixel margin. One pixel overlaps the next repeat, one supplies the linear filter and one keeps sampling away from the outer image boundary. Overlaps replace pixels so translucent material keeps its original alpha. CPU sampling, compositing, previews and exports use the same offsets, including sparse regions with no paint tiles. The pattern is part of the drawing format. Preserve existing algorithms when adding new materials.
 
 ## Historical native architecture
 
