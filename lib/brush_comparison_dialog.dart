@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart' show XFile;
 
 import 'brush_catalog.dart';
 import 'brush_comparison.dart';
+import 'brush_report_pdf.dart';
 import 'brush_preferences.dart';
 import 'export_destination.dart';
 import 'imported_sources.dart';
@@ -70,6 +71,7 @@ class _ComparisonState extends State<BrushComparisonDialog>
   String? error, receipt;
   final saved = <String>{};
   BrushReport? report;
+  List<String> pdfs = const [];
   String selected = '', status = '';
   int completed = 0, page = 0;
   bool get busy => testing || exporting;
@@ -159,7 +161,7 @@ class _ComparisonState extends State<BrushComparisonDialog>
       }
       if (cancel) return;
       setState(() => status = 'Preparing files…');
-      await result.finish({
+      final meta = <String, dynamic>{
         'scope': scope,
         if (tips.any(
           (t) =>
@@ -185,11 +187,21 @@ class _ComparisonState extends State<BrushComparisonDialog>
         'pressureSteps': [.25, .6, 1.0],
         'tiltRadians': 0,
         'color': '#FF3030',
-      }, () => cancel);
+      };
+      await result.finish(meta, () => cancel);
+      if (cancel) return;
+      setState(() => status = 'Preparing PDF…');
+      try {
+        pdfs = await writeBrushPdfs(dir, result.rows, meta, () => cancel);
+      } catch (_) {
+        // JPEG and text exports stay available even if PDF encoding fails.
+        pdfs = const [];
+      }
       if (cancel) return;
       setState(() {
         report = result;
-        selected = result.bundles.first;
+        selected = pdfs.firstOrNull ?? BrushReport.report;
+        if (pdfs.isEmpty) error = 'Could not create a PDF. Share the text report and individual JPEG sheets instead.';
         if (result.pages.isEmpty)
           error = 'No previews were produced. See the report for errors.';
       });
@@ -216,9 +228,10 @@ class _ComparisonState extends State<BrushComparisonDialog>
     });
     try {
       final zip = selected.endsWith('.zip');
+      final pdf = selected.endsWith('.pdf');
       final share = dest == ExportDestination.share;
       final name = selected;
-      final bundles = report!.bundles;
+      final bundles = pdf ? pdfs : report!.bundles;
       final bool ok;
       if (share && zip) {
         ok = await shareExportFiles(context, [
@@ -233,7 +246,9 @@ class _ComparisonState extends State<BrushComparisonDialog>
           dest,
           name,
           bytes,
-          zip
+          pdf
+              ? 'application/pdf'
+              : zip
               ? 'application/zip'
               : name.endsWith('.jpg')
               ? 'image/jpeg'
@@ -250,14 +265,15 @@ class _ComparisonState extends State<BrushComparisonDialog>
       } else {
         saved.add(name);
         receipt = 'Saved $name in your chosen folder.';
-        if (zip) {
+        if (zip || pdf) {
+          final kind = pdf ? "PDF" : "ZIP";
           final next = bundles.where((f) => !saved.contains(f)).firstOrNull;
           if (next != null) {
             selected = next;
-            receipt = '$receipt Save the next ZIP below.';
+            receipt = '$receipt Save the next $kind below.';
           } else if (bundles.length > 1) {
             receipt =
-                'All ${bundles.length} ZIPs saved in the folders you chose.';
+                'All ${bundles.length} ${kind}s saved in the folders you chose.';
           }
         }
       }
@@ -310,7 +326,7 @@ class _ComparisonState extends State<BrushComparisonDialog>
 
     final files = result == null
         ? <String>[]
-        : [...result.bundles, BrushReport.report, ...result.pages];
+        : [...pdfs, BrushReport.report, ...result.pages, ...result.bundles];
     return PopScope(
       canPop: !busy,
       child: AlertDialog(
@@ -346,7 +362,7 @@ class _ComparisonState extends State<BrushComparisonDialog>
                 else
                   Text('${tips.length} tips · Light and dark paper'),
                 const Text(
-                  'Run the brush test to create a ZIP with stroke samples and CPU timings. Keep this window open.',
+                  'Run the brush test to create a PDF with stroke samples and CPU timings. Keep this window open.',
                 ),
                 const SizedBox(height: 8),
                 const Text(
@@ -354,7 +370,11 @@ class _ComparisonState extends State<BrushComparisonDialog>
                 ),
               ] else ...[
                 Text(
-                  '${result.rows.length} tips · ${result.bundles.length} ZIP ${result.bundles.length == 1 ? "file" : "files"} ready',
+                  '${result.rows.length} tips · ${pdfs.isEmpty
+                      ? "Report ready"
+                      : pdfs.length == 1
+                      ? "PDF ready"
+                      : "${pdfs.length} PDF parts ready"}',
                 ),
                 if (receipt != null)
                   Semantics(
@@ -370,11 +390,16 @@ class _ComparisonState extends State<BrushComparisonDialog>
                   files,
                   (v) => setState(() {
                     selected = v;
+                    receipt = null;
                     if (result.pages.contains(v))
                       page = result.pages.indexOf(v);
                   }),
                   'File to export',
                 ),
+                if (selected.endsWith('.pdf'))
+                  Text(
+                    '${pdfs.length > 1 ? "Send each PDF separately. " : ""}Share the report or save it and attach it in ChatGPT. It includes timings, settings and stroke samples. For images or text only, choose a JPEG sheet or TXT above.',
+                  ),
                 if (selected.endsWith('.zip'))
                   Text(
                     result.bundles.length > 1
@@ -455,7 +480,9 @@ class _ComparisonState extends State<BrushComparisonDialog>
               TextButton(
                 onPressed: busy ? null : () => send(ExportDestination.share),
                 child: Text(
-                  selected.endsWith('.zip')
+                  selected.endsWith('.pdf')
+                      ? 'Share report'
+                      : selected.endsWith('.zip')
                       ? result.bundles.length > 1
                             ? 'Share all ZIPs'
                             : 'Share ZIP'
@@ -465,7 +492,11 @@ class _ComparisonState extends State<BrushComparisonDialog>
               FilledButton(
                 onPressed: busy ? null : () => send(ExportDestination.files),
                 child: Text(
-                  selected.endsWith('.zip') ? 'Save ZIP' : 'Save file',
+                  selected.endsWith('.pdf')
+                      ? 'Save PDF'
+                      : selected.endsWith('.zip')
+                      ? 'Save ZIP'
+                      : 'Save file',
                 ),
               ),
             ],

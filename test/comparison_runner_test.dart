@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/brush_comparison.dart';
+import 'package:ink_lab/brush_report_pdf.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/editor_chrome.dart' show tipStrokeTheme;
 import 'package:ink_lab/procreate_import.dart';
@@ -92,6 +93,29 @@ void main() {
     expect(names.where((n) => n.startsWith('tips/')).toSet().length, 6);
     expect(names.where((n) => n.startsWith('Sheet')).length, 2);
   });
+  test(
+    'PDF volumes split at a bounded tip count and respect cancellation',
+    () async {
+      final folder = await Directory.systemTemp.createTemp('report-split');
+      addTearDown(() => folder.delete(recursive: true));
+      final rows = List.generate(
+        61,
+        (i) => <String, dynamic>{
+          'index': i + 1,
+          'name': 'Tip ${i + 1}',
+          'error': 'Render skipped',
+        },
+      );
+      expect(await writeBrushPdfs(folder, rows, {}, () => true), isEmpty);
+      final names = await writeBrushPdfs(folder, rows, {}, () => false);
+      expect(names, ['Brush report 1 of 2.pdf', 'Brush report 2 of 2.pdf']);
+      for (final name in names) {
+        final bytes = await File('${folder.path}/$name').readAsBytes();
+        expect(bytes.length, lessThan(brushPdfLimit));
+        expect(ascii.decode(bytes.take(5).toList()), '%PDF-');
+      }
+    },
+  );
   for (final size in [
     const Size(360, 760),
     const Size(1120, 820),
@@ -163,35 +187,65 @@ void main() {
       await t.tap(find.text('Cancel'));
       await waitFor('Run');
       await t.tap(find.text('Run'));
-      await waitFor('Save ZIP');
+      await waitFor('Save PDF');
       await t.pumpAndSettle();
       const sharing = MethodChannel('dev.fluttercommunity.plus/share');
       Uint8List? shared;
+      String mime = 'application/pdf';
       final messenger = t.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(sharing, (call) async {
         expect(call.method, 'share');
         expect(call.arguments['originWidth'], greaterThan(0));
-        expect(call.arguments['mimeTypes'], ['application/zip']);
+        expect(call.arguments['mimeTypes'], [mime]);
         shared = File((call.arguments['paths'] as List).single as String)
             .readAsBytesSync();
         return '';
       });
       addTearDown(() => messenger.setMockMethodCallHandler(sharing, null));
-      await t.ensureVisible(find.text('Share ZIP'));
-      await t.tap(find.text('Share ZIP'));
-      await waitFor('Sharing cancelled.');
-      await t.pumpAndSettle();
-      expect(shared, isNotNull);
-      await t.ensureVisible(find.text('Save ZIP'));
-      await t.tap(find.text('Save ZIP'));
-      for (int i = 0; i < 80 && files.bytes == null; i++) {
-        await t.runAsync(
-          () => Future.delayed(const Duration(milliseconds: 20)),
-        );
-        await t.pump(const Duration(milliseconds: 25));
+      Future<void> check(String share, String save, String type) async {
+        shared = null;
+        files.bytes = null;
+        mime = type;
+        await t.ensureVisible(find.text(share));
+        await t.tap(find.text(share));
+        await waitFor('Sharing cancelled.');
+        await t.pumpAndSettle();
+        expect(shared, isNotNull);
+        await t.ensureVisible(find.text(save));
+        await t.tap(find.text(save));
+        for (int i = 0; i < 120 && files.bytes == null; i++) {
+          await t.runAsync(
+            () => Future.delayed(const Duration(milliseconds: 20)),
+          );
+          await t.pump(const Duration(milliseconds: 25));
+        }
+        await t.pumpAndSettle();
+        expect(files.bytes, isNotNull);
+        expect(files.bytes, shared);
       }
-      expect(files.bytes, isNotNull);
-      expect(files.bytes, shared);
+
+      Future<void> choose(String name) async {
+        final menu = find.byType(DropdownButtonFormField<String>);
+        await t.ensureVisible(menu);
+        await t.pumpAndSettle();
+        await t.tap(menu);
+        await t.pumpAndSettle();
+        await t.tap(find.text(name).last);
+        await t.pumpAndSettle();
+      }
+
+      await check('Share report', 'Save PDF', 'application/pdf');
+      expect(files.bytes!.length, lessThan(brushPdfLimit));
+      expect(ascii.decode(files.bytes!.take(5).toList()), '%PDF-');
+      expect(find.textContaining('Saved Brush report.pdf'), findsOneWidget);
+      await choose('Brush report.txt');
+      await check('Share', 'Save file', 'text/plain');
+      expect(utf8.decode(files.bytes!), contains('Emitter'));
+      await choose('Sheet 1.jpg');
+      await check('Share', 'Save file', 'image/jpeg');
+      expect(img.decodeJpg(files.bytes!)!.width, 1344);
+      await choose('Brush comparison 1.zip');
+      await check('Share ZIP', 'Save ZIP', 'application/zip');
       final z = ZipDecoder().decodeBytes(files.bytes!, verify: true);
       final info = jsonDecode(
         utf8.decode(z.findFile('measurements.json')!.content),

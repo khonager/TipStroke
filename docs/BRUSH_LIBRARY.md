@@ -423,7 +423,14 @@ In **Pinned**, hold and drag a tip onto another slot. For repeated moves, choose
 Choose **Manage library → Compare brushes**. Use the current category, the
 selected tip or all visible tips (up to 200 per run). Tap **Run** and keep
 the window open. Cancel discards the run after the current worker returns.
-**Save ZIP** opens Files and advances to the next unsaved part on success.
+
+**Share report** opens the share sheet with a searchable PDF of timings,
+settings, light and dark samples and missing source images. If ChatGPT
+is missing from the sheet, use **Save PDF**, then attach the file from
+Files in the chat. Send numbered parts separately. Each PDF stays under
+4,500,000 bytes. Saving a part selects the next unsaved part.
+
+For an archive, choose ZIP under **File to export**. **Save ZIP** opens Files and advances to the next unsaved part on success.
 **Share all ZIPs** opens one share sheet with every part. With one part
 choose **Share ZIP**. To save or share one sheet or the report, choose it
 under **File to export**. **Source images** in Manage library only exports

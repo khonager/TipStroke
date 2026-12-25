@@ -353,7 +353,7 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Compare brushes'),
-              Text('Run test and export ZIP', style: TextStyle(fontSize: 12)),
+              Text('Run test and share PDF', style: TextStyle(fontSize: 12)),
             ],
           )),
         const PopupMenuItem(value: 'create', child: Text('Create tip')),
