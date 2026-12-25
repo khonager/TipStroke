@@ -26,6 +26,8 @@ import 'imported_sources.dart';
 import 'brush_source_controls.dart';
 import 'stamp_dynamics.dart';
 
+part 'dual_controls.dart';
+
 Future<bool> tuneLibraryBrush(
   BuildContext context,
   LibraryBrush brush,
@@ -535,18 +537,6 @@ Future<bool> tuneLibraryBrush(
               if(!editingMask){
                 choices('transfer','Paint transfer',brush.transfer,original.transfer,{for(final m in LibraryBrush.transfers)m:m},(v)=>brush.transfer=v);
                 ranges(StampDynamics.wetInputs.toList());
-                toggle('dual','Secondary mask',brush.secondary!=null,original.secondary!=null,(enabled){
-                  brush.secondary=enabled?LibraryBrush.fromPackage(brush.package()):null;
-                });
-                if(brush.secondary case final second?){
-                  choices('combineMode','Combine masks',brush.combineMode,original.combineMode,maskModes,(v)=>brush.combineMode=v);
-                  add('editMask','Secondary stamp',TextButton(
-                    onPressed:()async{
-                      final draft=LibraryBrush.fromPackage(second.package());
-                      final accepted=await tuneLibraryBrush(context,draft,finger,(_){},(){},color:previewInk,editingMask:true);
-                      if(accepted&&context.mounted&&draft.style==TipStyle.stamp&&draft.usesStamps)update(()=>brush.secondary=draft);
-                    },child:const Text('Edit secondary stamp')));
-                }
               }
               if (brush.studio.buildUp) {
                 choices('paintBlend', 'Stamp blend', brush.stampBlend,
@@ -1010,6 +1000,11 @@ Future<bool> tuneLibraryBrush(
                             brush.restore(source.preferences());
                           }, recipe: source.id);
                         },
+                      ),
+                    if(!editingMask&&brush.supportsTexture&&shelf!=null)
+                      _DualControls(
+                        brush:brush,shelf:shelf,update:(action)=>update(action),
+                        edit:(draft)=>tuneLibraryBrush(context,draft,finger,(_){},(){},color:previewInk,editingMask:true),
                       ),
                     if (library != null)
                       Align(

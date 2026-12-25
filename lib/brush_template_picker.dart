@@ -7,15 +7,26 @@ import 'tip_icon.dart';
 
 Future<LibraryBrush?> pickBrushTemplate(
   BuildContext context,
-  BrushPreferences shelf,
-) async {
-  // Always start with the shipped values, even if a factory tip is tuned or hidden.
-  final factory = await shelf.factoryShelf();
+  BrushPreferences shelf, {
+  bool secondary = false,
+}) async {
+  // Start templates use shipped values. A second tip copies the visible
+  // library entry, including local edits, and cannot contain another pair.
+  final factory = secondary ? shelf : await shelf.factoryShelf();
   if (!context.mounted) return null;
-  final choices = [
-    ...factory.brushes,
-    ...shelf.brushes.where((b) => shelf.custom.contains(b.id)),
-  ];
+  final choices = secondary
+      ? shelf.brushes
+            .where(
+              (b) =>
+                  b.supportsTexture &&
+                  b.secondary == null &&
+                  !shelf.isHidden(b),
+            )
+            .toList()
+      : [
+          ...factory.brushes,
+          ...shelf.brushes.where((b) => shelf.custom.contains(b.id)),
+        ];
   var filter = '';
   return showDialog<LibraryBrush>(
     context: context,
@@ -33,7 +44,9 @@ Future<LibraryBrush?> pickBrushTemplate(
               itemBuilder: (_, i) {
                 if (i == 0)
                   return ListTile(
-                    title: const Text('Start from tip'),
+                    title: Text(
+                      secondary ? 'Choose second tip' : 'Start from tip',
+                    ),
                     trailing: IconButton(
                       tooltip: 'Close',
                       onPressed: () => Navigator.pop(context),
@@ -67,7 +80,9 @@ Future<LibraryBrush?> pickBrushTemplate(
                   ),
                   title: Text(b.name),
                   subtitle: Text(
-                    factory.brushes.contains(b)
+                    secondary && b.style != TipStyle.stamp
+                        ? '${b.style.label} · Convert to stamp'
+                        : !shelf.custom.contains(b.id)
                         ? b.style.label
                         : 'Custom · ${b.style.label}',
                   ),

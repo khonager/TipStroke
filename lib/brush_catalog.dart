@@ -649,6 +649,35 @@ class LibraryBrush {
     'tiltSensitivity': tiltSensitivity,
     'gradualTilt': gradualTilt,
   };
+  // Standard line and shading engines share footprint settings with stamps.
+  // Keep the draft's pressure curves, masks and nib dimensions. The continuous
+  // path, particle and tilt shading algorithms cannot serve as coverage masks.
+  LibraryBrush stampCopy() {
+    if (!supportsTexture || secondary != null) {
+      throw const FormatException('Choose a single texture-capable tip.');
+    }
+    final copy = LibraryBrush.fromPackage(package());
+    if (style != TipStyle.stamp) {
+      copy.changeStyle(TipStyle.stamp);
+      copy.applyTexture(textureFields);
+      copy.studio = TipStudioSettings.read(studio.fields);
+      copy.shape = inkRounding == 0 ? 'SQUARE' : 'ROUND';
+      copy.angle = angle;
+      copy.aspect = aspect;
+      copy.flow = flow;
+      copy.tiltSize = tiltSize;
+      copy.spacing = spacing;
+      copy.hardness = edgeHardness;
+      if ((graphite || pencil) && grainType == 'NONE') {
+        copy.grainType = 'GRAPHITE';
+        copy.grainScale = 48;
+        copy.grainDepth = pencil ? pencilGrain : 1;
+      }
+    }
+    copy.separateStamps = true;
+    return LibraryBrush.fromPackage(copy.package());
+  }
+
   void saveDefault() {
     final current = package();
     source

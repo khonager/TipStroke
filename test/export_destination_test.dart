@@ -401,7 +401,7 @@ void main() {
       await revealStudio(t, name);
       await t.enterText(name, 'My weave');
       if(paired){
-        await tapStudio(t,'studio-advanced');
+        await tapStudio(t,'dual-brush');
         await tapStudio(t,'combineMode-Darken');
         final edit=find.text('Edit secondary stamp');
         await revealStudio(t,edit);

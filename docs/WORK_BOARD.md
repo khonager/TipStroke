@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**M4 · Native Dual brush** · [Tip Studio](BRUSH_LIBRARY.md#dual-brush) creates pairs from two local presets. [Tests](../test/dual_tip_test.dart) cover a rendered sample, replacement, removal, undo, source isolation and exchange. How readable are the controls next to a physical stylus? Next verify the saved pair on both phones and tablets.
+
 **M4 · Transfer and stylus response** · [Paint tests](../test/stamp_transfer_test.dart) cover pressure modulation, startup, active-layer pickup, editable replay and undo. On the private ZIP 41 ramps survived exchange and library reopen. Which transfer curves match the reference at equal diameters? Next compare on S25 and iPad and measure dense three-mask impressions. Roll and pen-up taper remain open.
 
 **M4 · Grain** · [Mask tests](../test/procreate_import_test.dart) cover slip, height, bounds and exchange. The private pair and grain pass changed 33 of 41 ramps from the earlier renderer. Which phase matches the original? Next measure a turn with identical source pixels.

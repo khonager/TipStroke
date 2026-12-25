@@ -46,7 +46,7 @@ does not identify both masks uniquely.
 
 ## Combined stamps
 
-Open Advanced → Secondary mask, choose Combine masks, and edit the second stamp in Studio. Done applies the mask to the outer draft. The primary controls pigment and clipping. Each impression samples a second mask with its own relative size, pressure, direction, jitter, shape, opacity, count and grain. Its spacing advances the variation seed along the primary path. This approximates the [Dual Brush controls](https://help.procreate.com/procreate/handbook/brushes/dual-brush). There is no independent second stroke buffer, color or wet transport. Height modes are estimates. Old saved tips keep their original settings. Reimport to add a secondary.
+Open **Dual brush** near the top of Studio, choose **Combine masks**, and use **Edit secondary stamp**. See [creating a native pair](BRUSH_LIBRARY.md#dual-brush). Done applies the mask to the outer draft. The primary controls pigment and clipping. Each impression samples a second mask with its own relative size, pressure, direction, jitter, shape, opacity, count and grain. Its spacing advances the variation seed along the primary path. This approximates the [Dual Brush controls](https://help.procreate.com/procreate/handbook/brushes/dual-brush). There is no independent second stroke buffer, color or wet transport. Height modes are estimates. Old saved tips keep their original settings. Reimport to add a secondary.
 
 ## Evidence and limits
 
