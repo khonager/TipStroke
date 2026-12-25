@@ -226,6 +226,9 @@ class _ComparisonState extends State<BrushComparisonDialog>
       receipt = null;
       error = null;
     });
+    final verify = dest == ExportDestination.files &&
+        defaultTargetPlatform == TargetPlatform.android;
+    int? verifiedBytes;
     try {
       final zip = selected.endsWith('.zip');
       final pdf = selected.endsWith('.pdf');
@@ -233,27 +236,35 @@ class _ComparisonState extends State<BrushComparisonDialog>
       final name = selected;
       final bundles = pdf ? pdfs : report!.bundles;
       final bool ok;
-      if (share && zip) {
+      final mime = pdf
+          ? 'application/pdf'
+          : zip
+          ? 'application/zip'
+          : name.endsWith('.jpg')
+          ? 'image/jpeg'
+          : 'text/plain';
+      final file = File('${folder.path}/$name');
+      if (verify) {
+        verifiedBytes = await file.length();
+        if (verifiedBytes <= 0) throw const FileSystemException();
+        if (!mounted) return;
+        ok = await deliverExportFile(
+          context,
+          dest,
+          file,
+          name,
+          mime,
+          verifyAndroidBytes: verifiedBytes,
+        );
+      } else if (share && zip) {
         ok = await shareExportFiles(context, [
           for (final path in bundles)
             XFile('${folder.path}/$path', mimeType: 'application/zip'),
         ]);
       } else {
-        final bytes = await File('${folder.path}/$name').readAsBytes();
+        final bytes = await file.readAsBytes();
         if (!mounted) return;
-        ok = await deliverExport(
-          context,
-          dest,
-          name,
-          bytes,
-          pdf
-              ? 'application/pdf'
-              : zip
-              ? 'application/zip'
-              : name.endsWith('.jpg')
-              ? 'image/jpeg'
-              : 'text/plain',
-        );
+        ok = await deliverExport(context, dest, name, bytes, mime);
       }
       if (!mounted) return;
       if (!ok) {
@@ -264,7 +275,9 @@ class _ComparisonState extends State<BrushComparisonDialog>
         receipt = 'Share sheet closed. Check the destination for your files.';
       } else {
         saved.add(name);
-        receipt = 'Saved $name in your chosen folder.';
+        receipt = verifiedBytes == null
+            ? 'Saved $name in your chosen folder.'
+            : 'Saved $name and verified $verifiedBytes bytes.';
         if (zip || pdf) {
           final kind = pdf ? "PDF" : "ZIP";
           final next = bundles.where((f) => !saved.contains(f)).firstOrNull;
@@ -279,7 +292,9 @@ class _ComparisonState extends State<BrushComparisonDialog>
       }
     } catch (_) {
       if (mounted)
-        error = 'Could not export this file. Try saving it to Files.';
+        error = verify
+            ? 'Could not verify the saved file. Keep this report open and try Downloads or use Share.'
+            : 'Could not export this file. Try saving it to Files.';
     } finally {
       if (mounted) {
         setState(() => exporting = false);

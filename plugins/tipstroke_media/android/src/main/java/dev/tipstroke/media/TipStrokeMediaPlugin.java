@@ -72,6 +72,7 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     private ActivityPluginBinding activity;
     private MethodChannel.Result pendingExport;
     private File exportSource;
+    private Long verifyExportBytes;
     private CancellationSignal vaultPrompt;
     private boolean vaultActive, addedSecureFlag;
 
@@ -124,17 +125,35 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
         if (requestCode != EXPORT_DOCUMENT || pendingExport == null) return false;
         MethodChannel.Result result = pendingExport;
         File source = exportSource;
+        Long expected = verifyExportBytes;
         pendingExport = null;
         exportSource = null;
         Uri uri = data == null ? null : data.getData();
-        if (resultCode != Activity.RESULT_OK || uri == null) {
+        if (resultCode != Activity.RESULT_OK) {
             result.success(false);
             return true;
         }
+        if (uri == null) {
+            result.error("export_file", "The picker returned no document.", null);
+            return true;
+        }
         worker.execute(() -> {
-            try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
-                if (out == null) throw new IOException("Could not open selected file.");
-                Files.copy(source.toPath(), out);
+            try {
+                if (expected != null) {
+                    VerifiedDocument.copy(source, expected, new VerifiedDocument.Destination() {
+                        public OutputStream write() throws IOException {
+                            return resolver.openOutputStream(uri, "wt");
+                        }
+                        public java.io.InputStream read() throws IOException {
+                            return resolver.openInputStream(uri);
+                        }
+                    });
+                } else {
+                    try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
+                        if (out == null) throw new IOException("Could not open selected file.");
+                        Files.copy(source.toPath(), out);
+                    }
+                }
             } catch (Exception e) {
                 ui.post(() -> result.error("export_file", e.getMessage(), null));
                 return;
@@ -232,6 +251,8 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
             }
             try {
                 String path = call.argument("path"), name = call.argument("name"), mime = call.argument("mime");
+                Number verify = call.argument("verifyBytes");
+                verifyExportBytes = verify == null ? null : verify.longValue();
                 exportSource = new File(path);
                 pendingExport = result;
                 Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)

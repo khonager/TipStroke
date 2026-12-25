@@ -453,6 +453,13 @@ is missing from the sheet, use **Save PDF**, then attach the file from
 Files in the chat. Send numbered parts separately. Each PDF stays under
 4,500,000 bytes. Saving a part selects the next unsaved part.
 
+On Android, wait for the verified byte count after saving a comparison.
+TipStroke closes and reopens the chosen document and checks its contents
+against the original. If verification fails, keep the dialog open, retry
+in Downloads or choose Share. A provider that delays reads or refuses them
+can leave a file in the chosen folder. Check that copy before using it.
+TipStroke never deletes a document from the chosen destination.
+
 For an archive, choose ZIP under **File to export**. **Save ZIP** opens Files and advances to the next unsaved part on success.
 **Share all ZIPs** opens one share sheet with every part. With one part
 choose **Share ZIP**. To save or share one sheet or the report, choose it

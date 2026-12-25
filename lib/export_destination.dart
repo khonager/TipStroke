@@ -125,17 +125,23 @@ Future<bool> deliverExport(
       null;
 }
 
-/// The encoder has already written the movie. Mobile pickers and media libraries
+/// The export is already on disk. Mobile pickers and media libraries
 /// receive the source path and copy from disk while the caller keeps it alive.
 Future<bool> deliverExportFile(
   BuildContext context,
   ExportDestination destination,
   File file,
   String name,
-  String mime,
-) async {
+  String mime, {
+  int? verifyAndroidBytes,
+}) async {
   const media = MethodChannel('dev.tipstroke/media');
-  final args = {'path': file.path, 'name': name, 'mime': mime};
+  final args = {
+    'path': file.path,
+    'name': name,
+    'mime': mime,
+    if (verifyAndroidBytes != null) 'verifyBytes': verifyAndroidBytes,
+  };
   if (destination == ExportDestination.share) {
     return shareExportFiles(context, [XFile(file.path, mimeType: mime)]);
   }

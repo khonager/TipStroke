@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Android comparison saves** · [Compare brushes](BRUSH_LIBRARY.md#compare-brushes-on-this-device) now verifies each saved document by reading it back. Native stream tests cover delayed and empty copies. Next confirm Save PDF on Xiaomi Android 14 in Downloads and the original provider, including cancellation and retry. The reported 0 B result has not been reproduced on hardware.
+
 **M4 · Textured sweeps** · [Image stamp tests](../test/image_stamp_test.dart) compare six sizes against the general path and exercise editable replay. The private 41 ramps and 72 [stress](BRUSH_ENGINE.md#textured-stamp-performance) snapshots retained identical pixels. How much of the 96 px release sweep still exceeds budget? Next compare the same three saved tips on one Android release, separating timeouts from measured p95.
 
 **M4 · Glaze flow** · [Transfer checks](../test/glaze_flow_test.dart) found the buildup correction for generated sources was lowering capped flow. Removing it on new imports changed nine primary flows and one mask in the 41 ramps. Previous packages retained all pixels. How does opposing pressure response compare on a real pen? Next compare matched samples with original sources before changing transfer curves.

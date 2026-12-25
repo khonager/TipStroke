@@ -202,6 +202,38 @@ void main() {
         return '';
       });
       addTearDown(() => messenger.setMockMethodCallHandler(sharing, null));
+      const media = MethodChannel('dev.tipstroke/media');
+      final android = defaultTargetPlatform == TargetPlatform.android;
+      if (android) {
+        var attempts = 0;
+        messenger.setMockMethodCallHandler(media, (call) async {
+          expect(call.method, 'saveFileFromPath');
+          final args = call.arguments as Map;
+          final file = File(args['path'] as String);
+          expect(args['mime'], mime);
+          expect(args['name'], file.uri.pathSegments.last);
+          expect(args['verifyBytes'], file.lengthSync());
+          expect(file.lengthSync(), greaterThan(0));
+          attempts++;
+          if (attempts == 1) {
+            throw PlatformException(code: 'export_file', message: '0 bytes');
+          }
+          if (attempts == 2) return false;
+          files.bytes = file.readAsBytesSync();
+          return true;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+        for (final message in [
+          'Could not verify the saved file. Keep this report open and try Downloads or use Share.',
+          'Save cancelled. No file was saved.',
+        ]) {
+          await t.ensureVisible(find.text('Save PDF'));
+          await t.tap(find.text('Save PDF'));
+          await waitFor(message);
+          await t.pumpAndSettle();
+          expect(find.textContaining('Saved Brush'), findsNothing);
+        }
+      }
       Future<void> check(String share, String save, String type) async {
         shared = null;
         files.bytes = null;
@@ -222,6 +254,12 @@ void main() {
         await t.pumpAndSettle();
         expect(files.bytes, isNotNull);
         expect(files.bytes, shared);
+        if (android) {
+          expect(
+            find.textContaining('verified ${shared!.length} bytes'),
+            findsOneWidget,
+          );
+        }
       }
 
       Future<void> choose(String name) async {
