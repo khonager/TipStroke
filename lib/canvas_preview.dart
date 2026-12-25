@@ -344,7 +344,167 @@ class _PreviewWindowState extends State<PreviewWindow> {
   bool? _dropEdge;
   Offset _pull = Offset.zero;
   Rect? _pullFrame;
-  int _completedPulls = 0;
+  int _switchGeneration = 0;
+  Size? _lastArea;
+
+  // Measure in the stable overlay, even as the hit box moves or rotates.
+  Offset _point(PointerEvent event) =>
+      (context.findRenderObject() as RenderBox).globalToLocal(event.position);
+
+  void _down(PointerDownEvent event, Rect frame, Rect handle) {
+    if (event.buttons != kPrimaryButton) return;
+    final point = _point(event);
+    final drag = _drag;
+    if (drag != null) {
+      if (drag.edge != null ||
+          drag.points.length != 1 ||
+          drag.pinching ||
+          event.kind != ui.PointerDeviceKind.touch ||
+          !drag.touch)
+        return;
+      setState(() {
+        drag.points[event.pointer] = point;
+        drag.pinching = true;
+        drag.frame = frame;
+        _moving = _overTrash = false;
+        _dropEdge = null;
+      });
+      return;
+    }
+    final local = point - frame.topLeft;
+    final corner = math.min(28.0, frame.shortestSide * .32);
+    _drag = _PreviewDrag(
+      pointer: point,
+      points: {event.pointer: point},
+      touch: event.kind == ui.PointerDeviceKind.touch,
+      frame: frame,
+      handle: handle,
+      edge: _rightEdge,
+      horizontal: local.dx < corner
+          ? -1
+          : local.dx > frame.width - corner
+          ? 1
+          : 0,
+      vertical: local.dy < corner
+          ? -1
+          : local.dy > frame.height - corner
+          ? 1
+          : 0,
+    );
+  }
+
+  void _update(
+    PointerMoveEvent event,
+    Size area,
+    double ratio,
+    double minWidth,
+    double limit,
+    Offset target,
+  ) {
+    final drag = _drag;
+    if (drag == null || !drag.points.containsKey(event.pointer)) return;
+    final point = _point(event);
+    final original = drag.frame;
+    final span = drag.span;
+    drag.points[event.pointer] = point;
+    Rect fit(double width, Offset origin) {
+      final height = math.min(area.height, width / ratio);
+      return Rect.fromLTWH(
+        origin.dx.clamp(0.0, area.width - width),
+        origin.dy.clamp(0.0, area.height - height),
+        width,
+        height,
+      );
+    }
+
+    if (drag.pinching) {
+      // Ignore the trailing finger until lift. Never reinterpret it as a
+      // window drag, even if the pinch started on a corner or over the bin.
+      if (drag.points.length != 2 || span < 1) return;
+      final width = (original.width * drag.span / span).clamp(minWidth, limit);
+      final next = fit(
+        width,
+        original.center - Offset(width, width / ratio) / 2,
+      );
+      setState(() {
+        drag.frame = next;
+        _width = width;
+        _origin = next.topLeft;
+      });
+      return;
+    }
+    final delta = point - drag.pointer;
+    if (!drag.moved && delta.distance < 4) return;
+    drag.moved = true;
+    if (drag.resizing) {
+      // Follow the stronger axis. Even a purely horizontal pull works on
+      // tall artwork. Slide the opposite corner only when it runs out of room.
+      final dx = delta.dx * drag.horizontal;
+      final dy = delta.dy * drag.vertical * ratio;
+      final growth = dx * dy < 0
+          ? dx + dy
+          : dx.abs() >= dy.abs()
+          ? dx
+          : dy;
+      final width = (original.width + growth).clamp(minWidth, limit);
+      final next = fit(
+        width,
+        Offset(
+          drag.horizontal < 0 ? original.right - width : original.left,
+          drag.vertical < 0 ? original.bottom - width / ratio : original.top,
+        ),
+      );
+      setState(() {
+        _width = width;
+        _origin = next.topLeft;
+        if (width == limit || width == minWidth) {
+          drag.frame = next;
+          drag.pointer = point;
+        }
+      });
+      return;
+    }
+    if (drag.edge case final right?) {
+      final inward = right ? -delta.dx : delta.dx;
+      final reveal = math.min(56.0, area.width * .28);
+      final travel = math.max(reveal + 1, math.min(limit, area.width * .82));
+      final progress = ((inward - reveal) / (travel - reveal)).clamp(0.0, 1.0);
+      final width = minWidth + (limit - minWidth) * progress;
+      final next = fit(
+        width,
+        Offset(
+          right ? area.width - width - 12 : 12,
+          drag.handle.center.dy + delta.dy - width / ratio / 2,
+        ),
+      );
+      setState(() {
+        // Both views paint the same frame at the handoff. Discard the
+        // outgoing switcher child immediately in either direction.
+        if ((_pull.dx == 1) != (inward >= reveal)) _switchGeneration++;
+        _pull = Offset(
+          (inward / reveal).clamp(0.0, 1.0),
+          (delta.dy * .58).clamp(-12.0, 10.0),
+        );
+        _pullFrame = next;
+      });
+      return;
+    }
+    final raw = original.topLeft + delta;
+    final next = fit(original.width.clamp(minWidth, limit), raw);
+    final overflow = raw.dx - next.left;
+    setState(() {
+      _moving = true;
+      _overTrash = (point - target).distance <= 34;
+      _origin = next.topLeft;
+      _dropEdge =
+          !_overTrash &&
+              overflow.abs() >= 36 &&
+              delta.dx.abs() > delta.dy.abs() &&
+              overflow * delta.dx > 0
+          ? overflow > 0
+          : null;
+    });
+  }
 
   void _reportHandle(Rect? handle) {
     final report = widget.onHandleBounds;
@@ -398,8 +558,18 @@ class _PreviewWindowState extends State<PreviewWindow> {
     });
   }
 
-  void _finish({bool cancelled = false}) {
-    if (_drag == null) return;
+  void _finish(PointerEvent event, {bool cancelled = false}) {
+    final drag = _drag;
+    if (drag == null ||
+        drag.points.remove(event.pointer) == null ||
+        drag.points.isNotEmpty)
+      return;
+    final restore =
+        !cancelled && drag.edge != null && (!drag.moved || _pull.dx == 1);
+    if (restore && drag.moved) {
+      _width = _pullFrame!.width;
+      _origin = _pullFrame!.topLeft;
+    }
     final remove = !cancelled && _moving && _overTrash;
     final edge = cancelled ? null : _dropEdge;
     setState(() {
@@ -412,6 +582,7 @@ class _PreviewWindowState extends State<PreviewWindow> {
     if (edge != null) {
       widget.onTucked?.call(true);
     }
+    if (restore) _restore();
     if (remove) widget.onRemove();
   }
 
@@ -419,6 +590,16 @@ class _PreviewWindowState extends State<PreviewWindow> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final area = constraints.biggest;
+      final resized = _lastArea != null && _lastArea != area;
+      _lastArea = area;
+      if (resized) {
+        // A host resize invalidates pointer anchors and pending drop targets.
+        _drag = null;
+        _pullFrame = null;
+        _pull = Offset.zero;
+        _moving = _overTrash = false;
+        _dropEdge = null;
+      }
       if (area.width < 48 || area.height < 48) {
         _reportHandle(null);
         final dock = widget.dock;
@@ -429,7 +610,10 @@ class _PreviewWindowState extends State<PreviewWindow> {
         return const SizedBox.shrink();
       }
       final ratio = widget.aspectRatio.clamp(.4, 2.5);
-      final limit = math.min(420.0, math.min(area.width, area.height * ratio));
+      final limit = math.min(
+        420.0,
+        math.min(area.width - 24, (area.height - 24) * ratio),
+      );
       final minWidth = math.min(limit, math.max(64.0, 56 * ratio));
       final width =
           (_width ?? math.min(area.width * .32, math.min(180.0, 180 * ratio)))
@@ -465,8 +649,14 @@ class _PreviewWindowState extends State<PreviewWindow> {
       final handle = placed;
       _reportHandle(tucked ? handle : null);
       final target = Offset(area.width / 2, area.height - 36);
-      final bounds = tucked ? handle : frame;
-      final duration = _drag == null && !MediaQuery.disableAnimationsOf(context)
+      final forming = tucked && _pull.dx == 1;
+      final bounds = forming
+          ? _pullFrame!
+          : tucked
+          ? handle
+          : frame;
+      final duration =
+          !resized && _drag == null && !MediaQuery.disableAnimationsOf(context)
           ? const Duration(milliseconds: 210)
           : Duration.zero;
       final artwork = widget.artwork;
@@ -484,149 +674,44 @@ class _PreviewWindowState extends State<PreviewWindow> {
                   ? 'Tucked ${widget.label.toLowerCase()}'
                   : widget.label,
               onTap: tucked ? _restore : null,
-              // After a pan is accepted, a raw cancel can also trigger
-              // onPanEnd. Disarm the bin before that callback runs.
               child: Listener(
-                onPointerCancel: (_) {
-                  if (_drag != null) _finish(cancelled: true);
-                },
-                child: GestureDetector(
-                  key: const ValueKey('canvas-preview-window'),
-                  behavior: HitTestBehavior.opaque,
-                  excludeFromSemantics: true,
-                  dragStartBehavior: DragStartBehavior.down,
-                  onTap: tucked ? _restore : null,
-                  onPanStart: (details) {
-                    final p = details.localPosition;
-                    final corner = math.min(18.0, math.min(width, height) / 4);
-                    final fromLeft = p.dx < corner;
-                    final fromTop = p.dy < corner;
-                    _drag = _PreviewDrag(
-                      pointer: details.globalPosition,
-                      local: p,
-                      frame: frame,
-                      handle: handle,
-                      edge: _rightEdge,
-                      horizontal: fromLeft
-                          ? -1
-                          : (p.dx > width - corner ? 1 : 0),
-                      vertical: fromTop ? -1 : (p.dy > height - corner ? 1 : 0),
-                    );
-                  },
-                  onPanUpdate: (details) {
-                    final drag = _drag;
-                    if (drag == null) return;
-                    final delta = details.globalPosition - drag.pointer;
-                    final original = drag.frame;
-                    if (drag.resizing) {
-                      final roomX = drag.horizontal < 0
-                          ? original.right
-                          : area.width - original.left;
-                      final roomY = drag.vertical < 0
-                          ? original.bottom
-                          : area.height - original.top;
-                      final max = math.max(
-                        minWidth,
-                        math.min(limit, math.min(roomX, roomY * ratio)),
-                      );
-                      final growth =
-                          (delta.dx * drag.horizontal +
-                              delta.dy * drag.vertical / ratio) /
-                          (1 + 1 / (ratio * ratio));
-                      final next = (original.width + growth).clamp(
-                        minWidth,
-                        max,
-                      );
-                      setState(() {
-                        _width = next;
-                        _origin = Offset(
-                          drag.horizontal < 0
-                              ? original.right - next
-                              : original.left,
-                          drag.vertical < 0
-                              ? original.bottom - next / ratio
-                              : original.top,
-                        );
-                      });
-                      return;
-                    }
-                    final edge = drag.edge;
-                    final finger =
-                        (edge == null ? original : drag.handle).topLeft +
-                        drag.local +
-                        delta;
-                    final rawX = edge == null
-                        ? original.left + delta.dx
-                        : finger.dx - width / 2;
-                    final next = Offset(
-                      rawX.clamp(0.0, area.width - width),
-                      (original.top + delta.dy).clamp(
-                        0.0,
-                        area.height - height,
-                      ),
-                    );
-                    if (_rightEdge != null) {
-                      final inward = edge == true ? -delta.dx : delta.dx;
-                      final distance = math.min(112.0, area.width * .38);
-                      if (inward < distance) {
-                        setState(() {
-                          _pull = Offset(
-                            (inward / distance).clamp(0.0, 1.0),
-                            (delta.dy * .58).clamp(-12.0, 10.0),
-                          );
-                          _pullFrame = (next - handle.topLeft) & frame.size;
-                        });
-                        return;
-                      }
-                      // The pull has already formed the entire window. A
-                      // crossfade would paint a second copy at the new origin.
-                      _completedPulls++;
-                      _restore();
-                    }
-                    setState(() {
-                      _moving = true;
-                      _overTrash = (finger - target).distance <= 34;
-                      _origin = next;
-                      _dropEdge = rawX < -10 && delta.dx < 0
-                          ? false
-                          : rawX + width > area.width + 10 && delta.dx > 0
-                          ? true
-                          : null;
-                    });
-                  },
-                  onPanEnd: (_) => _finish(),
-                  onPanCancel: () => _finish(cancelled: true),
-                  child: _TrashPull(
-                    active: _overTrash,
-                    target: target - bounds.center,
-                    child: AnimatedSwitcher(
-                      key: ValueKey(_completedPulls),
-                      duration: duration,
-                      layoutBuilder: (current, previous) => Stack(
-                        fit: StackFit.expand,
-                        children: [...previous, ?current],
-                      ),
-                      child: tucked
-                          ? _PreviewTab(
-                              key: const ValueKey('canvas-preview-paint'),
-                              right: _rightEdge!,
-                              pull: _pull,
-                              destination: _pullFrame,
-                              artwork: artwork,
-                              animate: duration != Duration.zero,
-                              palette: widget.palette,
-                              paper: widget.paper,
-                              ink: widget.ink,
-                            )
-                          : Material(
-                              key: const ValueKey('canvas-preview-artwork'),
-                              color: const Color(0xff45464a),
-                              elevation: 3,
-                              borderRadius: BorderRadius.circular(7),
-                              clipBehavior: Clip.antiAlias,
-                              child: artwork,
-                            ),
+                key: const ValueKey('canvas-preview-window'),
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (event) => _down(event, frame, handle),
+                onPointerMove: (event) =>
+                    _update(event, area, ratio, minWidth, limit, target),
+                onPointerUp: (event) => _finish(event),
+                onPointerCancel: (event) => _finish(event, cancelled: true),
+                child: _TrashPull(
+                  active: _overTrash,
+                  target: target - bounds.center,
+                  child: AnimatedSwitcher(
+                    key: ValueKey(_switchGeneration),
+                    duration: duration,
+                    layoutBuilder: (current, previous) => Stack(
+                      fit: StackFit.expand,
+                      children: [...previous, ?current],
                     ),
+                    child: tucked && !forming
+                        ? _PreviewTab(
+                            key: const ValueKey('canvas-preview-paint'),
+                            right: _rightEdge!,
+                            pull: _pull,
+                            destination: _pullFrame?.shift(-handle.topLeft),
+                            artwork: artwork,
+                            animate: duration != Duration.zero,
+                            palette: widget.palette,
+                            paper: widget.paper,
+                            ink: widget.ink,
+                          )
+                        : Material(
+                            key: const ValueKey('canvas-preview-artwork'),
+                            color: const Color(0xff45464a),
+                            elevation: 3,
+                            borderRadius: BorderRadius.circular(7),
+                            clipBehavior: Clip.antiAlias,
+                            child: artwork,
+                          ),
                   ),
                 ),
               ),
@@ -825,7 +910,7 @@ class _PreviewTab extends StatelessWidget {
       tween: ColorTween(begin: color, end: color),
       builder: (_, tint, _) => TweenAnimationBuilder<Offset>(
         duration: animate ? const Duration(milliseconds: 490) : Duration.zero,
-        tween: Tween(begin: const Offset(.29, -9), end: pull),
+        tween: Tween(begin: animate ? const Offset(.29, -9) : pull, end: pull),
         curve: const _TabReturn(),
         builder: (_, offset, _) => LayoutBuilder(
           builder: (_, constraints) {
@@ -931,9 +1016,10 @@ class _EdgePaint extends CustomPainter {
 }
 
 class _PreviewDrag {
-  const _PreviewDrag({
+  _PreviewDrag({
     required this.pointer,
-    required this.local,
+    required this.points,
+    required this.touch,
     required this.frame,
     required this.handle,
     required this.edge,
@@ -941,8 +1027,13 @@ class _PreviewDrag {
     required this.vertical,
   });
 
-  final Offset pointer, local;
-  final Rect frame, handle;
+  Offset pointer;
+  final Map<int, Offset> points;
+  final bool touch;
+  bool pinching = false, moved = false;
+  double get span => (points.values.first - points.values.last).distance;
+  Rect frame;
+  final Rect handle;
   final bool? edge;
   final int horizontal, vertical;
 

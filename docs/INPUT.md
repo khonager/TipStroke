@@ -48,7 +48,7 @@ When ordinary freehand painting runs behind, a fine blue trail connects the last
 - Selecting a layer keeps the layer list compact. Its chevron expands settings below the row, with icon actions and inline opacity/image-scale sliders. Tap the chevron again or select another layer to collapse. Back/Front buttons are removed; long-press drag reorders layers.
 - In the Layers panel, hold a layer row to drag it. Rows stay in place until release. Over the name/control side, a blue line marks the nearest legal gap and a label says which layer or group it is above/below. Drop on a thumbnail to group two layers. To join an existing group, drop on its heading, a member thumbnail or the middle of a member row. A blue outline marks the target. The panel scrolls when a dragged layer nears its top or bottom edge, gradually speeding up toward the edge. A right swipe still adds a layer to the multi-layer selection.
 - In the shared editor, erasing with multiple layers selected previews the erase on all eligible layers. Lifting commits the paint and editable photo masks in one undo step. Cancel restores the original tiles. Hidden, locked and transparency-locked layers are skipped. Image masks retain their original source pixels.
-- **Canvas actions → Canvas preview** shows the full drawing independently of the canvas zoom. Drag the window to move it, pull a corner to resize it, and drag the window past either side to tuck it. Tap the tucked tab to restore or pull inward until it expands into the full preview. The pull takes 112 logical pixels or 38% of the available width on narrow screens, whichever is less. A shorter pull settles back against the edge. The touch target stays fixed during the stretch. To remove the preview, release it over the trash target or choose **Hide canvas preview**.
+- **Canvas actions → Canvas preview** shows the full drawing independently of the canvas zoom. Drag the window to move it. Pinch with both fingers on the preview or pull any corner to resize it. Push past either side to tuck it. Tap the drop to restore the previous size or pull inward to choose a new size. To remove the preview, release it over the trash target or choose **Hide canvas preview**.
 - **Canvas actions → Hide controls** keeps the drawing active and expands the workspace. Tap **Show drawing controls** or press Android Back to restore the controls.
 - Expand a drawing animation and tap **Show hold lengths** to widen thumbnails by their exposure. Width stops growing at five ticks and the badge shows the actual hold. Tap **Equal frame widths** to return. The coral line marks the current tick.
 - **Loop a frame range** replaces the scrubber with two gold handles. Move them to choose the first and last drawing, then play. Each endpoint includes its entire hold. **Clear preview loop** or collapse the timeline to restore ordinary playback. This rehearsal loop never trims the project or the exported animation.
@@ -820,9 +820,19 @@ or tuck them again. References stay in the current editor session and
 never enter the layer stack, undo history, saved drawing or export.
 
 Choose **Canvas preview** from **More canvas actions** to see the whole drawing
-while keeping the main canvas zoomed in. Drag the artwork to move the preview, or drag any corner
-to resize it while preserving its proportions. Push it past either side and
-release to tuck it into a rounded drop. The tab uses one flat color from the drawing
+while keeping the main canvas zoomed in. Drag the artwork to move the preview.
+Spread or pinch two fingers on the window to resize it around its center.
+Dragging any corner also preserves the proportions, even when pulling straight
+up or sideways. Lift both fingers before moving it again. Pinching on the
+exposed canvas still controls the camera.
+
+To tuck the preview, push it sideways past either edge and release. Holding
+still or sliding vertically along an edge keeps it open. Tap the drop to
+restore the last size. To choose another size, pull inward until the window
+forms, then keep pulling to enlarge it. Lift to keep that size or slide back
+to the drop before lifting to leave it tucked.
+
+The tab uses one flat color from the drawing
 color shelf, adjusted for contrast with the paper. Pulling it inward stretches
 the tab and reveals the cached thumbnail as it grows into a rounded rectangle.
 Its touch area is 44 × 48 logical pixels, extended to 64 × 60 on Android so you

@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Floating preview gestures** · [Canvas preview and references](INPUT.md#floating-canvas-preview-and-image-references) support pinch resize and reversible pulls from either edge. [Editor tests](../test/preview_touch_test.dart) cover maximum size, hold, resize, camera isolation and window changes. Next check edge gestures against Android Back and iOS system gestures on hardware.
+
 **Brush ZIPs and accent testing** · The library now identifies ZIP and missing-mask TXT exports separately. [Comparison tests](../test/comparison_runner_test.dart) exercise mocked Android and Apple destinations. [Color inputs](PROCREATE_BRUSHES.md#testing-accent-and-color-dynamics) cover secondary ink and stylus responses. Next verify sharing multiple ZIPs on hardware.
 
 **Brush comparison and screenshot sources** · [Library runner](BRUSH_LIBRARY.md#compare-brushes-on-this-device) measures isolated strokes and exports local files. [Screenshot workflow](PROCREATE_BRUSHES.md#screenshots-for-referenced-masks) covers named masks. Next verify file sharing and timings on phones and tablets with a real collection.
