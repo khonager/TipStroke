@@ -1,6 +1,6 @@
 # TipStroke work board
 
-**Development A/B test** · [Brush rendering](BRUSH_ENGINE.md#development-selector) switches Standard, Sliced and Live preview from Canvas actions. The selector passes phone and tablet checks. Next compare one 1024 px tap and one short stroke per mode in a signed build.
+**Development A/B test** · [Brush rendering](BRUSH_ENGINE.md#development-selector) switches Standard, Sliced and Live preview from Canvas actions. The [timeline test](../test/timeline_ui_test.dart) scrolls the expanded menu and checks that the action is tappable. Initial device feedback favors Live preview. Keep Standard as the default pending feedback on catch-up after lift.
 
 **Dry glaze import** · The long-line regression now holds peak alpha across the stroke at two pressures. Five of 41 private imports changed. Existing shelf upgrades and native Paint tests pass. Next check stylus response on mobile.
 

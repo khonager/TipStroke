@@ -791,11 +791,13 @@ void main() {
     }
     expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
     await tester.tap(find.byTooltip('Canvas actions'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.tap(find.text('Animation timeline'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    final timeline = find.text('Animation timeline');
+    await tester.ensureVisible(timeline);
+    await tester.pumpAndSettle();
+    expect(timeline.hitTestable(), findsOneWidget);
+    await tester.tap(timeline);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Expand timeline'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Duplicate frame'));
