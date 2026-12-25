@@ -7,6 +7,7 @@ import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/brush_source.dart';
 import 'package:ink_lab/procreate_import.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/procedural_sources.dart';
 
 Future<LibraryBrush> atomizer() async => (await convertProcreate(
   'test.brush',
@@ -14,6 +15,19 @@ Future<LibraryBrush> atomizer() async => (await convertProcreate(
 )).pack.brushes.single;
 
 void main() {
+  test(
+    'cloud stamps retain translucent volume and mist keeps a light floor',
+    () {
+      final shape = proceduralSource('Sample-Cloud.png', 'cloud').coverage;
+      final mist = proceduralSource('Sample-Clouds.png', 'mist').coverage;
+      double average(List<int> pixels) =>
+          pixels.reduce((a, b) => a + b) / (255 * pixels.length);
+      expect(average(shape), inInclusiveRange(.04, .25));
+      expect(shape.any((v) => v > 130), isTrue);
+      expect(average(mist), inInclusiveRange(.65, .95));
+      expect(mist.every((v) => v > 125), isTrue);
+    },
+  );
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'mask filtering clamps shape edges, wraps grain and remains optional',

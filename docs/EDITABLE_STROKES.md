@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Comparison evidence** · [Runner tests](../test/comparison_runner_test.dart) check deterministic samples, timing boundaries, cancellation and split ZIPs. Do controlled tap widths and buildup match after replacing a generated source? Next compare paired same-size exports and device reports on both hosts.
+
 **Stamp color** · [Buildup and replay](../test/stamp_blending_test.dart) cover active-layer blend, lightness and dab variation. Earlier packages retain Normal and zero variation. Next compare paired exported strokes on dark and white at a known diameter and pressure.
 
 **M4 · Mask sampling** · Shape and grain smoothing are independent stamp options, off for earlier packages. [Coverage tests](../test/mask_sampling_test.dart) measure spray at three pressures and two diameters. Next compare a registered tap with original textures and test device performance.

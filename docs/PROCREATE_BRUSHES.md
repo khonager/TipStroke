@@ -229,3 +229,9 @@ approximations and unresolved references across the library. Save with
 **Done**. Other supplied, edited and embedded masks remain untouched.
 The 256 px working mask inherits screenshot sampling and compression.
 Keep the original. An authorized original image is preferable.
+
+New imports with missing sources use less opaque cloud lobes, a lighter
+mist texture and a narrower spray film. Existing saved masks stay intact.
+Import again into a new numbered group to compare before deleting anything.
+These remain independent procedural estimates. A matching filename or
+average mask intensity does not establish source identity or stroke fidelity.

@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Brush comparison and screenshot sources** · [Library runner](BRUSH_LIBRARY.md#compare-brushes-on-this-device) measures isolated strokes and exports local files. [Screenshot workflow](PROCREATE_BRUSHES.md#screenshots-for-referenced-masks) covers named masks. Next verify file sharing and timings on phones and tablets with a real collection.
+
 **Record before creating frames** · [Selection and stroke review](INPUT.md) uses transient timed input. [Gesture tests](../test/gesture_take_test.dart) cover sampling, GIF timing, undo and reopen. [Editor checks](../test/motion_guides_test.dart) and [tablet turns](../test/tablet_panels_test.dart) exercise the real controls. Next measure recording latency and peak memory on Android and iPad with a large selection.
 
 **Brush blend and source checklist** · [Stamp blending and source resolution](PROCREATE_BRUSHES.md) cover active-layer compositing, seeded color variation and a shared image checklist. The 41-tip collection used 62 missing primary references. Next compare authorized controlled taps, actual grain sources and physical stylus strokes on both hosts.

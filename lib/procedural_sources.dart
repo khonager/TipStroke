@@ -103,17 +103,20 @@ BrushSource proceduralSource(String id, String family) {
           final dx = xx - d.x, dy = yy - d.y;
           peak = m.max(peak, 1 - (dx * dx + dy * dy) / (d.radius * d.radius));
         }
+        // Keep most of the volume translucent when overlapping lobes.
+        // Only peaks in the turbulence field catch bright highlights.
+        final density = _smooth(2.8 * f - 1.02);
         return edge *
-            (_smooth(peak * 1.25) * (.57 + .96 * f) +
-                .23 * _smooth((1 - r) * 2) * f);
+            (_smooth(peak) * (.028 + .92 * density + .16 * _smooth(1 - r * 2)) +
+                .065 * _smooth((1 - r) * 2) * f);
       case 'spray':
         // A dense cone of atomized paint. The diffuse film falls off faster
         // than the individual droplets, leaving isolated particles at the rim.
         final radius = r + .07 * (n - .5);
-        final film = _smooth((.92 - radius) * 1.45);
+        final film = _smooth((.87 - radius) * 1.50);
         final probability = .55 * _smooth((1 - radius) * 1.45);
         final droplet = _smooth((probability - dust) * 28);
-        return edge * (film * (.62 + .12 * fine) + droplet * .31);
+        return edge * (film * (.57 + .12 * fine) + droplet * .31);
       case 'snow':
       case 'drops':
         double peak = 0;
@@ -130,7 +133,7 @@ BrushSource proceduralSource(String id, String family) {
             (.48 + .52 * f) *
             (.45 + .55 * _smooth(vein.abs() * 22));
       case 'mist':
-        return .20 + .80 * _smooth(2.5 * f - .49);
+        return .56 + .42 * _smooth(1.8 * f - .29);
       case 'strands':
         return stripe(v * 13 + .24 * m.sin(u * 6.283), .13) * (.4 + .6 * f);
       case 'filaments':
@@ -198,6 +201,17 @@ BrushSource proceduralSource(String id, String family) {
     data[i] = (255 * mask((i % side + .5) / side, (i ~/ side + .5) / side))
         .round()
         .clamp(0, 255);
+  }
+  // Source names seed different turbulence fields. Keep a bright seed
+  // from filling the whole stroke after several overlapping dabs.
+  if (family == 'cloud') {
+    final mean = data.reduce((a, b) => a + b) / data.length;
+    const ceiling = 255 * .18;
+    if (mean > ceiling) {
+      for (int i = 0; i < data.length; i++) {
+        data[i] = (data[i] * ceiling / mean).round();
+      }
+    }
   }
   return (coverage: data, width: side, height: side);
 }
