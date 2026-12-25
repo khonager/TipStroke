@@ -30,6 +30,21 @@ List<int> stroke(BrushPack pack) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('combined tips keep only primary sibling sources and apply string pressure points', () async {
+    final result = await convertProcreate(
+      'Paired.brush',
+      File('test/fixtures/procreate/Paired.brush').readAsBytesSync(),
+    );
+    final tip = result.pack.brushes.single;
+    expect(tip.name, 'Paired');
+    expect(tip.shapePixels!.first, 0);
+    expect(tip.mask!.first, 255);
+    expect(tip.widthExponent, closeTo(1, .00001));
+    expect(tip.opacityExponent, closeTo(1, .00001));
+    expect(tip.source['description'], contains('primary tip'));
+    expect(tip.source['description'], contains('Custom blend'));
+    expect(result.report, contains('primary tip'));
+  });
   test(
     'ZIP accepts one collection level and enforces a global brush limit',
     () async {

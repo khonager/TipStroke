@@ -20,12 +20,19 @@ def settings(name):
         'grainDepth': .85, 'textureScale': .25, 'textureApplication': 1,
         'dynamicsPressureOverall': uid(4), 'wetEdgesAmount': .2,
     }
+    if name == 'Paired':
+        fields.update(dynamicsPressureSizeCurve=uid(9),
+                      dynamicsPressureTransferModulationCurve=uid(9),
+                      bundledShapePath='Pair-Grain.png',
+                      bundledGrainPath='Pair-Grain.png', blendMode=2)
     return plistlib.dumps({
         '$archiver': 'NSKeyedArchiver', '$version': 100000,
         '$top': {'root': uid(1)},
         '$objects': ['$null', fields, name, {'$classname': 'SilicaBrush'},
                      {'points': uid(5)}, {'NS.objects': [uid(6), uid(7), uid(8)]},
-                     {'x': 0., 'y': 0.}, {'x': .5, 'y': .25}, {'x': 1., 'y': 1.}],
+                     {'x': 0., 'y': 0.}, {'x': .5, 'y': .25}, {'x': 1., 'y': 1.}] +
+                    ([{'points': uid(10)}, {'NS.objects': [uid(11), uid(12), uid(13)]},
+                      '{0, 0}', '{1, 1}', '{0.25, 0.5}'] if name == 'Paired' else []),
     }, fmt=plistlib.FMT_BINARY)
 
 
@@ -49,3 +56,10 @@ for suffix, folder in [('brush', ''), ('brushset', 'A/')]:
         add(folder + 'Reset/Brush.archive', settings('Ignore'))
         if folder:
             add('B/Brush.archive', settings('Plain'))
+
+with ZipFile(root / 'Paired.brush', 'w') as archive:
+    add('Brush.archive', settings('Paired'))
+    add('Pair-Shape.png', png([[0, 255], [0, 255]]))
+    add('Pair-Grain.png', png([[255, 0], [0, 255]]))
+    add('Sub01/Brush.archive', settings('Secondary'))
+    add('Sub01/Shape.png', png([[255, 255], [255, 255]]))

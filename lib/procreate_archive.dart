@@ -7,7 +7,12 @@ import 'package:archive/archive.dart' show getCrc32;
 import 'brush_exchange.dart';
 
 // Only read the three sibling files. Never extract paths or instantiate classes.
-typedef BrushRecord = ({Map settings, Uint8List? shape, Uint8List? grain});
+typedef BrushRecord = ({
+  Map settings,
+  Uint8List? shape,
+  Uint8List? grain,
+  bool dual,
+});
 
 Never _invalid(String reason) => throw FormatException('Procreate: $reason');
 
@@ -91,16 +96,17 @@ class _Collection {
           !seen.add(name))
         _invalid('Unsafe or duplicate ZIP path.');
       final child = name.endsWith('.brush') || name.endsWith('.brushset');
+      final sub = parts.indexWhere(
+        (part) => RegExp(r'^sub[0-9]+$').hasMatch(part),
+      );
       if (parts.last.startsWith('._') ||
           parts.contains('reset') ||
           parts.contains('__macosx') ||
-          !child &&
-              !const [
-                'brush.archive',
-                'shape.png',
-                'grain.png',
-              ].contains(parts.last))
+          sub >= 0)
         continue;
+      final isSource = RegExp(r'(^|[-_])(shape|grain)\.png$')
+          .hasMatch(parts.last);
+      if (!child && !isSource && parts.last != 'brush.archive') continue;
       if (child && nested)
         _invalid('Too many nested archives. Open the brush set separately.');
       final settings = parts.last == 'brush.archive';
@@ -186,10 +192,29 @@ class _Collection {
       references += 65536 - reader.remaining;
       if (references > 524288)
         _invalid('Too many settings. Export a smaller set.');
+      // Some exports point both source keys at the grain. Prefer explicit,
+      // role-labelled sibling PNGs and never follow paths out of the folder.
+      Uint8List? source(String role) {
+        final standard = files['$prefix$role.png'];
+        if (standard != null) return standard;
+        final matches = files.keys.where(
+          (key) =>
+              key.substring(0, key.lastIndexOf('/') + 1) == prefix &&
+              (key.endsWith('-$role.png') || key.endsWith('_$role.png')),
+        );
+        return matches.length == 1 ? files[matches.single] : null;
+      }
+
       result.add((
+        dual: seen.any(
+          (key) =>
+              key.startsWith(prefix) &&
+              RegExp(r'^sub[0-9]+/brush\.archive$')
+                  .hasMatch(key.substring(prefix.length)),
+        ),
         settings: settings,
-        shape: files['${prefix}shape.png'],
-        grain: files['${prefix}grain.png'],
+        shape: source('shape'),
+        grain: source('grain'),
       ));
     }
     if (result.isEmpty) _invalid('No readable Brush.archive found.');
@@ -294,14 +319,21 @@ class _Plist {
         v is ({int uid}) ? (v.uid == 0 ? null : objects[v.uid]) : v;
     final root = resolve(archive[r'$top']['root']) as Map;
     final fields = {for (final e in root.entries) e.key: resolve(e.value)};
-    final curve = fields['dynamicsPressureOverall'];
-    if (curve is Map) {
-      final points = resolve(curve['points']);
-      if (points is Map && points['NS.objects'] is List) {
-        fields['dynamicsPressureOverall'] = (points['NS.objects'] as List)
-            .take(6)
-            .map(resolve)
-            .toList();
+    for (final field in [
+      'dynamicsPressureOverall',
+      'dynamicsPressureSizeCurve',
+      'dynamicsPressureOpacityCurve',
+      'dynamicsPressureTransferModulationCurve',
+    ]) {
+      final curve = fields[field];
+      if (curve is Map) {
+        final points = resolve(curve['points']);
+        if (points is Map && points['NS.objects'] is List) {
+          fields[field] = (points['NS.objects'] as List)
+              .take(6)
+              .map(resolve)
+              .toList();
+        }
       }
     }
     return fields;

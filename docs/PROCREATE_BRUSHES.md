@@ -11,8 +11,14 @@ in shared tips. Only import and share artwork you have permission to use.
 
 ## Evidence and limits
 
-This is an experimental translation. No artist export or matching Procreate
-render has been verified yet. Public references include the
+This is an experimental translation. A private ZIP of 41 exports produced 41
+editable tips on phone and tablet layouts. Six were combined brushes. Just one
+had embedded shape and grain pixels. The remaining references need source
+images from the artist to restore those textures. All 41 test strokes were
+nonempty and distinct and matched their TipStroke round trips. No matching
+Procreate render has been measured. Only synthetic data is checked in.
+
+Public references include the
 [decoder field schema](https://github.com/aumlette-lab/procreate-brush-decoder/blob/procreate-brush-decoder/src/data/procreate-brush-decoder-v1.7.json),
 [archive layout and bundled source handling](https://github.com/tohsakarat/Brush-Converter/blob/main/brushset-parser.py)
 and [white-on-black source convention](https://sandyseacastle.github.io/brush-converters/tools/krita-to-procreate/).
@@ -20,10 +26,10 @@ These community observations do not specify Procreate's renderer.
 
 | Feature | Translation | Fidelity boundary |
 | --- | --- | --- |
-| Single and set | Binary NSKeyedArchiver root in Brush.archive, sibling Shape.png and Grain.png. Skip Reset and __MACOSX | Synthetic fixtures only. One ZIP wrapper may contain brushes or sets in folders. No deeper archives, XML plists, manifest ordering or combined brush composition |
+| Single and set | Binary NSKeyedArchiver root in Brush.archive, sibling Shape.png and Grain.png or uniquely role-labelled PNGs ending in -Shape, _Shape, -Grain or _Grain. Skip Reset, AppleDouble and __MACOSX. Sub01 and similar secondary tips are reported and omitted | One ZIP wrapper may contain brushes or sets in folders. No deeper archives, XML plists, manifest ordering or combined brush composition |
 | Masks | White luminance times alpha, fitted to 256 px square. Edit, invert or replace in Studio | No thumbnails or bundled assets. Absent shape becomes round, absent grain becomes none. Resampling and polarity need comparison |
 | Size and spacing | Start at 32 px, plotSpacing as diameter fraction, limited to .001–2 | Match diameter manually. UI percentages and size limits are uncalibrated |
-| Pressure | Positive size response sets minimum width. Positive opacity and flow responses combine into minimum opacity. Fit up to six x/y pressure points in log space to one Studio exponent (.25–2) | No inverse response, distinct curves, spline or Pencil calibration. Unknown curve forms use linear |
+| Pressure | Positive size response sets minimum width. Positive opacity and flow responses combine into minimum opacity. Fit up to six dictionary or string points per curve in log space. Compose the overall response with size and an amplitude-weighted combination of opacity and flow exponents. Studio limits both exponents to .25–2 | No inverse response, independent flow curve, spline or Pencil calibration. Unknown curve forms use linear |
 | Shape | Angle from radians, roundness as aspect, full positive rotation follows bearing. Normalized count ×16, limited to 1–8 | No partial rotation, flip, azimuth, barrel roll or count jitter |
 | Jitter and scatter | Larger path jitter becomes radial scatter, shape scatter becomes angular jitter up to 180°. Size and opacity jitter use seeded dabs | Different distributions, no spacing jitter or shared random seed |
 | Motion | Larger of smoothing and moving average sets stabilization. Negative speed size maps to taper. Tilt size expands the stamp | No FFT filtering, tilt thresholds, gradation or tilt opacity |

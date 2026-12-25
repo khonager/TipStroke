@@ -26,8 +26,20 @@ String _label(Object? value, int limit) {
 double _exponent(Object? curve) {
   if (curve is! List) return 1;
   double xy = 0, xx = 0;
-  for (final point in curve.whereType<Map>()) {
-    final x = point['x'], y = point['y'];
+  for (final point in curve) {
+    Object? x, y;
+    if (point is Map) {
+      x = point['x'];
+      y = point['y'];
+    } else if (point is String &&
+        point.length < 100 &&
+        point.startsWith('{') &&
+        point.endsWith('}')) {
+      final pair = point.substring(1, point.length - 1).split(',');
+      if (pair.length != 2) continue;
+      x = double.tryParse(pair.first);
+      y = double.tryParse(pair.last);
+    }
     if (x is num && y is num && x > 0 && x < 1 && y > 0 && y <= 1) {
       xy += math.log(x) * math.log(y);
       xx += math.pow(math.log(x), 2);
@@ -45,6 +57,9 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'bundledShapePath',
     'bundledGrainPath',
     'dynamicsPressureOverall',
+    'dynamicsPressureSizeCurve',
+    'dynamicsPressureOpacityCurve',
+    'dynamicsPressureTransferModulationCurve',
   };
   double number(String key, [double fallback = 0]) {
     used.add(key);
@@ -56,10 +71,17 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       number(key, fallback).clamp(0, 1);
   final name = _label(fields['name'], 60);
   final exponent = _exponent(fields['dynamicsPressureOverall']);
-  final pressure =
-      1 -
-      (1 - unit('dynamicsPressureOpacityTransfer')) *
-          (1 - unit('dynamicsPressureOpacity'));
+  final transfer = unit('dynamicsPressureOpacityTransfer');
+  final flow = unit('dynamicsPressureOpacity');
+  final pressure = 1 - (1 - transfer) * (1 - flow);
+  final widthCurve = _exponent(fields['dynamicsPressureSizeCurve']);
+  final transferCurve = _exponent(
+    fields['dynamicsPressureTransferModulationCurve'],
+  );
+  final flowCurve = _exponent(fields['dynamicsPressureOpacityCurve']);
+  final opacityCurve = transfer + flow == 0
+      ? 1.0
+      : (transfer * transferCurve + flow * flowCurve) / (transfer + flow);
   final application = number('textureApplication', 1);
   final movement = unit('textureMovement');
   final dynamics = StampDynamics({
@@ -90,8 +112,8 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'pressureOpacityStart': (1 - pressure).clamp(.01, 1),
     'pressureSizeEnd': 1,
     'pressureOpacityEnd': 1,
-    'pressureSizeExponent': exponent,
-    'pressureOpacityExponent': exponent,
+    'pressureSizeExponent': (exponent * widthCurve).clamp(.25, 2),
+    'pressureOpacityExponent': (exponent * opacityCurve).clamp(.25, 2),
     'speedTaper': (-number('dynamicsSpeedSize')).clamp(0, 1),
     'pointSize': 1,
     'tiltSensitivity': 1,
@@ -125,14 +147,26 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       record.grain == null &&
       !fields.containsKey('bundledShapePath'))
     throw const FormatException('Unrecognized Procreate brush settings.');
+  String missingName(String key) {
+    final source = _label(fields[key], 100).split('/').last;
+    return source.isEmpty ? '' : ' ($source)';
+  }
+
   final ignored = fields.keys.whereType<String>().where(
     (key) => !used.contains(key) && fields[key] != null,
   );
   package['description'] = _label(
     [
       'Approximate Procreate conversion. Normal blending. Keep the original file.',
-      if (record.shape == null) 'No embedded shape. Using round.',
-      if (record.grain == null) 'No embedded grain.',
+      if (record.dual) 'Combined brush. Only the primary tip was imported.',
+      if (number('blendMode') != 0) 'Custom blend mode omitted.',
+      if (number('dynamicsPressureSize') < 0 ||
+          number('dynamicsPressureOpacity') < 0)
+        'Inverse pressure omitted.',
+      if (record.shape == null)
+        'No embedded shape${missingName("bundledShapePath")}. Using round.',
+      if (record.grain == null)
+        'No embedded grain${missingName("bundledGrainPath")}.',
       if (ignored.isNotEmpty)
         'Unmapped fields include ${ignored.take(18).join(', ')}.',
     ].join(' '),
@@ -192,7 +226,9 @@ Future<BrushConversion> convertProcreate(
     // Make the imported masks part of Reset, too.
     tips.add(LibraryBrush.fromPackage(brush.package()));
   }
+  final dual = records.where((record) => record.dual).length;
   final missing = [
+    if (dual > 0) 'Only the primary tip is used for $dual combined brushes.',
     if (shapes < tips.length) 'Missing shapes use a round stamp.',
     if (grains < tips.length) 'Missing grains are omitted.',
   ].join(' ');
