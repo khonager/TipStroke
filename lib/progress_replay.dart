@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'export_destination.dart';
 import 'fine_slider.dart';
 import 'editor_chrome.dart';
+import 'drawing_time.dart';
 import 'tip_icon.dart';
 import 'progress_recording.dart';
 import 'progress_settings_panel.dart';
@@ -65,6 +66,7 @@ Future<void> showDrawingProgress(
   ProgressRecording recording,
   String name, {
   int turns = 0,
+  ValueNotifier<int?>? elapsed,
   ValueNotifier<ui.Image?>? frame,
   ReplayNavigation? navigation,
 }) async {
@@ -79,7 +81,7 @@ Future<void> showDrawingProgress(
         pageBuilder: (_, _, _) => FutureBuilder<void>(
           future: ready,
           builder: (_, state) => state.connectionState == ConnectionState.done
-              ? _Replay(recording: recording, name: name, turns: turns, frame: frame, navigation: navigation)
+              ? _Replay(elapsed: elapsed, recording: recording, name: name, turns: turns, frame: frame, navigation: navigation)
               : const Scaffold(
                   backgroundColor: Colors.transparent,
                   body: Center(child: CircularProgressIndicator()),
@@ -98,9 +100,11 @@ class _Replay extends StatefulWidget {
     required this.recording,
     required this.name,
     required this.turns,
+    this.elapsed,
     this.frame,
     this.navigation,
   });
+  final ValueNotifier<int?>? elapsed;
   final ValueNotifier<ui.Image?>? frame;
   final ReplayNavigation? navigation;
   final int turns;
@@ -389,6 +393,10 @@ class _ReplayState extends State<_Replay> {
         : seconds == null
         ? 'Quick'
         : '${seconds}s';
+    final safe = MediaQuery.paddingOf(context);
+    final inset = math.max(safe.left, safe.right);
+    final compactExport = MediaQuery.sizeOf(context).width - 2 * inset <
+        280 + MediaQuery.textScalerOf(context).scale(14) * 5;
     final position = n <= 1 ? 0.0 : duration * desired / (n - 1);
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -403,25 +411,56 @@ class _ReplayState extends State<_Replay> {
                 padding: const EdgeInsets.all(8),
                 child: Column(
                   children: [
-                    Row(
-                      children: [
-                        ChromeIsland(
+                    Padding(
+                      padding: EdgeInsets.only(left: inset - safe.left, right: inset - safe.right),
+                      child: Row(
+                        children: [
+                        Expanded(child: Align(alignment: AlignmentDirectional.centerStart, child: ChromeIsland(
                           child: IconButton(
                             tooltip: 'Close',
                             onPressed: () => Navigator.pop(context),
                             icon: const TipIcon(Icons.close),
                           ),
-                        ),
-                        const Spacer(),
-                        ChromeIsland(
-                          child: TextButton.icon(
+                        ))),
+                        if (widget.elapsed case final elapsed?)
+                          IgnorePointer(child: ValueListenableBuilder<int?>(
+                            valueListenable: elapsed,
+                            builder: (_, seconds, _) {
+                              if (seconds == null) return const SizedBox.shrink();
+                              final d = Duration(seconds: seconds);
+                              String two(int v) => v.toString().padLeft(2, '0');
+                              final label = d.inMinutes < 60
+                                  ? '${d.inMinutes}:${two(seconds % 60)}'
+                                  : '${d.inHours}h${two(d.inMinutes % 60)}';
+                              return Semantics(
+                                identifier: 'editor-active-time',
+                                label: 'Active time ${activeDuration(seconds * 1000)}',
+                                excludeSemantics: true,
+                                child: ChromeIsland(child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 64, maxHeight: 26),
+                                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(label,
+                                      style: const TextStyle(color: Colors.white, fontSize: 13,
+                                        fontFeatures: [ui.FontFeature.tabularFigures()]))),
+                                  ),
+                                )),
+                              );
+                            },
+                          )),
+                        Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: ChromeIsland(
+                          child: compactExport ? IconButton(
+                            tooltip: 'Export',
+                            onPressed: n == 0 || saving ? null : export,
+                            icon: const TipIcon(Icons.ios_share, size: 18),
+                          ) : TextButton.icon(
                             onPressed: n == 0 || saving ? null : export,
                             icon: const TipIcon(Icons.ios_share, size: 18),
                             label: const Text('Export'),
                           ),
-                        ),
+                        ))),
                       ],
-                    ),
+                    )),
                     const Spacer(),
                     Flexible(
                       flex: 3,

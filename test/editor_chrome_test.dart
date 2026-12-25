@@ -691,14 +691,12 @@ void main() {
       expect(surface, findsOneWidget);
       expect(tester.takeException(), isNull);
       final exit = tester.getCenter(find.byTooltip('Back'));
-      final clock = tester.getCenter(find.bySemanticsIdentifier('editor-active-time'));
-      expect(clock.dx, greaterThanOrEqualTo(exit.dx));
+      expect(find.bySemanticsIdentifier('editor-active-time'), findsNothing);
 
       final undo = tester.getCenter(find.byTooltip('Undo'));
       final redo = tester.getCenter(find.byTooltip('Redo'));
       if (size.width >= 360) {
         final export = tester.getCenter(find.bySemanticsIdentifier('editor-export'));
-        expect(clock.dx, lessThan(export.dx));
         expect((exit - export).distance, lessThan((export - undo).distance));
         expect((undo - redo).distance, lessThan((export - undo).distance));
       }

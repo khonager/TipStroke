@@ -75,13 +75,13 @@ void main() {
     expect(facts.label(GalleryField.time), '1m 12s');
   });
   testWidgets(
-    'header follows live pen input and waits for interaction after resume',
+    'hidden clock follows live pen input and waits for interaction after resume',
     (t) async {
       final view = CanvasSnapshot(t);
       final time = clock(dir);
       await view.open(Sketch(width: 512, height: 512), drawingTime: time);
       final timer = find.bySemanticsIdentifier('editor-active-time');
-      expect(timer, findsOneWidget);
+      expect(timer, findsNothing);
       final paper = view.paper;
       Future<void> draw(double x) async {
         final pen = await t.startGesture(
@@ -97,7 +97,7 @@ void main() {
       expect(paper.widget.doc.canUndo, isTrue);
       elapsed = const Duration(seconds: 11);
       await t.pump(const Duration(seconds: 1));
-      expect(find.text('0:11'), findsOneWidget);
+      expect(time.seconds.value, 11);
       expect(view.paper, same(paper));
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       elapsed += const Duration(minutes: 6);
@@ -109,7 +109,7 @@ void main() {
       elapsed += const Duration(minutes: 5);
       await t.pump(const Duration(seconds: 1));
       expect(time.seconds.value, 131);
-      expect(find.text('2:11'), findsOneWidget);
+      expect(timer, findsNothing);
       await view.close();
       Map<int, int>? values;
       DrawingTime.read(dir).then((v) => values = v);

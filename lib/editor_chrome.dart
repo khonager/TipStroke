@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'tip_icon.dart';
 import 'undo_button.dart';
-import 'drawing_time.dart';
 import 'display_rotation.dart';
 import 'display_edges.dart';
 
@@ -132,7 +131,6 @@ class CanvasHeader extends StatelessWidget {
   const CanvasHeader({
     super.key,
     required this.title,
-    this.elapsed,
     required this.exit,
     required this.exportMenu,
     required this.undo,
@@ -210,7 +208,6 @@ class CanvasHeader extends StatelessWidget {
   final Widget Function(bool withLabel) exportMenu;
   final Widget more;
   final Widget? colors;
-  final ValueListenable<int?>? elapsed;
   final ValueListenable<int> zoomPercent;
   final ValueChanged<BuildContext>? openLayers;
   final Widget? layerControl;
@@ -225,38 +222,7 @@ class CanvasHeader extends StatelessWidget {
       final safe = edges?.safe ?? EdgeInsets.zero;
       final small = narrowHandle && width - (safe.left - safe.right).abs() < 340;
       final side = small ? 36.0 : besideCamera || width < 440 ? 40.0 : 46.0;
-      final tightClock = besideCamera || width < 465;
       final iconLayers = compact || turns.isOdd || narrowHandle;
-      // Preserve the original touch targets around cutouts and in split view.
-      final belowButtons = elapsed != null && exit != null &&
-          (width < 390 || besideCamera && width < 540 || narrowHandle);
-      final clock = elapsed == null ? null : SizedBox(
-        width: tightClock || turns.isOdd ? 36 : 54,
-        height: belowButtons ? 17 : 32,
-        child: UprightControl(
-          child: ValueListenableBuilder<int?>(
-            valueListenable: elapsed!,
-            builder: (_, seconds, _) {
-              final d = Duration(seconds: seconds ?? 0);
-              String two(int v) => v.toString().padLeft(2, '0');
-              final label = seconds == null ? '–' : d.inMinutes < 60
-                  ? '${d.inMinutes}:${two(d.inSeconds.remainder(60))}'
-                  : '${d.inHours}h${two(d.inMinutes.remainder(60))}';
-              return Semantics(
-                identifier: 'editor-active-time',
-                label: seconds == null ? 'Active time' : 'Active time ${activeDuration(seconds * 1000)}',
-                excludeSemantics: true,
-                child: Center(child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(label, maxLines: 1, style: const TextStyle(
-                    fontSize: 12, color: _text, fontFeatures: [FontFeature.tabularFigures()],
-                  )),
-                )),
-              );
-            },
-          ),
-        ),
-      );
       final labelExport = (!besideCamera || spanHandle) && width >= 550 &&
           !compact && turns.isEven;
       final scaler = MediaQuery.textScalerOf(context);
@@ -273,7 +239,7 @@ class CanvasHeader extends StatelessWidget {
         disabledForegroundColor: const Color(0xff747479),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       );
-      final sideGap = besideCamera || tightClock && clock != null ? 4.0 : width < 360 ? 5.0 : 10.0;
+      final sideGap = besideCamera ? 4.0 : width < 360 ? 5.0 : 10.0;
       final topGap = besideCamera ? 4.0 : 7.0;
       final fit = (edges ?? DisplayEdges.from(MediaQuery.of(context))).fit(
         top: true, side: sideGap, vertical: topGap,
@@ -286,25 +252,18 @@ class CanvasHeader extends StatelessWidget {
             children: [
               ChromeIsland(
                 corners: ChromeIsland.normal.copyWith(topLeft: Radius.circular(fit.left)),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      if (exit != null)
-                        UprightControl(child: BackButton(onPressed: exit)),
-                      if (clock != null && !belowButtons) clock,
-                      if (width >= 360 && !narrowHandle)
-                        AnimatedContainer(
-                          key: ValueKey(width),
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeOut,
-                          width: labelExport ? 78 : side,
-                          child: exportMenu(labelExport),
-                        ),
-                    ]),
-                    if (clock != null && belowButtons) clock,
-                  ],
-                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (exit != null)
+                    UprightControl(child: BackButton(onPressed: exit)),
+                  if (width >= 360 && !narrowHandle)
+                    AnimatedContainer(
+                      key: ValueKey(width),
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOut,
+                      width: labelExport ? 78 : side,
+                      child: exportMenu(labelExport),
+                    ),
+                ]),
               ),
               if (!besideCamera && width >= 760 && turns.isEven) ...[
                 const SizedBox(width: 14),
@@ -402,7 +361,7 @@ class CanvasHeader extends StatelessWidget {
               if (besideCamera && !narrowHandle)
                 const Spacer()
               else if (!narrowHandle || colors != null)
-                SizedBox(width: small ? 2 : narrowHandle || width < 360 || tightClock && clock != null ? 4 : 7),
+                SizedBox(width: small ? 2 : narrowHandle || width < 360 ? 4 : 7),
               if (colors != null) ...[
                 ChromeIsland(
                   child: besideCamera || width < 700
@@ -411,7 +370,7 @@ class CanvasHeader extends StatelessWidget {
                           constraints: BoxConstraints(maxWidth: spanHandle
                               ? (viewport.width / 2 - 390).clamp(100.0, 230.0)
                               : width >= 760
-                              ? (width - (clock == null ? 570 : 624)).clamp(136.0, 230.0) : 230),
+                              ? (width - 570).clamp(136.0, 230.0) : 230),
                           child: colors,
                         ),
                 ),

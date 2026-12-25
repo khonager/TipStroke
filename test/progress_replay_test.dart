@@ -31,6 +31,40 @@ class _Recording extends ProgressRecording {
 }
 
 void main() {
+  for (final size in [const Size(320, 640), const Size(1080, 768)]) {
+    testWidgets('Active time is centered only in replay $size', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = size;
+      addTearDown(t.view.reset);
+      final clock = ValueNotifier<int?>(3720);
+      final recording = _Recording()..frames.first.complete(Sketch(width: 8, height: 8));
+      await t.pumpWidget(MaterialApp(
+        builder: (ctx, child) => MediaQuery(
+          data: MediaQuery.of(ctx).copyWith(padding: const EdgeInsets.only(left: 14),
+            textScaler: TextScaler.linear(1.6)), child: child!),
+        home: Builder(builder: (ctx) => TextButton(
+          onPressed: () => showDrawingProgress(ctx, recording, 'Replay', elapsed: clock),
+          child: const Text('Open')))));
+      final timer = find.bySemanticsIdentifier('editor-active-time');
+      expect(timer, findsNothing);
+      await t.tap(find.text('Open'));
+      for (int i = 0; i < 80 && timer.evaluate().isEmpty; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 12)));
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await t.pump();
+      expect(find.text('1h02'), findsOneWidget);
+      final rect = t.getRect(timer);
+      expect(rect.center.dx, closeTo(size.width / 2, .5));
+      expect(rect.center.dy, closeTo(t.getCenter(find.byTooltip('Close')).dy, .5));
+      expect(rect.right, lessThan(t.getRect(size.width < 400 ? find.byTooltip('Export') : find.text('Export')).left));
+      await t.tap(find.byTooltip('Close'));
+      await t.pumpAndSettle();
+      expect(timer, findsNothing);
+    });
+  }
+
   testWidgets('on-canvas replay switches length and carries custom time to export', (t) async {
     final recording = _Recording();
     recording.frames.addAll(List.generate(297, (_) => Completer<Sketch>()));

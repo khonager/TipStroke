@@ -2553,6 +2553,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         try {
           await showDrawingProgress(
             context, history, widget.title,
+            elapsed: _time?.seconds,
             turns: doc.galleryRotationQuarterTurns,
             frame: frame,
             navigation: (dialog, toggle) => canvas.panelNavigation(dialog, replayTap: toggle),
@@ -3690,7 +3691,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   _drawingChrome(CanvasHeader(
                     edges: edges, besideCamera: besideCamera, title: widget.title,
                     narrowHandle: narrowHandle,
-                    elapsed: _time?.seconds,
                     exit: vector.close, zoomPercent: zoomPercent, layerName: '',
                     layerControl: Padding(padding: const EdgeInsets.all(3), child: vector.colorButton()),
                     undo: vector.undoAction, redo: vector.redoAction,
@@ -3729,7 +3729,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     spanHandle: spanHandle,
                     narrowHandle: narrowHandle,
                     colors: inkControls,
-                    elapsed: _time?.seconds,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
                     layerName: doc.layerPosition,
                     zoomPercent: zoomPercent,
