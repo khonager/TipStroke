@@ -1,9 +1,97 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/color_tools.dart';
+import 'package:ink_lab/tip_icon.dart';
 
 void main() {
+  testWidgets(
+    'personal Average stays visible and press feedback stays in its button',
+    (t) async {
+      final directory = Directory.systemTemp.createTempSync('average-icon');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final library = IconLibrary(directory);
+      const average = TipIcon(Icons.blur_on);
+      await t.runAsync(() async {
+        final mask = await rootBundle.load('assets/icons/light-pen.png');
+        await library.apply(average.iconId, Uint8List.sublistView(mask));
+      });
+      final shelf = ArtistColors()..configureSlots(3);
+      final key = GlobalKey();
+      await t.pumpWidget(
+        IconScope(
+          notifier: library,
+          child: MaterialApp(
+            home: Center(
+              child: RepaintBoundary(
+                key: key,
+                child: Material(
+                  color: Colors.black,
+                  child: StatefulBuilder(
+                    builder: (_, update) => QuickColorShelf(
+                      colors: shelf,
+                      drawn: const [],
+                      selected: 0xff223344,
+                      openPicker: () {},
+                      onSourceChanged: () => update(shelf.switchSource),
+                      onSelected: (_) {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final target = find.byTooltip('Average');
+      final raw = find.descendant(of: target, matching: find.byType(RawImage));
+      final glyph = find.descendant(
+        of: target,
+        matching: find.byType(RichText),
+      );
+      // Show the stock glyph during a cold decode, then the personal mask.
+      expect(glyph, findsOneWidget);
+      final image = t.widget<Image>(
+        find.descendant(of: target, matching: find.byType(Image)),
+      );
+      await t.runAsync(() => precacheImage(image.image, t.element(target)));
+      await t.pump();
+      expect(t.widget<RawImage>(raw).image, isNotNull);
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      expect(glyph, findsNothing);
+      final bounds = t.getRect(target).shift(-t.getTopLeft(find.byKey(key)));
+      Future<List<int>> outside() async => (await t.runAsync(() async {
+        final frame = await boundary.toImage();
+        final pixels = (await frame.toByteData())!;
+        frame.dispose();
+        return [
+          for (int y = 0; y < boundary.size.height.floor(); y++)
+            for (int x = 0; x < boundary.size.width.floor(); x++)
+              if (!bounds.contains(Offset(x.toDouble(), y.toDouble())))
+                pixels.getUint32(4 * (y * boundary.size.width.ceil() + x)),
+        ];
+      }))!;
+      final baseline = await outside();
+      for (var i = 0; i < 8; i++) {
+        await t.tap(find.byTooltip(i.isEven ? 'Average' : 'Recent colors'));
+        await t.pump(const Duration(milliseconds: 32));
+        expect(shelf.useRecent, i.isEven);
+        final pixels = await outside();
+        expect(
+          listEquals(pixels, baseline),
+          isTrue,
+          reason: 'Paint escaped the source switch on tap $i',
+        );
+      }
+      await t.pumpAndSettle();
+    },
+  );
+
   testWidgets(
     'color overlay leaves artwork visible and works with a short keyboard',
     (t) async {

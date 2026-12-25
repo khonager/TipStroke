@@ -131,6 +131,8 @@ Widget iconArtwork(
     filterQuality: FilterQuality.medium,
     semanticLabel: semanticLabel,
     excludeFromSemantics: semanticLabel == null,
+    // Keep the glyph visible until a personal mask has actually decoded.
+    frameBuilder: (_, child, frame, _) => frame == null ? fallback : child,
     errorBuilder: (_, _, _) => fallback,
   );
 }

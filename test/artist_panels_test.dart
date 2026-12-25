@@ -89,7 +89,10 @@ void main() {
     for (int n = 2; n <= 10; n++) {
       await t.ensureVisible(plus);
       await t.pumpAndSettle();
+      final target = t.getCenter(minus);
       await t.tap(plus);
+      await t.pump(const Duration(milliseconds: 16));
+      expect(t.getCenter(minus), target, reason: 'Moving the pointer must not be required at $n');
       await t.pumpAndSettle();
       expect(shelf.drawingCount, n);
     }

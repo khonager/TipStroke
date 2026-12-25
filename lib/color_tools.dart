@@ -919,9 +919,17 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
                   ? () => updateDrawingCount(shelf.drawingCount - 1)
                   : null,
             ),
-            Text(
-              '${shelf.drawingCount}',
-              semanticsLabel: '${shelf.drawingCount} average colors',
+            // Reserve two digits so the minus target and its hover anchor
+            // stay put during rapid taps across 9 ↔ 10.
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                const Opacity(opacity: 0, child: Text('00')),
+                Text(
+                  '${shelf.drawingCount}',
+                  semanticsLabel: '${shelf.drawingCount} average colors',
+                ),
+              ],
             ),
             IconButton(
               tooltip: 'More average colors',
@@ -1329,7 +1337,8 @@ class QuickColorShelf extends StatelessWidget {
             ? 'Switch to Average'
             : 'Switch to recent colors',
         button: true,
-        child: InkResponse(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(13),
           onTap: onSourceChanged,
           child: SizedBox(
             width: 26,
