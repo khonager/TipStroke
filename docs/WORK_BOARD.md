@@ -8,7 +8,7 @@
 
 **Local source ZIP** · [Installation and reuse](PROCREATE_BRUSHES.md#local-source-library) tested through the library picker and shelf reload. Verify file providers and available storage during replacement on both mobile hosts.
 
-**Freehand responsiveness** · [Stamp scheduling](BRUSH_ENGINE.md#cooperative-stamp-scheduling) yields inside long input segments. Check first visible ink, time to drain, and interruption by a new stroke on release hardware. Large individual dabs remain synchronous.
+**Freehand responsiveness** · [Stamp scheduling](BRUSH_ENGINE.md#cooperative-stamp-scheduling) yields inside long input segments. Check first visible ink, time to drain, and interruption by a new stroke on release hardware. The opt-in scanline experiment also slices large dynamic pen impressions. Compare both on hardware before changing the default. Queue overflow and forced completion still block.
 
 **Wet paint** · [Contact tests](../test/wet_paint_test.dart) cover active-layer pickup, depletion, recharge, dual masks and editable replay. Check the same crossings and frame times on mobile.
 

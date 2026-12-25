@@ -57,6 +57,27 @@ class ProcessingTrail {
     _schedule();
   }
 
+  // Reuse the initial sample only as a continuation marker. It must
+  // never be submitted as a second extend or change the captured path.
+  void contact(Sketch doc, RevealPoint sample,
+      void Function(bool Function()) stamp) {
+    assert(!pending);
+    clear();
+    final budget = _budget;
+    _watch.start();
+    stamp(() => _watch.elapsedMicroseconds >= budget);
+    _watch.stop();
+    if (!doc.hasPendingStamps) {
+      _watch.reset();
+      return;
+    }
+    _owner = doc;
+    _contact = doc.contactId;
+    _yielded = true;
+    _waiting.add(sample);
+    _schedule();
+  }
+
   void add(Sketch doc, RevealPoint sample) {
     if (!_current(doc)) clear();
     _contact = doc.contactId;
@@ -168,5 +189,8 @@ class ProcessingTrail {
       ..strokeWidth = 1.4 / scale
       ..color = AppAccents.processingTrail;
     canvas.drawPath(path, pen);
+    if (_waiting.length == 1 && start == _waiting.first.point) {
+      canvas.drawCircle(start, 3 / scale, pen);
+    }
   }
 }

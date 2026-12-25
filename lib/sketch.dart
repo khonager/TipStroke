@@ -400,6 +400,18 @@ class SketchDiskImage {
   final List<SketchDiskLayer> layers;
 }
 
+// A suspended impression owns its original paint exchange. Restart only
+// the geometry calculation, never the pickup or the rows already visited.
+class _DabSlice {
+  _DabSlice(this.copy, this.row, int width, this.pigment, this.opacity,
+      this.wet, this.edge, this.burn, this.gradation)
+      : rows = (4096 ~/ width).clamp(1, 64);
+  final int copy, rows, pigment;
+  final double opacity, edge, burn, gradation;
+  final _PaintReservoir? wet;
+  int row, remaining = 0;
+}
+
 class Sketch {
   // Only the isolated factory Jetpack Soft comparison pad redirects particles.
   void Function(Offset, double, double)? labSoftDab;
@@ -1312,6 +1324,19 @@ class Sketch {
   // A single input segment can span thousands of mask impressions. Keep
   // its original interpolation endpoints and resume at the next interval.
   void Function(bool Function()? deadline)? _stampContinuation;
+  // Session experiment only. Switch between contacts, never serialize a
+  // scheduling preference into a document, recorded gesture or brush.
+  bool sliceLargeStamps = const bool.fromEnvironment('TIPSTROKE_SLICE_DABS');
+  _DabSlice? _slice;
+
+  bool _pauseRow(_DabSlice cursor, int y, bool Function()? deadline) {
+    if (deadline == null || y - cursor.row < cursor.rows) return false;
+    cursor.row = y;
+    if (!deadline()) return false;
+    _slice = cursor;
+    return true;
+  }
+
   bool get hasPendingStamps => _stampContinuation != null;
 
   void resumeStamps([bool Function()? deadline]) {
@@ -2284,6 +2309,7 @@ class Sketch {
     double canvasScale = 1,
     DeskStroke? desk,
     int? colorSeed,
+    bool Function()? deadline,
   }) {
     cancel();
     _contactId++;
@@ -2399,7 +2425,7 @@ class Sketch {
           (brush?.dynamics?.pathRotation != null && brush?.dynamics?.followDirection == true) ||
           _maskPath?.tip.dynamics?.followDirection==true ||
           tool == DrawingTool.pen && brush?.style == TipStyle.fur;
-      if (!_pendingStamp) _emitStamp(point, pressure, tilt, 0, 0);
+      if (!_pendingStamp) _firstStamp(point, 0, deadline);
     } else if (waitForBearing) {
       _pendingContact = (direction: direction, speed: strokeSpeed);
     } else if (_sweptTip case final tip?) {
@@ -2463,10 +2489,6 @@ class Sketch {
       return;
     }
     if (_spacedStroke) {
-      if (_pendingStamp) {
-        _pendingStamp = false;
-        _emitStamp(previous, _pressure, _tilt, delta.direction, 0);
-      }
       _stampSegment(previous, point, delta, distance, pressure, tilt, _untilStamp, deadline);
       return;
     }
@@ -2509,21 +2531,52 @@ class Sketch {
     _tilt = tilt;
   }
 
+  void _firstStamp(Offset point, double bearing, bool Function()? deadline) {
+    _emitStamp(point, _pressure, _tilt, bearing, 0, deadline: deadline);
+    if (_slice != null) {
+      final speed = strokeSpeed;
+      _stampContinuation = (limit) {
+        strokeSpeed = speed;
+        _firstStamp(point, bearing, limit);
+      };
+    }
+  }
+
+  bool get awaitingBearing => _pendingStamp && !hasPendingStamps;
+  void stampTap(bool Function() deadline) {
+    if (!awaitingBearing || _last == null || _before == null) return;
+    _pendingStamp = false;
+    _firstStamp(_last!, activeBrush?.style == TipStyle.fur ? -math.pi / 2 : 0, deadline);
+  }
+
   void _stampSegment(Offset previous, Offset point, Offset delta, double distance,
       double pressure, double tilt, double travelled, bool Function()? deadline) {
+    if (_pendingStamp) {
+      _emitStamp(previous, _pressure, _tilt, delta.direction, 0, deadline: deadline);
+      _pendingStamp = _slice != null;
+      if (_pendingStamp || (sliceLargeStamps && travelled <= distance && deadline != null && deadline())) {
+        final speed = strokeSpeed;
+        _stampContinuation = (limit) {
+          strokeSpeed = speed;
+          _stampSegment(previous, point, delta, distance, pressure, tilt, travelled, limit);
+        };
+        return;
+      }
+    }
     final minStep = distance / 8192;
     while (travelled <= distance) {
       final t = travelled / distance;
-      _maskPath?.advance(previous,delta,distance,travelled,_pressure,pressure,_tilt,tilt,strokeSpeed,_stampTravel);
+      if (_slice == null) _maskPath?.advance(previous,delta,distance,travelled,_pressure,pressure,_tilt,tilt,strokeSpeed,_stampTravel);
       _emitStamp(
         previous + delta * t,
         lerpDouble(_pressure, pressure, t)!,
         lerpDouble(_tilt, tilt, t)!,
         delta.direction,
         _stampTravel + travelled,
+        deadline: deadline,
       );
-      travelled += math.max(minStep, _nextInterval(lerpDouble(_pressure, pressure, t)!));
-      if (travelled <= distance && deadline != null && deadline()) {
+      if (_slice == null) travelled += math.max(minStep, _nextInterval(lerpDouble(_pressure, pressure, t)!));
+      if (_slice != null || (travelled <= distance && deadline != null && deadline())) {
         _trailHead = previous + delta * t;
         final speed = strokeSpeed;
         _stampContinuation = (limit) {
@@ -2547,14 +2600,15 @@ class Sketch {
     double pressure,
     double tilt,
     double bearing,
-    double travel,
-  ) {
+    double travel, {
+    bool Function()? deadline,
+  }) {
     final brush = activeBrush!;
     if (tool == DrawingTool.pen && brush.plume != null) {
       _plumeDab(brush, point, pressure, bearing, _stampIndex++);
       return;
     }
-    if(travel==0)_maskPath?.begin(point,pressure,tilt,strokeSpeed,bearing);
+    if(travel==0 && _slice == null)_maskPath?.begin(point,pressure,tilt,strokeSpeed,bearing);
     _peakPressure = math.max(_peakPressure, pressure);
     _dabBearing=bearing;
     _dabTravel=travel;
@@ -2564,8 +2618,8 @@ class Sketch {
       return;
     }
     final tiltScale = 1 + brush.tiltSize * (tilt / 1.2).clamp(0, 1);
-    _shapeBearing = motion.unwrap(bearing, _shapeBearing);
-    final impressions = motion.impressions(_stampIndex, _colorSeed);
+    if (_slice == null) _shapeBearing = motion.unwrap(bearing, _shapeBearing);
+    final impressions = _slice?.remaining ?? motion.impressions(_stampIndex, _colorSeed);
     for (int i = 0; i < impressions; i++) {
       final reflection = motion.reflection(_stampIndex, _colorSeed);
       final dab = motion.dab(
@@ -2595,7 +2649,13 @@ class Sketch {
         stampAngle: dab.angle,
         reflection: reflection,
         strokeColor: dab.color,
+        deadline: sliceLargeStamps && tool == DrawingTool.pen ? deadline : null,
       );
+      if (_slice case final cursor?) {
+        cursor.remaining = impressions - i;
+        _stampIndex--; // Regenerate the same seeded transform on resume.
+        return;
+      }
     }
   }
 
@@ -2610,6 +2670,7 @@ class Sketch {
     int reflection = 0,
     double stampOpacity = 1,
     int? strokeColor,
+    bool Function()? deadline,
   }) {
     if (_eraseTargets != null && _eraseTarget == null) {
       _forEraseTargets(
@@ -2638,7 +2699,7 @@ class Sketch {
     final count = tool == DrawingTool.smudge || _imageErase != null
         ? 1
         : aids.mirrorCopies;
-    for (int copy = 0; copy < count; copy++) {
+    for (int copy = _slice?.copy ?? 0; copy < count; copy++) {
       _drawDab(
         copy == 0 ? center : aids.copyPoint(center, copy, documentSize),
         copy == 0 ? previous : aids.copyPoint(previous, copy, documentSize),
@@ -2650,7 +2711,9 @@ class Sketch {
         stampAngle: stampAngle, reflection: reflection,
         stampOpacity: stampOpacity,
         strokeColor: strokeColor,
+        deadline: deadline,
       );
+      if (_slice != null) return;
     }
   }
 
@@ -2715,7 +2778,10 @@ class Sketch {
     int reflection = 0,
     double stampOpacity = 1,
     int? strokeColor,
+    bool Function()? deadline,
   }) {
+    final resume = _slice;
+    _slice = null;
     final diameter = guide?.diameter ?? _strokeDiameter;
     final brush = activeBrush;
     final pencil = tool == DrawingTool.pencil || brush?.pencil == true;
@@ -2817,7 +2883,7 @@ class Sketch {
     final extentX = square ? wide * cs.abs() + minor * sn.abs() : wide;
     final extentY = square ? wide * sn.abs() + minor * cs.abs() : wide;
     final desk = guide?.desk ?? _desk;
-    if (desk != null && (center.dx < extentX || center.dy < extentY ||
+    if (resume == null && desk != null && (center.dx < extentX || center.dy < extentY ||
         center.dx + extentX > width || center.dy + extentY > height)) {
       final ry = oval ? minor / 2 : minor;
       if (brush != null && !square && (softInk ||
@@ -2832,13 +2898,13 @@ class Sketch {
       }
     }
     if (guide != null) return;
-    final left = math.max(0, (center.dx - extentX - 1).floor());
-    final top = math.max(0, (center.dy - extentY - 1).floor());
-    final right = math.min(
+    var left = math.max(0, (center.dx - extentX - 1).floor());
+    var top = math.max(0, (center.dy - extentY - 1).floor());
+    var right = math.min(
       _photoMask?.width ?? width,
       (center.dx + extentX + 1).ceil(),
     );
-    final bottom = math.min(
+    var bottom = math.min(
       _photoMask?.height ?? height,
       (center.dy + extentY + 1).ceil(),
     );
@@ -2977,7 +3043,14 @@ class Sketch {
           );
     _PaintReservoir? wet;
     double wetEdge=0,burnEdge=0,gradation=0;
-    if(brush!=null&&brush.usesStamps&&brush.dynamics!=null&&tool==DrawingTool.pen){
+    if (resume != null) {
+      pigment = resume.pigment;
+      baseOpacity = resume.opacity;
+      wet = resume.wet;
+      wetEdge = resume.edge;
+      burnEdge = resume.burn;
+      gradation = resume.gradation;
+    } else if(brush!=null&&brush.usesStamps&&brush.dynamics!=null&&tool==DrawingTool.pen){
       final d=brush.dynamics!;
       final dilution=d.value('dilution'),load=d.value('charge'),attack=d.value('attack');
       final strength=(1-dilution*.9)*(1-attack*(1-pressure));
@@ -3013,6 +3086,21 @@ class Sketch {
         }
       }
     }
+    // Clip after pickup. A wet dab outside the selection can still
+    // change the reservoir on the way to the next painted impression.
+    if (selection != null && tool == DrawingTool.pen && brush?.usesStamps == true) {
+      final bounds = selection.bounds;
+      left = math.max(left, bounds.left.floor());
+      top = math.max(top, bounds.top.floor());
+      right = math.min(right, bounds.right.ceil());
+      bottom = math.min(bottom, bounds.bottom.ceil());
+      if (right <= left || bottom <= top) return;
+    }
+    final cursor = resume ?? (deadline != null &&
+        (right - left) * (bottom - top) >= 32768 && !libraryPencil
+        ? _DabSlice(copy, top, right - left, pigment, baseOpacity, wet,
+            wetEdge, burnEdge, gradation)
+        : null);
     final dynamicStamp=brush?.usesStamps==true&&brush?.dynamics!=null;
     final stampMode = tool == DrawingTool.pen && brush != null &&
             brush.usesStamps && brush.studio.buildUp && layer.linkedColor == null
@@ -3029,7 +3117,7 @@ class Sketch {
         pigment >>> 24 == 255) {
       _imageStamp(
         tiles, brush, treatment, center, cs, sn, wide, minor, radius, reflection,
-        left, top, right, bottom, baseOpacity, stampOpacity, gradation, pigment, wet,
+        left, top, right, bottom, baseOpacity, stampOpacity, gradation, pigment, wet, cursor, deadline,
       );
       return;
     }
@@ -3207,7 +3295,8 @@ class Sketch {
           skew: skew, xScale: xScale);
     }
     final outerEdge = 1 + .5 / radius;
-    for (int y = top; y < bottom; y++) {
+    for (int y = cursor?.row ?? top; y < bottom; y++) {
+      if (cursor != null && _pauseRow(cursor, y, deadline)) return;
       final Y = y + .5 - center.dy;
       var rowLeft = left, rowRight = right;
       if (clipEllipse) {
@@ -3544,6 +3633,8 @@ class Sketch {
     double gradation,
     int pigment,
     _PaintReservoir? wet,
+    _DabSlice? cursor,
+    bool Function()? deadline,
   ) {
     final cx = center.dx, cy = center.dy, stride = _stride;
     final full = base * opacity;
@@ -3557,7 +3648,8 @@ class Sketch {
         : null;
     grid?.prepare(grain, left, right, cx);
 
-    for (int y = top; y < bottom; y++) {
+    for (int y = cursor?.row ?? top; y < bottom; y++) {
+      if (cursor != null && _pauseRow(cursor, y, deadline)) return;
       final dy = y + .5 - cy;
       final ys = dy * sn, yc = dy * cs;
       grid?.row(grain, y, dy);
@@ -4405,6 +4497,7 @@ class Sketch {
   }
 
   void cancel() {
+    _slice = null;
     _stampContinuation = null;
     _trailHead = null;
     _maskPath=null;

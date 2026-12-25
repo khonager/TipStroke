@@ -6336,15 +6336,23 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           return;
         }
       }
-      widget.doc.start(
+      final doc = widget.doc;
+      void begin(bool Function()? deadline) => doc.start(
         p,
         pressure(e),
         _lastTilt,
         _lastDirection,
         canvasScale: base * zoom,
         desk: _deskStroke,
+        deadline: deadline,
       );
-      final doc = widget.doc;
+      if (doc.sliceLargeStamps && doc.tool == DrawingTool.pen && doc.activeBrush?.dynamics != null &&
+          !doc.liveRecording && !doc.revealArmed && !doc.aids.hasRuler &&
+          doc.activePixelTip == null && !_processing.pending) {
+        _processing.contact(doc, _shapeSample(p, e), begin);
+      } else {
+        begin(null);
+      }
       if (widget.edgeAxis != null && doc.wetStroke) {
         final box = context.findRenderObject() as RenderBox;
         _contactViewport = box.localToGlobal(Offset.zero) & box.size;
@@ -6670,13 +6678,19 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       _finishStrokeEdge();
       // Only ordinary, captured stamp gestures may outlive their pointer.
       // A new contact or command synchronously fences this transaction.
-      final deferInk = !cancel && e is PointerUpEvent && _processing.sliced &&
+      final canDefer = !cancel && e is PointerUpEvent &&
           pointers.isEmpty && tapCount < 2 && !navigating &&
           temporaryOriginal == null && shapeHold.fitted == null &&
           widget.doc.tool == DrawingTool.pen &&
           widget.doc.activeBrush?.usesStamps == true &&
           widget.doc.wetStroke && !widget.doc.liveRecording &&
           !widget.doc.revealArmed && !widget.doc.aids.hasRuler;
+      if (canDefer && widget.doc.sliceLargeStamps && !_processing.pending && widget.doc.awaitingBearing &&
+          (smoothMs == 0 || logical(e.localPosition) == widget.doc.wetEndpoint)) {
+        _processing.contact(widget.doc, _shapeSample(widget.doc.wetEndpoint!, e),
+            widget.doc.stampTap);
+      }
+      final deferInk = canDefer && _processing.sliced;
       if (!cancel && !deferInk) _processing.finish();
       if (cancel) {
         abort();

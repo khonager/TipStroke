@@ -122,9 +122,47 @@ display presentation. All 27 finished buffers matched. A separate screenshot
 check looks for green ink versus the coral guide. The first frame contained green at 96 and 512 px. At 16 px it appeared in the second frame in both builds. Frame submission alone
 can precede visible color. At 512 px, Splatter 1 still took about 4.4 s
 to finish the entire burst. A single large mark, overflow or a new contact
-can still block input. Next prototype row ranges on disjoint tiles, with
-an ordered barrier for pickup and dual mask history before the next dab.
-Compare dirty upload and presentation on mobile before a native port.
+can still block input in the default mode.
+
+### Experimental scanline scheduling
+
+Set `Sketch.sliceLargeStamps` between contacts or start Flutter with
+`--dart-define=TIPSTROKE_SLICE_DABS=true`. The default remains off.
+This is transient editor state. The document, tip and editable gesture
+formats carry no scheduler configuration. An ordinary dynamic stamp pen
+can yield inside both the textured image and general scanline loops,
+including the initial tap and a direction-dependent first impression.
+After canvas and selection clipping, at 32,768 candidate pixels or more
+check elapsed time about every 4,096 candidates, at least one row and
+at most 64 rows per check. This is a soft deadline. A wide row, dual
+mask work, allocation, dirty upload and the final commit can exceed it.
+
+The cursor saves the next row, remaining impression count, mirror copy,
+paint amount, pigment and wet state. It regenerates the seeded transform.
+No repeated wet pickup, interval advance, secondary path movement or desk
+mark occurs on resume. Rows already visited contain final-resolution ink.
+The waiting point or line is transient. Cancel rolls back all touched tiles.
+Finish without a deadline drains the cursor. Small stamps and specialized
+pencil, solid spray and non-stamp paths do not acquire an intra-dab cursor.
+
+Median host milliseconds to first frame callback after a stylus tap with
+immediate lift in a Flutter debug editor, 1024 × 768 canvas, three passes
+after warmup. The private harness compared all RGBA bytes with 2f742b4.
+
+| Source | 96 px | 512 px | 1024 px | 4096 px | 65536 px |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wet round | 20.0 → 21.4 | 34.9 → 13.8 | 64.1 → 13.9 | 70.9 → 12.2 | 63.2 → 12.8 |
+| Smooth image and grain | 19.4 → 20.0 | 41.5 → 14.0 | 71.0 → 13.1 | 76.6 → 12.0 | 72.9 → 12.9 |
+
+All 30 measured taps matched. At 65536 px textured, median maximum callback
+gap fell from 72.9 to 24.1 ms, but complete host drain took 76.9 versus
+74.0 ms with simulated pumps. Frame callbacks do not measure presentation
+or guarantee ink at the contact point yet. Check physical devices before
+changing defaults. Compare the same captures with queue depth, first visible
+ink, total drain, memory and interruption by a new contact. A throughput
+prototype should isolate disjoint tile work and preserve dab order with a
+barrier for wet pickup and secondary history. Any faster overlay must stay
+out of undo, saved paint and export.
 
 ## Wet paint reservoir
 
