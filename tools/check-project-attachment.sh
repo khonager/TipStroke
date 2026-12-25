@@ -2,7 +2,14 @@
 # Exercise the real Android VIEW receiver, including its display-name handling.
 set -euo pipefail
 app=dev.tipstroke.app.debug
-adb install -r build/app/outputs/flutter-apk/app-debug.apk
+apk=build/app/outputs/flutter-apk/app-debug.apk
+if [[ ${CI:-} == true ]]; then
+  # Package both sides under the same runner's current debug certificate.
+  # A cached APK signed by another runner cannot host instrumentation.
+  android/gradlew -p android :app:packageDebug --rerun :app:packageDebugAndroidTest --rerun
+  apk=build/app/outputs/apk/debug/app-debug.apk
+fi
+adb install -r "$apk"
 adb shell run-as "$app" mkdir -p cache/share_plus
 adb shell -T "run-as $app sh -c 'cat > cache/share_plus/document.bin'" < attachment.tipstroke
 # sys.boot_completed can precede the launcher and pending boot broadcasts.
@@ -19,7 +26,6 @@ for attempt in {1..120}; do
     adb shell run-as "$app" cat "${path%/*}/name.txt" | grep -F 'Café'
     echo 'Renamed project opened in the Android gallery.'
     if [[ ${CI:-} == true ]]; then
-      android/gradlew -p android :app:assembleDebugAndroidTest
       adb install -r -t build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       # am instrument can exit zero even on test failure or a missing selector.
       report=$(timeout 120s adb shell am instrument -w \
