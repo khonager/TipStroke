@@ -5,6 +5,7 @@ import 'dart:ui' show FrameTiming;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart' show XFile;
 
 import 'brush_catalog.dart';
 import 'brush_comparison.dart';
@@ -66,7 +67,8 @@ class _ComparisonState extends State<BrushComparisonDialog>
   late String scope = widget.scopes.keys.first;
   List<LibraryBrush> get tips => widget.scopes[scope]!;
   bool testing = false, exporting = false, cancel = false;
-  String? error;
+  String? error, receipt;
+  final saved = <String>{};
   BrushReport? report;
   String selected = '', status = '';
   int completed = 0, page = 0;
@@ -209,22 +211,56 @@ class _ComparisonState extends State<BrushComparisonDialog>
     final folder = report!.folder;
     setState(() {
       exporting = true;
+      receipt = null;
       error = null;
     });
     try {
-      final bytes = await File('${folder.path}/$selected').readAsBytes();
+      final zip = selected.endsWith('.zip');
+      final share = dest == ExportDestination.share;
+      final name = selected;
+      final bundles = report!.bundles;
+      final bool ok;
+      if (share && zip) {
+        ok = await shareExportFiles(context, [
+          for (final path in bundles)
+            XFile('${folder.path}/$path', mimeType: 'application/zip'),
+        ]);
+      } else {
+        final bytes = await File('${folder.path}/$name').readAsBytes();
+        if (!mounted) return;
+        ok = await deliverExport(
+          context,
+          dest,
+          name,
+          bytes,
+          zip
+              ? 'application/zip'
+              : name.endsWith('.jpg')
+              ? 'image/jpeg'
+              : 'text/plain',
+        );
+      }
       if (!mounted) return;
-      await deliverExport(
-        context,
-        dest,
-        selected,
-        bytes,
-        selected.endsWith('.zip')
-            ? 'application/zip'
-            : selected.endsWith('.jpg')
-            ? 'image/jpeg'
-            : 'text/plain',
-      );
+      if (!ok) {
+        receipt = share
+            ? 'Sharing cancelled.'
+            : 'Save cancelled. No file was saved.';
+      } else if (share) {
+        receipt = 'Share sheet closed. Check the destination for your files.';
+      } else {
+        saved.add(name);
+        receipt = 'Saved $name in your chosen folder.';
+        if (zip) {
+          final next = bundles.where((f) => !saved.contains(f)).firstOrNull;
+          if (next != null) {
+            selected = next;
+            receipt = '$receipt Save the next ZIP below.';
+          } else if (bundles.length > 1) {
+            receipt =
+                'All ${bundles.length} ZIPs saved in the folders you chose.';
+          }
+        }
+      }
     } catch (_) {
       if (mounted)
         error = 'Could not export this file. Try saving it to Files.';
@@ -310,7 +346,7 @@ class _ComparisonState extends State<BrushComparisonDialog>
                 else
                   Text('${tips.length} tips · Light and dark paper'),
                 const Text(
-                  'Tap, three pressures and a curve. Times the CPU brush engine on blank canvases. Keep this window open.',
+                  'Run the brush test to create a ZIP with stroke samples and CPU timings. Keep this window open.',
                 ),
                 const SizedBox(height: 8),
                 const Text(
@@ -318,8 +354,34 @@ class _ComparisonState extends State<BrushComparisonDialog>
                 ),
               ] else ...[
                 Text(
-                  '${result.rows.length} tips · ${result.bundles.length} ZIP part(s)',
+                  '${result.rows.length} tips · ${result.bundles.length} ZIP ${result.bundles.length == 1 ? "file" : "files"} ready',
                 ),
+                if (receipt != null)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      receipt!,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                menu(
+                  selected,
+                  files,
+                  (v) => setState(() {
+                    selected = v;
+                    if (result.pages.contains(v))
+                      page = result.pages.indexOf(v);
+                  }),
+                  'File to export',
+                ),
+                if (selected.endsWith('.zip'))
+                  Text(
+                    result.bundles.length > 1
+                        ? 'Share all ZIPs together or save each part to Files. Attach all ${result.bundles.length} parts for every preview.'
+                        : 'Save the ZIP to Files or share it directly. It includes brush samples, the report and timing data.',
+                  ),
+                const SizedBox(height: 10),
                 if (result.pages.isNotEmpty) ...[
                   Image.file(
                     File('${result.folder.path}/${result.pages[page]}'),
@@ -359,19 +421,6 @@ class _ComparisonState extends State<BrushComparisonDialog>
                     ),
                   ],
                 ),
-                menu(
-                  selected,
-                  files,
-                  (v) => setState(() {
-                    selected = v;
-                    if (result.pages.contains(v))
-                      page = result.pages.indexOf(v);
-                  }),
-                  'File to export',
-                ),
-                const Text(
-                  'Each ZIP is under 5 MiB. You can also send just the text or one sheet.',
-                ),
               ],
               if (error != null)
                 Text(
@@ -405,11 +454,19 @@ class _ComparisonState extends State<BrushComparisonDialog>
             else ...[
               TextButton(
                 onPressed: busy ? null : () => send(ExportDestination.share),
-                child: const Text('Share'),
+                child: Text(
+                  selected.endsWith('.zip')
+                      ? result.bundles.length > 1
+                            ? 'Share all ZIPs'
+                            : 'Share ZIP'
+                      : 'Share',
+                ),
               ),
               FilledButton(
                 onPressed: busy ? null : () => send(ExportDestination.files),
-                child: const Text('Export'),
+                child: Text(
+                  selected.endsWith('.zip') ? 'Save ZIP' : 'Save file',
+                ),
               ),
             ],
           ],

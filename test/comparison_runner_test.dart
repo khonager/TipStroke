@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/brush_comparison.dart';
@@ -96,6 +98,10 @@ void main() {
     const Size(760, 360),
   ]) {
     testWidgets('compare imported group and export at $size', (t) async {
+      debugDefaultTargetPlatformOverride = size.width > 800
+          ? TargetPlatform.iOS
+          : TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = size;
       addTearDown(t.view.reset);
@@ -157,10 +163,27 @@ void main() {
       await t.tap(find.text('Cancel'));
       await waitFor('Run');
       await t.tap(find.text('Run'));
-      await waitFor('Export');
+      await waitFor('Save ZIP');
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('Export'));
-      await t.tap(find.text('Export'));
+      const sharing = MethodChannel('dev.fluttercommunity.plus/share');
+      Uint8List? shared;
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(sharing, (call) async {
+        expect(call.method, 'share');
+        expect(call.arguments['originWidth'], greaterThan(0));
+        expect(call.arguments['mimeTypes'], ['application/zip']);
+        shared = File((call.arguments['paths'] as List).single as String)
+            .readAsBytesSync();
+        return '';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(sharing, null));
+      await t.ensureVisible(find.text('Share ZIP'));
+      await t.tap(find.text('Share ZIP'));
+      await waitFor('Sharing cancelled.');
+      await t.pumpAndSettle();
+      expect(shared, isNotNull);
+      await t.ensureVisible(find.text('Save ZIP'));
+      await t.tap(find.text('Save ZIP'));
       for (int i = 0; i < 80 && files.bytes == null; i++) {
         await t.runAsync(
           () => Future.delayed(const Duration(milliseconds: 20)),
@@ -168,6 +191,7 @@ void main() {
         await t.pump(const Duration(milliseconds: 25));
       }
       expect(files.bytes, isNotNull);
+      expect(files.bytes, shared);
       final z = ZipDecoder().decodeBytes(files.bytes!, verify: true);
       final info = jsonDecode(
         utf8.decode(z.findFile('measurements.json')!.content),
@@ -181,8 +205,13 @@ void main() {
       expect(files.bytes!.length, lessThan(comparisonLimit));
       expect(jsonEncode(tip.package()), before);
       await t.pumpAndSettle();
+      expect(
+        find.textContaining('Saved Brush comparison 1.zip'),
+        findsOneWidget,
+      );
       await t.tap(find.text('Close'));
       await t.pumpAndSettle();
+      debugDefaultTargetPlatformOverride = null;
     });
   }
 }

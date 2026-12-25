@@ -423,7 +423,11 @@ In **Pinned**, hold and drag a tip onto another slot. For repeated moves, choose
 Choose **Manage library → Compare brushes**. Use the current category, the
 selected tip or all visible tips (up to 200 per run). Tap **Run** and keep
 the window open. Cancel discards the run after the current worker returns.
-**Export** saves the selected file. **Share** opens the device share sheet.
+**Save ZIP** opens Files and advances to the next unsaved part on success.
+**Share all ZIPs** opens one share sheet with every part. With one part
+choose **Share ZIP**. To save or share one sheet or the report, choose it
+under **File to export**. **Source images** in Manage library only exports
+the missing-mask checklist as text.
 The app never sends a comparison automatically.
 
 The ZIP contains labeled JPEG previews, sheets of up to five rows, a readable
@@ -444,7 +448,7 @@ Use the row number to find full UTF-8 names in the report.
 
 For performance, repeat on the same hardware and build. Each worker warms
 up once and measures up to 20 new 24-sample strokes within a soft 1.5 s
-budget. The simulated input frame times two engine calls plus stroke finish
+budget, completing at least one measured pass after warm-up. The simulated input frame times two engine calls plus stroke finish
 on the last batch. Composite measures a separate viewport readback on CPU.
 UI frames measure only the progress dialog. Process RSS includes other
 work. Use the reported sample counts when interpreting median and nearest

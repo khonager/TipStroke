@@ -63,7 +63,7 @@ ReportData _measure(LibraryBrush b, int size) {
   final startRss = _memory();
   int? high = startRss;
   for (int pass = 0; pass <= 20; pass++) {
-    if (limit.elapsedMilliseconds > 1500) break;
+    if (pass > 1 && limit.elapsedMilliseconds > 1500) break;
     final doc = _blank(b, 384, 160, size);
     final frame = <int>[];
     var changed = false;

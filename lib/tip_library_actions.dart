@@ -349,7 +349,13 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             ),
           ),
         if (tipTest.value?.active != true)
-          const PopupMenuItem(value: 'compare', child: Text('Compare brushes')),
+          const PopupMenuItem(value: 'compare', child: Column(
+            mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Compare brushes'),
+              Text('Run test and export ZIP', style: TextStyle(fontSize: 12)),
+            ],
+          )),
         const PopupMenuItem(value: 'create', child: Text('Create tip')),
         const PopupMenuItem(value: 'groups', child: Text('Manage tip groups')),
         const PopupMenuItem(
@@ -366,7 +372,13 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
         if (shelf.brushes.any((b) => shelf.custom.contains(b.id) &&
             (sourceReference(b, false) != null || sourceReference(b, true) != null)))
           const PopupMenuItem(
-              value: 'sources', child: Text('Export source checklist')),
+              value: 'sources', child: Column(
+                mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Source images'),
+                  Text('Missing masks only · TXT', style: TextStyle(fontSize: 12)),
+                ],
+              )),
         if(shelf.custom.isNotEmpty)
           const PopupMenuItem(value:'bulk',child:Text('Delete multiple tips')),
         if (row.isNotEmpty)

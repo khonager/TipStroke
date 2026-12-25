@@ -457,7 +457,7 @@ void main() {
       expect(tip.luminanceBlend,isTrue);
       await t.pumpWidget(MaterialApp(theme:tipStrokeTheme(),home:Scaffold(
           body:libraryMenu(library:restored,active:tip))));
-      await libraryAction(t,'Export source checklist');
+      await libraryAction(t,'Source images');
       final text=String.fromCharCodes(files.saved!);
       expect(text,contains('Sources/Shapes/Sample-Glow.jpg.png'));
       expect(text,contains('Sources/Grains/Sample-Clouds.png'));
