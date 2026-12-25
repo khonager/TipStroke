@@ -269,6 +269,7 @@ class LibraryBrush {
             stamp['grain'] == 'IMAGE' && stamp['grainTexture'] == null)
           throw const FormatException('Missing tip shape or grain.');
         for (final e in StampDynamics.ranges.entries) {
+          if (StampDynamics.optional.contains(e.key) && !tip.containsKey(e.key)) continue;
           check(tip, e.key, e.value.$2, e.value.$3);
         }
         if (tip['count'] is! int || tip['followDirection'] is! bool)

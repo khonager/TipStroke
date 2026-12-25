@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Procreate source matching** · [Studio and conversion tests](PROCREATE_BRUSHES.md) cover named procedural approximations, independent jitter, mask replacement and a 41-tip render check. Pending matching source PNGs and registered strokes.
+
 **Procreate brush import** · [Compatibility matrix](PROCREATE_BRUSHES.md) and [Tip Library checks](../test/export_destination_test.dart) cover editable synthetic single brushes, sets and ZIP collections on phone and tablet. A private 41-tip collection passed import and reopening. Only one tip contained both masks. Pending matched Procreate reference strokes, source images for bundled textures and Android and iPad Files and stylus checks.
 
 **Clone Stamp** · [Toolbar and sampling](INPUT.md#clone-stamp) combine designs 1 and 2. [Tests](../test/clone_stamp_test.dart) cover sampling into a blank layer, alignment, cancellation, overlap, photo persistence and undo. Check large dabs on multi-layer drawings with a physical stylus.

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:ink_lab/brush_catalog.dart';
+import 'package:ink_lab/procreate_import.dart';
+import 'package:ink_lab/imported_sources.dart';
 import 'package:ink_lab/background_export.dart';
 import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/brush_preferences.dart';
@@ -405,6 +407,53 @@ void main() {
       expect(source.readAsBytesSync(), original);
     });
   }
+  testWidgets('Source images replaces a matching grain only on Done', (t) async {
+    final dir=Directory.systemTemp.createTempSync('source-studio');
+    addTearDown(()=>dir.deleteSync(recursive:true));
+    final prefs=BrushPreferences(File('${dir.path}/brushes.json'),LibraryBrush.parse(
+        File('assets/brushes/android_presets.json').readAsStringSync()));
+    final cv=(await t.runAsync(()=>convertProcreate('Vapor.brush',
+        File('test/fixtures/procreate/Vapor.brush').readAsBytesSync())))!;
+    final a=prefs.installPack(cv.pack).single;
+    final b=prefs.installPack(cv.pack).single;
+    final photo=File('${dir.path}/mask.png')..writeAsBytesSync(img.encodePng(
+      img.Image(width:4,height:4)..setPixelRgb(1,1,255,255,255)));
+    final previous=FilePickerPlatform.instance;
+    FilePickerPlatform.instance=_Files()..nextFile=LinuxPlatformFile.fromPath(photo.path);
+    addTearDown(()=>FilePickerPlatform.instance=previous);
+    await t.pumpWidget(MaterialApp(theme:tipStrokeTheme(),
+      home:Scaffold(body:libraryMenu(library:prefs,active:a))));
+    for(final button in ['Cancel','Done']){
+      await libraryAction(t,'Edit tip');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Source images'));
+      await t.pumpAndSettle();
+      final picker=find.byTooltip('Import grain image');
+      await t.ensureVisible(picker.first);
+      await t.pumpAndSettle();
+      await t.tap(picker.first);
+      final share=find.textContaining('Also apply');
+      for(int i=0;i<150 && share.evaluate().isEmpty;i++){
+        await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:12)));
+        await t.pump(const Duration(milliseconds:20));
+      }
+      await t.ensureVisible(share);
+      await t.pumpAndSettle();
+      await t.tap(share);
+      await t.pumpAndSettle();
+      expect(sourceStatus(b,true),'Approximation');
+      await t.tap(find.text(button));
+      await t.pumpAndSettle();
+      await settleWrites(t,prefs);
+      expect(sourceStatus(b,true),button=='Done'?'Supplied or edited':'Approximation');
+    }
+    final restored=(await t.runAsync(()=>BrushPreferences.load(dir)))!;
+    for(final tip in restored.brushes.where((tip)=>restored.custom.contains(tip.id))){
+      expect(sourceStatus(tip,true),'Supplied or edited');
+      expect(sourceStatus(tip,false),'Approximation');
+      expect(tip.mask,a.mask);
+    }
+  });
   testWidgets('landscape GIF export keeps Save reachable at large text sizes', (
     t,
   ) async {

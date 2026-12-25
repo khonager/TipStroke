@@ -6,6 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/procreate_archive.dart';
 import 'package:ink_lab/procreate_import.dart';
+import 'package:ink_lab/imported_sources.dart';
+import 'package:ink_lab/brush_source.dart';
+import 'package:ink_lab/stamp_dynamics.dart';
 import 'package:ink_lab/sketch.dart';
 
 Uint8List fixture([String suffix = 'brush']) =>
@@ -30,6 +33,43 @@ List<int> stroke(BrushPack pack) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('nonlinear controls and referenced masks survive exchange and matching edits', () async {
+    final data = File('test/fixtures/procreate/Vapor.brush').readAsBytesSync();
+    final pack = (await convertProcreate('Vapor.brush', data)).pack;
+    final tip = pack.brushes.single;
+    expect(tip.size, greaterThan(150));
+    expect((tip.spacing * 100).round(), 21);
+    expect((tip.dynamics!.value('linearJitter') * 100).round(), 23);
+    expect((tip.dynamics!.value('lateralJitter') * 100).round(), 23);
+    expect(sourceStatus(tip, false), 'Approximation');
+    expect(sourceStatus(tip, true), 'Approximation');
+    expect(tip.shapePixels!.toSet().length, greaterThan(100));
+    final copy = decodeBrushFile(encodeBrushFile([tip])).brushes.single;
+    expect(sourceReference(copy, true), 'Sample-Clouds.png');
+    expect(stroke(pack), stroke((group: null, brushes: [copy])));
+    copy.source['id'] = 'copy';
+    expect(relatedSources([copy], tip, true), [copy]);
+    final mask = invertBrushSource(brushSource(copy, grain: true)!);
+    supplySource(copy, mask, true);
+    expect(relatedSources([copy], tip, true), isEmpty);
+    expect(
+      sourceStatus(
+        decodeBrushFile(encodeBrushFile([copy])).brushes.single,
+        true,
+      ),
+      'Supplied or edited',
+    );
+    expect(sourceStatus(copy, false), 'Approximation');
+  });
+  test('axis jitter follows bearing and leaves legacy stamps unchanged', () {
+    Offset shift(String axis, double bearing) =>
+        StampDynamics({axis: 1}).dab(23, 64, 1, bearing, 0xff000000).offset;
+    expect(shift('linearJitter', 0).dy, 0);
+    expect(shift('lateralJitter', 0).dx, 0);
+    expect(shift('lateralJitter', 1.57079632679).dy, closeTo(0, .0001));
+    expect(shift('linearJitter', 0).dx, isNot(0));
+    expect(StampDynamics({}).package.containsKey('linearJitter'), false);
+  });
   test('combined tips keep only primary sibling sources and apply string pressure points', () async {
     final result = await convertProcreate(
       'Paired.brush',

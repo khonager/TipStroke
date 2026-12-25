@@ -32,6 +32,10 @@ Uint8List _sampleBrushPixels((Map<String, dynamic>, int) input) {
     ..libraryBrush = brush
     ..color = input.$2
     ..size = (brush.size * .72).clamp(2, 34);
+  if(brush.dynamics case final motion? when brush.source.containsKey('shapeRef')){
+    // Leave room for sideways motion in the 60 px specimen.
+    doc.size=math.min(doc.size,42/(1+motion.value('lateralJitter')));
+  }
   if (brush.style == TipStyle.fire) {
     doc.size = math.min(doc.size, 36 / brush.plume!.length);
   }

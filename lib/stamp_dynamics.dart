@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui';
+
 import 'package:flutter/painting.dart' show HSVColor;
 
 /// Dynamic controls used by TipStroke's StampPath. Each sample gets its own seed.
@@ -14,6 +15,8 @@ class StampDynamics {
   static const ranges = <String, (String, double, double)>{
     'rotationJitter': ('Rotation jitter', 0, 180),
     'scatter': ('Scatter', 0, 2),
+    'lateralJitter': ('Lateral jitter', 0, 2),
+    'linearJitter': ('Linear jitter', 0, 2),
     'sizeJitter': ('Size jitter', 0, 1),
     'opacityJitter': ('Opacity jitter', 0, 1),
     'startTaperPx': ('Start taper', 0, 500),
@@ -22,10 +25,12 @@ class StampDynamics {
     'saturationJitter': ('Saturation jitter', 0, 1),
     'count': ('Count', 1, 8),
   };
+  static const optional = {'lateralJitter', 'linearJitter'};
   final values = <String, double>{};
   late bool followDirection;
   Map<String, dynamic> get package => {
-    ...values,
+    for (final e in values.entries)
+      if (e.value != 0 || !optional.contains(e.key)) e.key: e.value,
     'count': values['count']!.toInt(),
     'followDirection': followDirection,
   };
@@ -61,8 +66,15 @@ class StampDynamics {
           .toColor()
           .toARGB32();
     }
+    var offset = Offset(math.cos(theta) * radius, math.sin(theta) * radius);
+    if (value('lateralJitter') != 0 || value('linearJitter') != 0) {
+      final across = size * value('lateralJitter') * (noise(seed, 8) - .5);
+      final along = size * value('linearJitter') * (noise(seed, 9) - .5);
+      final cs = math.cos(bearing), sn = math.sin(bearing);
+      offset += Offset(along * cs - across * sn, along * sn + across * cs);
+    }
     return (
-      offset: Offset(math.cos(theta) * radius, math.sin(theta) * radius),
+      offset: offset,
       angle:
           (followDirection ? bearing : 0) +
           (noise(seed, 4) * 2 - 1) * value('rotationJitter') * math.pi / 180,

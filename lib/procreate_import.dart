@@ -8,6 +8,7 @@ import 'brush_catalog.dart';
 import 'brush_exchange.dart';
 import 'brush_source.dart';
 import 'procreate_archive.dart';
+import 'procedural_sources.dart';
 import 'stamp_dynamics.dart';
 
 typedef BrushConversion = ({BrushPack pack, String report});
@@ -84,9 +85,40 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       : (transfer * transferCurve + flow * flowCurve) / (transfer + flow);
   final application = number('textureApplication', 1);
   final movement = unit('textureMovement');
+  final modern = number('plotSpacingVersion') == 1;
+  final spacing = number('plotSpacing', .1).clamp(0, 2);
+  // Community slider fits. These parameters are nonlinear in modern archives.
+  double jitter(String key) {
+    final value = number(key).clamp(0, 14);
+    return (modern ? .606919 * math.pow(value, .4545) : value)
+        .clamp(0, 2)
+        .toDouble();
+  }
+
+  final shapeId = _reference(record, false);
+  final grainId = _reference(record, true);
+  final family = sourceFamily(shapeId, false);
+  final grainFamily = sourceFamily(grainId, true);
+  final supplied = record.shape != null;
+  final flowScale = supplied
+      ? 1.0
+      : switch (family) {
+          'bristle' || 'blades' => .32,
+          'wash' || 'filaments' => .48,
+          'nib' when grainFamily == 'fibres' => .23,
+          'chalk' => .34,
+          _ => 1.0,
+        };
+  final scale =
+      math.sqrt(number('maxSize', 1).clamp(.01, 16)) *
+      math.sqrt(unit('paintSize', 1));
+  final diameter = fields.containsKey('paintSize')
+      ? (scale * (family == 'cloud' ? 113 : 78)).round().clamp(12, 240)
+      : 32;
   final dynamics = StampDynamics({
     'rotationJitter': unit('shapeScatter') * 180,
-    'scatter': math.max(unit('plotJitter'), unit('plotJitterLongitudinal')),
+    'lateralJitter': jitter('plotJitter'),
+    'linearJitter': jitter('plotJitterLongitudinal'),
     'sizeJitter': unit('dynamicsJitterSize'),
     'opacityJitter': unit('dynamicsJitterOpacity'),
     'count': (unit('shapeCount', 1 / 16) * 16).round().clamp(1, 8),
@@ -100,10 +132,17 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'id': id,
     'name': name.isEmpty ? fallback : name,
     'author': _label(fields['author'], 80),
-    'size': 32,
-    'opacity': unit('maxOpacity', 1).clamp(.05, 1),
+    'size': diameter,
+    if (shapeId.isNotEmpty) 'shapeRef': shapeId,
+    if (grainId.isNotEmpty) 'grainRef': grainId,
+    'opacity': math
+        .min(unit('paintOpacity', 1), unit('maxOpacity', 1))
+        .clamp(.05, 1),
     'hardness': 1,
-    'spacing': number('plotSpacing', .1).clamp(.001, 2),
+    'spacing': (modern ? .72943 * math.pow(spacing, .4558) : spacing).clamp(
+      family == null ? .001 : .035,
+      2,
+    ),
     'stabilization': math.max(
       unit('plotSmoothing'),
       unit('plotMovingAverageStabilization'),
@@ -130,12 +169,14 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       'rotationDegrees':
           (number('shapeAngle') % (2 * math.pi) * 180 / math.pi + 180) % 360 -
           180,
-      'flow': unit('dynamicsGlazedFlow', 1).clamp(.01, 1),
+      'flow': (flowScale * unit('dynamicsGlazedFlow', 1)).clamp(.01, 1),
       'tiltSize': unit('dynamicsTiltSize'),
       'grainDepth': unit('grainDepth', 1),
       'grainScale': (64 * math.sqrt(number('textureScale', 1).clamp(0, 16)))
           .clamp(2, 512),
-      'grainPlacement': application == 1
+      'grainPlacement': grainFamily == 'strands' && record.grain == null
+          ? 'PATH'
+          : application == 1
           ? 'CANVAS'
           : movement == 0
           ? 'STAMP'
@@ -164,7 +205,7 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
           number('dynamicsPressureOpacity') < 0)
         'Inverse pressure omitted.',
       if (record.shape == null)
-        'No embedded shape${missingName("bundledShapePath")}. Using round.',
+        'No embedded shape${missingName("bundledShapePath")}.',
       if (record.grain == null)
         'No embedded grain${missingName("bundledGrainPath")}.',
       if (ignored.isNotEmpty)
@@ -175,15 +216,39 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
   return LibraryBrush.fromPackage(package);
 }
 
+String _reference(BrushRecord record, bool grain) {
+  final value =
+      record.settings[grain ? 'bundledGrainPath' : 'bundledShapePath'];
+  if (value is! String || value == r'$null') return '';
+  return _label(value.split('/').last, 120);
+}
+
+(List<BrushRecord>, String, Map<String, BrushSource>) _prepare(
+  Uint8List bytes,
+) {
+  final records = readProcreateArchive(bytes);
+  final generated = <String, BrushSource>{};
+  for (final record in records) {
+    for (final grain in [false, true]) {
+      if ((grain ? record.grain : record.shape) != null) continue;
+      final id = _reference(record, grain);
+      final family = sourceFamily(id, grain);
+      if (family != null) {
+        generated.putIfAbsent(
+          '$grain:${id.toLowerCase()}',
+          () => proceduralSource(id, family),
+        );
+      }
+    }
+  }
+  return (records, sha256.convert(bytes).toString(), generated);
+}
+
 Future<BrushConversion> convertProcreate(
   String filename,
   Uint8List bytes,
 ) async {
-  final (records, digest) = await compute(
-    (Uint8List data) =>
-        (readProcreateArchive(data), sha256.convert(data).toString()),
-    bytes,
-  );
+  final (records, digest, generated) = await compute(_prepare, bytes);
   final base = _label(
     filename.replaceFirst(
       RegExp(r'\.(brush(set)?|zip)$', caseSensitive: false),
@@ -193,7 +258,7 @@ Future<BrushConversion> convertProcreate(
   );
   final title = base.isEmpty ? 'Procreate' : base;
   final tips = <LibraryBrush>[];
-  int shapes = 0, grains = 0;
+  int shapes = 0, grains = 0, estimatedShapes = 0, estimatedGrains = 0;
   for (final record in records) {
     final index = tips.length + 1;
     final brush = _convert(
@@ -202,26 +267,38 @@ Future<BrushConversion> convertProcreate(
       records.length == 1 ? title : '$title $index',
     );
     try {
-      if (record.shape case final shape?) {
-        setBrushSource(
-          brush,
-          await decodeBrushSource(shape, whiteOnBlack: true),
-          grain: false,
-        );
-        shapes++;
-      }
-      if (record.grain case final grain?) {
-        setBrushSource(
-          brush,
-          await decodeBrushSource(grain, whiteOnBlack: true),
-          grain: true,
-        );
-        grains++;
+      for (final grain in [false, true]) {
+        final role = grain ? 'grain' : 'shape';
+        final embedded = grain ? record.grain : record.shape;
+        final source = embedded != null
+            ? await decodeBrushSource(embedded, whiteOnBlack: true)
+            : generated['$grain:${_reference(record, grain).toLowerCase()}'];
+        if (source == null) continue;
+        setBrushSource(brush, source, grain: grain);
+        brush.source['${role}Origin'] = embedded != null
+            ? 'Embedded'
+            : 'Approximation';
+        brush.source['${role}Digest'] = sha256
+            .convert(source.coverage)
+            .toString();
+        if (embedded != null) {
+          grain ? grains++ : shapes++;
+        } else {
+          grain ? estimatedGrains++ : estimatedShapes++;
+        }
       }
     } catch (_) {
       throw FormatException(
         'Could not read the PNG sources for ${brush.name}.',
       );
+    }
+    // Avoid squaring the sparse coverage of identical shape and grain files.
+    if (record.shape != null &&
+        record.grain != null &&
+        brush.source['shapeDigest'] == brush.source['grainDigest'] &&
+        brush.mask!.reduce(math.max) > 0 &&
+        brush.mask!.fold<int>(0, (a, b) => a + b) < brush.mask!.length * 32) {
+      brush.grainDepth *= .5;
     }
     // Make the imported masks part of Reset, too.
     tips.add(LibraryBrush.fromPackage(brush.package()));
@@ -229,8 +306,11 @@ Future<BrushConversion> convertProcreate(
   final dual = records.where((record) => record.dual).length;
   final missing = [
     if (dual > 0) 'Only the primary tip is used for $dual combined brushes.',
-    if (shapes < tips.length) 'Missing shapes use a round stamp.',
-    if (grains < tips.length) 'Missing grains are omitted.',
+    if (estimatedShapes + estimatedGrains > 0)
+      'TipStroke approximations cover $estimatedShapes shapes and $estimatedGrains grains.',
+    if (shapes + estimatedShapes < tips.length)
+      'Missing shapes use a round stamp.',
+    if (grains + estimatedGrains < tips.length) 'Missing grains are omitted.',
   ].join(' ');
   return (
     pack: (
@@ -244,6 +324,6 @@ Future<BrushConversion> convertProcreate(
         'Embedded shapes $shapes/${tips.length} · Grains $grains/${tips.length}\n\n'
         '${missing.isEmpty ? "" : "$missing "}'
         'Pressure, movement and texture scale are approximate. All tips use Normal blending. Wet mixing and dual tips are unsupported.\n\n'
-        'Keep the original file. See each tip’s description for unmapped settings.',
+        'Keep the original file. Replace missing sources in Tip Studio.',
   );
 }

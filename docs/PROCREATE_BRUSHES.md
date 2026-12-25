@@ -6,6 +6,14 @@ Choose a local `.brush`, `.brushset` or `.zip` containing them, check the source
 group and follows ZIP directory order. Reimporting creates independent copies.
 Use **Edit tip** in the folder menu to tune Shape & grain and see examples of
 unmapped keys in Description. Export the result as a TipStroke tip or pack.
+Open **Tip Studio → Source images** to check the original shape and grain
+filenames. Each source shows Embedded, Approximation, Unresolved or Supplied
+or edited. Import a PNG beside its matching name. Use white for coverage on
+black or a transparent cutout, then invert or rotate as needed. Check **Also
+apply** to supply the same reference on other custom tips when you tap Done.
+Cancel leaves those tips unchanged. Embedded and edited masks are protected.
+Reimport older conversions from the original ZIP to use the new mapping.
+
 Keep your source file. The importer leaves it untouched and does not embed it
 in shared tips. Only import and share artwork you have permission to use.
 
@@ -27,14 +35,26 @@ These community observations do not specify Procreate's renderer.
 | Feature | Translation | Fidelity boundary |
 | --- | --- | --- |
 | Single and set | Binary NSKeyedArchiver root in Brush.archive, sibling Shape.png and Grain.png or uniquely role-labelled PNGs ending in -Shape, _Shape, -Grain or _Grain. Skip Reset, AppleDouble and __MACOSX. Sub01 and similar secondary tips are reported and omitted | One ZIP wrapper may contain brushes or sets in folders. No deeper archives, XML plists, manifest ordering or combined brush composition |
-| Masks | White luminance times alpha, fitted to 256 px square. Edit, invert or replace in Studio | No thumbnails or bundled assets. Absent shape becomes round, absent grain becomes none. Resampling and polarity need comparison |
-| Size and spacing | Start at 32 px, plotSpacing as diameter fraction, limited to .001–2 | Match diameter manually. UI percentages and size limits are uncalibrated |
+| Masks | White luminance times alpha, fitted to 256 px square. Edit, invert or replace in Studio | No thumbnails or bundled assets. Named missing masks use independently generated 128 px patterns where recognized. Unknown shapes use round and unknown grains use none. Resampling and polarity need comparison |
+| Size and spacing | Estimate 12–240 px from paintSize and maxSize, otherwise start at 32 px. Modern spacing uses a nonlinear slider fit. Procedural stamps have a 3.5% floor | Match diameter manually. UI percentages and size limits are uncalibrated |
 | Pressure | Positive size response sets minimum width. Positive opacity and flow responses combine into minimum opacity. Fit up to six dictionary or string points per curve in log space. Compose the overall response with size and an amplitude-weighted combination of opacity and flow exponents. Studio limits both exponents to .25–2 | No inverse response, independent flow curve, spline or Pencil calibration. Unknown curve forms use linear |
 | Shape | Angle from radians, roundness as aspect, full positive rotation follows bearing. Normalized count ×16, limited to 1–8 | No partial rotation, flip, azimuth, barrel roll or count jitter |
-| Jitter and scatter | Larger path jitter becomes radial scatter, shape scatter becomes angular jitter up to 180°. Size and opacity jitter use seeded dabs | Different distributions, no spacing jitter or shared random seed |
+| Jitter and scatter | Independent seeded offsets along and across the path use the modern slider fit, shape scatter becomes angular jitter up to 180°. Size and opacity jitter use seeded dabs | Different distributions, no spacing jitter or shared random seed |
 | Motion | Larger of smoothing and moving average sets stabilization. Negative speed size maps to taper. Tilt size expands the stamp | No FFT filtering, tilt thresholds, gradation or tilt opacity |
 | Grain | Depth and estimated repeat period of 64 × √scale px. Texturized uses canvas. Moving uses stamp at zero movement, otherwise Follow path | No continuous slip, rotation, zoom, depth modulation, contrast or blend modes |
-| Paint | Maximum opacity and glazed flow, normal compositing | No wet mixing, edge effects, color dynamics, special blend modes or dual tips |
+| Paint | Paint opacity capped by maximum opacity and glazed flow tuned by material, normal compositing | No wet mixing, edge effects, color dynamics, special blend modes or dual tips |
+
+An artist-provided studio photograph gave a rough check for a cloud brush.
+Modern slider fits reproduced 21% spacing and 23% jitter on both axes.
+On an 800 × 400 transparent test canvas, draw a sine arc from 17% to 83%
+of the width, with amplitude 10.5% of the height, pressure .45 to 1 and back
+and tilt .42 radians. The new white stroke on gray measured .47 height/width.
+The reference photo measured .51 and the old zigzag screenshot .34, using a
+22% threshold between the 5th and 99th luminance percentiles in each cropped
+stroke region. The gestures differ. This checks footprint only. For the full
+collection, 36 generated shapes and 26 grains served 40 and 32 tips respectively.
+A sparse pair of identical masks uses half depth to avoid losing both masks'
+detail in multiplication. Existing source pixels are retained.
 
 The converter creates validated version 2 stamp packages. The shared renderer
 and existing packages are unchanged. Matching wet mixing, continuous grain

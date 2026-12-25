@@ -22,6 +22,7 @@ import 'brush_performance.dart';
 import 'brush_performance_dialog.dart';
 import 'brush_specimen.dart';
 import 'brush_source.dart';
+import 'imported_sources.dart';
 import 'brush_source_controls.dart';
 import 'stamp_dynamics.dart';
 
@@ -46,6 +47,10 @@ Future<bool> tuneLibraryBrush(
   final always = Set.of(shelf?.studioControls ?? studioDefaults);
   final textures = <String, BrushSource>{...?shelf?.studioTextures};
   final history = StudioHistory();
+  final shareSources=<bool>{};
+  bool showSources=false;
+  Iterable<LibraryBrush> related(bool grain)=>relatedSources(
+    library!=null && library.brushes.contains(brush)?library.brushes.where((b)=>library.custom.contains(b.id)):const <LibraryBrush>[], brush,grain);
   final original = LibraryBrush.fromPackage(brush.package());
   final baseline = studioSliders(original);
   Map<String, double>? linkStart;
@@ -894,6 +899,47 @@ Future<bool> tuneLibraryBrush(
                       ..addAll(next);
                   }),
                   leading: [
+                    if(brush.style==TipStyle.stamp && (brush.source.containsKey('shapeRef') ||
+                        brush.source.containsKey('grainRef') || brush.source.containsKey('shapeOrigin') ||
+                        brush.source.containsKey('grainOrigin')))
+                      ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: const Text('Source images'),
+                        onExpansionChanged:(v)=>setState(()=>showSources=v),
+                        initiallyExpanded:showSources,
+                        children:[
+                          if(showSources)for(final grain in [false,true])
+                            Builder(builder:(_){
+                              final status=sourceStatus(brush,grain);
+                              final count=status=='Supplied or edited'?related(grain).length:0;
+                              final label=grain?'Grain':'Shape';
+                              return Column(
+                                crossAxisAlignment:CrossAxisAlignment.start,
+                                children:[
+                                  Text('$label · $status'),
+                                  if(sourceReference(brush,grain) case final id?)
+                                    Text(id,style:Theme.of(context).textTheme.bodySmall),
+                                  BrushSourceControls(
+                                    grain:grain,
+                                    source:brushSource(brush,grain:grain),
+                                    onChanged:(mask)=>update((){
+                                      shareSources.remove(grain);
+                                      supplySource(brush,mask,grain);
+                                    }),
+                                  ),
+                                  if(count>0)CheckboxListTile(
+                                    contentPadding:EdgeInsets.zero,
+                                    value:shareSources.contains(grain),
+                                    title:Text('Also apply to $count matching tips on Done'),
+                                    onChanged:(v)=>setState((){
+                                      if(v==true){shareSources.add(grain);}else{shareSources.remove(grain);}
+                                    }),
+                                  ),
+                                ],
+                              );
+                            }),
+                        ],
+                      ),
                     if (templates != null)
                       OutlinedButton.icon(
                         icon: const TipIcon(Icons.content_copy),
@@ -1153,6 +1199,15 @@ Future<bool> tuneLibraryBrush(
     setFinger(previousFinger);
     changed();
     return false;
+  }
+  if(brush.style==TipStyle.stamp){
+    for(final grain in shareSources){
+      if(sourceStatus(brush,grain)!='Supplied or edited')continue;
+      final mask=brushSource(brush,grain:grain)!;
+      for(final other in related(grain)){
+        supplySource(other,mask,grain);
+      }
+    }
   }
   if (editMetadata) {
     brush.source['name'] = title.trim();

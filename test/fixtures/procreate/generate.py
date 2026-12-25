@@ -20,6 +20,10 @@ def settings(name):
         'grainDepth': .85, 'textureScale': .25, 'textureApplication': 1,
         'dynamicsPressureOverall': uid(4), 'wetEdgesAmount': .2,
     }
+    if name == 'Vapor':
+        fields.update(plotSpacingVersion=1, plotSpacing=.0634, plotJitter=.1132,
+                      plotJitterLongitudinal=.1132, paintSize=.55, maxSize=8.,
+                      bundledShapePath='Sample-Cloud.png', bundledGrainPath='Sample-Clouds.png')
     if name == 'Paired':
         fields.update(dynamicsPressureSizeCurve=uid(9),
                       dynamicsPressureTransferModulationCurve=uid(9),
@@ -63,3 +67,6 @@ with ZipFile(root / 'Paired.brush', 'w') as archive:
     add('Pair-Grain.png', png([[255, 0], [0, 255]]))
     add('Sub01/Brush.archive', settings('Secondary'))
     add('Sub01/Shape.png', png([[255, 255], [255, 255]]))
+
+with ZipFile(root / 'Vapor.brush', 'w') as archive:
+    add('Brush.archive', settings('Vapor'))
