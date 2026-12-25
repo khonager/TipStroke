@@ -111,6 +111,53 @@ Future<void> _choose(WidgetTester t, String text) async {
 }
 
 void main() {
+  testWidgets(
+    'a layer action at release fences deferred strokes on their own layer',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 424, height: 224));
+      await t.binding.setSurfaceSize(const Size(1152, 720));
+      await t.pumpAndSettle();
+      final Sketch doc = view.paper.widget.doc;
+      final tip = (await t.runAsync(texturedTip))!
+        ..spacing = .23
+        ..minWidth = .65;
+      doc
+        ..tool = DrawingTool.pen
+        ..libraryBrush = tip
+        ..size = 96
+        ..color = 0xffe51e16;
+      await t.pump();
+      await _menu(t);
+      await _choose(t, InkMode.frame.label);
+      await _burst(t, view);
+      expect(doc.wetStroke, isTrue);
+      expect(
+        doc.tiles,
+        isEmpty,
+        reason: 'burst should still be queued before frame',
+      );
+      await t.tap(find.byTooltip('Layers'));
+      expect(doc.wetStroke, isFalse);
+      expect(doc.hasPendingStamps, isFalse);
+      await t.pumpAndSettle();
+      final painted = pixels(doc);
+      expect(painted.any((x) => x != 0), isTrue);
+      await _choose(t, 'Add layer');
+      expect(doc.activeLayer, 1);
+      expect(doc.tiles, isEmpty);
+      await _choose(t, '一');
+      expect(doc.activeLayer, 0);
+      _sameLayer(doc, painted, 'layer after switch');
+      await t.tap(find.byTooltip('Close layers'));
+      await t.pumpAndSettle();
+      await _menu(t);
+      expect(find.text('Compare last stroke'), findsNothing);
+      await _choose(t, 'Standard');
+      await view.close();
+    },
+  );
+
   test('private counter detects a missing stroke and additional scratch-only paint', () async {
     final doc = Sketch(width: 300, height: 256)
       ..tool = DrawingTool.pen

@@ -11,6 +11,18 @@ enum InkMode {
   preview(
     'Live preview',
     'Show a temporary color trace while full detail catches up.',
+  ),
+  visible(
+    'Visible first',
+    'Paint near the contact first on large dry image stamps. Other tips use Sliced.',
+  ),
+  stamps(
+    'Shape preview',
+    'Trace pending ink with the tip mask. Texture and blending arrive with the final paint.',
+  ),
+  frame(
+    'Frame first',
+    'Send a pressure trace before painting, then draw between frames. May take longer after lift.',
   );
 
   const InkMode(this.label, this.description);

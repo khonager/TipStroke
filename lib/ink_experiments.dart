@@ -17,7 +17,7 @@ class InkTrials {
   _Trial? _active;
   _Capture? _capture;
 
-  void begin(Sketch doc, double scale, RevealPoint down) {
+  void begin(Sketch doc, double scale, RevealPoint down, Rect viewport) {
     cancel();
     final brush = doc.activeBrush;
     if (doc.tool != DrawingTool.pen ||
@@ -31,7 +31,7 @@ class InkTrials {
       return;
     final trial = _Trial(doc.inkMode, brush.name, doc.diameterAtScale(scale));
     _active = trial;
-    _capture = _Capture(trial, doc.contactId + 1, down);
+    _capture = _Capture(trial, doc.contactId + 1, viewport, down);
     // Register before any raster continuation, including on pointer down.
     // This measures a Flutter frame boundary, not presentation by the display.
     SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -86,9 +86,11 @@ class InkTrials {
 }
 
 class _Capture {
-  _Capture(this.trial, this.contact, RevealPoint first) : samples = [first];
+  _Capture(this.trial, this.contact, this.viewport, RevealPoint first)
+    : samples = [first];
   final _Trial trial;
   final int contact;
+  final Rect viewport;
   final List<RevealPoint> samples;
   RevealPoint? endpoint;
   int? revision;
@@ -149,6 +151,7 @@ class _Comparison {
     bool Function() stop,
   ) async {
     final copy = original.scratch(mode);
+    if (mode == InkMode.visible) copy.inkViewport = capture.viewport;
     final trail = ProcessingTrail(() {});
     final frames = SchedulerBinding.instance;
     final points = capture.samples;

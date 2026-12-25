@@ -67,7 +67,7 @@ void main() {
           await t.pumpAndSettle();
         }
         await open();
-        expect(find.textContaining(' · Finish '), findsNWidgets(3));
+        expect(find.textContaining(' · Finish '), findsNWidgets(InkMode.values.length));
         await t.ensureVisible(find.text('Standard'));
         await t.tap(find.text('Standard'));
         await t.pumpAndSettle();

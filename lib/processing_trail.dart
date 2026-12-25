@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 
 import 'ink_mode.dart';
 import 'sketch.dart';
+import 'stamp_guide.dart';
 
 /// Let the compositor present the last completed ink and a thin guide to the
 /// remaining input before spending another frame's budget on rasterization.
@@ -13,6 +14,7 @@ class ProcessingTrail {
   ProcessingTrail(this.repaint, {this.budgetMicros = 8000});
   final VoidCallback repaint;
   final int budgetMicros;
+  StampGuide? _stampGuide;
   final _watch = Stopwatch();
   final _waiting = <RevealPoint>[];
   int _revision = 0;
@@ -42,13 +44,17 @@ class ProcessingTrail {
 
   // Reserve most of the first interval for submitting the trace. After
   // that, every mode gets the same refresh-aware exact raster budget.
-  int _inputBudget(Sketch doc) =>
-      doc.inkMode == InkMode.preview &&
-          doc.tool == DrawingTool.pen &&
-          doc.activeBrush?.usesStamps == true &&
-          doc.activeBrush?.dynamics != null
-      ? _budget ~/ 4
-      : _budget;
+  int _inputBudget(Sketch doc) {
+    if (doc.tool != DrawingTool.pen ||
+        doc.activeBrush?.usesStamps != true ||
+        doc.activeBrush?.dynamics == null)
+      return _budget;
+    return switch (doc.inkMode) {
+      InkMode.frame => 0,
+      InkMode.preview || InkMode.stamps => _budget ~/ 4,
+      _ => _budget,
+    };
+  }
 
   // The caller has already ended input. The final point is still part of the
   // same undo transaction. An intervening edit can force a synchronous drain.
@@ -103,7 +109,13 @@ class ProcessingTrail {
     } else {
       // Short input bursts can arrive in a single platform packet. Preserve
       // every point, with backpressure at a fixed upper bound.
-      final limit = doc.activeBrush?.usesStamps == true ? 32 : 4;
+      // Frame first accepts a longer packet before forcing work on input.
+      // The extra queue is bounded, temporary and contains no pixel data.
+      final limit = doc.activeBrush?.usesStamps != true
+          ? 4
+          : doc.inkMode == InkMode.frame
+          ? 128
+          : 32;
       if (_waiting.length >= limit) _apply(doc, _waiting.removeAt(0), null);
       _waiting.add(sample);
       if (doc.sliceLargeStamps && doc.activeBrush?.usesStamps == true) {
@@ -154,6 +166,7 @@ class ProcessingTrail {
         if (!_apply(doc, _waiting.first, budget)) break;
         _waiting.removeAt(0);
       } while (_waiting.isNotEmpty && _watch.elapsedMicroseconds < budget);
+      if (!pending) _stampGuide?.clear();
       if (!pending && releasing) {
         finish();
       } else {
@@ -178,6 +191,7 @@ class ProcessingTrail {
   }
 
   void clear() {
+    _stampGuide?.clear();
     _revision++;
     _commit = null;
     _yielded = false;
@@ -194,7 +208,19 @@ class ProcessingTrail {
       return;
     final start = doc.wetEndpoint;
     if (start == null) return;
-    if (doc.canTraceInk && _paintTrace(canvas, doc, start, scale)) return;
+    if (doc.canTraceInk) {
+      if (doc.inkMode == InkMode.stamps &&
+          (_stampGuide ??= StampGuide()).paint(
+            canvas,
+            doc,
+            start,
+            scale,
+            _waiting,
+          )) {
+        return;
+      }
+      if (_paintTrace(canvas, doc, start, scale)) return;
+    }
     final path = Path()..moveTo(start.dx, start.dy);
     for (final s in _waiting) {
       path.lineTo(s.point.dx, s.point.dy);

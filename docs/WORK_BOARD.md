@@ -2,7 +2,7 @@
 
 **One-stroke comparison** · [Brush rendering](BRUSH_ENGINE.md#development-selector) can now compare the latest eligible pen stroke with the actual committed layer locally. [Pointer regressions](../test/ink_fidelity_test.dart) cover varying pressure, overfull queues, speed during elastic fit, replay, cancellation, undo and reopening. Ask for the copied summary from one real tablet stroke. Keep Standard as default.
 
-**Development A/B test** · [Brush rendering](BRUSH_ENGINE.md#development-selector) switches Standard, Sliced and Live preview from Canvas actions. The [timeline test](../test/timeline_ui_test.dart) scrolls the expanded menu and checks that the action is tappable. Device feedback on the temporary trace and the completed line is mixed. Check final pixel counts and catch-up after lift separately.
+**Development A/B test** · [Brush rendering](BRUSH_ENGINE.md#development-selector) offers Standard, Sliced, Live preview, Visible first, Shape preview and Frame first. All 108 measured host buffers matched. A second full-screen CPU raster exceeded the host frame budget. Next check one rapid stroke in Frame first and Shape preview on hardware, including catch-up on lift. The [timeline test](../test/timeline_ui_test.dart) scrolls the expanded menu and checks that the action is tappable. Device feedback on the temporary trace and the completed line is mixed. Check final pixel counts and catch-up after lift separately.
 
 **Dry glaze import** · The long-line regression now holds peak alpha across the stroke at two pressures. Five of 41 private imports changed. Existing shelf upgrades and native Paint tests pass. Next check stylus response on mobile.
 
@@ -12,7 +12,7 @@
 
 **Local source ZIP** · [Installation and reuse](PROCREATE_BRUSHES.md#local-source-library) tested through the library picker and shelf reload. Verify file providers and available storage during replacement on both mobile hosts.
 
-**Freehand responsiveness** · [Stamp scheduling](BRUSH_ENGINE.md#cooperative-stamp-scheduling) yields inside long input segments. Check first visible ink, time to drain, and interruption by a new stroke on release hardware. The [experimental color trace](BRUSH_ENGINE.md#live-preview-and-exact-painting) and sliced modes matched all measured final buffers. Compare all three on hardware before changing the default. Queue overflow and forced completion still block.
+**Freehand responsiveness** · [Stamp scheduling](BRUSH_ENGINE.md#cooperative-stamp-scheduling) yields inside long input segments. Check first visible ink, time to drain, and interruption by a new stroke on release hardware. The [experimental color trace](BRUSH_ENGINE.md#live-preview-and-exact-painting) and sliced modes matched all measured final buffers. Check on hardware before changing the default. Queue overflow and forced completion still block.
 
 **Wet paint** · [Contact tests](../test/wet_paint_test.dart) cover active-layer pickup, depletion, recharge, dual masks and editable replay. Check the same crossings and frame times on mobile.
 

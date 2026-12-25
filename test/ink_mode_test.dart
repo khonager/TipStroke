@@ -34,6 +34,67 @@ Future<Uint8List> overlay(WidgetTester t, ProcessingTrail trail) async {
 
 void main() {
   testWidgets(
+    'frame first submits feedback before raster, cancel or fence is final',
+    (t) async {
+      final tip = (await t.runAsync(paintTip))!;
+      final first = sample(80, .7);
+      Sketch setup() => stripe(blue: 0)
+        ..libraryBrush = tip
+        ..size = 72;
+      final trail = ProcessingTrail(() {});
+      final doc = setup()..inkMode = InkMode.frame;
+      void contact() {
+        doc.strokeSpeed = first.speed;
+        trail.contact(
+          doc,
+          first,
+          (limit) => doc.start(
+            first.point,
+            first.pressure,
+            first.tilt,
+            first.direction,
+            colorSeed: 5,
+            deadline: limit,
+          ),
+        );
+        expect(doc.hasPendingStamps, isTrue);
+        expect(doc.tiles, isEmpty);
+      }
+
+      contact();
+      expect((await overlay(t, trail)).any((x) => x != 0), isTrue);
+      doc.cancel();
+      await t.pump();
+      expect(doc.tiles, isEmpty);
+      expect(trail.pending, isFalse);
+      contact();
+      final next = sample(220, .64);
+      trail.add(doc, next);
+      trail.release(() {
+        doc.finish();
+      });
+      expect(doc.tiles, isEmpty);
+      trail.finish();
+      expect(doc.undoCount, 1);
+      await t.pump();
+      final ref = setup()
+        ..strokeSpeed = first.speed
+        ..start(
+          first.point,
+          first.pressure,
+          first.tilt,
+          first.direction,
+          colorSeed: 5,
+        )
+        ..strokeSpeed = next.speed
+        ..extend(next.point, next.pressure, next.tilt, next.direction)
+        ..finish();
+      expect(pixels(doc), pixels(ref));
+      expect((await overlay(t, trail)).every((x) => x == 0), isTrue);
+    },
+  );
+
+  testWidgets(
     'color trace is pressure sensitive, clipped and absent from paint and history',
     (t) async {
       final tip = (await t.runAsync(paintTip))!..minWidth = .1;

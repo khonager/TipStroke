@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Render scheduling** · [Visible row tests](../test/ink_visible_test.dart), [temporary mask tests](../test/stamp_guide_test.dart) and [editor tests](../test/ink_fidelity_test.dart) cover dry additive traversal, wet and dual fallback, cancellation, a Layers action immediately after lift, replay and reopening. Six modes matched across all 108 host trial buffers. Does drawing the guide before starting raster leave a distracting tail? Next time one fast tablet pen stroke through lift and a layer change.
+
 **M4 · Same-input comparison** · [InkReplay](../lib/ink_replay.dart) borrows the last gesture's pre-stroke tiles, settings and seed only while checking a matching contact, cel, revision and undo token. A private copy per scheduler is compared with the original painted pixels. [Editor tests](../test/ink_fidelity_test.dart) include a deliberately missing mark and additional scratch paint, cancellation, pressure, wet duals and saved additive paint. No new serialized fields. Does hardware deliver different point density under load? Next inspect the gap, pressure, accepted order and pixel counts in one device report.
 
 **M4 · Preview isolation** · [Ink mode tests](../test/ink_mode_test.dart) verify that preview-only pixels stay out of tiles and that overflow, replay, wet duals and cancellation retain ordered results. All 54 measured host buffers matched. Does earlier visible feedback outweigh drain time on low-end devices? Next trace one wet and one textured tip on release hardware.

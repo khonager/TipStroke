@@ -228,36 +228,73 @@ texture or predict blended color. Alpha locks, clipping sources, reference
 layers, symmetry and other restricted cases keep the neutral guide.
 The full-resolution stroke alone enters paint tiles. The preview vanishes
 as the queue drains and is rejected on cancellation or contact replacement.
-The same bounded queue and synchronous fences still apply in all modes.
+All modes fence a subsequent edit or contact before accepting it. The fence
+can still block while final pixels catch up.
+
+- **Visible first** maps screen corners back to the paper at contact, clips
+  the bounding rectangle, and visits exact rows around contact first on
+  eligible large dry image impressions (32,768 candidate pixels or more).
+  The row permutation is frozen until that impression completes. It never
+  discards an offscreen row. Wet reservoirs, dual masks and selections keep
+  ordered Sliced traversal. This is a priority experiment. It does not
+  duplicate the whole canvas into a screen-resolution bitmap.
+- **Shape preview** uses the same budget as Live preview. A transient 48 × 48
+  primary mask with 31 nonzero alpha levels is drawn in one atlas batch with
+  nominal spacing, pressure, tilt and rotation. Extremely dense paths fall
+  back to the continuous trace after 96 candidate stations. Preview widths
+  stop at 144 logical pixels. The preview cannot predict exact phase on a
+  partially completed segment, scatter, grain, secondary masks, pickup or
+  luminous color. The atlas is released on drain and cancellation.
+- **Frame first** queues the initial dynamic stamp and moves before raster.
+  It submits the pressure trace first and drains exact work after the frame.
+  The bounded queue accepts 128 waiting samples before synchronous pressure
+  relief, versus 32 in the other stamp paths. A stabilized endpoint can append
+  one more on release. Forced drain, rapid new contacts and large backlogs
+  can still delay input. No idle worker is kept running.
+
 
 Run the [opt-in comparison](../test/ink_comparison_test.dart) with
 `./tipstroke test --no-pub --dart-define=TIPSTROKE_INK_BENCH=true test/ink_comparison_test.dart`.
-The test paints two synthetic tips with pressure and tilt changes in the
-actual 1024 × 768 Flutter editor. Three measured repetitions per combination
-follow warm-up. All 54 measured buffers matched the Standard output.
-The separate 65,536 px wet tap capture found green in 0, 0 and 4,096 of the
-central 64 × 64 pixels on the first frame, respectively. Every mode reached
-4,096 after draining. The early green is temporary feedback.
+The host test uses explicit stylus pressure bounds of 0 to 1. Flutter’s
+synthetic pointer defaults of 1 to 1 produced constant pressure in the
+earlier harness. After warm-up, three repetitions per combination yielded
+108 final buffers, all byte-identical to the corresponding Standard runs.
+For a separate wet 65,536 px tap the central 64 × 64 pixels of the first
+submitted frame contained green feedback in Live preview, Shape preview
+and Frame first only. Every mode reached 4,096 green pixels after draining.
 
-Host debug medians in ms, shown as first callback / maximum callback gap
-including the first / total completion. These simulated pumps exclude
-physical display latency and do not sleep for a refresh interval.
+Host debug medians in ms, in order of first Flutter callback, maximum gap
+including the first, time from lift through observed completion, and total
+through the last pump. The script sends lift after the first pump returns.
+Blocking the initial contact delays lift itself, so a low finish time alone
+can be misleading. Simulated frames exclude physical presentation and do
+not wait for display refresh.
 
-| Tip and diameter | Standard | Sliced | Live preview |
-| --- | ---: | ---: | ---: |
-| Wet 96 | 13.6 / 17.8 / 31.7 | 7.8 / 15.7 / 24.0 | 9.0 / 17.8 / 27.1 |
-| Wet 1024 | 47.9 / 47.9 / 67.5 | 13.9 / 20.7 / 55.9 | 6.6 / 19.9 / 56.9 |
-| Wet 65536 | 50.9 / 50.9 / 71.2 | 12.6 / 21.5 / 69.3 | 6.8 / 19.8 / 59.5 |
-| Texture 96 | 16.0 / 21.7 / 37.2 | 13.3 / 16.1 / 30.2 | 7.4 / 20.2 / 30.6 |
-| Texture 1024 | 99.2 / 99.2 / 160.6 | 13.3 / 22.7 / 159.1 | 6.2 / 18.6 / 153.5 |
-| Texture 65536 | 54.0 / 54.0 / 71.8 | 12.9 / 19.6 / 60.7 | 5.8 / 18.9 / 60.7 |
+| Tip and diameter | Standard | Sliced | Live preview | Visible first | Shape preview | Frame first |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Wet 96 | 11.1 / 20.5 / 0.8 / 31.4 | 12.2 / 19.7 / 0.7 / 34.0 | 11.4 / 16.5 / 0.8 / 28.2 | 8.1 / 14.3 / 0.6 / 22.6 | 7.2 / 14.3 / 0.6 / 21.3 | 4.6 / 16.2 / 0.6 / 21.3 |
+| Wet 1024 | 50.3 / 50.3 / 1.0 / 69.9 | 14.2 / 23.4 / 38.8 / 63.3 | 8.9 / 20.9 / 43.1 / 58.6 | 12.9 / 19.9 / 41.9 / 63.7 | 7.1 / 20.8 / 43.4 / 62.0 | 4.3 / 21.9 / 50.2 / 62.9 |
+| Wet 65536 | 54.1 / 54.1 / 0.9 / 73.2 | 17.9 / 23.8 / 70.3 / 96.1 | 6.7 / 20.4 / 51.1 / 67.9 | 13.4 / 21.1 / 38.0 / 59.9 | 8.7 / 19.5 / 49.0 / 66.2 | 5.1 / 21.9 / 72.7 / 87.8 |
+| Texture 96 | 16.4 / 22.8 / 6.8 / 39.2 | 14.6 / 19.2 / 1.1 / 32.1 | 7.0 / 14.3 / 6.0 / 21.8 | 13.8 / 21.8 / 0.7 / 35.0 | 7.6 / 15.2 / 6.9 / 22.4 | 3.7 / 20.5 / 18.5 / 31.7 |
+| Texture 1024 | 106.6 / 106.6 / 1.2 / 170.6 | 14.6 / 20.2 / 134.9 / 157.9 | 6.0 / 19.7 / 117.3 / 132.3 | 15.9 / 23.1 / 193.9 / 218.4 | 6.0 / 18.5 / 122.6 / 137.0 | 3.8 / 21.3 / 144.7 / 158.7 |
+| Texture 65536 | 66.3 / 66.3 / 1.0 / 88.9 | 13.1 / 19.9 / 44.7 / 65.7 | 5.6 / 18.4 / 44.6 / 58.7 | 12.4 / 20.3 / 48.3 / 69.2 | 6.4 / 19.3 / 44.8 / 60.0 | 3.5 / 18.8 / 57.5 / 69.6 |
 
-Sampled process RSS peaked at 426, 564 and 440 MiB respectively. This
-includes Flutter, previous trials, GC and test image transfers. The largest
-Sliced sample was already resident before input. For Texture 1024 the median
-sampled increase over pre-contact RSS was 7.2, 14.6 and 8.4 MiB. Measure
-isolated release processes before attributing memory to a mode. A larger
-diameter can issue fewer stamps over the same distance.
+The median sampled increase in whole-process RSS for Texture 1024 was
+3.0, 5.2, 2.7, 7.1, 5.0, 6.6 MiB in column order. Flutter, GC, previous trials and uploads
+share the same process. These are rough observations. Repeat in separate
+release processes before inferring a memory advantage.
+
+A private feasibility run painted the same three stylus events on a clear
+1024 × 768 scratch surface. Median full paint time for a 1024 px brush was
+52.3 ms for an imported luminous stamp, 130.2 ms for wet paint and 149.3 ms
+for a textured dual (three host debug repeats). This already exceeds the
+frame budget before uploading a preview and painting the actual document.
+A screen-sized RGBA buffer alone costs about 11.3 MiB at 1170 × 2532.
+Halving geometry changes texture phase and minimum spacing. The isolated
+dab preview constructor scales radius separately from stroke intervals.
+A full viewport experiment needs an ordered document-space stamp stream,
+a bounded visible tile sampler and a cancellation fence on camera or layer
+changes. Keep exact pigment reduction and secondary history authoritative.
 
 The existing Soft Lab fragment shader handles a single Gaussian family.
 No native raster kernel currently implements the shared brush semantics.

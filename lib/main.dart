@@ -6372,7 +6372,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         desk: _deskStroke,
         deadline: deadline,
       );
-      _inkTrials?.begin(doc, base * zoom, _shapeSample(p, e));
+      doc.inkViewport = doc.inkMode == InkMode.visible
+          ? _visibleDocumentRect().intersect(Offset.zero & doc.documentSize)
+          : null;
+      _inkTrials?.begin(doc, base * zoom, _shapeSample(p, e),
+          doc.inkViewport ?? _visibleDocumentRect().intersect(Offset.zero & doc.documentSize));
       if (doc.sliceLargeStamps && doc.tool == DrawingTool.pen && doc.activeBrush?.dynamics != null &&
           !doc.liveRecording && !doc.revealArmed && !doc.aids.hasRuler &&
           doc.activePixelTip == null && !_processing.pending) {

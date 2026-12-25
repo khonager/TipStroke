@@ -412,6 +412,25 @@ class _DabSlice {
   final double opacity, edge, burn, gradation;
   final _PaintReservoir? wet;
   int row, remaining = 0;
+  _VisibleRows? visible;
+}
+
+// A permutation of the stamp's y coordinates, fixed for this impression
+// even if the viewport changes before it drains. The deadline cursor still
+// counts monotonically. Each row is visited once using its true coordinates.
+class _VisibleRows {
+  _VisibleRows(this.top, this.first, this.focus, this.end);
+  final int top, first, focus, end;
+
+  int row(int index) {
+    if (index >= end) return index;
+    final offset = index - top;
+    // Visible rows from contact to bottom, then the rest of the visible
+    // band. Finally fill the offscreen rows above and below the viewport.
+    if (offset < end - focus) return focus + offset;
+    if (offset < end - first) return first + offset - (end - focus);
+    return index - (end - first);
+  }
 }
 
 class Sketch {
@@ -1342,7 +1361,7 @@ class Sketch {
   // Keep the neutral guide on restricted layers and for other tools.
   bool get canTraceInk {
     final layer = _layers[_active];
-    return inkMode == InkMode.preview && wetStroke &&
+    return (inkMode == InkMode.preview || inkMode == InkMode.stamps || inkMode == InkMode.frame) && wetStroke &&
         tool == DrawingTool.pen && activeBrush?.usesStamps == true &&
         activeBrush?.dynamics != null && activeLayerOnTop &&
         !layer.locked && !layer.alphaLocked && layer.clipSourceId == null &&
@@ -1351,7 +1370,13 @@ class Sketch {
         !aids.paintInside && !hasReferenceLayer && aids.mirrorCopies == 1;
   }
   double get contactDiameter => _strokeDiameter;
+  int get guideSeed => _colorSeed;
+  int get guideIndex => _stampIndex;
+  double get guideSpacing => _slice != null || _pendingStamp ? 0 : _untilStamp;
+  double get guidePressure => _pressure;
 
+  // Optional document-space scheduling hint. Never clips committed ink.
+  Rect? inkViewport;
   _DabSlice? _slice;
 
   bool _pauseRow(_DabSlice cursor, int y, bool Function()? deadline) {
@@ -2556,13 +2581,24 @@ class Sketch {
     _tilt = tilt;
   }
 
-  void _firstStamp(Offset point, double bearing, bool Function()? deadline) {
+  void _firstStamp(Offset point, double bearing, bool Function()? deadline,
+      {bool initial = true}) {
+    // Preserve the exact input, RNG and pigment state until the first frame
+    // is submitted. Synchronous drains and resumptions cannot defer again.
+    if (initial && deadline != null && inkMode == InkMode.frame) {
+      final speed = strokeSpeed;
+      _stampContinuation = (limit) {
+        strokeSpeed = speed;
+        _firstStamp(point, bearing, limit, initial: false);
+      };
+      return;
+    }
     _emitStamp(point, _pressure, _tilt, bearing, 0, deadline: deadline);
     if (_slice != null) {
       final speed = strokeSpeed;
       _stampContinuation = (limit) {
         strokeSpeed = speed;
-        _firstStamp(point, bearing, limit);
+        _firstStamp(point, bearing, limit, initial: false);
       };
     }
   }
@@ -3130,6 +3166,23 @@ class Sketch {
     final stampMode = tool == DrawingTool.pen && brush != null &&
             brush.usesStamps && brush.studio.buildUp && layer.linkedColor == null
         ? brush.stampBlend : LayerBlendMode.normal;
+    // Dry, independent rows can start at the contact even for additive paint.
+    // Wet pickup sums are order-sensitive, even within one impression.
+    final viewport = inkMode == InkMode.visible ? inkViewport : null;
+    if (cursor != null && cursor.row == top && wet == null &&
+        dynamicStamp && secondary == null && selection == null && unrestricted &&
+        tool == DrawingTool.pen && brush?.shape == 'IMAGE' && !_inside &&
+        layer.linkedColor == null && !graphite && !softInk && pickup == null &&
+        viewport != null && viewport.isFinite && !viewport.isEmpty &&
+        viewport.left < right && viewport.right > left) {
+      final first = math.max(top, viewport.top.floor());
+      final end = math.min(bottom, viewport.bottom.ceil());
+      if (first < end) {
+        final lastStart = math.max(first, end - cursor.rows);
+        final focus = (center.dy.floor() - cursor.rows ~/ 2).clamp(first, lastStart);
+        cursor.visible = _VisibleRows(top, first, focus, end);
+      }
+    }
     // Independent masks must still visit transparent pixels for history.
     final skipEmptyShape = dynamicStamp && secondary == null &&
         stampMode == LayerBlendMode.normal && unrestricted &&
@@ -3320,8 +3373,10 @@ class Sketch {
           skew: skew, xScale: xScale);
     }
     final outerEdge = 1 + .5 / radius;
-    for (int y = cursor?.row ?? top; y < bottom; y++) {
-      if (cursor != null && _pauseRow(cursor, y, deadline)) return;
+    final visible = cursor?.visible;
+    for (int i = cursor?.row ?? top; i < bottom; i++) {
+      if (cursor != null && _pauseRow(cursor, i, deadline)) return;
+      final y = visible?.row(i) ?? i;
       final Y = y + .5 - center.dy;
       var rowLeft = left, rowRight = right;
       if (clipEllipse) {
@@ -3673,8 +3728,10 @@ class Sketch {
         : null;
     grid?.prepare(grain, left, right, cx);
 
-    for (int y = cursor?.row ?? top; y < bottom; y++) {
-      if (cursor != null && _pauseRow(cursor, y, deadline)) return;
+    final visible = cursor?.visible;
+    for (int i = cursor?.row ?? top; i < bottom; i++) {
+      if (cursor != null && _pauseRow(cursor, i, deadline)) return;
+      final y = visible?.row(i) ?? i;
       final dy = y + .5 - cy;
       final ys = dy * sn, yc = dy * cs;
       grid?.row(grain, y, dy);
