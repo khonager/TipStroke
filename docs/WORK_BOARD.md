@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Active drawing time** · The header, optional gallery field and Year in review use local per-project counters. [Clock tests](../test/drawing_time_test.dart) cover real pen input in the editor, idle, lifecycle, reopen, duplicate and New Year attribution. Check application switching, long edits and compact header readability on Android and iOS.
+
 **Library and dock** · [Picker checks](../test/library_dock_scroll_test.dart) cover distant imported slots, unpinned tips, rapid selection, manual swipes after rotation and the saved Aa setting in both pickers. Next verify a long strip on a physical phone and tablet.
 
 **M4 · Local source libraries** · [Batch import](PROCREATE_BRUSHES.md#resolve-multiple-source-images) matches a second ZIP against both components. In 41 private ramps, 65 candidate files supplied 80 slots, two embedded images took priority and one grain still used an approximation. All 41 matched their own exchange round trips. Are the faint glaze results caused by pressure response or the masks? Next compare a fixed-pressure tap and line at a known diameter in both apps. Verify the large picker flow on Android and iOS. No external masks ship with the app.

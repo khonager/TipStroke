@@ -61,7 +61,7 @@ class DrawingFactsLabel extends StatelessWidget {
     for (final pair in const [
       [GalleryField.content, GalleryField.storage],
       [GalleryField.layers, GalleryField.frames],
-      [GalleryField.dimensions],
+      [GalleryField.dimensions, GalleryField.time],
     ])
       if (pair.any(fields.contains)) pair.where(fields.contains).toList(),
   ];

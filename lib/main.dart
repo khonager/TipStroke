@@ -73,6 +73,7 @@ import 'canvas_diagnostics.dart';
 import 'editor_log.dart';
 import 'brush_aids_panel.dart';
 import 'document_settings.dart';
+import 'drawing_time.dart';
 import 'blend_preview.dart';
 import 'filter_dialogs.dart';
 import 'replace_color_panel.dart';
@@ -216,6 +217,7 @@ class DrawingPage extends StatefulWidget {
   const DrawingPage({
     super.key,
     this.sketchFile,
+    this.drawingTime,
     this.book,
     this.pageCameras,
     this.pageHistory,
@@ -228,6 +230,7 @@ class DrawingPage extends StatefulWidget {
   final bool iconDraft;
   final String? glyphGuide;
   final File? sketchFile;
+  final DrawingTime? drawingTime;
   final PageBook? book;
   final Map<String,_PageCamera>? pageCameras;
   final PageHistory? pageHistory;
@@ -241,6 +244,18 @@ class DrawingPage extends StatefulWidget {
 typedef _TipDrop = ({bool erase, LibraryBrush? brush, PixelTip? pixel, DrawingTool tool});
 
 class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
+  DrawingTime? _time;
+  bool _foreground = WidgetsBinding.instance.lifecycleState == null ||
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  bool _onTop = false;
+
+  void _interaction() {
+    if (_foreground && _onTop && !exiting && !turningPage &&
+        _replay == null && !animationPlaying && store != null) {
+      _time?.interact();
+    }
+  }
+
   late final parked = widget.book == null ? null : widget.pageHistory?.take(widget.book!.currentId);
   Object? _lastStep;
   late final doc = parked?.doc ?? (Sketch()
@@ -575,6 +590,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final current = ModalRoute.isCurrentOf(context) == true;
+    _onTop = current;
+    if (!current) _time?.pause();
     stylusHost.setActive(current);
     if (!current) surface.currentState?._clearStylusHover();
   }
@@ -652,6 +669,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _time?.pause();
     _shortcutScroll.dispose();
     _blending.dispose();
     _photoSession?.cancel();
@@ -838,6 +856,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _shortcut(PenShortcut action, Offset point) {
+    if (action != PenShortcut.none) _interaction();
     if (_replacing) {
       if (action == PenShortcut.undo) _replacement.currentState?.cancel();
       return;
@@ -1229,6 +1248,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           File(
             '${(await getApplicationSupportDirectory()).path}/flutter-ink-lab/sketch.bin',
           );
+      if (!widget.iconDraft) {
+        _time = widget.drawingTime ?? DrawingTime(widget.book?.directory ?? file.parent);
+        unawaited(_time!.restore());
+      }
       doc.videoDirectory = file.parent;
       final opened = parked?.store ?? SketchStore(file);
       final found = parked != null || await opened.open(doc);
@@ -2235,6 +2258,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _saveBeforeExit() async {
+    await _time?.pause();
     if (_timelineKey.currentState?.hasRecording == true) {
       await _timelineKey.currentState?.finishRecording();
     }
@@ -2260,6 +2284,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (!_foreground) _time?.pause();
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       _timelineKey.currentState?.finishRecording();
       _timelineKey.currentState?.pausePlayback();
@@ -2522,6 +2548,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           if (mounted) setState(() {});
         }
         frame.addListener(firstFrame);
+        _time?.pause();
         setState(() => _replay = frame);
         try {
           await showDrawingProgress(
@@ -3369,6 +3396,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         setState(() {});
       },
       playing: (v) {
+        if (v) _time?.pause();
         surface.currentState?.abort();
         setState(() {
           _playbackTap.clear();
@@ -3662,6 +3690,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   _drawingChrome(CanvasHeader(
                     edges: edges, besideCamera: besideCamera, title: widget.title,
                     narrowHandle: narrowHandle,
+                    elapsed: _time?.seconds,
                     exit: vector.close, zoomPercent: zoomPercent, layerName: '',
                     layerControl: Padding(padding: const EdgeInsets.all(3), child: vector.colorButton()),
                     undo: vector.undoAction, redo: vector.redoAction,
@@ -3700,6 +3729,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     spanHandle: spanHandle,
                     narrowHandle: narrowHandle,
                     colors: inkControls,
+                    elapsed: _time?.seconds,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
                     layerName: doc.layerPosition,
                     zoomPercent: zoomPercent,
@@ -4044,7 +4074,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         child: CanvasPanelScope(
           panelSpace: _panelSpace,
           navigation: (dialog) => surface.currentState?.panelNavigation(dialog) ?? const SizedBox.shrink(),
-          child: AbsorbPointer(absorbing: turningPage, child: editor),
+          child: Listener(
+            onPointerDown: (_) => _interaction(),
+            onPointerMove: (_) => _interaction(),
+            onPointerSignal: (_) => _interaction(),
+            onPointerPanZoomUpdate: (_) => _interaction(),
+            child: AbsorbPointer(absorbing: turningPage, child: editor),
+          ),
         ),
       ),
     );

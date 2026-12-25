@@ -1,3 +1,4 @@
+import 'drawing_time.dart';
 import 'package:flutter/material.dart';
 
 import 'tip_icon.dart';
@@ -21,6 +22,15 @@ Future<void> showYearReview(
     grouped: false,
   ));
   final prefs = await BrushPreferences.load(store.root);
+  // Use the same live gallery scope as the mosaic, including work on
+  // drawings created in previous years. Bound simultaneous file reads.
+  final times = <GalleryProject,Map<int,int>>{};
+  for (var i=0; i<projects.length; i+=12) {
+    if (!context.mounted) return;
+    await Future.wait(projects.skip(i).take(12).map((p) async {
+      times[p] = await DrawingTime.read(p.directory);
+    }));
+  }
   if (!context.mounted) return;
   await Navigator.push(
     context,
@@ -29,6 +39,7 @@ Future<void> showYearReview(
         projects: {
           for (final project in projects) project: index.createdAt(project),
         },
+        times: times,
         activity: prefs.activity,
         names: {
           for (final entry in {
@@ -48,11 +59,13 @@ Future<void> showYearReview(
 class YearReview extends StatefulWidget {
   const YearReview({
     super.key,
+    this.times = const {},
     required this.projects,
     required this.activity,
     required this.names,
   });
   final Map<GalleryProject, DateTime> projects;
+  final Map<GalleryProject,Map<int,int>> times;
   final StudioActivity activity;
   final Map<String, String> names;
   @override
@@ -66,6 +79,7 @@ class _YearReviewState extends State<YearReview> {
     now.year,
     ...widget.projects.values.map((d) => d.year),
     ...widget.activity.years,
+    for (final p in widget.projects.keys) ...?widget.times[p]?.keys,
   }.toList()..sort((a, b) => b.compareTo(a));
   late int year = now.month == 1 && years.contains(now.year - 1)
       ? now.year - 1
@@ -75,6 +89,16 @@ class _YearReviewState extends State<YearReview> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final counts = widget.activity.totals(year);
+    var totalMs = 0, longestMs = 0;
+    GalleryProject? longest;
+    for (final project in widget.projects.keys) {
+      final ms = widget.times[project]?[year] ?? 0;
+      totalMs += ms;
+      if (ms > longestMs) {
+        longest = project;
+        longestMs = ms;
+      }
+    }
     final shares = counts.entries
         .where((e) => e.key.startsWith('app:'))
         .fold<int>(0, (n, e) => n + e.value);
@@ -217,6 +241,14 @@ class _YearReviewState extends State<YearReview> {
                                     : 'Your busiest month was ${MaterialLocalizations.of(context).formatMonthYear(DateTime(year, peak))} with ${months[peak]} ${months[peak] == 1 ? "project" : "projects"}.',
                               ),
                             ),
+                            if (longest != null)
+                              SliverToBoxAdapter(
+                                child: headline(
+                                  activeDuration(totalMs),
+                                  'active drawing time in $year',
+                                  'Most time spent · ${longest.name} · ${activeDuration(longestMs)}',
+                                ),
+                              ),
                             if (art.isNotEmpty)
                               SliverToBoxAdapter(
                                 child: _YearFacts(

@@ -190,6 +190,7 @@ void main() {
         'Layers',
         'Dimensions',
         'Frames / pages',
+        'Active time',
       ]) {
         await field(label);
       }

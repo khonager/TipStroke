@@ -1,3 +1,4 @@
+import 'drawing_time.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -14,7 +15,8 @@ enum GalleryField {
   storage('File size'),
   layers('Layers'),
   dimensions('Dimensions'),
-  frames('Frames / pages');
+  frames('Frames / pages'),
+  time('Active time');
 
   const GalleryField(this.label);
   final String label;
@@ -34,6 +36,7 @@ enum DrawingContent {
 
 class GalleryFacts {
   const GalleryFacts({
+    this.activeMs,
     this.content,
     this.bytes,
     this.layers,
@@ -44,6 +47,7 @@ class GalleryFacts {
   });
 
   final DrawingContent? content;
+  final int? activeMs;
   final int? bytes, layers, width, height, frames, pages;
 
   static String size(int bytes) {
@@ -58,6 +62,7 @@ class GalleryFacts {
   }
 
   String label(GalleryField field) => switch (field) {
+    GalleryField.time => activeMs == null ? '—' : activeDuration(activeMs!),
     GalleryField.content => content?.label ?? 'Unknown',
     GalleryField.storage => bytes == null ? '—' : size(bytes!),
     GalleryField.layers =>
@@ -167,6 +172,7 @@ Future<GalleryFacts> _inspect(
       art.read(File('${project.folder}/sketch.bin'));
     }
     return GalleryFacts(
+      activeMs: (await DrawingTime.read(folder)).values.fold<int>(0,(a,b)=>a+b),
       content: art.content,
       bytes: bytes,
       layers: art.layers,

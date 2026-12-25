@@ -1,3 +1,4 @@
+import 'drawing_time.dart';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -185,6 +186,7 @@ class GalleryStore {
       // A gallery thumbnail may finish rendering and rename its staging file
       // between this directory listing and the copy.
       if (name.startsWith('thumbnail.png.') && name.endsWith('.tmp')) continue;
+      if (name == DrawingTime.filename || name == '${DrawingTime.filename}.tmp') continue;
       if (name == 'opened' || name == 'created' || name == 'android-replay-cache-v1' || name.startsWith('.replay-') ||
           name == 'sketch.bin.timeline-visible' ||
           name == 'sketch.bin.timeline-visible.tmp')

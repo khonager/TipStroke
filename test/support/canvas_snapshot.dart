@@ -1,3 +1,4 @@
+import 'package:ink_lab/drawing_time.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -24,7 +25,7 @@ class CanvasSnapshot {
     await tester.pump();
   }
 
-  Future<void> open(Sketch seed, {bool inkGroup = false}) async {
+  Future<void> open(Sketch seed, {bool inkGroup = false, DrawingTime? drawingTime}) async {
     await tester.binding.setSurfaceSize(const Size(630, 1130));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final dir = Directory.systemTemp.createTempSync('tile-raster');
@@ -50,7 +51,7 @@ class CanvasSnapshot {
       MaterialApp(
         home: RepaintBoundary(
           key: boundaryKey,
-          child: DrawingPage(sketchFile: file, brushDirectory: dir),
+          child: DrawingPage(sketchFile: file, brushDirectory: dir, drawingTime: drawingTime),
         ),
       ),
     );
