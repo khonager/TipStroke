@@ -88,7 +88,43 @@ the last exact color blend for each paper value and destination. Over paint, the
 coverage still blends against the original stroke tile. Skip an overlapping interior only when its previous coverage and minimum grain opacity dominate the new dab. Clear the cached ellipse and full-sheet coverage at stroke end. The rim, selections,
 erasers and constrained layers retain the general pixel calculation.
 
-The editor budgets 8 ms of freehand extension work before showing pending samples in a processing trail. It retains at most four pending samples, drains them after presentation and flushes on lift. Cancellation discards them. Pixel tools, rulers, erasing and live or reveal recording bypass the queue. CPU stress tests call the renderer directly.
+## Cooperative stamp scheduling
+
+[ProcessingTrail](../lib/processing_trail.dart) budgets up to 8 ms per
+frame for freehand extensions, reduced to half a refresh interval on
+faster displays. On timeout the stamp loop yields **between** impressions
+and resumes the original segment, preserving pressure, speed, phase,
+mask ordering and one editable input sample. The thin guide is a painter
+overlay. Only full-quality dabs enter tiles. A burst queues up to 32 stamp
+samples plus a stabilized endpoint, with synchronous backpressure at
+capacity. Other freehand tips keep the four-sample bound. Pixel tools,
+rulers, erasing and live or reveal recording bypass the queue.
+
+After a partial segment, ordinary pen release can drain over subsequent
+frames. A new pointer contact, command, resize, backgrounding or editor exit
+flushes released ink before mutations. Cancellation during contact drops
+unfinished work. A contact serial prevents stale callbacks from committing
+a replacement stroke. The last batch commits a single undo step and triggers
+normal recording and saving. No idle polling or worker is started.
+
+Private Flutter debug test on a 768 × 512 document with supplied masks,
+six rapid 280 px zigzag moves and two samples per pump. Median host ms from
+stylus down to first frame callback, three passes per case, before → after.
+
+| Tip | 16 px | 96 px | 512 px |
+| --- | ---: | ---: | ---: |
+| Lightpen | 68 → 33 | 36 → 24 | 52 → 20 |
+| Wheatgrass | 31 → 23 | 80 → 24 | 269 → 30 |
+| Splatter 1 | 43 → 25 | 172 → 21 | 203 → 19 |
+
+These measure frame submission in a simulated event stream, excluding
+display presentation. All 27 finished buffers matched. A separate screenshot
+check looks for green ink versus the coral guide. The first frame contained green at 96 and 512 px. At 16 px it appeared in the second frame in both builds. Frame submission alone
+can precede visible color. At 512 px, Splatter 1 still took about 4.4 s
+to finish the entire burst. A single large mark, overflow or a new contact
+can still block input. Next prototype row ranges on disjoint tiles, with
+an ordered barrier for pickup and dual mask history before the next dab.
+Compare dirty upload and presentation on mobile before a native port.
 
 ## Wet paint reservoir
 

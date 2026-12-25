@@ -1305,7 +1305,21 @@ class Sketch {
   Offset? _pushPoint;
   Uint32List? _pushBuffer;
   Offset? _last;
-  Offset? get wetEndpoint => _last;
+  int _contactId = 0;
+  int get contactId => _contactId;
+  Offset? _trailHead;
+  Offset? get wetEndpoint => _trailHead ?? _last;
+  // A single input segment can span thousands of mask impressions. Keep
+  // its original interpolation endpoints and resume at the next interval.
+  void Function(bool Function()? deadline)? _stampContinuation;
+  bool get hasPendingStamps => _stampContinuation != null;
+
+  void resumeStamps([bool Function()? deadline]) {
+    final next = _stampContinuation;
+    _stampContinuation = null;
+    _trailHead = null;
+    next?.call(deadline);
+  }
   double _pressure = 1;
   double _tilt = 0;
   DrawingTool tool = DrawingTool.pencil;
@@ -2272,6 +2286,7 @@ class Sketch {
     int? colorSeed,
   }) {
     cancel();
+    _contactId++;
     if (tool == DrawingTool.cloneStamp && cloneStamp.picking) {
       if ((Offset.zero & documentSize).contains(point)) cloneStamp._pick(point);
       return;
@@ -2395,7 +2410,10 @@ class Sketch {
     }
   }
 
-  void extend(Offset point, double pressure, double tilt, double direction) {
+  void extend(Offset point, double pressure, double tilt, double direction, {
+    bool Function()? deadline,
+  }) {
+    if (hasPendingStamps) resumeStamps();
     if (cloneStamp._candidate != null) {
       if ((Offset.zero & documentSize).contains(point)) cloneStamp._pick(point);
       return;
@@ -2449,27 +2467,7 @@ class Sketch {
         _pendingStamp = false;
         _emitStamp(previous, _pressure, _tilt, delta.direction, 0);
       }
-      final minStep = distance / 8192;
-      var travelled = _untilStamp;
-      while (travelled <= distance) {
-        final t = travelled / distance;
-        _maskPath?.advance(previous,delta,distance,travelled,_pressure,pressure,_tilt,tilt,strokeSpeed,_stampTravel);
-        _emitStamp(
-          previous + delta * t,
-          lerpDouble(_pressure, pressure, t)!,
-          lerpDouble(_tilt, tilt, t)!,
-          delta.direction,
-          _stampTravel + travelled,
-        );
-        travelled += math.max(minStep, _nextInterval(lerpDouble(_pressure, pressure, t)!));
-      }
-      _maskPath?.advance(previous,delta,distance,distance,_pressure,pressure,_tilt,tilt,strokeSpeed,_stampTravel);
-      _maskPath?.finishSegment(distance);
-      _untilStamp = travelled - distance;
-      _stampTravel += distance;
-      _last = point;
-      _pressure = pressure;
-      _tilt = tilt;
+      _stampSegment(previous, point, delta, distance, pressure, tilt, _untilStamp, deadline);
       return;
     }
     var spacing = math.max(
@@ -2506,6 +2504,39 @@ class Sketch {
       );
       source = next;
     }
+    _last = point;
+    _pressure = pressure;
+    _tilt = tilt;
+  }
+
+  void _stampSegment(Offset previous, Offset point, Offset delta, double distance,
+      double pressure, double tilt, double travelled, bool Function()? deadline) {
+    final minStep = distance / 8192;
+    while (travelled <= distance) {
+      final t = travelled / distance;
+      _maskPath?.advance(previous,delta,distance,travelled,_pressure,pressure,_tilt,tilt,strokeSpeed,_stampTravel);
+      _emitStamp(
+        previous + delta * t,
+        lerpDouble(_pressure, pressure, t)!,
+        lerpDouble(_tilt, tilt, t)!,
+        delta.direction,
+        _stampTravel + travelled,
+      );
+      travelled += math.max(minStep, _nextInterval(lerpDouble(_pressure, pressure, t)!));
+      if (travelled <= distance && deadline != null && deadline()) {
+        _trailHead = previous + delta * t;
+        final speed = strokeSpeed;
+        _stampContinuation = (limit) {
+          strokeSpeed = speed;
+          _stampSegment(previous, point, delta, distance, pressure, tilt, travelled, limit);
+        };
+        return;
+      }
+    }
+    _maskPath?.advance(previous,delta,distance,distance,_pressure,pressure,_tilt,tilt,strokeSpeed,_stampTravel);
+    _maskPath?.finishSegment(distance);
+    _untilStamp = travelled - distance;
+    _stampTravel += distance;
     _last = point;
     _pressure = pressure;
     _tilt = tilt;
@@ -4158,6 +4189,7 @@ class Sketch {
   }
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    if (hasPendingStamps) resumeStamps();
     cloneStamp._end(commit: true);
     _finishPendingMark();
     _maskPath=null;
@@ -4373,6 +4405,8 @@ class Sketch {
   }
 
   void cancel() {
+    _stampContinuation = null;
+    _trailHead = null;
     _maskPath=null;
     cloneStamp._end(commit: false);
     _pendingContact = null;

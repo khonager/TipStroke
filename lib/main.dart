@@ -856,6 +856,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _shortcut(PenShortcut action, Offset point) {
+    surface.currentState?.flushReleasedInk();
     if (action != PenShortcut.none) _interaction();
     if (_replacing) {
       if (action == PenShortcut.undo) _replacement.currentState?.cancel();
@@ -2258,6 +2259,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _saveBeforeExit() async {
+    surface.currentState?.flushReleasedInk();
     await _time?.pause();
     if (_timelineKey.currentState?.hasRecording == true) {
       await _timelineKey.currentState?.finishRecording();
@@ -2285,7 +2287,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    if (!_foreground) _time?.pause();
+    if (!_foreground) {
+      surface.currentState?.flushReleasedInk();
+      _time?.pause();
+    }
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       _timelineKey.currentState?.finishRecording();
       _timelineKey.currentState?.pausePlayback();
@@ -4074,7 +4079,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           panelSpace: _panelSpace,
           navigation: (dialog) => surface.currentState?.panelNavigation(dialog) ?? const SizedBox.shrink(),
           child: Listener(
-            onPointerDown: (_) => _interaction(),
+            onPointerDown: (_) {
+              surface.currentState?.flushReleasedInk();
+              _interaction();
+            },
             onPointerMove: (_) => _interaction(),
             onPointerSignal: (_) => _interaction(),
             onPointerPanZoomUpdate: (_) => _interaction(),
@@ -4464,7 +4472,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     clearShape();
   }
 
+  void flushReleasedInk() {
+    if (_processing.releasing) _processing.finish();
+  }
+
   void finishPenContact() {
+    flushReleasedInk();
     final e = lastPenEvent;
     if (e != null && stylus && e.pointer == active) end(e);
   }
@@ -5815,6 +5828,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void abort({bool preservePolygon = false}) {
+    flushReleasedInk();
     _cancelStrokeErase();
     _deskDown = null;
     _processing.clear();
@@ -6065,6 +6079,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   int? _hoverButtonPointer;
   void down(PointerEvent e) {
+    flushReleasedInk();
     if (_finishingErase) return;
     if (defaultTargetPlatform == TargetPlatform.linux && pen(e) && e.buttons & kStylusContact == 0) {
       _hoverButtonPointer = e.pointer;
@@ -6653,12 +6668,33 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         cancel = true;
       }
       _finishStrokeEdge();
-      if (!cancel) _processing.finish();
+      // Only ordinary, captured stamp gestures may outlive their pointer.
+      // A new contact or command synchronously fences this transaction.
+      final deferInk = !cancel && e is PointerUpEvent && _processing.sliced &&
+          pointers.isEmpty && tapCount < 2 && !navigating &&
+          temporaryOriginal == null && shapeHold.fitted == null &&
+          widget.doc.tool == DrawingTool.pen &&
+          widget.doc.activeBrush?.usesStamps == true &&
+          widget.doc.wetStroke && !widget.doc.liveRecording &&
+          !widget.doc.revealArmed && !widget.doc.aids.hasRuler;
+      if (!cancel && !deferInk) _processing.finish();
       if (cancel) {
         abort();
       } else {
         bool changed = false, eraseStroke = false;
-        if (_strokeErase case final erase?) {
+        if (deferInk) {
+          final doc = widget.doc;
+          final endpoint = smoothMs > 0 ? _shapeSample(logical(e.localPosition), e) : null;
+          clearShape();
+          _processing.release(() {
+            final changed = doc.finish();
+            _deskStroke.clear();
+            if (mounted && widget.doc == doc) {
+              if (changed) widget.onChanged();
+              _schedule();
+            }
+          }, endpoint: endpoint);
+        } else if (_strokeErase case final erase?) {
           erase.extend(logical(e.localPosition));
           _finishErase(erase, temporaryOriginal == null);
         } else if (fillingLasso case final stroke?) {
@@ -6730,7 +6766,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         }
         // Queued samples and the final stabilized point can still emit
         // off-page dabs during release. Clear them after the stroke finishes.
-        _deskStroke.clear();
+        if (!deferInk) _deskStroke.clear();
         active = null;
         stylus = false;
         draft = null;

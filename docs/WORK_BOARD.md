@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Freehand responsiveness** · [Stamp scheduling](BRUSH_ENGINE.md#cooperative-stamp-scheduling) yields inside long input segments. Check first visible ink, time to drain, and interruption by a new stroke on release hardware. Large individual dabs remain synchronous.
+
 **Wet paint** · [Contact tests](../test/wet_paint_test.dart) cover active-layer pickup, depletion, recharge, dual masks and editable replay. Check the same crossings and frame times on mobile.
 
 **Import diagnostics** · The [field inventory](PROCREATE_BRUSHES.md#field-diagnostics) distinguishes translation, estimates, inactive controls and gaps across 248 observed keys. Check asymmetric masks, pressure speed and wet crossings with controlled device exports.

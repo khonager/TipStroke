@@ -86,6 +86,8 @@ The Pantheon launcher runs the Android APK in an emulator. A resizable scrcpy wi
 
 ## Original Android stylus handling
 
+[Stamp scheduling](BRUSH_ENGINE.md#cooperative-stamp-scheduling) can show a thin temporary trail during expensive pen strokes. Final ink continues after lift. Starting another edit finishes any released ink first.
+
 Stylus has priority. Once a stylus stroke is active, touch cannot navigate or corrupt it. `ACTION_CANCEL` cancels the active wet renderer and drops pending samples. `requestUnbufferedDispatch` and Jetpack motion prediction are used for lower latency.
 
 The camera matrix transforms screen events to document coordinates once at input. Navigation changes the view matrix only and never resamples document pixels.

@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Deferred stamp work** · [Queue tests](../test/processing_trail_test.dart) cover sliced wet duals, replacement contacts, pressure, replay and undo. All 27 private rapid gestures matched the earlier final pixels. Can a very large single stamp release the UI sooner? Next isolate sampling and dirty upload costs with a release trace.
+
 **M4 · Wet paint reservoir** · [Wet paint](BRUSH_ENGINE.md#wet-paint-reservoir) records controls in the tip and reconstructs transient load from ordered samples. Tests cover preview, undo, exchange and live stylus. How far should blue travel after a red stroke crosses it? Next compare equal-size PNGs with the same masks and pressure.
 
 **M4 · Field diagnostics** · [Matrix tests](../test/procreate_matrix_test.dart) compare import diagnostics with the decoder, including future values and secondary channels. Of 47 private components, 23 store nonzero size speed and 22 store opacity speed under pressure. Are those filters or velocity gains? Next compare the same pressure ramp at two speeds with a fixed mask before mapping either field.
