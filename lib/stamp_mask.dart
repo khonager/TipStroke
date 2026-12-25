@@ -13,6 +13,7 @@ class _StampMask {
     double travel,
     int seed, {
     int? sequence,
+    double release = 0,
   }) {
     final motion = tip.dynamics!;
     final size = tip.size * scale;
@@ -28,6 +29,7 @@ class _StampMask {
         0xff000000,
         speed: speed,
         strokeSeed: seed,
+        release: release,
         pressure: pressure,
         tilt: tilt,
       );
@@ -168,7 +170,11 @@ class _MaskPath {
   final int seed;
   double diameter;
   int sequence = 0;
-  double next = 0;
+  double next = 0, peakPressure = 0;
+  double _interval(double pressure, double speed) => math.max(
+    1 / pixelSize,
+    step * tip.dynamics!.interval(seed ^ 73871, sequence - 1, pressure, speed),
+  );
   double get step =>
       math.max(1.0, diameter * tip.size / base * tip.spacing.clamp(.02, 2.0)) /
       pixelSize;
@@ -186,7 +192,7 @@ class _MaskPath {
     double bearing,
   ) {
     _emit(p, pressure, tilt, speed, bearing, 0);
-    next = step;
+    next = _interval(pressure, speed);
   }
 
   void advance(
@@ -211,7 +217,7 @@ class _MaskPath {
         delta.direction,
         (travelled + next) * pixelSize,
       );
-      next += math.max(step, length / 8192);
+      next += math.max(_interval(lerpDouble(p0, p1, t)!, speed), length / 8192);
     }
   }
 
@@ -231,6 +237,7 @@ class _MaskPath {
     double bearing,
     double travel,
   ) {
+    peakPressure = math.max(peakPressure, pressure);
     final m = _StampMask(
       tip,
       diameter / base,
@@ -241,6 +248,7 @@ class _MaskPath {
       travel,
       seed,
       sequence: sequence++,
+      release: (peakPressure - pressure).clamp(0.0, 1.0),
     );
     if (_history.length == 16) _history.removeAt(0);
     _history.add((center: p, dab: m));

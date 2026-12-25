@@ -13,6 +13,11 @@ class StampDynamics {
     followDirection = source['followDirection'] as bool? ?? false;
   }
   static const ranges = <String, (String, double, double)>{
+    'spacingJitter': ('Spacing jitter', 0, 1),
+    'speedSpacing': ('Spacing at speed', -1, 1),
+    'pressureSpacing': ('Spacing under pressure', -1, 1),
+    'releaseWidth': ('Pressure release taper', 0, 1),
+    'releaseAlpha': ('Pressure release fade', 0, 1),
     'rotationJitter': ('Rotation jitter', 0, 180),
     'scatter': ('Scatter', 0, 2),
     'lateralJitter': ('Lateral jitter', 0, 2),
@@ -102,6 +107,11 @@ class StampDynamics {
   };
   static const optional = {
     ...wetInputs,
+    'spacingJitter',
+    'speedSpacing',
+    'pressureSpacing',
+    'releaseWidth',
+    'releaseAlpha',
     'speedGrowth',
     'speedOpacity',
     'leanOpacity',
@@ -127,6 +137,17 @@ class StampDynamics {
     'followDirection': followDirection,
   };
   double value(String key) => values[key]!;
+  // One interval per path mark, shared by all impressions in its count.
+  double interval(int seed, int mark, double pressure, double speed) {
+    final jitter = value('spacingJitter');
+    final shift = jitter == 0 ? 0.0 : jitter * (2 * noise(seed + mark, 57) - 1);
+    return (1 +
+            shift +
+            value('speedSpacing') * (speed / 2500).clamp(0, 1) +
+            value('pressureSpacing') * pressure.clamp(0, 1))
+        .clamp(.1, 4.0);
+  }
+
   static double noise(int seed, int channel) {
     int n = (seed * 374761393 + channel * 668265263).toUnsigned(32);
     n = ((n ^ (n >>> 13)) * 1274126177).toUnsigned(32);
@@ -142,6 +163,7 @@ class StampDynamics {
     double speed = 0,
     int strokeSeed = 0,
     double pressure = 0,
+    double release = 0,
     double tilt = 0,
     int accent = 0xffffd590,
   }) {
@@ -252,11 +274,13 @@ class StampDynamics {
           (noise(seed, 4) * 2 - 1) * value('rotationJitter') * math.pi / 180,
       size:
           taper *
+          (1 - release * value('releaseWidth')) *
           (1 + velocity * value('speedGrowth')) *
           (1 - startWeight * value('taperWidth')) *
           (1 - .99 * p * value('inverseSize')) *
           (1 - value('sizeJitter') * noise(seed, 1)),
       opacity:
+          (1 - release * value('releaseAlpha')) *
           modulation(value('speedOpacity') * .85, velocity) *
           modulation(value('leanOpacity') * .85, t) *
           (1 - startWeight * value('taperAlpha')) *

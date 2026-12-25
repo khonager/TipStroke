@@ -167,6 +167,8 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       fields.containsKey('renderingMaxTransfer') ||
       fields.containsKey('renderingModulatedTransfer');
   final dynamics = StampDynamics({
+    'spacingJitter': (number('plotSpacingJitter') / 10).clamp(0,1),
+    'speedSpacing': (number('plotSpacingSpeed') / 10).clamp(-1,1),
     'speedGrowth': unit('dynamicsSpeedSize'),
     'speedOpacity': number('dynamicsSpeedOpacity').clamp(-1, 1),
     'leanOpacity': number('dynamicsTiltOpacity').clamp(-1, 1),

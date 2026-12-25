@@ -8,6 +8,8 @@ In the Tip Library choose **Create tip → Start from tip** for the primary, the
 
 **Independent spacing** is on for new pairs. Edit the spacing inside **Edit secondary stamp** to place mask marks closer together or farther apart. Choose Multiply to see gaps. Turn the switch off to align each mask with its primary impression as in earlier saved pairs.
 
+Stamp dynamics include **Spacing jitter**, **Spacing at speed** and **Spacing under pressure**. Positive response increases the next interval and negative response closes it. For the second tip these require independent spacing. **Pressure release taper** and **Pressure release fade** reduce width and opacity by the drop from peak pressure at stamp positions. They also respond mid-stroke. Lifting abruptly without easing pressure does not change the tail.
+
 Stamp tips preserve their shape and grain. Ink, line, pencil and airbrush tips convert to stamp footprints with shared pressure and nib controls. Continuous strokes, tilt shading and soft particles can differ. The second tip controls coverage only. Pixel, bubble, glass, fur, fire and already combined tips cannot serve as secondary masks. [Rendering details](PROCREATE_BRUSHES.md#combined-stamps) and [creation tests](../test/dual_tip_test.dart) cover these limits.
 
 ## Imported groups and cleanup

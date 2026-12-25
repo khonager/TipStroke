@@ -44,6 +44,57 @@ Sketch line(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'seeded spacing responds to pressure and speed on either path',
+    () async {
+      final b = await roundStamp(20, 1.2);
+      expect(line(b).read(44, 32), isNonZero);
+      for (final key in ['pressureSpacing', 'speedSpacing']) {
+        b.dynamics = StampDynamics({key: 1});
+        final spaced = line(b, speed: 2500);
+        expect(spaced.read(44, 32), 0);
+        expect(spaced.read(68, 32), isNonZero);
+      }
+      b.dynamics = StampDynamics({'spacingJitter': .6});
+      final copy = decodeBrushFile(encodeBrushFile([b])).brushes.single;
+      expect(pixels(line(copy)), pixels(line(b, step: 160)));
+      expect(pixels(line(copy)), isNot(pixels(line(b, seed: 1))));
+      final primary = await roundStamp(20, .1)
+        ..secondary = copy
+        ..combineMode = 1
+        ..independentMask = true;
+      final result = pixels(line(primary));
+      copy.dynamics = StampDynamics({});
+      expect(result, isNot(pixels(line(primary))));
+    },
+  );
+  test(
+    'release response only narrows and fades paint after pressure falls',
+    () async {
+      final b = await roundStamp(20, 2)
+        ..minWidth = 1
+        ..minOpacity = 1
+        ..dynamics = StampDynamics({'releaseWidth': 1, 'releaseAlpha': 1});
+      final copy = decodeBrushFile(encodeBrushFile([b])).brushes.single;
+      final s = Sketch(width: 200, height: 64)
+        ..tool = DrawingTool.pen
+        ..libraryBrush = copy
+        ..size = 20
+        ..retainLastStroke = true;
+      s.start(const Offset(20, 32), .25, 0, 0);
+      s.extend(const Offset(60, 32), 1, 0, 0);
+      s.extend(const Offset(100, 32), .25, 0, 0);
+      s.finish();
+      expect(s.read(20, 38), isNonZero);
+      expect(s.read(100, 38), 0);
+      expect(s.read(100, 32) >>> 24, inInclusiveRange(1, 100));
+      final before = pixels(s);
+      final edit = s.editLastStroke()!;
+      expect(await edit.preview(), true);
+      expect(pixels(s), before);
+      edit.cancel();
+    },
+  );
+  test(
     'mask spacing places marks every 24 px across input and tile boundaries',
     () async {
       final b = await roundStamp(20, .1)

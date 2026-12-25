@@ -1377,6 +1377,16 @@ class Sketch {
   double _pathLength = 0, _pathTravel = 0;
   double _stampTravel = 0, _untilStamp = 0;
   _MaskPath? _maskPath;
+  int _intervalIndex = 0;
+  double _peakPressure = 0;
+
+  double _nextInterval(double pressure) {
+    final step = _stampSpacing;
+    final factor = activeBrush?.dynamics?.interval(
+      _colorSeed, _intervalIndex++, pressure, strokeSpeed,
+    ) ?? 1.0;
+    return math.max(math.min(1.0, _strokeDiameter * .25), step * factor);
+  }
   final _wetPigment=<int,int>{};
   int _stampIndex = 0;
   double _dabBearing=0,_dabTravel=0;
@@ -2355,7 +2365,9 @@ class Sketch {
       }
       _stampTravel = 0;
       _stampIndex = 0;
-      _untilStamp = _stampSpacing;
+      _intervalIndex = 0;
+      _peakPressure = 0;
+      _untilStamp = _nextInterval(pressure);
       _pendingStamp =
           waitForBearing || _maskPath?.tip.dynamics?.followDirection==true ||
           tool == DrawingTool.pen && brush?.style == TipStyle.fur;
@@ -2424,7 +2436,7 @@ class Sketch {
         _pendingStamp = false;
         _emitStamp(previous, _pressure, _tilt, delta.direction, 0);
       }
-      final increment = math.max(_stampSpacing, distance / 8192);
+      final minStep = distance / 8192;
       var travelled = _untilStamp;
       while (travelled <= distance) {
         final t = travelled / distance;
@@ -2436,7 +2448,7 @@ class Sketch {
           delta.direction,
           _stampTravel + travelled,
         );
-        travelled += increment;
+        travelled += math.max(minStep, _nextInterval(lerpDouble(_pressure, pressure, t)!));
       }
       _maskPath?.advance(previous,delta,distance,distance,_pressure,pressure,_tilt,tilt,strokeSpeed,_stampTravel);
       _maskPath?.finishSegment(distance);
@@ -2499,6 +2511,7 @@ class Sketch {
       return;
     }
     if(travel==0)_maskPath?.begin(point,pressure,tilt,strokeSpeed,bearing);
+    _peakPressure = math.max(_peakPressure, pressure);
     _dabBearing=bearing;
     _dabTravel=travel;
     final motion = brush.dynamics;
@@ -2516,6 +2529,7 @@ class Sketch {
         color,
         speed:strokeSpeed,
         strokeSeed: _colorSeed,
+        release: (_peakPressure - pressure).clamp(0.0, 1.0),
         pressure: pressure,
         tilt: tilt,
         accent: brush.studio.accent,

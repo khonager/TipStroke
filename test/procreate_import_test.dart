@@ -97,27 +97,31 @@ void main() {
     // Synthetic NSKeyedArchiver plist from Python plistlib, no vendor assets.
     final a=ZipDecoder().decodeBytes(fixture());
     final z=Archive()..addFile(ArchiveFile.bytes('Brush.archive',base64Decode(
-      'YnBsaXN0MDDUAQIDBAUGNzpZJGFyY2hpdmVyWCRvYmplY3RzVCR0b3BYJHZlcnNpb25fEA9O'
-      'U0tleWVkQXJjaGl2ZXKjBwg0VSRudWxs3xAYCQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIj'
-      'JCUmJygpKissLS4vMDAwMTAyMy4wViRjbGFzc1xkeW5hbWljc0xvYWRbZHluYW1pY3NNaXhf'
-      'EBNkeW5hbWljc1ByZXNzdXJlTWl4XxAUZHluYW1pY3NTcGVlZE9wYWNpdHlfEBFkeW5hbWlj'
-      'c1NwZWVkU2l6ZV8QE2R5bmFtaWNzVGlsdE9wYWNpdHlfEBdkeW5hbWljc1dldEFjY3VtdWxh'
-      'dGlvbl8QFmdyYWluQmxlbmRNb2RlRXh0ZW5kZWRfEBBncmFpbkRlcHRoSml0dGVyVG5hbWVf'
-      'EBRwZW5jaWxUYXBlckVuZExlbmd0aF8QD3BlbmNpbFRhcGVyU2l6ZV8QFnBlbmNpbFRhcGVy'
-      'U3RhcnRMZW5ndGhbcGxvdFNwYWNpbmdfEBpyZW5kZXJpbmdNb2R1bGF0ZWRUcmFuc2Zlcl8Q'
-      'GHJlbmRlcmluZ1JlY3Vyc2l2ZU1peGluZ11zaGFwZUludmVydGVkXxASdGV4dHVyZUFwcGxp'
-      'Y2F0aW9uXxAPdGV4dHVyZUludmVydGVkXxAPdGV4dHVyZU1vdmVtZW50XxAPdGV4dHVyZVJv'
-      'dGF0aW9uW3RleHR1cmVab29tXxAUdW5rbm93blZlcnNpb25Td2l0Y2iAAiM/4ZmZmZmZmiM/'
-      'zXCj1wo9cSM/3Cj1wo9cKSM/6euFHrhR7CM/1HrhR64UeyO/6AAAAAAAACM/2ZmZmZmZmhAb'
-      'Iz/OuFHrhR64WE1pY2EgNzIxIz/wAAAAAAAAIz/q4UeuFHrhIz/QAAAAAAAAIz/RR64UeuFI'
-      'CRAAIz/WZmZmZmZmI7/gAAAAAAAA0TU2WiRjbGFzc25hbWVbU2lsaWNhQnJ1c2jRODlUcm9v'
-      'dIABEgABhqAACAARABsAJAApADIARABIAE4AgQCIAJUAoQC3AM4A4gD4ARIBKwE+AUMBWgFs'
-      'AYUBkQGuAckB1wHsAf4CEAIiAi4CRQJHAlACWQJiAmsCdAJ9AoYCiAKRApoCowKsArUCvgK/'
-      'AsECygLTAtYC4QLtAvAC9QL3AAAAAAAAAgEAAAAAAAAAOwAAAAAAAAAAAAAAAAAAAvw='
+      'YnBsaXN0MDDUAQIDBAUGOz5ZJGFyY2hpdmVyWCRvYmplY3RzVCR0b3BYJHZlcnNpb25fEA9O'
+      'U0tleWVkQXJjaGl2ZXKjBwg4VSRudWxs3xAaCQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIj'
+      'JCUmJygpKissLS4vMDEyMzQ0NDU0NjcwNFYkY2xhc3NcZHluYW1pY3NMb2FkW2R5bmFtaWNz'
+      'TWl4XxATZHluYW1pY3NQcmVzc3VyZU1peF8QFGR5bmFtaWNzU3BlZWRPcGFjaXR5XxARZHlu'
+      'YW1pY3NTcGVlZFNpemVfEBNkeW5hbWljc1RpbHRPcGFjaXR5XxAXZHluYW1pY3NXZXRBY2N1'
+      'bXVsYXRpb25fEBZncmFpbkJsZW5kTW9kZUV4dGVuZGVkXxAQZ3JhaW5EZXB0aEppdHRlclRu'
+      'YW1lXxAUcGVuY2lsVGFwZXJFbmRMZW5ndGhfEA9wZW5jaWxUYXBlclNpemVfEBZwZW5jaWxU'
+      'YXBlclN0YXJ0TGVuZ3RoW3Bsb3RTcGFjaW5nXxARcGxvdFNwYWNpbmdKaXR0ZXJfEBBwbG90'
+      'U3BhY2luZ1NwZWVkXxAacmVuZGVyaW5nTW9kdWxhdGVkVHJhbnNmZXJfEBhyZW5kZXJpbmdS'
+      'ZWN1cnNpdmVNaXhpbmddc2hhcGVJbnZlcnRlZF8QEnRleHR1cmVBcHBsaWNhdGlvbl8QD3Rl'
+      'eHR1cmVJbnZlcnRlZF8QD3RleHR1cmVNb3ZlbWVudF8QD3RleHR1cmVSb3RhdGlvblt0ZXh0'
+      'dXJlWm9vbV8QFHVua25vd25WZXJzaW9uU3dpdGNogAIjP+GZmZmZmZojP81wo9cKPXEjP9wo'
+      '9cKPXCkjP+nrhR64UewjP9R64UeuFHsjv+gAAAAAAAAjP9mZmZmZmZoQGyM/zrhR64UeuFhN'
+      'aWNhIDcyMSM/8AAAAAAAACM/6uFHrhR64SM/0AAAAAAAACM/0UeuFHrhSCNAEgAAAAAAACPA'
+      'DAAAAAAAAAkQACM/1mZmZmZmZiO/4AAAAAAAANE5OlokY2xhc3NuYW1lW1NpbGljYUJydXNo'
+      '0Tw9VHJvb3SAARIAAYagAAgAEQAbACQAKQAyAEQASABOAIUAjACZAKUAuwDSAOYA/AEWAS8B'
+      'QgFHAV4BcAGJAZUBqQG8AdkB9AICAhcCKQI7Ak0CWQJwAnICewKEAo0ClgKfAqgCsQKzArwC'
+      'xQLOAtcC4ALpAvIC+wL8Av4DBwMQAxMDHgMqAy0DMgM0AAAAAAAAAgEAAAAAAAAAPwAAAAAA'
+      'AAAAAAAAAAAAAzk='
     )))..addFile(a.findFile('Shape.png')!)..addFile(a.findFile('Grain.png')!);
     final result=await convertProcreate('Random.brush',ZipEncoder().encodeBytes(z));
     final b=decodeBrushFile(encodeBrushFile(result.pack.brushes)).brushes.single;
     expect(b.name,'Mica 721');
+    expect(b.dynamics!.value('spacingJitter'),closeTo(.45,.00001));
+    expect(b.dynamics!.value('speedSpacing'),closeTo(-.35,.00001));
     expect(b.grainMode,27);
     expect(b.shapePixels!.first,0);
     expect(b.mask!.last,0);
@@ -136,6 +140,7 @@ void main() {
     );
     final tip = result.pack.brushes.single;
     expect(tip.name, 'Paired');
+    expect(tip.independentMask,isTrue);
     expect(tip.shapePixels!.first, 0);
     expect(tip.mask!.first, 255);
     expect(tip.widthExponent, closeTo(1, .00001));

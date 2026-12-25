@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**M4 · Stamp intervals and release** · [Seeded path tests](../test/mask_path_test.dart) and [archive controls](../test/procreate_import_test.dart) cover path jitter, speed, pressure, release and editable replay. Pressure drop is opt-in. How much pressure fall do mobile hosts report before lift? Next measure physical releases before considering automatic end taper on wet strokes.
+
 **M4 · Independent mask spacing** · [Path tests](../test/mask_path_test.dart) verify separate intervals, blend, segmentation, legacy pairs and replay. In the private 41-tip comparison, 35 singles stayed pixel-identical and six pairs used independent spacing. Does the bounded history suffice for sparse, scattered impressions? Next profile dense mask sampling on tablet and compare loops using supplied originals.
 
 **M4 · Native Dual brush** · [Tip Studio](BRUSH_LIBRARY.md#dual-brush) creates pairs from two local presets. [Tests](../test/dual_tip_test.dart) cover a rendered sample, replacement, removal, undo, source isolation and exchange. How readable are the controls next to a physical stylus? Next verify the saved pair on both phones and tablets.
