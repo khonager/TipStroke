@@ -1,18 +1,24 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import 'editor_chrome.dart' show ChromeIsland;
 import 'ink_mode.dart';
+import 'processing_trail.dart';
 import 'sketch.dart';
 import 'tip_icon.dart';
 
-/// One opt-in, local comparison per open editor. No paths or pixels retained.
+/// Enabled only after opening Brush rendering. Keep a single bounded input
+/// stream locally until the next contact. Never serialize it or copy paths.
 class InkTrials {
   final _latest = <InkMode, _Trial>{};
   _Trial? _active;
+  _Capture? _capture;
 
-  void begin(Sketch doc, double scale) {
-    _active = null;
+  void begin(Sketch doc, double scale, RevealPoint down) {
+    cancel();
     final brush = doc.activeBrush;
     if (doc.tool != DrawingTool.pen ||
         brush == null ||
@@ -25,6 +31,7 @@ class InkTrials {
       return;
     final trial = _Trial(doc.inkMode, brush.name, doc.diameterAtScale(scale));
     _active = trial;
+    _capture = _Capture(trial, doc.contactId + 1, down);
     // Register before any raster continuation, including on pointer down.
     // This measures a Flutter frame boundary, not presentation by the display.
     SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -32,26 +39,263 @@ class InkTrials {
     });
   }
 
-  void moved() {
+  void moved(RevealPoint point) {
     _active?.moves++;
+    final capture = _capture;
+    if (capture == null || _active == null) return;
+    if (capture.samples.length >= 8192) {
+      _capture = null;
+      return;
+    }
+    capture.samples.add(point);
   }
 
-  void lift() {
+  void lift(RevealPoint? endpoint) {
     final trial = _active;
-    if (trial != null) trial.lift = trial.watch.elapsedMicroseconds;
+    if (trial == null) return;
+    trial.lift = trial.watch.elapsedMicroseconds;
+    _capture?.endpoint = endpoint;
   }
 
-  void complete(bool changed) {
+  void complete(Sketch doc, bool changed) {
     final trial = _active;
     _active = null;
-    if (trial == null || !changed || trial.lift == null) return;
+    if (trial == null || !changed || trial.lift == null) {
+      _capture = null;
+      return;
+    }
     trial.drain = trial.watch.elapsedMicroseconds - trial.lift!;
     _latest[trial.mode] = trial;
+    _capture?.revision = doc.artworkRevision;
   }
 
   bool get measuring => _active != null;
-  void cancel() => _active = null;
+  void cancel() {
+    _active = null;
+    _capture = null;
+  }
+
   String? result(InkMode mode) => _latest[mode]?.result;
+
+  _Comparison? _comparison(Sketch doc) {
+    final c = _capture;
+    if (c == null || c.revision == null) return null;
+    final original = InkReplay.last(doc, c.contact, c.revision!);
+    return original == null ? null : _Comparison(c, original);
+  }
+}
+
+class _Capture {
+  _Capture(this.trial, this.contact, RevealPoint first) : samples = [first];
+  final _Trial trial;
+  final int contact;
+  final List<RevealPoint> samples;
+  RevealPoint? endpoint;
+  int? revision;
+}
+
+class _Comparison {
+  _Comparison(this.capture, this.original);
+  final _Capture capture;
+  final InkReplay original;
+
+  // Compare the pre-queue stream with what actually reached _captureInput.
+  // Exclude only Sketch.extend's stationary points. Processing timestamps
+  // differ from event timestamps, so compare the physical channels instead.
+  bool get ordered {
+    final actual = original.accepted.iterator;
+    Offset? previous;
+    for (final p in [...capture.samples, ?capture.endpoint]) {
+      if (previous != null && (p.point - previous).distance < .05) continue;
+      if (!actual.moveNext()) return false;
+      final a = actual.current;
+      if (p.point != a.point ||
+          p.pressure != a.pressure ||
+          p.speed != a.speed ||
+          p.tilt != a.tilt ||
+          p.direction != a.direction)
+        return false;
+      previous = p.point;
+    }
+    return !actual.moveNext();
+  }
+
+  String get summary {
+    int maxGap = 0, ties = 0, last = 0;
+    double low = 1, high = 0;
+    for (final (i, p) in capture.samples.indexed) {
+      if (i > 0 && p.micros <= last) ties++;
+      maxGap = math.max(maxGap, p.micros - last);
+      last = p.micros;
+      low = math.min(low, p.pressure);
+      high = math.max(high, p.pressure);
+    }
+    final trial = capture.trial;
+    final color = original.color.toRadixString(16).padLeft(8, '0');
+    return '${trial.mode.label} · ${trial.name} · ${trial.size.round()} px\n'
+        '#$color · seed ${original.seed}\n'
+        '${trial.timing}\n'
+        '${trial.moves} moves · ${original.count} accepted points\n'
+        'Pressure ${low.toStringAsFixed(2)}–${high.toStringAsFixed(2)} · '
+        'max gap ${(maxGap / 1000).toStringAsFixed(1)} ms · $ties tied or earlier\n'
+        'Input order and values ${ordered ? 'match' : 'differ'}';
+  }
+
+  /// Same event channels, stabilized point and terminal sample as the editor.
+  /// Re-exercise the actual queue, including post-frame continuations. Yield
+  /// before backpressure to avoid forcing dozens of full stamps in the dialog.
+  Future<({int changed, int different})?> run(
+    InkMode mode,
+    bool Function() stop,
+  ) async {
+    final copy = original.scratch(mode);
+    final trail = ProcessingTrail(() {});
+    final frames = SchedulerBinding.instance;
+    final points = capture.samples;
+    final first = points.first;
+    bool cancelled() => stop() || !original.valid;
+    void start(bool Function()? limit) => copy.start(
+      first.point,
+      first.pressure,
+      first.tilt,
+      first.direction,
+      colorSeed: original.seed,
+      deadline: limit,
+    );
+    try {
+      copy.strokeSpeed = first.speed;
+      if (copy.sliceLargeStamps) {
+        trail.contact(copy, first, start);
+      } else {
+        start(null);
+      }
+      int since = first.micros;
+      final watch = Stopwatch()..start();
+      for (final p in points.skip(1)) {
+        if (p.micros - since >= 16000 ||
+            watch.elapsedMilliseconds >= 6 ||
+            trail.backlogged) {
+          do {
+            await frames.endOfFrame;
+            if (cancelled()) return null;
+          } while (trail.backlogged);
+          since = p.micros;
+          watch.reset();
+        }
+        copy.strokeSpeed = p.speed;
+        trail.add(copy, p);
+      }
+      final endpoint = capture.endpoint;
+      if (copy.sliceLargeStamps &&
+          !trail.pending &&
+          copy.awaitingBearing &&
+          (endpoint == null || endpoint.point == copy.wetEndpoint)) {
+        trail.contact(copy, first, copy.stampTap);
+      }
+      if (trail.sliced) {
+        trail.release(() {
+          copy.finish();
+        }, endpoint: endpoint);
+        while (trail.releasing) {
+          await frames.endOfFrame;
+          if (cancelled()) return null;
+        }
+      } else {
+        trail.finish();
+        if (endpoint != null)
+          copy.extend(
+            endpoint.point,
+            endpoint.pressure,
+            endpoint.tilt,
+            endpoint.direction,
+          );
+        copy.finish();
+      }
+      if (cancelled()) return null;
+      return original.measure(copy);
+    } finally {
+      trail.clear();
+    }
+  }
+}
+
+class _CheckDialog extends StatefulWidget {
+  const _CheckDialog(this.comparison);
+  final _Comparison comparison;
+  @override
+  State<_CheckDialog> createState() => _CheckDialogState();
+}
+
+class _CheckDialogState extends State<_CheckDialog> {
+  late final String _input = widget.comparison.summary;
+  final _results = <String>[];
+  String? _progress = 'Preparing…';
+  bool _stop = false;
+  String get _report => [_input, ..._results].join('\n');
+
+  @override
+  void initState() {
+    super.initState();
+    _run();
+  }
+
+  Future<void> _run() async {
+    bool stop() =>
+        !mounted || _stop || ModalRoute.of(context)?.isCurrent == false;
+    try {
+      for (final mode in InkMode.values) {
+        await SchedulerBinding.instance.endOfFrame;
+        if (stop()) return;
+        setState(() => _progress = 'Checking ${mode.label}…');
+        final counts = await widget.comparison.run(mode, stop);
+        if (stop()) return;
+        if (counts == null) {
+          _results.add('Drawing changed. Compare a new stroke.');
+          break;
+        }
+        if (_results.isEmpty)
+          _results.add(
+            '${counts.changed} pixels changed by the original stroke.\n\nDifferent pixels vs painted layer',
+          );
+        _results.add('${mode.label}   ${counts.different}');
+      }
+    } on FormatException {
+      _results.add('Outside the editable stroke budget. Try a shorter stroke.');
+    }
+    if (mounted) setState(() => _progress = null);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Compare last stroke'),
+    scrollable: true,
+    content: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(_report),
+        if (_progress != null) ...[
+          const SizedBox(height: 12),
+          Text(_progress!),
+        ],
+      ],
+    ),
+    actions: [
+      if (_progress == null)
+        TextButton(
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: _report));
+          },
+          child: const Text('Copy results'),
+        ),
+      TextButton(
+        onPressed: () {
+          _stop = true;
+          Navigator.pop(context);
+        },
+        child: Text(_progress == null ? 'Close' : 'Cancel'),
+      ),
+    ],
+  );
 }
 
 class _Trial {
@@ -64,16 +308,17 @@ class _Trial {
   int? frame, lift;
   late int drain;
   String _ms(int us) => (us / 1000).toStringAsFixed(1);
-  String get result {
+  String get timing {
     final first = frame == null ? '–' : _ms(frame!);
-    return '$name · ${size.round()} px · $moves moves\n'
-        'Frame $first ms · Finish ${_ms(drain)} ms';
+    return 'Frame $first ms · Finish ${_ms(drain)} ms';
   }
+
+  String get result => '$name · ${size.round()} px · $moves moves\n$timing';
 }
 
 Future<InkMode?> chooseInkMode(
   BuildContext context,
-  InkMode current,
+  Sketch doc,
   InkTrials trials,
 ) => showDialog<InkMode>(
   context: context,
@@ -85,11 +330,20 @@ Future<InkMode?> chooseInkMode(
       side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     children: [
+      if (trials._comparison(doc) case final comparison?)
+        TextButton.icon(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => _CheckDialog(comparison),
+          ),
+          icon: const TipIcon(Icons.compare),
+          label: const Text('Compare last stroke'),
+        ),
       for (final mode in InkMode.values)
         ListTile(
           title: Text(mode.label),
-          selected: mode == current,
-          trailing: mode == current ? const TipIcon(Icons.check) : null,
+          selected: mode == doc.inkMode,
+          trailing: mode == doc.inkMode ? const TipIcon(Icons.check) : null,
           subtitle: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -113,7 +367,7 @@ Future<InkMode?> chooseInkMode(
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
         child: Text(
-          'Try a large stamp, undo, then switch modes. Final detail stays the same. Results reset on close.\n\n'
+          'Draw one stamp brush stroke on an unlocked paint layer, then return here before undoing. Compare replays your last input locally on private copies. Results reset on close.\n\n'
           'Frame is the wait for the next Flutter frame callback. Finish is the time from lift to commit.',
           style: Theme.of(context).textTheme.bodySmall,
         ),

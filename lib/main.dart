@@ -2611,7 +2611,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       final paper = surface.currentState;
       if (paper == null || doc.wetStroke || doc.liveRecording) return;
       final trials = paper._inkTrials ??= InkTrials();
-      final selected = await chooseInkMode(context, doc.inkMode, trials);
+      final selected = await chooseInkMode(context, doc, trials);
       if (selected != null && mounted && surface.currentState == paper &&
           !doc.wetStroke && !doc.liveRecording) {
         doc.inkMode = selected;
@@ -4385,7 +4385,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     pressure: _lastPressure,
     tilt: _lastTilt,
     direction: _lastDirection,
-    speed: widget.doc.strokeSpeed,
+    // A full queue can drain an older sample synchronously, moving the
+    // raster cursor's speed backwards before ShapeHold reads this event.
+    speed: filter.speed,
     micros: (e.timeStamp - shapeStart).inMicroseconds.clamp(0, 1 << 52),
   );
 
@@ -6276,6 +6278,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final angles = penAngles(e);
     recordTilt(e, angles.tilt);
     filter.start(p, e.timeStamp);
+    shapeStart = e.timeStamp;
     _lastPressure = pressure(e);
     if (!fromDesk) _lastTilt = _contactTilt(angles.tilt, start: true);
     _lastDirection = angles.direction - rotation;
@@ -6369,7 +6372,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         desk: _deskStroke,
         deadline: deadline,
       );
-      _inkTrials?.begin(doc, base * zoom);
+      _inkTrials?.begin(doc, base * zoom, _shapeSample(p, e));
       if (doc.sliceLargeStamps && doc.tool == DrawingTool.pen && doc.activeBrush?.dynamics != null &&
           !doc.liveRecording && !doc.revealArmed && !doc.aids.hasRuler &&
           doc.activePixelTip == null && !_processing.pending) {
@@ -6389,7 +6392,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           !doc.tool.retouches &&
           doc.activePixelTip != PixelTip.line &&
           (doc.activeBrush?.dynamics == null || doc.aids.elasticLine)) {
-        shapeStart = e.timeStamp;
         shapeHold.begin(
           _shapeSample(p, e),
           e.position,
@@ -6576,8 +6578,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         if ((doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil) &&
             !doc.liveRecording && !doc.revealArmed && !doc.aids.hasRuler &&
             doc.activePixelTip == null && doc.wetStroke) {
-          _inkTrials?.moved();
-          _processing.add(doc, _shapeSample(p, e));
+          final input = _shapeSample(p, e);
+          _inkTrials?.moved(input);
+          _processing.add(doc, input);
         } else {
           doc.extend(p, _lastPressure, _lastTilt, _lastDirection);
         }
@@ -6700,7 +6703,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           TipTapObserver.dismisses(context, e)) {
         cancel = true;
       }
-      _inkTrials?.lift();
+      _inkTrials?.lift(smoothMs > 0 ? _shapeSample(logical(e.localPosition), e) : null);
       _finishStrokeEdge();
       // Only ordinary, captured stamp gestures may outlive their pointer.
       // A new contact or command synchronously fences this transaction.
@@ -6728,7 +6731,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           clearShape();
           _processing.release(() {
             final changed = doc.finish();
-            _inkTrials?.complete(changed);
+            _inkTrials?.complete(widget.doc, changed);
             _deskStroke.clear();
             if (mounted && widget.doc == doc) {
               if (changed) widget.onChanged();
@@ -6808,7 +6811,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         // Queued samples and the final stabilized point can still emit
         // off-page dabs during release. Clear them after the stroke finishes.
         if (!deferInk) {
-          _inkTrials?.complete(changed);
+          _inkTrials?.complete(widget.doc, changed);
           _deskStroke.clear();
         }
         active = null;

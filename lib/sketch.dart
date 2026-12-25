@@ -55,6 +55,7 @@ part 'even_paint.dart';
 part 'stroke_texture.dart';
 part 'stamp_mask.dart';
 part 'last_stroke.dart';
+part 'ink_replay.dart';
 part 'undo_branches.dart';
 part 'multi_layer_erase.dart';
 part 'lasso_fill.dart';

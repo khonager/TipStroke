@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Same-input comparison** · [InkReplay](../lib/ink_replay.dart) borrows the last gesture's pre-stroke tiles, settings and seed only while checking a matching contact, cel, revision and undo token. A private copy per scheduler is compared with the original painted pixels. [Editor tests](../test/ink_fidelity_test.dart) include a deliberately missing mark and additional scratch paint, cancellation, pressure, wet duals and saved additive paint. No new serialized fields. Does hardware deliver different point density under load? Next inspect the gap, pressure, accepted order and pixel counts in one device report.
+
 **M4 · Preview isolation** · [Ink mode tests](../test/ink_mode_test.dart) verify that preview-only pixels stay out of tiles and that overflow, replay, wet duals and cancellation retain ordered results. All 54 measured host buffers matched. Does earlier visible feedback outweigh drain time on low-end devices? Next trace one wet and one textured tip on release hardware.
 
 **M4 · Dry glaze charge** · [Glaze tests](../test/glaze_charge_test.dart) cover shelf migration, exchange, pressure and history. Recorded dynamics remain authoritative for old strokes. Is vendor load active on a dry glaze? Next compare constant-pressure lines with only load changed.

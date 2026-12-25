@@ -1,6 +1,8 @@
 # TipStroke work board
 
-**Development A/B test** · [Brush rendering](BRUSH_ENGINE.md#development-selector) switches Standard, Sliced and Live preview from Canvas actions. The [timeline test](../test/timeline_ui_test.dart) scrolls the expanded menu and checks that the action is tappable. Initial device feedback favors Live preview. Keep Standard as the default pending feedback on catch-up after lift.
+**One-stroke comparison** · [Brush rendering](BRUSH_ENGINE.md#development-selector) can now compare the latest eligible pen stroke with the actual committed layer locally. [Pointer regressions](../test/ink_fidelity_test.dart) cover varying pressure, overfull queues, speed during elastic fit, replay, cancellation, undo and reopening. Ask for the copied summary from one real tablet stroke. Keep Standard as default.
+
+**Development A/B test** · [Brush rendering](BRUSH_ENGINE.md#development-selector) switches Standard, Sliced and Live preview from Canvas actions. The [timeline test](../test/timeline_ui_test.dart) scrolls the expanded menu and checks that the action is tappable. Device feedback on the temporary trace and the completed line is mixed. Check final pixel counts and catch-up after lift separately.
 
 **Dry glaze import** · The long-line regression now holds peak alpha across the stroke at two pressures. Five of 41 private imports changed. Existing shelf upgrades and native Paint tests pass. Next check stylus response on mobile.
 

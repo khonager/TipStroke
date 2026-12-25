@@ -14,7 +14,7 @@ import 'image_stamp_test.dart' show texturedTip;
 import 'support/canvas_snapshot.dart';
 import 'wet_paint_test.dart' show paintTip;
 
-const modes = [InkMode.baseline, InkMode.sliced, InkMode.preview];
+const modes = InkMode.values;
 const kind = PointerDeviceKind.stylus;
 const step = Duration(milliseconds: 16);
 
@@ -45,7 +45,7 @@ void main() {
       addTearDown(() => dir.deleteSync(recursive: true));
       print(
         'MEASURE mode tip px repeat down_us firstFrame_us maxGap_us '
-        'lift_us total_us callbackCount rssBefore_B rssSampleMax_B byteDiff',
+        'lift_us total_us callbackCount rssBefore_B rssSampleMax_B byteDiff finish_us',
       );
       for (final mode in modes) {
         final view = CanvasSnapshot(t);
@@ -91,6 +91,8 @@ void main() {
                   pointer: id,
                   kind: kind,
                   position: a,
+                  pressureMin: 0,
+                  pressureMax: 1,
                   pressure: .83,
                   tilt: .23,
                   timeStamp: base,
@@ -103,6 +105,8 @@ void main() {
                   kind: kind,
                   position: b,
                   delta: b - a,
+                  pressureMin: 0,
+                  pressureMax: 1,
                   pressure: .58,
                   tilt: .43,
                   timeStamp: base + const Duration(milliseconds: 5),
@@ -114,6 +118,8 @@ void main() {
                   kind: kind,
                   position: c,
                   delta: c - b,
+                  pressureMin: 0,
+                  pressureMax: 1,
                   pressure: .96,
                   tilt: .12,
                   timeStamp: base + const Duration(milliseconds: 10),
@@ -130,11 +136,13 @@ void main() {
                 ),
               );
               final lift = w.elapsedMicroseconds - liftStart;
+              int? finish = s.wetStroke ? null : lift;
               do {
                 SchedulerBinding.instance.addPostFrameCallback(frame);
                 await t.pump(step);
               } while (s.wetStroke && gaps.length < 500);
               final total = w.elapsedMicroseconds;
+              finish ??= total - liftStart;
               w.stop();
               expect(s.wetStroke, false);
               expect(s.undoCount, 1);
@@ -155,7 +163,7 @@ void main() {
               gaps.sort();
               print(
                 'MEASURE ${mode.name} $name $size $pass $down $first '
-                '${gaps.last} $lift $total ${gaps.length} $rss $high $diff',
+                '${gaps.last} $lift $total ${gaps.length} $rss $high $diff $finish',
               );
               expect(diff, 0, reason: '${mode.name} $name $size $pass');
               s.undo();

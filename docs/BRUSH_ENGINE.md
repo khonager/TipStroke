@@ -172,6 +172,34 @@ unstable Android dev APK or TestFlight archive compiled with
 unless explicitly changed. Choices apply between strokes, only in this open
 drawing. The renderer remains local and uses no idle timer.
 
+For an exact comparison, open the selector once, choose a mode, draw a short
+freehand stamp stroke, then reopen it and select **Compare last stroke**.
+Use an unlocked raster layer, constant brush size, no selection, symmetry,
+guide or recording. Compare before undo, editing, switching layers or closing.
+**Copy results** copies a text summary only. There is no logging service.
+A single in-memory stream retains at most 8,192 stabilized document samples
+with device event times, pressure, tilt, direction and filtered speed before
+queueing. The editor retains its usual editable gesture and 256-tile bound.
+
+The comparison verifies the accepted contacts in order, ignoring the same
+sub-0.05 pixel moves as the renderer. It replays the captured stream,
+including the stabilized release endpoint, through each real scheduling
+queue using the original brush, document diameter, color, seed and pigment
+under the stroke. Each scratch layer borrows untouched tiles with copy on
+write. The counter includes all ARGB differences on the union of touched
+tiles against the actual committed layer. One run ends before the next
+begins. Cancel abandons scratch work at a yield. An indivisible Standard
+stamp can delay cancellation. Replay paces input for safety, so its duration
+is unsuitable for comparing device latency. The reported Frame and Finish
+times belong to the original gesture.
+
+This starts after Flutter dispatch and the common input filter. The Android
+and Apple embeddings in the pinned SDK forward current contacts without
+expanding every historical or coalesced sample. Tied events can yield a
+stationary stabilized point. No missing platform input is reconstructed.
+An overflow drain can reset the raster cursor's speed to an older input.
+Shape Hold now reads speed directly from the filter before elastic fitting.
+
 For a short device check, choose Standard, then tap a wet stamp on an empty
 top layer at 1024 px. Undo. Try the same tap with Sliced and Live preview.
 Repeat with one short fast textured stroke at the same zoom. Warm up once

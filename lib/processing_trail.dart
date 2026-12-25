@@ -23,6 +23,7 @@ class ProcessingTrail {
   VoidCallback? _commit;
   bool get releasing => _commit != null;
   bool get pending => _waiting.isNotEmpty;
+  bool get backlogged => _waiting.length >= 16;
   bool _yielded = false;
   bool get sliced => _yielded && pending;
   int get _budget {
