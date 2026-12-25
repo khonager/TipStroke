@@ -50,6 +50,7 @@ part 'soft_dab.dart';
 part 'continuous_stroke.dart';
 part 'even_paint.dart';
 part 'stroke_texture.dart';
+part 'stamp_mask.dart';
 part 'last_stroke.dart';
 part 'undo_branches.dart';
 part 'multi_layer_erase.dart';
@@ -1375,6 +1376,7 @@ class Sketch {
   double _pathLength = 0, _pathTravel = 0;
   double _stampTravel = 0, _untilStamp = 0;
   int _stampIndex = 0;
+  double _dabBearing=0,_dabTravel=0;
   int _colorSequence = 0, _colorSeed = 0;
   bool _pendingStamp = false;
   ({double direction, double speed})? _pendingContact;
@@ -2485,6 +2487,8 @@ class Sketch {
       _plumeDab(brush, point, pressure, bearing, _stampIndex++);
       return;
     }
+    _dabBearing=bearing;
+    _dabTravel=travel;
     final motion = brush.dynamics;
     if (motion == null) {
       _dab(point, point, pressure, tilt, bearing);
@@ -2843,6 +2847,8 @@ class Sketch {
         ? 1 - shade * math.min(.18, 5 / minor)
         : brush?.edgeHardness ?? 1.0;
     final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
+    final secondary=brush?.usesStamps==true?brush!.secondary:null;
+    final dual=secondary==null?null:_StampMask(secondary,diameter/brush!.size,pressure,tilt,strokeSpeed,_dabBearing,_dabTravel,_colorSeed);
     final baseGrain = brush?.stampGrain;
     final grain = pixelSize == 1
         ? baseGrain
@@ -2952,7 +2958,7 @@ class Sketch {
     // A fully opaque, binary grain fixed to the paper has an idempotent
     // interior too. The antialiased edge still uses the normal stamp math.
     final pattern =
-        skipPainted &&
+        skipPainted && dual==null &&
             selection == null &&
             !stampGrain &&
             frame == null &&
@@ -3228,7 +3234,7 @@ class Sketch {
                   : u.abs() > 1 || v.abs() > 1
                   ? 0.0
                   : 1.0;
-              amount *= grain == null
+              var maskAlpha = grain == null
                   ? shapeCoverage
                   : shapeCoverage *
                         (frame == null
@@ -3241,6 +3247,11 @@ class Sketch {
                                 documentX.toDouble(),
                                 documentY.toDouble(),
                               ));
+              if(dual!=null){
+                final secondaryAlpha=dual.sample((reflected?-1:1)*X*pixelSize,Y*pixelSize,documentX.toDouble(),documentY.toDouble());
+                maskAlpha+=(mixMask(maskAlpha,secondaryAlpha,brush.combineMode)-maskAlpha)*dual.strength;
+              }
+              amount*=maskAlpha;
             }
             if (libraryPencil) {
               final col = (documentX * 50 + 25) ~/ 19 & 255;

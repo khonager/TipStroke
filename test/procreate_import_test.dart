@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_exchange.dart';
+import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/procreate_archive.dart';
 import 'package:ink_lab/procreate_import.dart';
 import 'package:ink_lab/imported_sources.dart';
@@ -70,7 +71,7 @@ void main() {
     expect(shift('linearJitter', 0).dx, isNot(0));
     expect(StampDynamics({}).package.containsKey('linearJitter'), false);
   });
-  test('combined tips keep only primary sibling sources and apply string pressure points', () async {
+  test('combined tips isolate sibling sources and apply string pressure points', () async {
     final result = await convertProcreate(
       'Paired.brush',
       File('test/fixtures/procreate/Paired.brush').readAsBytesSync(),
@@ -84,6 +85,18 @@ void main() {
     expect(tip.source['description'], contains('primary tip'));
     expect(tip.source['description'], contains('Custom blend'));
     expect(result.report, contains('primary tip'));
+    expect(tip.secondary!.name,'Secondary');
+    expect(tip.secondary!.shapePixels!.first,255);
+    final pixels=stroke(result.pack);
+    final copy=decodeBrushFile(encodeBrushFile([tip]));
+    expect(stroke(copy),pixels);
+    tip.secondary=null;
+    expect(stroke(result.pack),isNot(pixels));
+    tip.reset();
+    expect(stroke(result.pack),pixels);
+    final bad=tip.package();
+    bad['stamp']['secondary']['stamp']['secondary']=tip.package();
+    expect(()=>LibraryBrush.fromPackage(bad),throwsFormatException);
   });
   test(
     'ZIP accepts one collection level and enforces a global brush limit',

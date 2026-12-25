@@ -7,6 +7,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'stamp_dynamics.dart';
 import 'layer_blend.dart';
+import 'mask_modes.dart';
+export 'mask_modes.dart';
 
 const stampBlends = {
   LayerBlendMode.normal: 'Normal',
@@ -63,6 +65,8 @@ class LibraryBrush {
   late int _version;
   late Map<String, dynamic> _options;
 
+  LibraryBrush? secondary;
+  int combineMode=1;
   GlassFinish? finish;
   Plume? plume;
 
@@ -102,6 +106,16 @@ class LibraryBrush {
       shapeWidth = shape['width'] as int;
       shapeHeight = shape['height'] as int;
     }
+    final child=stamp['secondary'];
+    if(child!=null && (child is! Map<String,dynamic> || child['stamp'] is! Map || child['stamp']['secondary']!=null)){
+      throw const FormatException('Expected a single secondary stamp.');
+    }
+    secondary=child==null?null:LibraryBrush.fromPackage(child);
+    if(secondary!=null && (secondary!.style!=TipStyle.stamp||!secondary!.usesStamps)){
+      throw const FormatException('Expected a secondary stamp.');
+    }
+    combineMode=stamp['combineMode']??1;
+    if(!maskModes.containsKey(combineMode))throw const FormatException('Invalid combine mode.');
     stampBlend = LayerBlendMode.fromStorage(stamp['paintBlend'] as String? ?? 'NORMAL');
     luminanceBlend = stamp['luminanceBlend'] == true;
     smoothShape = stamp['smoothShape'] == true;
@@ -355,6 +369,8 @@ class LibraryBrush {
     if (style == TipStyle.stamp)
       'stamp': {
         ...(Map.of(_options)
+          ..remove('secondary')
+          ..remove('combineMode')
           ..remove('grainTexture')
           ..removeWhere((key, _) => StampDynamics.optional.contains(key))
           ..remove('paintBlend')
@@ -362,6 +378,7 @@ class LibraryBrush {
           ..remove('smoothShape')
           ..remove('smoothGrain')
           ..remove('shapeTexture')),
+        if(secondary!=null)...{'secondary':secondary!.package(),'combineMode':combineMode},
         if (stampBlend != LayerBlendMode.normal) 'paintBlend': stampBlend.storage,
         if (luminanceBlend) 'luminanceBlend': true,
         if (smoothShape) 'smoothShape': true,

@@ -92,6 +92,7 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
   final blend = names[code];
   final light = flag('blendGammaCorrect');
   final emitting = blend == 'ADD' || blend == 'SCREEN';
+  final combine = number('dualBlendModeExtended', number('dualBlendMode', 1));
   final grainCode = number(
     'grainBlendModeExtended',
     number('grainBlendMode', 1),
@@ -221,6 +222,12 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'shadeTransition': .4,
     'stamp': <String, dynamic>{
       ...dynamics.package,
+      if (record.dual)
+        'combineMode': combine == 34
+            ? 19
+            : maskModes.containsKey(combine)
+            ? combine.toInt()
+            : 1,
       if (blend != null && blend != 'NORMAL') 'paintBlend': blend,
       if (light && emitting) 'luminanceBlend': true,
       if (fields['shapeFilter'] == true || fields['shapeFilter'] == 1)
@@ -304,7 +311,8 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       if (number('dynamicsTiltOpacity') != 0 ||
           number('dynamicsTiltGradation') != 0)
         'Tilt opacity and gradation omitted.',
-      if (record.dual) 'Combined brush. Only the primary tip was imported.',
+      if (record.dual)
+        'Combined brush. Secondary mask on primary tip. ${maskModes.containsKey(combine) || combine == 34 ? '' : 'Unknown combine mode $combine uses Multiply.'}',
       if (number('textureRotation') != 0 ||
           number('textureZoom') != 0 ||
           flag('textureOffsetJitter'))
@@ -345,7 +353,7 @@ String _reference(BrushRecord record, bool grain) {
 ) {
   final records = readProcreateArchive(bytes);
   final generated = <String, BrushSource>{};
-  for (final record in records) {
+  for (final record in records.expand((r) => r.parts)) {
     for (final grain in [false, true]) {
       if ((grain ? record.grain : record.shape) != null) continue;
       final id = _reference(record, grain);
@@ -378,13 +386,8 @@ Future<BrushConversion> convertProcreate(
   final suppliedImages = <Uint8List, BrushSource>{};
   int suppliedCount = 0;
   int shapes = 0, grains = 0, estimatedShapes = 0, estimatedGrains = 0;
-  for (final record in records) {
-    final index = tips.length + 1;
-    final brush = _convert(
-      record,
-      'procreate-$digest-$index',
-      records.length == 1 ? title : '$title $index',
-    );
+  Future<LibraryBrush> build(BrushRecord record, String id, String name) async {
+    final brush = _convert(record, id, name);
     try {
       for (final grain in [false, true]) {
         final role = grain ? 'grain' : 'shape';
@@ -434,17 +437,36 @@ Future<BrushConversion> convertProcreate(
       brush.grainDepth *= .5;
     }
     // Make the imported masks part of Reset, too.
-    tips.add(LibraryBrush.fromPackage(brush.package()));
+    if (record.secondary case final second?) {
+      brush.secondary = await build(
+        second,
+        '$id-sub',
+        _label('$name mask', 60),
+      );
+    }
+    return LibraryBrush.fromPackage(brush.package());
+  }
+
+  for (final record in records) {
+    final index = tips.length + 1;
+    tips.add(
+      await build(
+        record,
+        'procreate-$digest-$index',
+        records.length == 1 ? title : '$title $index',
+      ),
+    );
   }
   final dual = records.where((record) => record.dual).length;
-  final absentShapes = records
+  final parts = records.expand((r) => r.parts);
+  final absentShapes = parts
       .where(
         (r) =>
             r.shape == null &&
             sourceFamily(_reference(r, false), false) == null,
       )
       .length;
-  final absentGrains = records.where((r) {
+  final absentGrains = parts.where((r) {
     final name = _reference(r, true);
     return r.grain == null &&
         name.isNotEmpty &&
@@ -454,7 +476,8 @@ Future<BrushConversion> convertProcreate(
   final missing = [
     if (suppliedCount > 0)
       'Supplied PNGs filled $suppliedCount source slots (${suppliedImages.length} files).',
-    if (dual > 0) 'Only the primary tip is used for $dual combined brushes.',
+    if (dual > 0)
+      'Secondary masks modulate the primary tip in $dual combined brushes.',
     if (estimatedShapes + estimatedGrains > 0)
       'TipStroke approximations cover $estimatedShapes shapes and $estimatedGrains grains.',
     if (absentShapes > 0) 'Missing shapes use a round stamp. ($absentShapes)',
@@ -469,9 +492,9 @@ Future<BrushConversion> convertProcreate(
     ),
     report:
         '${tips.length == 1 ? tips.single.name : "$title · ${tips.length} editable tips"}\n'
-        'Embedded shapes $shapes/${tips.length} · Grains $grains/${tips.length}\n\n'
+        'Embedded shapes $shapes/${parts.length} · Grains $grains/${parts.length}\n\n'
         '${missing.isEmpty ? "" : "$missing "}'
-        'Stamp blending, pressure, movement and grain are approximate. Wet mixing, stylus roll and dual tips are unsupported.\n\n'
+        'Stamp blending, pressure, movement and grain are approximate. Wet mixing and stylus roll are unsupported.\n\n'
         'Keep the original file. Replace missing sources in Tip Studio or add matching PNGs under Sources/Shapes and Sources/Grains in the ZIP.',
   );
 }

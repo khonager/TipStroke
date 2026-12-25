@@ -47,14 +47,15 @@ void supplySource(LibraryBrush brush, BrushSource mask, bool grain) {
   if (grain && brush.grainDepth == 0) brush.grainDepth = 1;
 }
 
-/// One line per missing primary mask, independent of brush name and group.
+/// One line per missing mask, independent of brush name and group.
 /// Emit plain text only. No file is opened using these untrusted names.
 String sourceChecklist(Iterable<LibraryBrush> tips) {
   final byPath = <String, Set<String>>{};
   final spelling = <String, String>{};
   final manual = <String>{};
   String clean(String s) => s.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ');
-  for (final tip in tips) {
+  final dual=tips.any((b)=>b.secondary!=null);
+  for (final tip in tips.expand((b)=>[b,if(b.secondary!=null)b.secondary!])) {
     if (tip.style != TipStyle.stamp) continue;
     for (final grain in [false, true]) {
       final ref = sourceReference(tip, grain);
@@ -83,14 +84,14 @@ String sourceChecklist(Iterable<LibraryBrush> tips) {
   final out = StringBuffer()
     ..writeln('TipStroke source checklist')
     ..writeln(
-      "${keys.length} requested primary image${keys.length == 1 ? '' : 's'} across the library",
+      "${keys.length} requested ${dual?'primary and secondary':'primary'} image${keys.length == 1 ? '' : 's'} across the library",
     )
     ..writeln()
     ..writeln(
       'Use only images you have permission to use. Save white-on-black PNGs at the paths below in a ZIP alongside the original brushes. Keep the original files. Importing creates a new group.',
     )
     ..writeln(
-      'For individual replacements, use Tip Studio > Source images > Also apply. Existing embedded, supplied and edited masks are excluded. Brush names are listed once per image. Secondary tips and unsupported effects are not included.',
+      'For individual replacements, use Tip Studio > Source images > Also apply. Existing embedded, supplied and edited masks are excluded. Brush names are listed once per image. Secondary masks are included.',
     );
   for (final key in keys) {
     out

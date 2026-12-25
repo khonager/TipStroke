@@ -21,7 +21,7 @@ in shared tips. Only import and share artwork you have permission to use.
 
 Choose **Manage library → Export source checklist** to save a plain text list
 across custom tips. Shared references appear once per role, most widely used
-first. Only unresolved and generated primary sources are requested. Blank
+first. Only unresolved and generated primary and secondary sources are requested. Blank
 grains and supplied or edited masks are excluded. If the same name appears
 in multiple groups it is listed once. Use a single authorized PNG for each
 listed path. If no image is available, a full-pressure tap on an empty layer
@@ -43,6 +43,10 @@ folders are searched. Edit the result in Studio. The new group leaves earlier
 edits intact. A tip already saved with generated images keeps those images
 until you replace them. A screenshot of a stroke can check appearance but
 does not identify both masks uniquely.
+
+## Combined stamps
+
+Open Advanced → Secondary mask, choose Combine masks, and edit the second stamp in Studio. Done applies the mask to the outer draft. The primary controls pigment and clipping. Each impression samples a second mask with its own relative size, pressure, direction, jitter, shape, opacity, count and grain. Its spacing advances the variation seed along the primary path. This approximates the [Dual Brush controls](https://help.procreate.com/procreate/handbook/brushes/dual-brush). There is no independent second stroke buffer, color or wet transport. Height modes are estimates. Old saved tips keep their original settings. Reimport to add a secondary.
 
 ## Evidence and limits
 
@@ -66,7 +70,7 @@ set embeds those images. Thumbnails cannot supply the missing masks.
 
 | Feature | Translation | Fidelity boundary |
 | --- | --- | --- |
-| Single and set | Binary NSKeyedArchiver root in Brush.archive, sibling Shape.png and Grain.png or uniquely role-labelled PNGs ending in -Shape, _Shape, -Grain or _Grain. Skip Reset, AppleDouble and __MACOSX. Sub01 and similar secondary tips are reported and omitted | One ZIP wrapper may contain brushes or sets in folders. No deeper archives, XML plists, manifest ordering or combined brush composition |
+| Single and set | Binary NSKeyedArchiver root in Brush.archive, sibling Shape.png and Grain.png or uniquely role-labelled PNGs ending in -Shape, _Shape, -Grain or _Grain. Skip Reset, AppleDouble and __MACOSX. A direct SubNN component is read under the same metadata, pixel and component limits | One ZIP wrapper may contain brushes or sets in folders. No deeper archives, XML plists, manifest ordering or multiple/nested secondaries |
 | Masks | White luminance times alpha, fitted to 256 px square. Edit, invert or replace in Studio | No thumbnails or bundled assets. Named missing masks use independently generated 128 px patterns where recognized. Unknown shapes use round and unknown grains use none. Resampling and polarity need comparison |
 | Size and spacing | Estimate 12–240 px from paintSize and maxSize, otherwise start at 32 px. Modern spacing uses a nonlinear slider fit. Procedural stamps have a 3.5% floor | Match diameter manually. UI percentages and size limits are uncalibrated |
 | Pressure | Positive size response sets minimum width. Positive opacity and flow responses combine into minimum opacity. Fit up to six dictionary or string points per curve in log space. Compose the overall response with size and an amplitude-weighted combination of opacity and flow exponents. Studio limits both exponents to .25–2 | No inverse response, independent flow curve, spline or Pencil calibration. Unknown curve forms use linear |
@@ -74,7 +78,7 @@ set embeds those images. Thumbnails cannot supply the missing masks.
 | Jitter and scatter | Independent seeded offsets along and across the path use the modern slider fit, shape scatter becomes angular jitter up to 180°. Size and opacity jitter use seeded dabs | Different distributions, no spacing jitter or shared random seed |
 | Motion | Larger of smoothing and moving average sets stabilization. Negative speed size maps to taper. Tilt size expands the stamp | No FFT filtering, tilt thresholds, gradation or tilt opacity |
 | Grain | Depth and estimated repeat period of 64 × √scale px. Texturized uses canvas. Moving uses stamp at zero movement, otherwise Follow path | No continuous slip, rotation, zoom, depth modulation, contrast or blend modes |
-| Paint | Normal, Multiply, Screen, Add and Lighten on active-layer pixels. Approximate lightness for Add and Screen. Seeded stamp and stroke color, secondary ink, pressure and tilt color response | No wet mixing, edge effects, barrel roll, dual tips or exact source rendering presets |
+| Paint | Normal, Multiply, Screen, Add and Lighten on active-layer pixels. Approximate lightness for Add and Screen. Seeded stamp and stroke color, secondary ink, pressure and tilt color response | No wet mixing, edge effects, barrel roll, exact dual paths or exact source rendering presets |
 
 An artist-provided studio photograph gave a rough check for a cloud brush.
 Modern slider fits reproduced 21% spacing and 23% jitter on both axes.

@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Combined stamps** · [Secondary mask tests](../test/procreate_import_test.dart) cover sibling masks, exchange and reset. The private 41-tip ramp changed only the six pairs and reopened pixel-identically. How well does the shared path match independent spacing? Next compare against registered Procreate strokes with the 67 missing mask paths supplied.
+
 **M4 · Stamp color response** · [Color tests](../test/stamp_color_test.dart) exercise per-dab and per-gesture accent variance. The retained gesture stores its stroke color seed for editing. Do pressure and tilt match physical stylus reference ramps? Next compare original and imported taps at known input values.
 
 **M4 · Comparison evidence** · [Runner tests](../test/comparison_runner_test.dart) check deterministic samples, timing boundaries, cancellation and split ZIPs. Do controlled tap widths and buildup match after replacing a generated source? Next compare paired same-size exports and device reports on both hosts.
@@ -10,7 +12,7 @@
 
 **M4 · Imported tips** · Lateral and linear jitter replay from independent seed channels with the stroke bearing. Studio can replace matching referenced sources after confirmation. [Tests](../test/procreate_import_test.dart) check directional offsets, pressure and portable masks. Next compare the same gesture using authorized source PNGs.
 
-**Earlier import check** · [Synthetic Procreate tests](../test/procreate_import_test.dart) check deterministic shape and grain pixels after exchange and Reset using the existing stamp engine. A private collection produced 41 distinct strokes with exact TipStroke exchange replay. Combined tips currently use only their primary component. Does the repeat period match a moving grain on iPad? Next, [compare a reference tap and pressure ramp](PROCREATE_BRUSHES.md#reproducing-comparisons) before changing the renderer.
+**Earlier import check** · [Synthetic Procreate tests](../test/procreate_import_test.dart) check deterministic shape and grain pixels after exchange and Reset using the existing stamp engine. A private collection produced 41 distinct strokes with exact TipStroke exchange replay. This earlier check used only the primary component. Does the repeat period match a moving grain on iPad? Next, [compare a reference tap and pressure ramp](PROCREATE_BRUSHES.md#reproducing-comparisons) before changing the renderer.
 
 **M4 · Even paint** · [Coverage tests](../test/even_paint_test.dart) cover pressure, undo, cancellation and editable replay. [Graphite retraces](../test/graphite_overlap_test.dart) at 4, 11, 32, 96 and 256 px matched the first pass after reopening and four more pen lifts. [Intersections](graphite-coverage.png) matched the previous renderer pixel for pixel. [Persistence tests](../test/coverage_persistence_test.dart) cover project exchange, inactive cels, backup recovery and reuse. The remaining question is the cost of large mixed regions. Next, measure peak memory, save time and edit latency on S25 and iPad for a tilted Pencil sweep on clear and prefilled layers with buildup off. Reopen, retrace and compare the grain.
 

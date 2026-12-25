@@ -329,6 +329,7 @@ void main() {
     (const Size(360, 760), 'brush'),
     (const Size(1180, 820), 'brushset'),
     (const Size(780, 360), 'zip'),
+    (const Size(820, 1120), 'paired'),
   ]) {
     testWidgets('Tip Library reviews and installs .$suffix at $size', (t) async {
       t.view.devicePixelRatio = 1;
@@ -340,7 +341,8 @@ void main() {
         File('assets/brushes/android_presets.json').readAsStringSync(),
       );
       final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
-      final source = suffix == 'zip'
+      final paired=suffix=='paired';
+      final source = paired?File('test/fixtures/procreate/Paired.brush'):suffix == 'zip'
           ? (File('${dir.path}/Weave.zip')..writeAsBytesSync(
               ZipEncoder().encodeBytes(Archive()..addFile(ArchiveFile.bytes(
                 'Folder/Set.brushset',
@@ -379,13 +381,15 @@ void main() {
         await t.pumpAndSettle();
       }
       await settleWrites(t, prefs);
-      expect(prefs.custom, hasLength(suffix == 'brush' ? 1 : 2));
+      expect(prefs.custom, hasLength(paired||suffix == 'brush' ? 1 : 2));
       final restored = (await t.runAsync(() => BrushPreferences.load(dir)))!;
-      final tip = restored.brushes.singleWhere((b) => b.name == 'Weave 絹');
+      final tip = restored.brushes.singleWhere((b) => b.name == (paired?'Paired':'Weave 絹'));
       expect(restored.custom, contains(tip.id));
-      if (suffix != 'brush') expect(restored.categories['Weave'], contains(tip.id));
-      expect(tip.shapePixels!.first, 255);
-      expect(tip.mask!.last, 255);
+      if(!paired){
+        if (suffix != 'brush') expect(restored.categories['Weave'], contains(tip.id));
+        expect(tip.shapePixels!.first, 255);
+        expect(tip.mask!.last, 255);
+      }
       await t.pumpWidget(
         MaterialApp(
           home: Scaffold(body: libraryMenu(library: restored, active: tip)),
@@ -396,12 +400,28 @@ void main() {
       final name = find.widgetWithText(TextFormField, 'Tip name');
       await revealStudio(t, name);
       await t.enterText(name, 'My weave');
+      if(paired){
+        await tapStudio(t,'studio-advanced');
+        await tapStudio(t,'combineMode-Darken');
+        final edit=find.text('Edit secondary stamp');
+        await revealStudio(t,edit);
+        await t.tap(edit);
+        await t.pumpAndSettle();
+        await tapStudio(t,'studio-advanced');
+        await tapStudio(t,'shape-Square');
+        await t.tap(find.text('Done'));
+        await t.pumpAndSettle();
+      }
       await t.tap(find.text('Done'));
       await t.pumpAndSettle();
       await settleWrites(t, restored);
       final edited = (await t.runAsync(() => BrushPreferences.load(dir)))!;
       final copy = edited.brushes.singleWhere((b) => b.id == tip.id);
       expect(copy.name, 'My weave');
+      if(paired){
+        expect(copy.combineMode,19);
+        expect(copy.secondary!.shape,'SQUARE');
+      }
       expect(copy.shapePixels, tip.shapePixels);
       expect(copy.mask, tip.mask);
       expect(source.readAsBytesSync(), original);

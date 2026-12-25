@@ -7,15 +7,27 @@ import 'package:archive/archive.dart' show getCrc32;
 import 'brush_exchange.dart';
 
 // Only read the three sibling files. Never extract paths or instantiate classes.
-typedef BrushRecord = ({
-  Map settings,
-  Uint8List? shape,
-  Uint8List? grain,
-  bool suppliedShape,
-  bool suppliedGrain,
-  bool dual,
-  String? collection,
-});
+class BrushRecord {
+  BrushRecord({
+    required this.settings,
+    required this.shape,
+    required this.grain,
+    required this.suppliedShape,
+    required this.suppliedGrain,
+    required this.collection,
+    this.secondary,
+  });
+  final Map settings;
+  final Uint8List? shape, grain;
+  final bool suppliedShape, suppliedGrain;
+  final String? collection;
+  final BrushRecord? secondary;
+  bool get dual => secondary != null;
+  Iterable<BrushRecord> get parts sync* {
+    yield this;
+    if (secondary != null) yield secondary!;
+  }
+}
 
 Never _invalid(String reason) => throw FormatException('Procreate: $reason');
 
@@ -119,20 +131,19 @@ class _Collection {
           !seen.add(name))
         _invalid('Unsafe or duplicate ZIP path.');
       final child = name.endsWith('.brush') || name.endsWith('.brushset');
-      final sub = parts.indexWhere(
-        (part) => RegExp(r'^sub[0-9]+$').hasMatch(part),
-      );
       if (parts.last.startsWith('._') ||
           parts.contains('reset') ||
-          parts.contains('__macosx') ||
-          sub >= 0)
+          parts.contains('__macosx'))
         continue;
-      final supplied = !nested && parts.length == 3 &&
+      final supplied =
+          !nested &&
+          parts.length == 3 &&
           parts.first == 'sources' &&
           (parts[1] == 'shapes' || parts[1] == 'grains') &&
           parts.last.endsWith('.png');
-      final isSource = supplied || RegExp(r'(^|[-_])(shape|grain)\.png$')
-          .hasMatch(parts.last);
+      final isSource =
+          supplied ||
+          RegExp(r'(^|[-_])(shape|grain)\.png$').hasMatch(parts.last);
       if (!child && !isSource && parts.last != 'brush.archive') continue;
       if (child && nested)
         _invalid('Too many nested archives. Open the brush set separately.');
@@ -211,6 +222,19 @@ class _Collection {
     if (pos != end) _invalid('Invalid ZIP directory size.');
     final result = <BrushRecord>[];
 
+    final subfolders = <String, String>{};
+    final component = RegExp(r'(^|/)sub[0-9]+/');
+    for (final path in files.keys.where((k) => k.endsWith('brush.archive'))) {
+      final match = component.firstMatch(path);
+      if (match == null) continue;
+      final root = path.substring(0, path.lastIndexOf('/', match.end - 2) + 1);
+      if (path.substring(match.end) != 'brush.archive' ||
+          !files.containsKey('${root}brush.archive') ||
+          subfolders.containsKey(root)) {
+        _invalid('Expected one secondary component per brush.');
+      }
+      subfolders[root] = path.substring(0, match.end);
+    }
     for (final entry in files.entries) {
       if (entry.key.endsWith('.brush') || entry.key.endsWith('.brushset')) {
         result.addAll(
@@ -220,43 +244,47 @@ class _Collection {
       }
       if (!entry.key.endsWith('brush.archive')) continue;
       final prefix = entry.key.substring(0, entry.key.lastIndexOf('/') + 1);
-      final reader = _Plist(entry.value);
-      final settings = reader.root();
-      references += 65536 - reader.remaining;
-      if (references > 524288)
-        _invalid('Too many settings. Export a smaller set.');
-      // Some exports point both source keys at the grain. Prefer explicit,
-      // role-labelled sibling PNGs and never follow paths out of the folder.
-      Uint8List? source(String role) {
-        final standard = files['$prefix$role.png'];
-        if (standard != null) return standard;
-        final matches = files.keys.where(
-          (key) =>
-              key.substring(0, key.lastIndexOf('/') + 1) == prefix &&
-              (key.endsWith('-$role.png') || key.endsWith('_$role.png')),
+      if (component.hasMatch(prefix)) continue;
+      BrushRecord parsePart(String prefix) {
+        final reader = _Plist(files['${prefix}brush.archive']!);
+        final settings = reader.root();
+        references += 65536 - reader.remaining;
+        if (references > 524288)
+          _invalid('Too many settings. Export a smaller set.');
+        // Some exports point both source keys at the grain. Prefer explicit,
+        // role-labelled sibling PNGs and never follow paths out of the folder.
+        Uint8List? source(String role) {
+          final standard = files['$prefix$role.png'];
+          if (standard != null) return standard;
+          final matches = files.keys.where(
+            (key) =>
+                key.substring(0, key.lastIndexOf('/') + 1) == prefix &&
+                (key.endsWith('-$role.png') || key.endsWith('_$role.png')),
+          );
+          return matches.length == 1 ? files[matches.single] : null;
+        }
+
+        final shape = source('shape'), grain = source('grain');
+        final extraShape = shape == null
+            ? _lookup('shapes', settings['bundledShapePath'])
+            : null;
+        final extraGrain = grain == null
+            ? _lookup('grains', settings['bundledGrainPath'])
+            : null;
+        return BrushRecord(
+          suppliedShape: extraShape != null,
+          suppliedGrain: extraGrain != null,
+          collection: collection,
+          secondary: subfolders[prefix] == null
+              ? null
+              : parsePart(subfolders[prefix]!),
+          settings: settings,
+          shape: shape ?? extraShape,
+          grain: grain ?? extraGrain,
         );
-        return matches.length == 1 ? files[matches.single] : null;
       }
 
-      final shape = source('shape'), grain = source('grain');
-      final extraShape = shape == null
-          ? _lookup('shapes', settings['bundledShapePath']) : null;
-      final extraGrain = grain == null
-          ? _lookup('grains', settings['bundledGrainPath']) : null;
-      result.add((
-        suppliedShape: extraShape != null,
-        suppliedGrain: extraGrain != null,
-        collection: collection,
-        dual: seen.any(
-          (key) =>
-              key.startsWith(prefix) &&
-              RegExp(r'^sub[0-9]+/brush\.archive$')
-                  .hasMatch(key.substring(prefix.length)),
-        ),
-        settings: settings,
-        shape: shape ?? extraShape,
-        grain: grain ?? extraGrain,
-      ));
+      result.add(parsePart(prefix));
     }
     if (result.isEmpty) _invalid('No readable Brush.archive found.');
     return result;

@@ -37,6 +37,7 @@ Future<bool> tuneLibraryBrush(
   ArtistColors? artistColors,
   BrushPreferences? library,
   BrushPreferences? templates,
+  bool editingMask=false,
   bool editMetadata = false,
   bool canReplaceDefault = false,
 }) async {
@@ -454,7 +455,11 @@ Future<bool> tuneLibraryBrush(
                   return;
                 }
                 if (v == 'CHISEL' || v == 'ROUND') {
-                  switchFootprint(TipStyle.ink);
+                  if(editingMask||brush.secondary!=null){
+                    brush.shape='ROUND';
+                  }else{
+                    switchFootprint(TipStyle.ink);
+                  }
                   brush.aspect = v == 'ROUND' ? 1 : .32;
                   brush.angle = v == 'ROUND' ? 0 : -math.pi / 4;
                   brush.inkRounding = 1;
@@ -523,6 +528,20 @@ Future<bool> tuneLibraryBrush(
               (v) => motion.followDirection = v,
             );
             if (brush.style == TipStyle.stamp) {
+              if(!editingMask){
+                toggle('dual','Secondary mask',brush.secondary!=null,original.secondary!=null,(enabled){
+                  brush.secondary=enabled?LibraryBrush.fromPackage(brush.package()):null;
+                });
+                if(brush.secondary case final second?){
+                  choices('combineMode','Combine masks',brush.combineMode,original.combineMode,maskModes,(v)=>brush.combineMode=v);
+                  add('editMask','Secondary stamp',TextButton(
+                    onPressed:()async{
+                      final draft=LibraryBrush.fromPackage(second.package());
+                      final accepted=await tuneLibraryBrush(context,draft,finger,(_){},(){},color:previewInk,editingMask:true);
+                      if(accepted&&context.mounted&&draft.style==TipStyle.stamp&&draft.usesStamps)update(()=>brush.secondary=draft);
+                    },child:const Text('Edit secondary stamp')));
+                }
+              }
               if (brush.studio.buildUp) {
                 choices('paintBlend', 'Stamp blend', brush.stampBlend,
                     original.stampBlend, stampBlends, (v) => brush.stampBlend = v);
@@ -1139,7 +1158,7 @@ Future<bool> tuneLibraryBrush(
                                   ),
                                 FilledButton(
                                   onPressed:
-                                      editMetadata && title.trim().isEmpty
+                                      editingMask && (brush.style!=TipStyle.stamp||!brush.usesStamps) || editMetadata && title.trim().isEmpty
                                       ? null
                                       : () => Navigator.pop(context, true),
                                   child: const Text('Done'),
