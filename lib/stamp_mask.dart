@@ -18,6 +18,7 @@ class _StampMask {
     final motion = tip.dynamics!;
     box = tip.shape == 'IMAGE' || tip.shape == 'SQUARE';
     hardness = tip.edgeHardness;
+    image = tip.shape == 'IMAGE' && tip.smoothShape ? tip.shapePixels : null;
     final size = tip.size * scale;
     final index =
         sequence ?? (travel / math.max(1, size * tip.spacing)).floor();
@@ -66,6 +67,7 @@ class _StampMask {
   late final StampGrainTile? grain;
   late final double strength, hardness;
   late final bool box;
+  late final Uint8List? image;
   double radiusX = 0, radiusY = 0;
   final marks = <(Offset, double, double, double, double, double)>[];
   double sample(double x, double y, double px, double py) {
@@ -79,7 +81,12 @@ class _StampMask {
           ? math.max(u.abs(), v.abs())
           : math.sqrt(u * u + (tip.shape == 'OVAL' ? 4 : 1) * v * v);
       if (dist > 1) continue;
-      var a = tip.shapeAt(u, v) * opacity;
+      final data = image;
+      var a =
+          (data == null
+              ? tip.shapeAt(u, v)
+              : smoothImageAt(data, tip.shapeWidth, tip.shapeHeight, u, v)) *
+          opacity;
       if (a == 0) continue;
       if (dist > hardness) a *= math.pow((1 - dist) / (1 - hardness), 2);
       if (treatment != null) {

@@ -789,12 +789,7 @@ class LibraryBrush {
     final texture = shapePixels;
     if (shape != 'IMAGE' || texture == null) return 1;
     if (smoothShape) {
-      return _linearMask(
-        texture, shapeWidth, shapeHeight,
-        (u + 1) * .5 * shapeWidth - .5,
-        (v + 1) * .5 * shapeHeight - .5,
-        repeat: false,
-      );
+      return smoothImageAt(texture, shapeWidth, shapeHeight, u, v);
     }
     final x = ((u + 1) * .5 * shapeWidth).floor().clamp(0, shapeWidth - 1),
         y = ((v + 1) * .5 * shapeHeight).floor().clamp(0, shapeHeight - 1);
@@ -942,6 +937,21 @@ class StampGrainTile {
 
 // Sample at texel centers. Shape edges clamp, repeating grain wraps across
 // both seams, including negative coordinates on a rotated path.
+// Stamps call this only inside [-1,1]. Keep the border on the clamped
+// sampler, and read the four adjacent texels directly everywhere else.
+double smoothImageAt(Uint8List data, int w, int h, double u, double v) {
+  final x = (u + 1) * .5 * w - .5, y = (v + 1) * .5 * h - .5;
+  final i = x.floor(), j = y.floor();
+  if (i < 0 || j < 0 || i + 1 >= w || j + 1 >= h) {
+    return _linearMask(data, w, h, x, y, repeat: false);
+  }
+  final p = j * w + i;
+  final a = data[p], b = data[p + 1], c = data[p + w], d = data[p + w + 1];
+  if ((a | b | c | d) == 0) return 0;
+  final tx = x - i, ty = y - j;
+  return ((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty) / 255;
+}
+
 double _linearMask(Uint8List pixels, int w, int h, double x, double y,
     {required bool repeat}) {
   final i = x.floor(), j = y.floor(), tx = x - i, ty = y - j;
@@ -954,11 +964,6 @@ double _linearMask(Uint8List pixels, int w, int h, double x, double y,
     final row = (h & (h - 1)) == 0 ? j & (h - 1) : j % h;
     y0 = row * w;
     y1 = row + 1 == h ? 0 : y0 + w;
-  } else if (i >= 0 && j >= 0 && i + 1 < w && j + 1 < h) {
-    x0 = i;
-    x1 = i + 1;
-    y0 = j * w;
-    y1 = y0 + w;
   } else {
     x0 = i.clamp(0, w - 1);
     x1 = (i + 1).clamp(0, w - 1);

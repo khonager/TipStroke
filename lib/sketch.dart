@@ -2956,6 +2956,18 @@ class Sketch {
     final skipEmptyShape = dynamicStamp && secondary == null &&
         stampMode == LayerBlendMode.normal && unrestricted &&
         tool == DrawingTool.pen && !_inside;
+    if (skipEmptyShape && brush != null && brush.shape == 'IMAGE' &&
+        selection == null && layer.linkedColor == null && _inkCoverage == null &&
+        treatment != null && hardness == 1 && inkRounding == 1 &&
+        !graphite && !softInk && !reflected && pixelSize == 1 &&
+        _dabDocumentOrigin == Offset.zero && burnEdge == 0 && wetEdge == 0 &&
+        pigment >>> 24 == 255) {
+      _imageStamp(
+        tiles, brush, treatment, center, cs, sn, wide, minor, radius,
+        left, top, right, bottom, baseOpacity, stampOpacity, gradation, pigment,
+      );
+      return;
+    }
     final skipPainted = burnEdge==0 &&
         stampMode == LayerBlendMode.normal &&
         brush != null &&
@@ -3398,6 +3410,76 @@ class Sketch {
     }
     if (solidInk) {
       _previousSolidDab = (center: center, inner: radius - 1, pigment: pigment, chisel: false, pattern: pattern);
+    }
+  }
+
+  // Common textured pen path. Keep the exact per-pixel multiply order,
+  // including the subpixel rim. No brush-sized bitmap or quantized transform.
+  void _imageStamp(
+    Map<int, Uint32List> tiles,
+    LibraryBrush brush,
+    _GrainTreatment grain,
+    Offset center,
+    double cs,
+    double sn,
+    double wide,
+    double minor,
+    double radius,
+    int left,
+    int top,
+    int right,
+    int bottom,
+    double base,
+    double opacity,
+    double gradation,
+    int pigment,
+  ) {
+    final cx = center.dx, cy = center.dy, stride = _stride;
+    final full = base * opacity;
+    final image = brush.smoothShape ? brush.shapePixels : null;
+    final width = brush.shapeWidth, height = brush.shapeHeight;
+
+    for (int y = top; y < bottom; y++) {
+      final dy = y + .5 - cy;
+      final ys = dy * sn, yc = dy * cs;
+      final row = (y % tileSize) * tileSize;
+      final line = (y ~/ tileSize) * stride;
+      for (int start = left; start < right;) {
+        final col = start ~/ tileSize;
+        final key = line + col, end = math.min(right, (col + 1) * tileSize);
+        final offset = row - col * tileSize;
+        var tile = tiles[key];
+        bool changed = false;
+        for (int x = start; x < end; x++) {
+          final j = offset + x;
+          final old = tile?[j] ?? 0;
+          if (old == pigment) continue;
+          final dx = x + .5 - cx;
+          final u = (dx * cs + ys) / wide;
+          if (u.abs() > 1) continue;
+          final v = (yc - dx * sn) / minor;
+          if (v.abs() > 1) continue;
+          final shape = image == null
+              ? brush.shapeAt(u, v)
+              : smoothImageAt(image, width, height, u, v);
+          if (shape == 0) continue;
+          final a = grain.apply(shape, dx, dy, x.toDouble(), y.toDouble());
+          if (a == 0) continue;
+          final rim = (1 - math.max(u.abs(), v.abs())) * radius + .5;
+          var amount = (rim >= 1 ? full : rim * base * opacity) * a;
+          if (gradation > 0) amount *= 1 - gradation * (v + 1) * .5;
+          if (amount <= 0) continue;
+          final value = _sourceOver(old, pigment, amount.clamp(0.0, 1.0));
+          if (old == value) continue;
+          if (!changed) {
+            tile = _writableStrokeTile(tiles, key, tile);
+            changed = true;
+          }
+          tile![j] = value;
+        }
+        if (changed) _touch(key);
+        start = end;
+      }
     }
   }
 

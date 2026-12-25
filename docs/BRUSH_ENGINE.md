@@ -123,6 +123,14 @@ Use **Manage library → Test default tips** to compare releases on the same dev
 - This measures CPU paint only. Check GPU composition, input latency, zoom, large layered canvases, sustained heat and actual 60/120 Hz stylus feel separately. A desktop debug result is only useful for investigation.
 - From the repository root, run `TIPSTROKE_CSV=/tmp/tips.csv flutter test tool/factory_stress_test.dart -r expanded` to capture a local sweep. Use a fresh output path.
 
+### Textured stamp performance
+
+For normal, hard-edged image stamps with grain treatment, the shared CPU painter walks clipped tile rows, computes the row transform once and tests the image before sampling grain. The pigment can still vary by dab. Selections, locked or linked layers, alternative blends, combined tips and reduced-resolution previews keep the general path. Smooth shape sampling uses the same four texels in the same order for primary and secondary impressions. No buffer scales with stamp diameter.
+
+The [regression](../test/image_stamp_test.dart) uses a full selection as the reference. For local stress checks use one unchanged pack with a dense moving grain, a scattered pair and a tilted image stamp. Run the worker serially three times at all six diameters. Compare completed frames first, then p95 for completed paths. Check changed pixels separately. A large stamp can cover the viewport with a transparent portion of its shape, or miss the viewport entirely.
+
+On the private dense stamp the first six 96 px sweep samples place 143 impressions and test about 1.32 million shape pixels. At 512 px the same sweep prefix places 27 impressions and tests 6.03 million pixels even after clipping. The 96 px scattered pair scans 2.97 million recent mask entries in its sweep prefix. Overlap, chronological wet pickup and sparse mask history remain expensive. Parallel tile work would have to preserve dab order and synchronize pigment reads. Validate with pixel comparisons before changing the rendering backend.
+
 ## Native Android implementation
 
 `BrushPreset` is versioned serializable domain data; rendering is separate. The v2 schema contains an ID, name, engine type, base size, opacity, hardness, spacing, stabilization, pressure curves, and an optional speed taper. Texture assets, scatter, flow, dynamics, rotation, tip/grain references, and richer blend behavior can be added through schema migration.
