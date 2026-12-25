@@ -12,7 +12,9 @@ class _Gesture {
       brush = doc.activeBrush?.package(),
       textureBytes =
           (doc.activeBrush?.mask?.length ?? 0) +
-          (doc.activeBrush?.shapePixels?.length ?? 0),
+          (doc.activeBrush?.shapePixels?.length ?? 0) +
+          (doc.activeBrush?.secondary?.mask?.length ?? 0) +
+          (doc.activeBrush?.secondary?.shapePixels?.length ?? 0),
       name =
           doc.activePixelTip?.label ??
           doc.activeBrush?.name ??

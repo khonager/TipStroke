@@ -1376,6 +1376,7 @@ class Sketch {
       _pathEnd = Offset.zero;
   double _pathLength = 0, _pathTravel = 0;
   double _stampTravel = 0, _untilStamp = 0;
+  _MaskPath? _maskPath;
   final _wetPigment=<int,int>{};
   int _stampIndex = 0;
   double _dabBearing=0,_dabTravel=0;
@@ -1474,6 +1475,7 @@ class Sketch {
   void _resizeStroke(double diameter) {
     if (diameter == _strokeDiameter) return;
     final oldStep = _spacedStroke ? _stampSpacing : null;
+    _maskPath?.resize(diameter);
     _strokeDiameter = diameter;
     if (oldStep != null) _untilStamp *= _stampSpacing / oldStep;
   }
@@ -2348,11 +2350,14 @@ class Sketch {
         brush?.texturePosition == TexturePosition.path &&
         brush?.stampGrain != null;
     if (_spacedStroke) {
+      if(brush?.independentMask==true&&brush?.secondary!=null){
+        _maskPath=_MaskPath(brush!,_strokeDiameter,_dabPixelSize,_colorSeed);
+      }
       _stampTravel = 0;
       _stampIndex = 0;
       _untilStamp = _stampSpacing;
       _pendingStamp =
-          waitForBearing ||
+          waitForBearing || _maskPath?.tip.dynamics?.followDirection==true ||
           tool == DrawingTool.pen && brush?.style == TipStyle.fur;
       if (!_pendingStamp) _emitStamp(point, pressure, tilt, 0, 0);
     } else if (waitForBearing) {
@@ -2423,6 +2428,7 @@ class Sketch {
       var travelled = _untilStamp;
       while (travelled <= distance) {
         final t = travelled / distance;
+        _maskPath?.advance(previous,delta,distance,travelled,_pressure,pressure,_tilt,tilt,strokeSpeed,_stampTravel);
         _emitStamp(
           previous + delta * t,
           lerpDouble(_pressure, pressure, t)!,
@@ -2432,6 +2438,8 @@ class Sketch {
         );
         travelled += increment;
       }
+      _maskPath?.advance(previous,delta,distance,distance,_pressure,pressure,_tilt,tilt,strokeSpeed,_stampTravel);
+      _maskPath?.finishSegment(distance);
       _untilStamp = travelled - distance;
       _stampTravel += distance;
       _last = point;
@@ -2490,6 +2498,7 @@ class Sketch {
       _plumeDab(brush, point, pressure, bearing, _stampIndex++);
       return;
     }
+    if(travel==0)_maskPath?.begin(point,pressure,tilt,strokeSpeed,bearing);
     _dabBearing=bearing;
     _dabTravel=travel;
     final motion = brush.dynamics;
@@ -2852,7 +2861,9 @@ class Sketch {
         : brush?.edgeHardness ?? 1.0;
     final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
     final secondary=brush?.usesStamps==true?brush!.secondary:null;
-    final dual=secondary==null?null:_StampMask(secondary,diameter/brush!.size,pressure,tilt,strokeSpeed,_dabBearing,_dabTravel,_colorSeed);
+    final path=_maskPath;
+    final maskSize = path == null ? Size.zero : documentSize;
+    final dual=secondary==null||path!=null?null:_StampMask(secondary,diameter/brush!.size,pressure,tilt,strokeSpeed,_dabBearing,_dabTravel,_colorSeed);
     final treatment=brush==null?null:_GrainTreatment.forTip(brush,diameter,_dabBearing,_dabTravel,_colorSeed,_stampIndex);
     final baseGrain = treatment?.tile??brush?.stampGrain;
     final grain = pixelSize == 1
@@ -2991,7 +3002,7 @@ class Sketch {
     // A fully opaque, binary grain fixed to the paper has an idempotent
     // interior too. The antialiased edge still uses the normal stamp math.
     final pattern =
-        skipPainted && dual==null && treatment==null && wetEdge==0 && gradation==0 &&
+        skipPainted && secondary==null && treatment==null && wetEdge==0 && gradation==0 &&
             selection == null &&
             !stampGrain &&
             frame == null &&
@@ -3280,7 +3291,11 @@ class Sketch {
                                 documentX.toDouble(),
                                 documentY.toDouble(),
                               ));
-              if(dual!=null){
+              if(path!=null){
+                final coverage=path.sample(x,y,copy,aids,maskSize,_dabDocumentOrigin);
+                // Flow controls blend influence, including for nonlinear height modes.
+                maskAlpha+=(mixMask(maskAlpha,coverage,brush.combineMode)-maskAlpha)*path.tip.flow;
+              }else if(dual!=null){
                 final secondaryAlpha=dual.sample((reflected?-1:1)*X*pixelSize,Y*pixelSize,documentX.toDouble(),documentY.toDouble());
                 maskAlpha+=(mixMask(maskAlpha,secondaryAlpha,brush.combineMode)-maskAlpha)*dual.strength;
               }
@@ -3950,6 +3965,7 @@ class Sketch {
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
     cloneStamp._end(commit: true);
     _finishPendingMark();
+    _maskPath=null;
     if (_before != null) _evenPaint?.commit(_before!, _paintingLayer.tiles);
     _desk = null;
     if (_capture == null) _closeBubble();
@@ -4161,6 +4177,7 @@ class Sketch {
   }
 
   void cancel() {
+    _maskPath=null;
     cloneStamp._end(commit: false);
     _pendingContact = null;
     _pendingStamp = false;

@@ -264,6 +264,7 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
         'transfer': rendering,
       if (grainCode == 34 || maskModes.containsKey(grainCode))
         'grainMode': grainCode == 34 ? 19 : grainCode.toInt(),
+      if (record.dual) 'independentMask': true,
       if (record.dual)
         'combineMode': combine == 34
             ? 19

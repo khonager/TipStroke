@@ -151,6 +151,7 @@ ComparisonRow compareTip(ComparisonInput input) {
       'grainBlend': maskModes[b.grainMode],
       if (b.secondary case final second?)
         'secondary': {
+          'independentSpacing': b.independentMask,
           'combine': maskModes[b.combineMode],
           if (second.source['importDiagnostics'] != null)
             'importDiagnostics': second.source['importDiagnostics'],

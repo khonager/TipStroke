@@ -1,8 +1,7 @@
 part of 'sketch.dart';
 
-// Sample the second stamp in document units at each primary impression.
-// The primary owns color, path and clipping. Spacing advances the independent
-// noise sequence by distance so changing input sample rate does not reseed it.
+// A single secondary impression. Legacy pairs derive their noise index from
+// primary travel. Independent pairs use their own sequence and path positions.
 class _StampMask {
   _StampMask(
     this.tip,
@@ -12,12 +11,14 @@ class _StampMask {
     double speed,
     double bearing,
     double travel,
-    int seed,
-  ) {
+    int seed, {
+    int? sequence,
+  }) {
     final motion = tip.dynamics!;
     final size = tip.size * scale;
-    final index = (travel / math.max(1, size * tip.spacing)).floor();
-    strength = tip.opacityAt(pressure) * tip.flow;
+    final index =
+        sequence ?? (travel / math.max(1, size * tip.spacing)).floor();
+    strength = tip.opacityAt(pressure) * (sequence == null ? tip.flow : 1.0);
     for (int i = 0; i < motion.value('count').round(); i++) {
       final d = motion.dab(
         73871 + index * 8 + i,
@@ -25,7 +26,7 @@ class _StampMask {
         travel,
         bearing,
         0xff000000,
-        speed:speed,
+        speed: speed,
         strokeSeed: seed,
         pressure: pressure,
         tilt: tilt,
@@ -40,12 +41,17 @@ class _StampMask {
             (1 + tip.tiltSize * (tilt / 1.2).clamp(0, 1)) /
             2,
       );
+      final extent =
+          (tip.shape == 'SQUARE' || tip.shape == 'IMAGE' ? math.sqrt2 : 1) * r;
+      radiusX = math.max(radiusX, d.offset.dx.abs() + extent);
+      radiusY = math.max(radiusY, d.offset.dy.abs() + extent);
       marks.add((
         d.offset,
         math.cos(angle) / r,
         math.sin(angle) / r,
         d.opacity,
         r,
+        extent,
       ));
     }
     treatment = _GrainTreatment.forTip(tip, size, bearing, travel, seed, index);
@@ -55,11 +61,14 @@ class _StampMask {
   final LibraryBrush tip;
   late final StampGrainTile? grain;
   late final double strength;
-  final marks = <(Offset, double, double, double, double)>[];
+  double radiusX = 0, radiusY = 0;
+  final marks = <(Offset, double, double, double, double, double)>[];
   double sample(double x, double y, double px, double py) {
     double total = 0;
-    for (final (offset, c, s, opacity, r) in marks) {
+    for (int i = 0; i < marks.length; i++) {
+      final (offset, c, s, opacity, r, extent) = marks[i];
       final dx = x - offset.dx, dy = y - offset.dy;
+      if (dx.abs() > extent || dy.abs() > extent) continue;
       final u = dx * c + dy * s, v = (dy * c - dx * s) / tip.aspect;
       final dist = tip.shape == 'IMAGE' || tip.shape == 'SQUARE'
           ? math.max(u.abs(), v.abs())
@@ -145,4 +154,161 @@ class _GrainTreatment {
     final g = (v * contrast + bias).clamp(0.0, 1.0);
     return shape + depth * (mixMask(shape, g, mode) - shape);
   }
+}
+
+// Advance in arc length, independently of primary scatter, repeats and input
+// segmentation. A primary impression only samples mask marks already laid down.
+// Retain a bounded moving window. Never allocate a second document or layer.
+class _MaskPath {
+  _MaskPath(LibraryBrush primary, this.diameter, this.pixelSize, this.seed)
+    : tip = primary.secondary!,
+      base = primary.size;
+  final LibraryBrush tip;
+  final double base, pixelSize;
+  final int seed;
+  double diameter;
+  int sequence = 0;
+  double next = 0;
+  double get step =>
+      math.max(1.0, diameter * tip.size / base * tip.spacing.clamp(.02, 2.0)) /
+      pixelSize;
+  void resize(double value) {
+    final prior = step;
+    diameter = value;
+    next *= step / prior;
+  }
+
+  void begin(
+    Offset p,
+    double pressure,
+    double tilt,
+    double speed,
+    double bearing,
+  ) {
+    _emit(p, pressure, tilt, speed, bearing, 0);
+    next = step;
+  }
+
+  void advance(
+    Offset from,
+    Offset delta,
+    double length,
+    double limit,
+    double p0,
+    double p1,
+    double t0,
+    double t1,
+    double speed,
+    double travelled,
+  ) {
+    while (next <= limit) {
+      final t = next / length;
+      _emit(
+        from + delta * t,
+        lerpDouble(p0, p1, t)!,
+        lerpDouble(t0, t1, t)!,
+        speed,
+        delta.direction,
+        (travelled + next) * pixelSize,
+      );
+      next += math.max(step, length / 8192);
+    }
+  }
+
+  void finishSegment(double distance) {
+    next -= distance;
+  }
+
+  // 64 x 64 alpha tiles, limited to 1 MiB. Rasterize on demand only where
+  // the primary samples. A short stamp journal handles first visits to a tile.
+  final _tiles = <int, _MaskBlock>{};
+  final _history = <({Offset center, _StampMask dab})>[];
+  void _emit(
+    Offset p,
+    double pressure,
+    double tilt,
+    double speed,
+    double bearing,
+    double travel,
+  ) {
+    final m = _StampMask(
+      tip,
+      diameter / base,
+      pressure,
+      tilt,
+      speed,
+      bearing,
+      travel,
+      seed,
+      sequence: sequence++,
+    );
+    if (_history.length == 16) _history.removeAt(0);
+    _history.add((center: p, dab: m));
+  }
+
+  _MaskBlock? _last;
+  int _key = -1;
+  double sample(
+    int x,
+    int y,
+    int copy,
+    BrushAids aids,
+    Size size,
+    Offset origin,
+  ) {
+    if (copy != 0) {
+      final p = aids.copyPoint(
+        Offset(x + .5, y + .5),
+        aids.mirrorCopies - copy,
+        size,
+      );
+      x = p.dx.floor();
+      y = p.dy.floor();
+    }
+    final key = ((y >> 6) << 32) ^ (x >> 6).toUnsigned(32);
+    if (_last == null || key != _key) {
+      _key = key;
+      var tile = _tiles[key];
+      if (tile == null) {
+        if (_tiles.length >= 48) _tiles.remove(_tiles.keys.first);
+        tile = _tiles[key] = _MaskBlock();
+      }
+      _last = tile;
+    }
+    final block = _last!;
+    final offset = (y & 63) * 64 + (x & 63);
+    if (block.generations[offset] != sequence) {
+      double alpha = block.alpha[offset] / 255;
+      final start = math.max(
+        0,
+        block.generations[offset] + _history.length - sequence,
+      );
+      for (int i = start; alpha < 1 && i < _history.length; i++) {
+        final mark = _history[i];
+        final dx = (x + .5 - mark.center.dx) * pixelSize;
+        final dy = (y + .5 - mark.center.dy) * pixelSize;
+        if (dx.abs() > mark.dab.radiusX || dy.abs() > mark.dab.radiusY)
+          continue;
+        final a =
+            mark.dab.sample(
+              dx,
+              dy,
+              x * pixelSize + origin.dx,
+              y * pixelSize + origin.dy,
+            ) *
+            mark.dab.strength;
+        alpha = tip.maxTransfer || !tip.studio.buildUp
+            ? math.max(alpha, a)
+            : alpha + (1 - alpha) * a;
+      }
+      block.generations[offset] = sequence;
+      block.alpha[offset] = (alpha * 255).round().clamp(0, 255);
+    }
+    return block.alpha[offset] / 255;
+  }
+}
+
+class _MaskBlock {
+  final alpha = Uint8List(4096);
+  final generations = Uint32List(4096);
 }

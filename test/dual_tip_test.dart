@@ -140,6 +140,7 @@ void main() {
     expect(saved.name, 'Screen weave');
     expect(saved.secondary!.name, 'Manga dots 50%');
     expect(saved.combineMode, 19);
+    expect(saved.independentMask, isTrue);
     for (final b in shelf.brushes.where((b) => originals.containsKey(b.id))) {
       expect(jsonEncode(b.package()), originals[b.id]);
     }

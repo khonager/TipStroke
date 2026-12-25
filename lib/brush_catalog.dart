@@ -71,6 +71,7 @@ class LibraryBrush {
   bool get maxTransfer=>usesStamps&&(transfer=='Light glaze'||transfer=='Uniform glaze');
   bool get recursiveTransfer=>usesStamps&&(transfer=='Uniform blending'||transfer=='Intense blending');
   int combineMode=1,grainMode=1;
+  bool independentMask=false;
   GlassFinish? finish;
   Plume? plume;
 
@@ -123,6 +124,8 @@ class LibraryBrush {
     if(stamp['grainMode']!=null&&stamp['grainMode'] is! int||stamp['combineMode']!=null&&stamp['combineMode'] is! int)throw const FormatException('Expected integer mask modes.');
     grainMode=stamp['grainMode']??1;
     if(!maskModes.containsKey(grainMode))throw const FormatException('Invalid grain mode.');
+    if(stamp.containsKey('independentMask')&&stamp['independentMask'] is! bool)throw const FormatException('Invalid mask spacing.');
+    independentMask=stamp['independentMask']==true;
     combineMode=stamp['combineMode']??1;
     if(!maskModes.containsKey(combineMode))throw const FormatException('Invalid combine mode.');
     stampBlend = LayerBlendMode.fromStorage(stamp['paintBlend'] as String? ?? 'NORMAL');
@@ -380,6 +383,7 @@ class LibraryBrush {
         ...(Map.of(_options)
           ..remove('secondary')
           ..remove('combineMode')
+          ..remove('independentMask')
           ..remove('grainMode')
           ..remove('transfer')
           ..remove('grainTexture')
@@ -391,6 +395,7 @@ class LibraryBrush {
           ..remove('shapeTexture')),
         if(transfer!='Standard')'transfer':transfer,
         if(grainMode!=1)'grainMode':grainMode,
+        if(secondary!=null&&independentMask)'independentMask':true,
         if(secondary!=null)...{'secondary':secondary!.package(),'combineMode':combineMode},
         if (stampBlend != LayerBlendMode.normal) 'paintBlend': stampBlend.storage,
         if (luminanceBlend) 'luminanceBlend': true,

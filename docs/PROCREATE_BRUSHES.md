@@ -46,7 +46,9 @@ does not identify both masks uniquely.
 
 ## Combined stamps
 
-Open **Dual brush** near the top of Studio, choose **Combine masks**, and use **Edit secondary stamp**. See [creating a native pair](BRUSH_LIBRARY.md#dual-brush). Done applies the mask to the outer draft. The primary controls pigment and clipping. Each impression samples a second mask with its own relative size, pressure, direction, jitter, shape, opacity, count and grain. Its spacing advances the variation seed along the primary path. This approximates the [Dual Brush controls](https://help.procreate.com/procreate/handbook/brushes/dual-brush). There is no independent second stroke buffer, color or wet transport. Height modes are estimates. Old saved tips keep their original settings. Reimport to add a secondary.
+Open **Dual brush** near the top of Studio, choose **Combine masks**, and use **Edit secondary stamp**. See [creating a native pair](BRUSH_LIBRARY.md#dual-brush). Done applies the mask to the outer draft. The primary controls pigment and clipping. Each impression samples a second mask with its own relative size, pressure, direction, jitter, shape, opacity, count and grain. New pairs use **Independent spacing**. A second arc-length cursor interpolates pressure and tilt along the input, including between primary impressions. Mask alpha accumulates by source-over or maximum coverage. Flow adjusts the influence of the chosen blend. Older pairs stay aligned to primary marks unless switched on.
+
+This approximates the [Dual Brush controls](https://help.procreate.com/procreate/handbook/brushes/dual-brush). A stroke keeps 48 sparse 64 × 64 blocks (960 KiB of alpha and generation data) and 16 recent mask impressions. Only pixels visited by the primary are evaluated. After long gaps or eviction, older unsampled marks can be lost. Earlier paint is never recomposited when the mask advances. There is no second color or wet transport. Height modes are estimates. Old saved tips keep their original settings. Reimport to add a secondary.
 
 ## Evidence and limits
 

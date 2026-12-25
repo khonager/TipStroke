@@ -45,7 +45,10 @@ class _DualControls extends StatelessWidget {
                     brush.restore(brush.stampCopy().preferences());
                   brush.separateStamps = true;
                   brush.secondary = mask;
-                  if (second == null) brush.combineMode = 1;
+                  if (second == null) {
+                    brush.combineMode = 1;
+                    brush.independentMask = true;
+                  }
                 });
               },
               child: Text(
@@ -69,6 +72,13 @@ class _DualControls extends StatelessWidget {
           ],
         ),
         if (second != null) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Independent spacing'),
+            subtitle: const Text('Use the second tip’s own stamp intervals.'),
+            value: brush.independentMask,
+            onChanged: (v) => update(() => brush.independentMask = v),
+          ),
           const Text('Combine masks'),
           Wrap(
             spacing: 6,

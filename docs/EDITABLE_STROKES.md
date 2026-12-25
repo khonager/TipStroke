@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Independent mask spacing** · [Path tests](../test/mask_path_test.dart) verify separate intervals, blend, segmentation, legacy pairs and replay. In the private 41-tip comparison, 35 singles stayed pixel-identical and six pairs used independent spacing. Does the bounded history suffice for sparse, scattered impressions? Next profile dense mask sampling on tablet and compare loops using supplied originals.
+
 **M4 · Native Dual brush** · [Tip Studio](BRUSH_LIBRARY.md#dual-brush) creates pairs from two local presets. [Tests](../test/dual_tip_test.dart) cover a rendered sample, replacement, removal, undo, source isolation and exchange. How readable are the controls next to a physical stylus? Next verify the saved pair on both phones and tablets.
 
 **M4 · Transfer and stylus response** · [Paint tests](../test/stamp_transfer_test.dart) cover pressure modulation, startup, active-layer pickup, editable replay and undo. On the private ZIP 41 ramps survived exchange and library reopen. Which transfer curves match the reference at equal diameters? Next compare on S25 and iPad and measure dense three-mask impressions. Roll and pen-up taper remain open.

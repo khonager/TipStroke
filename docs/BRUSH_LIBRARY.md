@@ -6,6 +6,8 @@
 
 In the Tip Library choose **Create tip → Start from tip** for the primary, then **Dual brush → Add second tip**. Search the visible library and select the second tip. Use **Show sample stroke** or draw in the pad as you choose a mode under **Combine masks**. Change primary settings in the outer Studio. **Edit secondary stamp** opens a copy of the mask. Done applies that copy to the draft. Replace or remove the second component and undo changes using the Studio arrows. Give the pair a name and choose Done to save it as an ordinary editable tip. Neither original changes during creation. When editing an existing tip, Done updates it. Use Save as new tip to keep a separate copy.
 
+**Independent spacing** is on for new pairs. Edit the spacing inside **Edit secondary stamp** to place mask marks closer together or farther apart. Choose Multiply to see gaps. Turn the switch off to align each mask with its primary impression as in earlier saved pairs.
+
 Stamp tips preserve their shape and grain. Ink, line, pencil and airbrush tips convert to stamp footprints with shared pressure and nib controls. Continuous strokes, tilt shading and soft particles can differ. The second tip controls coverage only. Pixel, bubble, glass, fur, fire and already combined tips cannot serve as secondary masks. [Rendering details](PROCREATE_BRUSHES.md#combined-stamps) and [creation tests](../test/dual_tip_test.dart) cover these limits.
 
 ## Imported groups and cleanup
