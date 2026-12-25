@@ -65,6 +65,7 @@ class _InkDeviceState extends State<_InkDevicePage>
   }
 
   void _drop() {
+    _key.currentState?._processing.following.clear();
     _key.currentState?._processing.clear();
     if (_doc?.wetStroke == true) _doc!.cancel();
   }
@@ -122,12 +123,19 @@ class _InkDeviceState extends State<_InkDevicePage>
       'trialBudgetMs': _limit,
       'suiteBudgetSeconds': _suiteLimit,
       'thermalAtStop': _thermal,
-      'method': 'Flutter editor stylus handlers. Input time fixed at 120 Hz. Two events per frame or one 9-event burst. Time in microseconds. Engine time is synchronous Sketch work. First visible records the first post-frame sample with an RGBA change over 3. FrameTiming covers matched IDs only. Neither measures physical presentation. Readbacks add overhead. Tile hash uses 128 px tiles in row order, native ARGB32 bytes including zeros.',
+      'interactionVersion': 1,
+      'method': 'Flutter editor stylus handlers. Input time fixed at 120 Hz. Two events per frame or one 9-event burst. Time in microseconds. Engine time is synchronous Sketch work. First visible records the first post-frame sample with an RGBA change over 3. FrameTiming covers matched IDs only. Neither measures physical presentation. Readbacks add overhead. Tile hash uses 128 px tiles in row order, native ARGB32 bytes including zeros. Drain gaps start at lift and include the first callback following commit. A separate burst repeats with immediate lift, reverse pen down/move/up and a 7 by 5 logical pixel middle-button pan in one packet. Follow-up dispatch measures synchronous editor handlers.',
       ...summary,
       'summary':
           '${_device["device"]} · ${_device["buildMode"]} · ${_long ? "Stress" : "Quick"}\n${summary["summary"]}',
       'rows': [
-        for (final row in _rows) {...row, ..._frames.metrics(row)},
+        for (final row in _rows)
+          {
+            ...row,
+            ..._frames.metrics(row),
+            if (row['interaction'] case final InkRow probe)
+              'interaction': {...probe, ..._frames.metrics(probe)},
+          },
       ],
     };
   }
@@ -169,6 +177,7 @@ class _InkDeviceState extends State<_InkDevicePage>
       for (final (index, job) in jobs.indexed) {
         if (!_running) break;
         final reference = InkReference();
+        final consecutive = InkReference();
         final recipe = inkRecipeHash(job);
         // Standard is the reference. Rotate the remaining modes across cases.
         final others = InkMode.values.skip(1).toList();
@@ -220,6 +229,23 @@ class _InkDeviceState extends State<_InkDevicePage>
 
           try {
             await _measure(job, mode, reference, row);
+            if (_running &&
+                job.id == 'burst-65536' &&
+                row['status'] == 'ok' &&
+                _overall.elapsed.inSeconds < _suiteLimit) {
+              _drop();
+              _thermal = await _heat();
+              if (_running && (_thermal ?? 0) < 3) {
+                final probe = <String, dynamic>{'mode': mode.name};
+                row['interaction'] = probe;
+                try {
+                  await _measure(job, mode, consecutive, probe, interact: true);
+                } catch (error) {
+                  probe['status'] = 'error';
+                  probe['error'] = error.runtimeType.toString();
+                }
+              }
+            }
           } catch (error) {
             row['status'] = 'error';
             row['error'] = error.runtimeType.toString();
@@ -228,7 +254,9 @@ class _InkDeviceState extends State<_InkDevicePage>
           }
           if (!_running) break;
           _rows.add(row);
-          if ((_thermal ?? 0) >= 2 || row['status'] == 'timeout') {
+          if ((_thermal ?? 0) >= 2 ||
+              row['status'] == 'timeout' ||
+              row['interaction']?['status'] == 'timeout') {
             await Future<void>.delayed(const Duration(milliseconds: 500));
           }
         }
@@ -292,12 +320,104 @@ class _InkDeviceState extends State<_InkDevicePage>
     }
   }
 
+  // A separate scratch paper keeps the original one-stroke measurements
+  // comparable. Issue the follow-up pen packet and camera gesture before
+  // yielding a frame, even on hosts fast enough to drain in a single slice.
+  void _interact(
+    _PaperState paper,
+    InkTestSketch doc,
+    InkRow row,
+    List<RevealPoint> list,
+    Offset Function(RevealPoint) pos,
+    Duration Function(int) at,
+  ) {
+    final clock = doc.elapsed;
+    final start = clock.elapsedMicroseconds;
+    final first = list.last, next = list.first;
+    final a = pos(first), b = pos(next);
+    final t = list.last.micros + 16666;
+    row['pendingAtDown'] = doc.wetStroke;
+    paper.down(
+      PointerDownEvent(
+        pointer: 2,
+        kind: PointerDeviceKind.stylus,
+        buttons: kStylusContact,
+        position: a,
+        pressure: first.pressure,
+        tilt: first.tilt,
+        orientation: first.direction,
+        timeStamp: at(t),
+      ),
+    );
+    row['nextDownUs'] = clock.elapsedMicroseconds - start;
+    row['nextAccepted'] = paper.active == 2;
+    row['buffered'] = paper.queuedPenSamples > 0;
+    paper.drag(
+      PointerMoveEvent(
+        pointer: 2,
+        kind: PointerDeviceKind.stylus,
+        buttons: kStylusContact,
+        position: b,
+        delta: b - a,
+        pressure: next.pressure,
+        tilt: next.tilt,
+        orientation: next.direction,
+        timeStamp: at(t + 8333),
+      ),
+    );
+    paper.end(
+      PointerUpEvent(
+        pointer: 2,
+        kind: PointerDeviceKind.stylus,
+        position: b,
+        timeStamp: at(t + 16666),
+      ),
+    );
+    row['followPacketUs'] = clock.elapsedMicroseconds - start;
+    row['queuedAfterLift'] = paper._processing.queueLength;
+    row['pendingAtPan'] = doc.wetStroke;
+    final before = paper.pan;
+    final begin = clock.elapsedMicroseconds;
+    const d = Offset(7, 5);
+    paper.down(
+      PointerDownEvent(
+        pointer: 3,
+        kind: PointerDeviceKind.mouse,
+        position: b,
+        buttons: kMiddleMouseButton,
+        timeStamp: at(t + 25000),
+      ),
+    );
+    paper.drag(
+      PointerMoveEvent(
+        pointer: 3,
+        kind: PointerDeviceKind.mouse,
+        position: b + d,
+        delta: d,
+        buttons: kMiddleMouseButton,
+        timeStamp: at(t + 33333),
+      ),
+    );
+    paper.end(
+      PointerUpEvent(
+        pointer: 3,
+        kind: PointerDeviceKind.mouse,
+        position: b + d,
+        timeStamp: at(t + 41666),
+      ),
+    );
+    row['panDispatchUs'] = clock.elapsedMicroseconds - begin;
+    row['panMoved'] = paper.pan != before;
+    row['pendingAfterPan'] = doc.wetStroke;
+  }
+
   Future<void> _measure(
     InkCase job,
     InkMode mode,
     InkReference ref,
-    InkRow row,
-  ) async {
+    InkRow row, {
+    bool interact = false,
+  }) async {
     final doc = InkTestSketch(job, mode);
     setState(() {
       _case = job;
@@ -329,6 +449,7 @@ class _InkDeviceState extends State<_InkDevicePage>
         >[];
     final captures = <Future<void>>[];
     final gaps = <int>[];
+    final drainGaps = <int>[];
     final handlers = <int>[];
     int frame = 0, last = 0, backlog = 0, busy = 0, missing = 0;
     final rss = _rss();
@@ -380,6 +501,11 @@ class _InkDeviceState extends State<_InkDevicePage>
       if (!_running || closed) return;
       final now = clock.elapsedMicroseconds;
       gaps.add(now - last);
+      final up = lift;
+      if (up != null &&
+          (doc.commits.length < (interact ? 2 : 1) || last < doc.committed!)) {
+        drainGaps.add(now - math.max(last, up));
+      }
       last = now;
       frame++;
       _frames.mark(
@@ -417,7 +543,8 @@ class _InkDeviceState extends State<_InkDevicePage>
     // can hit another page. Time stamps are independent of machine speed.
     while (_running) {
       _binding.addPostFrameCallback(callback);
-      if (point < list.length) {
+      final hadAll = point == list.length;
+      if (!hadAll) {
         final end = math.min(list.length, point + job.packet);
         while (point < end) {
           final s = list[point++];
@@ -460,7 +587,14 @@ class _InkDeviceState extends State<_InkDevicePage>
           backlog = math.max(backlog, trail.queueLength);
           if (clock.elapsedMilliseconds >= _limit) break;
         }
-      } else if (lift == null) {
+      }
+      // The follow-up check sends both strokes before the next frame.
+      // The original trial still lifts on the frame after the last move.
+      if (lift == null &&
+          (hadAll ||
+              (interact &&
+                  point == list.length &&
+                  clock.elapsedMilliseconds < _limit))) {
         lift = clock.elapsedMicroseconds;
         paper.end(
           PointerUpEvent(
@@ -471,6 +605,10 @@ class _InkDeviceState extends State<_InkDevicePage>
           ),
         );
         handlers.add(clock.elapsedMicroseconds - lift);
+        if (interact && clock.elapsedMilliseconds < _limit) {
+          _interact(paper, doc, row, list, pos, at);
+          backlog = math.max(backlog, trail.queueLength);
+        }
       }
       await _binding.endOfFrame;
       if (!_running) return;
@@ -540,9 +678,21 @@ class _InkDeviceState extends State<_InkDevicePage>
       'gapsUs': gaps,
       'gapP95Us': percentile(gaps),
       'peakGapUs': percentile(gaps, 1),
+      'drainFrames': drainGaps.length,
+      'drainGapsUs': drainGaps,
+      'drainGapP95Us': percentile(drainGaps),
+      'drainPeakGapUs': percentile(drainGaps, 1),
+      if (interact) ...{
+        'commitCount': doc.commits.length,
+        'commitsUs': doc.commits,
+        'undoSteps': doc.undoCount,
+        'followingFrames': trail.followingFrames,
+      },
       'dispatchPeakUs': percentile(handlers, 1),
       'dispatchP95Us': percentile(handlers),
       'engineUs': doc.paintTime.elapsedMicroseconds,
+      'finishUs': doc.finishTimes,
+      'lastCommitToSettledUs': settled ? now - commit : null,
       'engineSlicePeakUs': percentile(doc.slices, 1),
       'engineSliceP95Us': percentile(doc.slices),
       'liftUs': lift,
@@ -595,7 +745,8 @@ class _InkDeviceState extends State<_InkDevicePage>
       if (!timedOut) ...ref.compare(doc),
     });
     // Keep thumbnail size bounded, independent of installed source sizes.
-    if (finalShot != null &&
+    if (!interact &&
+        finalShot != null &&
         (job.id == 'texture-512' ||
             job.id == 'burst-65536' ||
             job.id == 'installed-0-96')) {
@@ -773,6 +924,14 @@ class _InkDeviceState extends State<_InkDevicePage>
           Text(
             'Frame p95 ${time("gapP95Us")} ms · peak ${time("peakGapUs")} ms · engine ${time("engineUs")} ms · after lift ${time("afterLiftUs")} ms',
           ),
+          if (row['drainPeakGapUs'] != null)
+            Text(
+              'After lift · frame gap p95 ${time("drainGapP95Us")} ms · peak ${time("drainPeakGapUs")} ms',
+            ),
+          if (row['interaction'] case final InkRow p)
+            Text(
+              'Second stroke and pan · ${inkInteractionOK(p) ? "identical" : "unverified or failed"} · down ${inkMs(p["nextDownUs"])} ms${p["buffered"] == true ? " (queued)" : ""} · pan ${inkMs(p["panDispatchUs"])} ms${p["pendingAfterPan"] == true ? " during drain" : ""}',
+            ),
           if ((row['timedFrames'] ?? 0) > 0)
             Text(
               'Build p95 ${time("buildP95Us")} ms · raster p95 ${time("rasterP95Us")} ms · ${row["timedFrames"]} matched frames',

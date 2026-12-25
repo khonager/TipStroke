@@ -101,7 +101,7 @@ capacity. Other freehand tips keep the four-sample bound. Pixel tools,
 rulers, erasing and live or reveal recording bypass the queue.
 
 After a partial segment, ordinary pen release can drain over subsequent
-frames. A new pointer contact, command, resize, backgrounding or editor exit
+frames. Outside the [Viewport exceptions](#interaction-during-viewport-completion), a new pointer contact, command, resize, backgrounding or editor exit
 flushes released ink before mutations. Cancellation during contact drops
 unfinished work. A contact serial prevents stale callbacks from committing
 a replacement stroke. The last batch commits a single undo step and triggers
@@ -359,6 +359,94 @@ Parallel wet reductions can reorder floating-point sums and tiled mask
 visits can change secondary cache eviction. Keep sequential
 wet pickup and secondary history until equivalence is proven.
 
+### Interaction during Viewport completion
+
+In the earlier Viewport implementation, the next pointer down and the
+editor's outer pointer listener could each force all remaining work to
+finish in that event handler. This included a navigation gesture. A
+short median lift time did not reveal the cost paid by the next contact.
+
+During release, pinch, rotation, pan and opening Canvas actions can now
+proceed. The first potential finger tap waits for a second finger, movement,
+lift or completion. A two-finger undo still waits for committed pixels.
+A [bounded buffer](../lib/processing_trail.dart) accepts ordinary subsequent
+stylus strokes on a visible, unrestricted top paint layer. It holds up to
+four gestures and 120 filtered movement or down samples in total, plus
+their stabilized endpoints. It retains pressure, speed, angle, time,
+document coordinates and the original scale. The first full queue advances
+the oldest gesture synchronously. No samples are discarded. A pressure
+trace shows each queued gesture until its turn to run the existing engine
+and Viewport preview. Only one exact stroke can own the live layer.
+The next wet brush picks up the previous committed pigment. Cancellation
+drops the provisional contact. Undo, layer and tool changes, export, exit,
+app suspension, unsupported contacts and backpressure can still block.
+A guide can differ from a textured brush and the preview worker can be busy
+when a queued pen takes over. Standard and the other modes are unchanged.
+
+Run `./tipstroke test --no-pub test/ink_queue_test.dart test/ink_navigation_test.dart test/ink_fidelity_test.dart`.
+Editor checks include three back-to-back wet dual gestures, palm rejection,
+cancellation, handover during contact, queue limits, backgrounding, a layer
+command, additive ink, editable replay, undo, redo and reopening.
+
+The automated comparison repeats the huge wet dual burst on a separate
+paper, lifting immediately and reversing direction in a second down, move
+and up, then panning 7 × 5 logical pixels with the middle mouse button.
+All events arrive before the next frame. The nested `interaction` record
+compares the two-stroke sequence against Standard, including input order,
+two commits, two undo steps and exact pixels. It also records queued input,
+visible trace paints, whether pan moved before completion and the cost of
+each handler. A successful comparison can still have severe stalls.
+The main single-stroke series stays separate. The report adds the worst
+completed lift and callback gaps from lift through the first callback
+after commit. `finishUs` measures synchronous Sketch finalization.
+`lastCommitToSettledUs` includes waiting for subsequent Flutter frames
+and uploads. The scratch paper has no real gallery, recorder or autosave.
+
+Host debug medians in milliseconds from three quick runs per build using
+the same probe on 6a30618 and this queue. The comparison checks two
+contacts on a rotated wet dual at 65536 px. Both versions matched Standard
+on every input and final pixel check.
+
+| Viewport | Second down | Pan | Peak callback gap after lift | First lift to both commits |
+| --- | ---: | ---: | ---: | ---: |
+| Earlier | 94.85 | 89.06 | 190.93 | 184.17 |
+| Queued | 0.56 | 0.07 | 24.21 | 466.88 |
+
+The queued gesture drew a trace for 13–16 frames. Both exact finish calls
+each took 0.078–0.097 ms. The last commit to settled callback took
+12.8–18.3 ms. Yielding reduced blocking at the cost of longer total drain.
+Host test pumps, readbacks and debug code do not predict display latency.
+
+### Exact worker feasibility
+
+Run `./tipstroke test --no-pub --dart-define=TIPSTROKE_WORKER_PROBE=true test/ink_worker_probe_test.dart`.
+A test-only persistent isolate consumes one 128 or 256 KiB strip at a
+time, calling the same sampler over mixed-alpha input. The probe checks
+every pixel of one axis-aligned dry, local-grain impression on a 1024 × 768
+surface. Medians in ms across three host debug runs with two warmups
+and seven timed passes per size include dispatch, transfer and merge.
+
+| Diameter | Inline | 128 KiB | 256 KiB |
+| --- | ---: | ---: | ---: |
+| 96 | 0.768 | 1.156 | 1.052 |
+| 512 | 14.018 | 17.867 | 16.619 |
+| 1024 | 45.216 | 49.381 | 53.580 |
+| 65536 | 60.812 | 59.750 | 57.215 |
+
+The largest 256 KiB case took 12 round trips and 3 MiB each way. Median
+host send and merge work was 0.925 ms, with a 0.260 ms longest synchronous
+burst. Launch cost another 6.1–12 ms. Total time beat inline in one of
+three runs at this size. Smaller impressions paid for extra transfers.
+This is a scheduling proof only. The editor still uses the UI isolate
+for exact ordered work. Independent strip dispatch would restart wet
+reservoirs, secondary histories, random sequences and grain phase.
+A safe next experiment would lease immutable sparse input tiles, keep
+the entire ordered stroke state in one worker and return bounded dirty
+batches tagged with layer, frame, contact and revision. Reject obsolete
+responses and publish undo and editable history once after completion.
+Measure worst drain and handler cost including real uploads and saves
+before replacing the current path.
+
 ### Row cache
 
 The [Row cache](../lib/shape_rows.dart) experiment accelerates **final**
@@ -405,6 +493,22 @@ last local result. The normal editor mode, selected tip, artwork and undo
 stack are unchanged. No gallery project or recording is created. The existing
 **Compare last stroke** still serves a different purpose. It checks the
 actual samples the editor received from a particular pen.
+
+On the Xiaomi 23043RP34G, Android 14 release 0.1.3-dev.220401785,
+the earlier stress report completed all 184 trials with matching final
+pixels and input, no blank results and no timeouts. Each row covers 23
+cases. Times are ms. This report predates the interaction probe.
+
+| Mode | Median first sampled change | p95 gap | Median lift to commit | Fallbacks |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 24.2 | 53.8 | 0.4 | 0 |
+| Sliced | 15.8 | 25.7 | 79.1 | 0 |
+| Row cache | 14.6 | 27.4 | 45.9 | 19 |
+| Live preview | 10.8 | 24.2 | 82.0 | 0 |
+| Visible first | 13.0 | 25.7 | 27.1 | 16 |
+| Shape preview | 10.8 | 24.5 | 89.1 | 0 |
+| Frame first | 8.8 | 25.6 | 112.2 | 0 |
+| Viewport | 9.4 | 24.9 | 65.7 | 3 |
 
 The [suite](../lib/ink_cases.dart) runs 6–8 short or 12–23 extended cases
 through all eight modes. Each case starts with Standard as the pixel

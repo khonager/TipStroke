@@ -31,7 +31,9 @@ class InkTestSketch extends Sketch {
   final int seed;
   final paintTime = Stopwatch();
   final elapsed = Stopwatch();
-  int? committed;
+  final commits = <int>[];
+  final finishTimes = <int>[];
+  int? get committed => commits.lastOrNull;
   final slices = <int>[];
   final input = <List<num>>[];
   T _measure<T>(T Function() body) {
@@ -94,13 +96,15 @@ class InkTestSketch extends Sketch {
       _measure(() => super.resumeStamps(deadline));
   @override
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    final before = paintTime.elapsedMicroseconds;
     final changed = _measure(
       () => super.finish(
         selectedBefore: selectedBefore,
         selectedAfter: selectedAfter,
       ),
     );
-    committed = elapsed.elapsedMicroseconds;
+    commits.add(elapsed.elapsedMicroseconds);
+    finishTimes.add(paintTime.elapsedMicroseconds - before);
     return changed;
   }
 
@@ -204,6 +208,16 @@ class InkReadback {
 }
 
 typedef InkRow = Map<String, dynamic>;
+bool inkInteractionOK(InkRow p) =>
+    p['status'] == 'ok' &&
+    p['nextAccepted'] == true &&
+    p['panMoved'] == true &&
+    p['commitCount'] == 2 &&
+    p['undoSteps'] == 2 &&
+    (p['paintedPixels'] as int? ?? 0) > 0 &&
+    p['sameInput'] == true &&
+    p['differentPixels'] == 0;
+
 Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
   final runs = rows.where((r) => r['status'] == 'ok').toList();
   final failed = rows.where((r) => r['status'] == 'timeout').length;
@@ -216,10 +230,16 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
       .length;
   final missing = runs.where((r) => r['differentPixels'] == null).length;
   final blank = runs.where((r) => r['paintedPixels'] == 0).length;
+  final probes = rows.map((r) => r['interaction']).whereType<InkRow>();
+  final issues = probes.where((p) => !inkInteractionOK(p)).length;
   final groups = <InkRow>[];
   final text = StringBuffer(
     'TipStroke · Brush rendering · $state\n${rows.length}/$total trials · $failed timed out · $errors errors · $blank no mark\n$mismatches mismatches · $missing without reference\n',
   );
+  if (probes.isNotEmpty)
+    text.writeln(
+      '${probes.length} follow-up checks · $issues unverified or failed',
+    );
   final headline = text.toString().trimRight();
   text.writeln(
     'Median first visible sample / p95 frame gap / median lift to commit (ms)',
@@ -233,6 +253,9 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
     final gaps = group.expand((r) => (r['gapsUs'] as List).cast<int>());
     final gap = percentile(gaps);
     final fallbacks = group.where((r) => r['fallback'] == true).length;
+    int? peak(String key) =>
+        percentile(group.map((r) => r[key]).whereType<int>(), 1);
+    final follow = probes.where((p) => p['mode'] == mode.name).firstOrNull;
     groups.add({
       'mode': mode.label,
       'runs': group.length,
@@ -240,6 +263,15 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
       'gapP95Us': gap,
       'peakGapUs': percentile(gaps, 1),
       'afterLiftUs': drain,
+      'worstAfterLiftUs': peak('afterLiftUs'),
+      'drainPeakGapUs': peak('drainPeakGapUs'),
+      if (follow != null) ...{
+        'nextDownUs': follow['nextDownUs'],
+        'panDispatchUs': follow['panDispatchUs'],
+        'interactionOK': inkInteractionOK(follow),
+        'interactionPeakGapUs': follow['drainPeakGapUs'],
+        'twoStrokeDebtUs': follow['afterLiftUs'],
+      },
       'commitUs': median('commitUs'),
       'engineUs': median('engineUs'),
       'fallbacks': fallbacks,
@@ -247,6 +279,16 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
     text.writeln(
       '${mode.label}  ${inkMs(first)} / ${inkMs(gap)} / ${inkMs(drain)}  (n=${group.length}${fallbacks > 0 ? ", $fallbacks fallback" : ""})',
     );
+  }
+  if (probes.isNotEmpty) {
+    text.writeln(
+      'Worst completed lift / peak drain gap / next pen down / pan / two-stroke drain (ms)',
+    );
+    for (final g in groups) {
+      text.writeln(
+        '${g["mode"]}  ${inkMs(g["worstAfterLiftUs"])} / ${inkMs(g["drainPeakGapUs"])} / ${inkMs(g["nextDownUs"])} / ${inkMs(g["panDispatchUs"])} / ${inkMs(g["twoStrokeDebtUs"])}${g["interactionOK"] == false ? " · check failed" : ""}',
+      );
+    }
   }
   text.write(
     'Sampled Flutter frames on a test canvas. Display latency is unmeasured.',
@@ -256,6 +298,8 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
     'headline': headline,
     'groups': groups,
     'mismatches': mismatches,
+    'interactionChecks': probes.length,
+    'interactionIssues': issues,
     'timeouts': failed,
     'noMark': blank,
     'errors': errors,

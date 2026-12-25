@@ -72,6 +72,29 @@ void main() {
       expect(data['mismatches'], 0);
       final rows = (data['rows'] as List).cast<InkRow>();
       expect(rows.length, greaterThanOrEqualTo(48));
+      final probes = rows
+          .where((r) => r['case'] == 'burst-65536')
+          .map((r) => r['interaction'] as InkRow)
+          .toList();
+      for (final p in probes) {
+        print(
+          'FOLLOW ${p['mode']} ${p['status']} down=${p['nextDownUs']} pan=${p['panDispatchUs']} debt=${p['afterLiftUs']} finish=${p['finishUs']} upload=${p['lastCommitToSettledUs']} peak=${p['drainPeakGapUs']} buffered=${p['buffered']} pending=${p['pendingAfterPan']} frames=${p['followingFrames']} committed=${p['commitCount']} undo=${p['undoSteps']} diff=${p['differentPixels']} input=${p['sameInput']}',
+        );
+      }
+      expect(data['interactionChecks'], InkMode.values.length);
+      expect(data['interactionIssues'], 0);
+      expect(probes.map((p) => p['tileSha256']).toSet(), hasLength(1));
+      expect(probes.map((p) => p['inputSha256']).toSet(), hasLength(1));
+      for (final p in probes) {
+        expect(inkInteractionOK(p), true);
+        expect(p['nextDownUs'], greaterThanOrEqualTo(0));
+        expect(p['panDispatchUs'], greaterThanOrEqualTo(0));
+        expect(p['drainPeakGapUs'], greaterThanOrEqualTo(p['drainGapP95Us']));
+      }
+      final follow = probes.singleWhere((p) => p['mode'] == 'viewport');
+      expect(follow['buffered'], true);
+      expect(follow['pendingAfterPan'], true);
+      expect(follow['followingFrames'], greaterThan(0));
       for (final r in rows.where((r) => r['mode'] == 'viewport')) {
         print(
           'VIEW ${r['case']} requested=${r["workerRequested"]} frames=${r["workerFrames"]} queue=${r["queuePeak"]} first=${r["firstVisibleUs"]} commit=${r["commitUs"]} post=${r["afterLiftUs"]} peak=${r["peakGapUs"]}',

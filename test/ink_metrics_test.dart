@@ -77,6 +77,55 @@ void main() {
     },
   );
 
+  test('follow-up failures stay distinct from completed single strokes', () {
+    InkRow trial(InkRow interaction, int delay) => {
+      'mode': 'viewport',
+      'status': 'ok',
+      'paintedPixels': 42,
+      'differentPixels': 0,
+      'afterLiftUs': delay,
+      'drainPeakGapUs': delay ~/ 2,
+      'gapsUs': [10, 12],
+      'interaction': {'mode': 'viewport', ...interaction},
+    };
+    final ok = <String, dynamic>{
+      'status': 'ok',
+      'nextAccepted': true,
+      'panMoved': true,
+      'commitCount': 2,
+      'undoSteps': 2,
+      'sameInput': true,
+      'paintedPixels': 42,
+      'differentPixels': 0,
+    };
+    expect(inkInteractionOK(ok), true);
+    for (final error in <InkRow>[
+      {'status': 'timeout'},
+      {'sameInput': false},
+      {'differentPixels': null},
+      {'panMoved': false},
+      {'nextAccepted': false},
+      {'undoSteps': 1},
+      {'paintedPixels': 0},
+    ]) {
+      final summary = inkSummary(
+        [
+          trial({...ok, ...error}, 70),
+          {...trial(ok, 10)}..remove('interaction'),
+        ],
+        'Complete',
+        2,
+      );
+      expect(summary['interactionIssues'], 1);
+      expect(summary['mismatches'], 0);
+      expect(summary['timeouts'], 0);
+      final group = (summary['groups'] as List).single;
+      expect(group['afterLiftUs'], 10);
+      expect(group['worstAfterLiftUs'], 70);
+      expect(group['drainPeakGapUs'], 35);
+    }
+  });
+
   test('late timings link by frame ID across trials without guessing gaps', () {
     final log = InkFrameLog();
     final a = <String, dynamic>{'firstVisibleFrame': 2},
