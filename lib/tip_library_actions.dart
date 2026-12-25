@@ -1,4 +1,4 @@
-import 'dart:io' show Directory, File;
+import 'dart:io' show File;
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -15,7 +15,7 @@ import 'brush_library_panel.dart';
 import 'color_tools.dart';
 import 'brush_exchange.dart';
 import 'procreate_import.dart';
-import 'procreate_archive.dart' show maxSourceLibraryBytes;
+import 'procreate_archive.dart' show maxSourceLibraryBytes, validateSourceIndex;
 import 'brush_preferences.dart';
 import 'brush_comparison_dialog.dart';
 import 'brush_performance.dart';
@@ -75,6 +75,95 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
     return brush;
   }
 
+  File get sourceZip =>
+      File('${shelf.file.parent.path}/local-source-library.zip');
+
+  Future<(File, String)?> pickSources() async {
+    final images = await FilePicker.pickFile(type: FileType.any);
+    if (!mounted || images == null) return null;
+    const tooLarge = FormatException(
+      'Source ZIP exceeds 256 MiB. Choose a smaller selection.',
+    );
+    if ((await images.length() ?? 0) > maxSourceLibraryBytes) throw tooLarge;
+    await shelf.file.parent.create(recursive: true);
+    final temp = await shelf.file.parent.createTemp('source-stage-');
+    try {
+      final zip = File('${temp.path}/images.zip');
+      var count = 0;
+      final sink = zip.openWrite();
+      try {
+        await sink.addStream(
+          images.readAsByteStream().map((part) {
+            count += part.length;
+            if (count > maxSourceLibraryBytes) throw tooLarge;
+            return part;
+          }),
+        );
+      } finally {
+        await sink.close();
+      }
+      await compute(validateSourceIndex, zip);
+      return (zip, images.name);
+    } catch (_) {
+      await temp.delete(recursive: true);
+      rethrow;
+    }
+  }
+
+  Future<void> manageSources() async {
+    final zip = sourceZip;
+    final present = await zip.exists();
+    final mb = present ? (await zip.length() / 1048576).toStringAsFixed(1) : '';
+    if (!mounted) return;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('Local source library'),
+        content: Text(
+          '${present ? "Installed · $mb MiB" : "No ZIP installed"}\n\nUse your own PNG or JPEG sources for missing Procreate references on this device. Embedded images take priority. Removing or replacing this ZIP leaves existing tips intact.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+          if (present)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'remove'),
+              child: const Text('Remove ZIP'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'pick'),
+            child: Text(present ? 'Replace ZIP' : 'Install ZIP'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || result == null) return;
+    if (result == 'remove') {
+      await zip.delete();
+    } else {
+      final staged = await pickSources();
+      if (staged == null) return;
+      try {
+        await staged.$1.rename(zip.path);
+      } finally {
+        await staged.$1.parent.delete(recursive: true);
+      }
+    }
+    if (mounted)
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            result == 'remove'
+                ? 'Source library removed'
+                : 'Source library installed',
+          ),
+        ),
+      );
+  }
+
   Future<BrushPack?> pickPack() async {
     final file = await FilePicker.pickFile(type: FileType.any);
     if (file == null) return null;
@@ -86,68 +175,103 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
         throw const FormatException('Tip pack exceeds 32 MB.');
       buffer.add(part);
     }
-    if (RegExp(r'\.(brush(set)?|zip)$', caseSensitive: false).hasMatch(file.name)) {
+    if (RegExp(
+      r'\.(brush(set)?|zip)$',
+      caseSensitive: false,
+    ).hasMatch(file.name)) {
       final original = buffer.takeBytes();
-      var result = await convertProcreate(file.name, original);
-      String? library;
-      while (mounted) {
-        final decision = await showDialog<String>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            scrollable: true,
-            constraints: const BoxConstraints(maxWidth: 560),
-            title: const Text('Import from Procreate?'),
-            content: Text([
-              if (library != null) 'Source ZIP · $library',
-              result.report,
-            ].join('\n\n')),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              if (library == null && result.canSupply)
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, 'sources'),
-                  child: const Text('Add source ZIP'),
-                ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, 'import'),
-                child: const Text('Import'),
-              ),
-            ],
-          ),
-        );
-        if (!mounted || decision == null) return null;
-        if (decision == 'import') return result.pack;
-        final images = await FilePicker.pickFile(type: FileType.any);
-        if (!mounted || images == null) continue;
-        const tooLarge = FormatException(
-          'Source ZIP exceeds 256 MiB. Choose a smaller selection.',
-        );
-        if ((await images.length() ?? 0) > maxSourceLibraryBytes) throw tooLarge;
-        final temp = await Directory.systemTemp.createTemp('tipstroke-sources-');
+      final installed = sourceZip;
+      final local = await installed.exists();
+      String? notice;
+      BrushConversion result;
+      if (local) {
         try {
-          final zip = File('${temp.path}/images.zip');
-          var count = 0;
-          final sink = zip.openWrite();
-          try {
-            await sink.addStream(images.readAsByteStream().map((part) {
-              count += part.length;
-              if (count > maxSourceLibraryBytes) throw tooLarge;
-              return part;
-            }));
-          } finally {
-            await sink.close();
-          }
-          if (!mounted) return null;
-          result = await convertProcreate(file.name, original, sourceFile: zip);
-        } finally {
-          await temp.delete(recursive: true);
+          result = await convertProcreate(
+            file.name,
+            original,
+            sourceFile: installed,
+          );
+          notice = 'Local source library enabled';
+        } catch (e) {
+          result = await convertProcreate(file.name, original);
+          if (result.canSupply) notice = 'Local library unused · $e';
         }
-        library = images.name;
+      } else {
+        result = await convertProcreate(file.name, original);
       }
-      return null;
+      (File, String)? staged;
+      var remember = false;
+      try {
+        while (mounted) {
+          final decision = await showDialog<String>(
+            context: context,
+            builder: (ctx) => StatefulBuilder(
+              builder: (ctx, refresh) => AlertDialog(
+                scrollable: true,
+                constraints: const BoxConstraints(maxWidth: 560),
+                title: const Text('Import from Procreate?'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      [
+                        if (staged != null)
+                          'Source ZIP · ${staged.$2}'
+                        else if (notice != null)
+                          notice,
+                        result.report,
+                      ].join('\n\n'),
+                    ),
+                    if (staged != null)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          local
+                              ? 'Replace local source library'
+                              : 'Remember ZIP on this device',
+                        ),
+                        value: remember,
+                        onChanged: (v) => refresh(() => remember = v == true),
+                      ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Cancel'),
+                  ),
+                  if (staged == null && result.canSupply)
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, 'sources'),
+                      child: const Text('Add source ZIP'),
+                    ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx, 'import'),
+                    child: const Text('Import'),
+                  ),
+                ],
+              ),
+            ),
+          );
+          if (!mounted || decision == null) return null;
+          if (decision == 'import') {
+            if (remember && staged != null)
+              await staged.$1.rename(installed.path);
+            return result.pack;
+          }
+          staged = await pickSources();
+          if (staged != null) {
+            result = await convertProcreate(
+              file.name,
+              original,
+              sourceFile: staged.$1,
+            );
+          }
+        }
+        return null;
+      } finally {
+        if (staged != null) await staged.$1.parent.delete(recursive: true);
+      }
     }
     final pack = await compute(decodeBrushFile, buffer.takeBytes());
     return mounted ? pack : null;
@@ -318,28 +442,31 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           if (pack == null || !mounted) return;
           String? installedGroup;
           await action(() async {
-            installedGroup=shelf.installCollection(pack);
+            installedGroup = shelf.installCollection(pack);
           });
           refresh = true;
           if (mounted && error == null) {
-            if(installedGroup!=null && widget.onImported!=null){
+            if (installedGroup != null && widget.onImported != null) {
               widget.onImported!(installedGroup!);
-              refresh=false;
+              refresh = false;
             }
             ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Imported into $installedGroup',
-                ),
-              ),
+              SnackBar(content: Text('Imported into $installedGroup')),
             );
           }
+        case 'libraryZip':
+          await manageSources();
         case 'sources':
           final list = sourceChecklist(
             shelf.brushes.where((b) => shelf.custom.contains(b.id)),
           );
-          await deliverExport(context, ExportDestination.files,
-              'TipStroke source checklist.txt', utf8.encode(list), 'text/plain');
+          await deliverExport(
+            context,
+            ExportDestination.files,
+            'TipStroke source checklist.txt',
+            utf8.encode(list),
+            'text/plain',
+          );
         case 'pack':
           await export(
             shelf.brushesIn(BrushPreferences.categorySection(row)),
@@ -390,13 +517,17 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             ),
           ),
         if (tipTest.value?.active != true)
-          const PopupMenuItem(value: 'compare', child: Column(
-            mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Compare brushes'),
-              Text('Run test and share PDF', style: TextStyle(fontSize: 12)),
-            ],
-          )),
+          const PopupMenuItem(
+            value: 'compare',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Compare brushes'),
+                Text('Run test and share PDF', style: TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
         const PopupMenuItem(value: 'create', child: Text('Create tip')),
         const PopupMenuItem(value: 'groups', child: Text('Manage tip groups')),
         const PopupMenuItem(
@@ -410,18 +541,35 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             ],
           ),
         ),
-        if (shelf.brushes.any((b) => shelf.custom.contains(b.id) &&
-            (sourceReference(b, false) != null || sourceReference(b, true) != null)))
+        const PopupMenuItem(
+          value: 'libraryZip',
+          child: Text('Local source library'),
+        ),
+        if (shelf.brushes.any(
+          (b) =>
+              shelf.custom.contains(b.id) &&
+              (sourceReference(b, false) != null ||
+                  sourceReference(b, true) != null),
+        ))
           const PopupMenuItem(
-              value: 'sources', child: Column(
-                mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Source images'),
-                  Text('Missing masks only · TXT', style: TextStyle(fontSize: 12)),
-                ],
-              )),
-        if(shelf.custom.isNotEmpty)
-          const PopupMenuItem(value:'bulk',child:Text('Delete multiple tips')),
+            value: 'sources',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Source images'),
+                Text(
+                  'Missing masks only · TXT',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        if (shelf.custom.isNotEmpty)
+          const PopupMenuItem(
+            value: 'bulk',
+            child: Text('Delete multiple tips'),
+          ),
         if (row.isNotEmpty)
           PopupMenuItem(value: 'pack', child: Text('Export $row pack')),
         if (shelf.hasHidden)

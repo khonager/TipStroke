@@ -58,6 +58,26 @@ bool isBlankGrain(String name) => RegExp(
 // Inflate only exact matches and retain the existing per-entry and total limits.
 const maxSourceLibraryBytes = 256 * 1024 * 1024;
 
+// Validate the index on installation. Decode and check CRC only for requested
+// images, with the usual per-import inflation and pixel limits.
+void validateSourceIndex(File zip) {
+  final file = zip.openSync();
+  try {
+    final slots = <String>{};
+    _Collection().records(
+      Uint8List(0),
+      wanted: {},
+      file: file,
+      indexOnly: slots,
+    );
+    if (slots.isEmpty) _invalid('No source images in this ZIP.');
+  } on RangeError {
+    _invalid('Truncated source directory.');
+  } finally {
+    file.closeSync();
+  }
+}
+
 List<BrushRecord> readProcreateArchive(
   Uint8List bytes, {
   Uint8List? sourceLibrary,
@@ -150,6 +170,7 @@ class _Collection {
     Uint8List bytes, {
     Map<String, Set<String>>? wanted,
     RandomAccessFile? file,
+    Set<String>? indexOnly,
     bool nested = false,
     String? collection,
   }) {
@@ -231,7 +252,7 @@ class _Collection {
       final matches = <String>[];
       if (wanted != null) {
         final leaf = parts.last;
-        if (!wanted.containsKey(leaf) ||
+        if ((indexOnly == null && !wanted.containsKey(leaf)) ||
             !RegExp(r'\.(png|jpe?g)$').hasMatch(leaf))
           continue;
         final parent = parts.length > 1 ? parts[parts.length - 2] : '';
@@ -240,7 +261,19 @@ class _Collection {
             parent != 'shapes' &&
             parent != 'grains')
           continue;
-        for (final key in wanted[leaf]!) {
+        if (indexOnly != null) {
+          final alias = leaf.endsWith('.jpg.png') || leaf.endsWith('.jpeg.png')
+              ? leaf.substring(0, leaf.length - 4)
+              : leaf;
+          for (final role in ['shapes', 'grains']) {
+            if (parent == 'shapes' || parent == 'grains') {
+              if (parent != role) continue;
+            }
+            if (!indexOnly.add('$role/$alias'))
+              _invalid('Ambiguous source name: $leaf');
+          }
+        }
+        for (final key in wanted[leaf] ?? const <String>{}) {
           if ((parent == 'shapes' || parent == 'grains') &&
               !key.startsWith('$parent/'))
             continue;
@@ -248,7 +281,7 @@ class _Collection {
             _invalid('Ambiguous source name: $leaf');
           matches.add(key);
         }
-        if (matches.isEmpty) continue;
+        if (indexOnly == null && matches.isEmpty) continue;
       }
       final supplied =
           !nested &&
@@ -288,11 +321,13 @@ class _Collection {
                   : settings
                   ? 1024 * 1024
                   : 16 * 1024 * 1024) ||
-          total > 64 * 1024 * 1024) {
+          indexOnly == null && total > 64 * 1024 * 1024) {
         _invalid('Brush data too large. Export a smaller set.');
       }
       selectedPacked += packed;
-      if (wanted != null && selectedPacked > 68 * 1024 * 1024)
+      if (indexOnly == null &&
+          wanted != null &&
+          selectedPacked > 68 * 1024 * 1024)
         _invalid('Too much compressed source data.');
       final header = range(local, 30 + n);
       final h = ByteData.sublistView(header);
@@ -306,6 +341,10 @@ class _Collection {
           (method != 0 && method != 8) ||
           utf8.decoder.convert(header, 30).toLowerCase() != name) {
         _invalid('Unsupported or inconsistent ZIP entry.');
+      }
+      if (indexOnly != null) {
+        if (packed == 0 || size < 8) _invalid('Invalid source size.');
+        continue;
       }
       final data = range(start, packed);
       final sink = _LimitedSink(size);

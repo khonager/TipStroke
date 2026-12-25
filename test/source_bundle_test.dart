@@ -25,6 +25,20 @@ void main() {
     return ZipEncoder().encodeBytes(a);
   }
 
+  test('local source index rejects unsafe paths and overlapping role aliases',(){
+    final dir=Directory.systemTemp.createTempSync();
+    addTearDown(()=>dir.deleteSync(recursive:true));
+    void check(Map<String,List<int>> entries)=>validateSourceIndex(
+      File('${dir.path}/s.zip')..writeAsBytesSync(bundle(entries)));
+    check({'Shapes/A.png':stripes,'Grains/a.png':checks});
+    for(final bad in [
+      {'Images/A.png':stripes,'Shapes/a.png':checks},
+      {'a.jpg':checks,'Images/A.jpg.png':checks},
+      {'../A.png':checks},
+      {'QuickLook/a.png':checks},
+    ]){expect(()=>check(bad),throwsFormatException);}
+  });
+
   test('separate source ZIP resolves dual references by role and preserves embedded pixels', () async {
     final settings = ZipDecoder()
         .decodeBytes(fixture('Vapor'))

@@ -386,3 +386,19 @@ amounts. Two used pressure hue, one also used pressure saturation and
 one used per-stroke hue. Reimport to pick up these mappings. [Color
 tests](../test/stamp_color_test.dart) cover import, Studio edits, real
 pixels, exchange, last-stroke replay and undo.
+
+## Local source library
+
+Choose **Manage library → Local source library → Install ZIP** or select
+**Add source ZIP** during review and check **Remember ZIP on this device**.
+The default remains a one-time selection. Manage shows installed size and
+offers replacement or removal. Future imports use embedded images first and
+resolve missing names against one local ZIP. If it cannot provide any matches,
+review shows the normal fallback and permits a different ZIP. Existing tips
+keep their own resolved masks, including in tip exports.
+
+The staged file sits beside brush preferences and replaces the active file by
+rename after index validation. No archive paths are extracted. Case-insensitive
+role collisions and JPEG/PNG aliases are rejected before installation. Only
+requested images incur decompression, CRC, signature and decode checks.
+The local ZIP itself is never included in a tip export.

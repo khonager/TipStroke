@@ -509,7 +509,6 @@ void main() {
         }
         await t.pumpAndSettle();
         expect(match, findsOneWidget);
-        expect(prefs.custom, isEmpty);
       }
 
       for (final action in ['Cancel', 'Import']) {
@@ -524,8 +523,19 @@ void main() {
           find.textContaining('Grain · Sample-Clouds.png'),
           findsOneWidget,
         );
+        expect(prefs.custom, isEmpty);
+        final remember = find.text('Remember ZIP on this device');
+        await t.ensureVisible(remember);
+        await t.pumpAndSettle();
+        await t.tap(remember);
+        await t.pumpAndSettle();
         await t.tap(find.text(action));
         await t.pumpAndSettle();
+        for (var i=0;i<100 && (action=='Import'?prefs.custom.isEmpty:dir.listSync().whereType<Directory>().isNotEmpty);i++){
+          await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:10)));
+          await t.pump();
+        }
+        expect(File('${dir.path}/local-source-library.zip').existsSync(),action=='Import');
       }
       await settleWrites(t, prefs);
       final restored = (await t.runAsync(() => BrushPreferences.load(dir)))!;
@@ -534,6 +544,28 @@ void main() {
         (b) => restored.custom.contains(b.id),
       );
       expect(sourceStatus(tip, false), 'Supplied or edited');
+      await t.pumpWidget(MaterialApp(home: Scaffold(
+        body:libraryMenu(library:restored,active:tip),
+      )));
+      files.nextFile = LinuxPlatformFile.fromPath(source.absolute.path);
+      await libraryAction(t, 'Import tip or pack');
+      await review('Local source library enabled');
+      expect(find.textContaining('1 source slot (1 file)'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      await libraryAction(t,'Local source library');
+      await review('Remove ZIP');
+      await t.tap(find.text('Remove ZIP'));
+      await t.pumpAndSettle();
+      await review('Source library removed');
+      expect(File('${dir.path}/local-source-library.zip').existsSync(),isFalse);
+      files.nextFile = LinuxPlatformFile.fromPath(source.absolute.path);
+      await libraryAction(t, 'Import tip or pack');
+      await review('Add source ZIP');
+      expect(find.textContaining('1 source slot'), findsNothing);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(sourceStatus(tip,false),'Supplied or edited');
     },
   );
 
