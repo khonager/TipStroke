@@ -45,6 +45,24 @@ Sketch line(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('recycling secondary tiles clears coverage and generations', () async {
+    final tip = await roundStamp(64, .1)
+      ..secondary = await roundStamp(30, 2)
+      ..combineMode = 1
+      ..independentMask = true;
+    final s = Sketch(width: 4352, height: 64)
+      ..tool = DrawingTool.pen
+      ..libraryBrush = tip
+      ..size = 64;
+    s.start(const Offset(32, 32), 1, 0, 0);
+    s.extend(const Offset(4300, 32), 1, 0, 0);
+    s.finish();
+    for (int x = 32; x < 4250; x += 60) {
+      expect(s.read(x, 32), isNonZero, reason: 'mark at $x');
+      expect(s.read(x + 30, 32), 0, reason: 'gap after $x');
+    }
+  });
+
   test('smooth secondary taps match the reference sampler at interior and clamped borders', () async {
     final mask = await roundStamp(12, 1)
       ..shape = 'IMAGE'

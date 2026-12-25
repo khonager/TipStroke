@@ -127,9 +127,34 @@ Use **Manage library → Test default tips** to compare releases on the same dev
 
 For normal, hard-edged image stamps with grain treatment, the shared CPU painter walks clipped tile rows, computes the row transform once and tests the image before sampling grain. The pigment can still vary by dab. Selections, locked or linked layers, alternative blends, combined tips and reduced-resolution previews keep the general path. Smooth shape sampling uses the same four texels in the same order for primary and secondary impressions. No buffer scales with stamp diameter.
 
+Canvas grain and unrotated moving grain reuse horizontal texture coordinates for every row and vertical coordinates for every column. The scratch space is two 4096-entry unsigned integer arrays and one double array (64 KiB), allocated once on first use per sketch. Very short spans, wider clips and rotated grain retain independent sampling. The 4096 threshold controls scratch reuse only. It does not limit coverage, tip size, texture resolution or spacing. A full-strength Multiply mask can suppress primary sampling at zero secondary coverage. The secondary still visits those pixels to maintain the same history. On eviction, the existing 48-block FIFO clears and reuses the oldest 20 KiB block.
+
 The [regression](../test/image_stamp_test.dart) uses a full selection as the reference. For local stress checks use one unchanged pack with a dense moving grain, a scattered pair and a tilted image stamp. Run the worker serially three times at all six diameters. Compare completed frames first, then p95 for completed paths. Check changed pixels separately. A large stamp can cover the viewport with a transparent portion of its shape, or miss the viewport entirely.
 
 On the private dense stamp the first six 96 px sweep samples place 143 impressions and test about 1.32 million shape pixels. At 512 px the same sweep prefix places 27 impressions and tests 6.03 million pixels even after clipping. The 96 px scattered pair scans 2.97 million recent mask entries in its sweep prefix. Overlap, chronological wet pickup and sparse mask history remain expensive. Parallel tile work would have to preserve dab order and synchronize pigment reads. Validate with pixel comparisons before changing the rendering backend.
+
+### Host comparison against d2b872e
+
+Two alternating before/after runs used the same private ZIP converted with generated fallback sources. The device pack and source versions are uncertain. All 41 pressure ramps and all 96 tile payload checkpoints per run matched across builds. These numbers measure Flutter host CPU work, excluding display, input queue and device thermal effects.
+
+The 4096 × 3072 run reused Stress v2.2 coordinates, pressure, speed, tilt and alternating ink. Each path had one warm-up and three measured strokes. Each stroke used the full 24 samples at 16/96 px and the first six at 512/1024 px, with finish included. Across both runs, each build had 1080 two-sample batches. The mix is weighted toward small tips. Times below include both curves and sweeps.
+
+| Diameter | Median ms before → after | p95 ms | p99 ms |
+| --- | --- | --- | --- |
+| 16 | 3.3 → 3.0 | 20.7 → 17.6 | 25.2 → 23.5 |
+| 96 | 22.6 → 18.9 | 92.6 → 74.6 | 119.0 → 89.6 |
+| 512 | 66.1 → 44.0 | 619.6 → 593.4 | 761.9 → 696.0 |
+| 1024 | 84.4 → 60.5 | 347.0 → 250.5 | 448.4 → 260.0 |
+
+Batches above 16.67 ms fell from 464 to 421. Some individual spikes worsened, including the 16 px dual sweep maximum (28.6 → 31.1 ms). Peak sampled process RSS was 294 and 295 MiB before, 337 and 294 MiB after, including test and hashing overhead. No process memory saving is established. Separately the stock 1024 × 768 worker completed 17–21 → 25–27, 6–7 → 9 and 21–25 → 30–33 of 48 sweep frames at 96 px for the moving texture, scattered pair and pencil respectively. All still timed out at this size.
+
+An isolated Linux FFI experiment used a synthetic 128 × 128 bilinear alpha mask with source-over, a resident mask and tile copies both ways. Median times over nine groups of 512 passes were 159/1179/4786 µs per 1/8/32-pass batch in Dart AOT and 86/685/2737 µs in scalar C with contraction disabled. Output bytes matched. This only measures the inner operation. Full-color sampling, wet pickup, synchronization and presentation were excluded. No native code is in the app from this experiment.
+
+### Next performance gate
+
+1. Trace input arrival, ordered CPU batches, dirty tile transfer and presentation separately on release hardware. Use 16 and 96 px sweeps and one 512 px burst. Include long sessions, lift and cancellation.
+2. Prototype a persistent raster worker for independent image stamps with immutable source data and a bounded FIFO of ordered sample batches. Coalesce presentation only. Publish changed 128 px tiles with a revision and retain the pre-stroke tiles once. Fence completion before undo, layer changes, replay capture, autosave or export. Keep a synchronous fallback while testing. Parallel tile jobs require an identical order within each tile. Cross-tile wet pickup and mask eviction currently depend on earlier writes and must remain serialized.
+3. Compare a batched native kernel against Dart AOT including ownership transfer, scheduling and upload. Android needs ABI-specific libraries and iOS a linked signed device and simulator build. Verify scalar rounding, disabled floating-point contraction and identical premultiplied output before evaluating SIMD. GPU compute needs ordered writes, consistent texture filtering and a readback strategy for CPU history and interchange. Require byte-identical results, lower tail latency and bounded memory on both hosts before shipping any alternate backend.
 
 ## Native Android implementation
 

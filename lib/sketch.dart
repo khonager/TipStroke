@@ -1377,6 +1377,7 @@ class Sketch {
   double _pathLength = 0, _pathTravel = 0;
   double _stampTravel = 0, _untilStamp = 0;
   _MaskPath? _maskPath;
+  _GrainGrid? _grainGrid;
   int _intervalIndex = 0;
   double _peakPressure = 0;
 
@@ -2968,6 +2969,12 @@ class Sketch {
       );
       return;
     }
+    // A fully applied Multiply mask with zero coverage cannot deposit ink.
+    // Always advance its journal first, even for a transparent primary texel.
+    final maskFirst = path != null && brush?.combineMode == 1 &&
+        path.tip.flow == 1 && unrestricted && tool == DrawingTool.pen &&
+        stampMode == LayerBlendMode.normal && layer.linkedColor == null &&
+        _inkCoverage == null && !_inside;
     final skipPainted = burnEdge==0 &&
         stampMode == LayerBlendMode.normal &&
         brush != null &&
@@ -3303,6 +3310,10 @@ class Sketch {
                     ? feather * feather * (3 - 2 * feather)
                     : feather * feather;
               }
+              final masked = maskFirst
+                  ? path.sample(x, y, copy, aids, maskSize, _dabDocumentOrigin)
+                  : -1.0;
+              if (masked == 0) continue;
               final shapeCoverage = customShape
                   ? brush.shapeAt(u, v)
                   : u.abs() > 1 || v.abs() > 1
@@ -3323,7 +3334,9 @@ class Sketch {
                                 documentY.toDouble(),
                               ));
               if(path!=null){
-                final coverage=path.sample(x,y,copy,aids,maskSize,_dabDocumentOrigin);
+                final coverage = maskFirst
+                    ? masked
+                    : path.sample(x, y, copy, aids, maskSize, _dabDocumentOrigin);
                 // Flow controls blend influence, including for nonlinear height modes.
                 maskAlpha+=(mixMask(maskAlpha,coverage,brush.combineMode)-maskAlpha)*path.tip.flow;
               }else if(dual!=null){
@@ -3438,10 +3451,18 @@ class Sketch {
     final full = base * opacity;
     final image = brush.smoothShape ? brush.shapePixels : null;
     final width = brush.shapeWidth, height = brush.shapeHeight;
+    final samples = grain.tile.samples;
+    final smooth = grain.tile.smooth;
+    final grid = (grain.canvas || grain.s == 0) &&
+            right - left <= _GrainGrid.limit && bottom - top >= 12
+        ? (_grainGrid ??= _GrainGrid())
+        : null;
+    grid?.prepare(grain, left, right, cx);
 
     for (int y = top; y < bottom; y++) {
       final dy = y + .5 - cy;
       final ys = dy * sn, yc = dy * cs;
+      grid?.row(grain, y, dy);
       final row = (y % tileSize) * tileSize;
       final line = (y ~/ tileSize) * stride;
       for (int start = left; start < right;) {
@@ -3463,7 +3484,9 @@ class Sketch {
               ? brush.shapeAt(u, v)
               : smoothImageAt(image, width, height, u, v);
           if (shape == 0) continue;
-          final a = grain.apply(shape, dx, dy, x.toDouble(), y.toDouble());
+          final a = grid == null
+              ? grain.apply(shape, dx, dy, x.toDouble(), y.toDouble())
+              : grain.combine(shape, grid.sample(x - left, samples, smooth));
           if (a == 0) continue;
           final rim = (1 - math.max(u.abs(), v.abs())) * radius + .5;
           var amount = (rim >= 1 ? full : rim * base * opacity) * a;

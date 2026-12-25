@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Textured input** · [Host comparison](BRUSH_ENGINE.md#host-comparison-against-d2b872e) covers two alternating runs at four sizes with unchanged tile payloads. The 96 px sweeps still exceed 750 ms. Next trace batches and presentation separately on mobile and evaluate a bounded worker before adopting a new backend.
+
 **Replay** · The bottom controls share a sampling plan with full-range export. [Background GIF test](../test/export_destination_test.dart) decodes the result after seeking, changing speed and drawing again. Check mobile destinations and MP4 timing on both hosts.
 
 **Active drawing time** · The header, optional gallery field and Year in review use local per-project counters. [Clock tests](../test/drawing_time_test.dart) cover real pen input in the editor, idle, lifecycle, reopen, duplicate and New Year attribution. Check application switching, long edits and compact header readability on Android and iOS.

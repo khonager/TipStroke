@@ -939,6 +939,7 @@ class StampGrainTile {
 // both seams, including negative coordinates on a rotated path.
 // Stamps call this only inside [-1,1]. Keep the border on the clamped
 // sampler, and read the four adjacent texels directly everywhere else.
+@pragma('vm:prefer-inline')
 double smoothImageAt(Uint8List data, int w, int h, double u, double v) {
   final x = (u + 1) * .5 * w - .5, y = (v + 1) * .5 * h - .5;
   final i = x.floor(), j = y.floor();

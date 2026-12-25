@@ -163,8 +163,70 @@ class _GrainTreatment {
     final v = canvas
         ? tile.sample(px + ox, py + oy)
         : tile.sample(ox + x * c + y * s, oy + y * c - x * s);
+    return combine(shape, v);
+  }
+
+  @pragma('vm:prefer-inline')
+  double combine(double shape, double v) {
     final g = (v * contrast + bias).clamp(0.0, 1.0);
-    return shape + depth * (mixMask(shape, g, mode) - shape);
+    final mixed = mode == 1 ? shape * g : mixMask(shape, g, mode);
+    return shape + depth * (mixed - shape);
+  }
+}
+
+// Unrotated grain is separable. Reuse exact texel indices and
+// fractions along each axis without storing a resampled image.
+class _GrainGrid {
+  static const limit = 4096;
+  final _left = Uint32List(limit);
+  final _right = Uint32List(limit);
+  final _weight = Float64List(limit);
+
+  int _top = 0, _bottom = 0;
+  double _t = 0;
+
+  void prepare(_GrainTreatment grain, int left, int right, double cx) {
+    final tile = grain.tile, w = tile.width;
+
+    for (int x = left; x < right; x++) {
+      final px = grain.canvas
+          ? x + grain.ox
+          : grain.ox + (x + .5 - cx) * grain.c;
+      final column = px / tile.period * w;
+      if (!tile.smooth) {
+        _left[x - left] = column.floor() % w;
+        continue;
+      }
+      final u = column - .5;
+      final i = u.floor(), a = i % w;
+      _left[x - left] = a;
+      _right[x - left] = a + 1 == w ? 0 : a + 1;
+      _weight[x - left] = u - i;
+    }
+  }
+
+  void row(_GrainTreatment grain, int y, double dy) {
+    final tile = grain.tile;
+    final py = grain.canvas ? y + grain.oy : grain.oy + dy * grain.c;
+    final row = py / tile.period * tile.height;
+    if (!tile.smooth) {
+      _top = (row.floor() % tile.height) * tile.width;
+      return;
+    }
+    final v = row - .5;
+    final j = v.floor(), b = j % tile.height;
+    _top = b * tile.width;
+    _bottom = b + 1 == tile.height ? 0 : _top + tile.width;
+    _t = v - j;
+  }
+
+  @pragma('vm:prefer-inline')
+  double sample(int x, Uint8List p, bool smooth) {
+    if (!smooth) return p[_top + _left[x]] / 255;
+    final l = _left[x], r = _right[x], t = _weight[x];
+    final a = p[_top + l] * (1 - t) + p[_top + r] * t;
+    final b = p[_bottom + l] * (1 - t) + p[_bottom + r] * t;
+    return (a * (1 - _t) + b * _t) / 255;
   }
 }
 
@@ -289,8 +351,16 @@ class _MaskPath {
       _key = key;
       var tile = _tiles[key];
       if (tile == null) {
-        if (_tiles.length >= 48) _tiles.remove(_tiles.keys.first);
-        tile = _tiles[key] = _MaskBlock();
+        if (_tiles.length >= 48) {
+          // Preserve FIFO eviction and clear both fields before the new
+          // coordinates can observe coverage from the old block.
+          tile = _tiles.remove(_tiles.keys.first)!;
+          tile.generations.fillRange(0, 4096, 0);
+          tile.alpha.fillRange(0, 4096, 0);
+        } else {
+          tile = _MaskBlock();
+        }
+        _tiles[key] = tile;
       }
       _last = tile;
     }

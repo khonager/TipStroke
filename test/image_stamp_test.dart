@@ -8,6 +8,7 @@ import 'package:ink_lab/selection_geometry.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/stamp_dynamics.dart';
 
+import 'support/canvas_snapshot.dart';
 import 'mask_path_test.dart' show roundStamp;
 import 'studio_texture_test.dart' show pixels;
 
@@ -43,6 +44,60 @@ Future<LibraryBrush> texturedTip() async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('editor pen applies smooth textured ink and preserves undo', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 512, height: 512));
+    final Sketch doc = view.paper.widget.doc;
+    final tip = await t.runAsync(texturedTip);
+    doc
+      ..tool = DrawingTool.pen
+      ..libraryBrush = tip!
+      ..size = 96;
+    final pen = await t.startGesture(view.screen(140, 220), kind: PointerDeviceKind.stylus);
+    for (int x = 164; x <= 332; x += 24) {
+      await pen.moveTo(view.screen(x.toDouble(), 230));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    await pen.up();
+    await t.pump();
+    expect(doc.libraryBrush, same(tip));
+    final painted = pixels(doc);
+    expect(painted.any((v) => v != 0), isTrue);
+    doc.undo();
+    expect(doc.tiles, isEmpty);
+    doc.redo();
+    expect(pixels(doc), painted);
+    await view.close();
+  });
+
+  test('cached coordinates agree with scalar sampling when placement and grain change', () async {
+    final tip = await texturedTip();
+    final a = Sketch(width: 215, height: 155), b = Sketch(width: 215, height: 155);
+    b.region = PixelSelection.rectangle(const Rect.fromLTWH(0, 0, 215, 155));
+    for (final canvas in [false, true]) {
+      tip.grainOnCanvas = canvas;
+      for (final turn in [0.0, .6]) {
+        tip.dynamics!.values['grainTurn'] = turn;
+        for (final mode in [1, 11, 27]) {
+          tip.smoothGrain = mode != 11;
+          tip.grainMode = mode;
+          tip.grainScale = mode + 5.75;
+          for (final doc in [a, b]) {
+            doc
+              ..tool = DrawingTool.pen
+              ..libraryBrush = tip
+              ..color = canvas ? 0xff45ab31 : 0xff3b47a2
+              ..size = 98
+              ..start(const Offset(3.5, 60.2), .8, .4, 0, colorSeed: mode)
+              ..extend(const Offset(142.4, 112.5), .6, .5, .1)
+              ..finish();
+          }
+          expect(pixels(a), pixels(b));
+        }
+      }
+    }
+  });
+
   test('textured stamps match the general path across clipped tiles, undo and replay', () async {
     final tip = await texturedTip();
     expect(tip.shape, 'IMAGE');
