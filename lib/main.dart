@@ -2610,7 +2610,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (v == 'ink-mode' && showInkExperiments) {
       final paper = surface.currentState;
       if (paper == null || doc.wetStroke || doc.liveRecording) return;
-      final trials = paper._inkTrials ??= InkTrials();
+      final trials = paper._inkTrials ??= InkTrials(paper._processing);
       final selected = await chooseInkMode(context, doc, trials);
       if (selected != null && mounted && surface.currentState == paper &&
           !doc.wetStroke && !doc.liveRecording) {
@@ -5653,6 +5653,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void _endTilePaint() {
+    _processing.afterTilePaint(widget.doc, pending);
     widget.preview?.currentState?.paperPainted(_paintPreviewStroke);
     _uploadPixels = null;
     _uploadedImage = null;
@@ -5825,6 +5826,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   final _deskStroke = DeskStroke();
   InkTrials? _inkTrials;
   late final _processing = ProcessingTrail(_schedule);
+  int get processingViewportFrames => _processing.viewportFrames;
   PointerEvent? _deskDown;
 
   StrokeErase? _strokeErase;
@@ -6380,7 +6382,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (doc.sliceLargeStamps && doc.tool == DrawingTool.pen && doc.activeBrush?.dynamics != null &&
           !doc.liveRecording && !doc.revealArmed && !doc.aids.hasRuler &&
           doc.activePixelTip == null && !_processing.pending) {
-        _processing.contact(doc, _shapeSample(p, e), begin);
+        final first = _shapeSample(p, e);
+        _processing.contact(doc, first, begin);
+        if (doc.inkMode == InkMode.viewport && doc.wetStroke) {
+          _processing.previewViewport(doc, _visibleDocumentRect(),
+              base * zoom * View.of(context).devicePixelRatio, first);
+        }
       } else {
         begin(null);
       }
@@ -6724,7 +6731,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             widget.doc.stampTap);
       }
       final deferInk = canDefer && _processing.sliced;
-      if (!cancel && !deferInk) _processing.finish();
+      final handOff = canDefer && _processing.awaitingUpload;
+      if (!cancel && !deferInk && !handOff) _processing.finish();
       if (cancel) {
         abort();
       } else {
@@ -6815,6 +6823,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         // Queued samples and the final stabilized point can still emit
         // off-page dabs during release. Clear them after the stroke finishes.
         if (!deferInk) {
+          if (handOff) _processing.finish(keepFrame: changed);
           _inkTrials?.complete(widget.doc, changed);
           _deskStroke.clear();
         }

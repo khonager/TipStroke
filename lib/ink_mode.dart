@@ -23,6 +23,10 @@ enum InkMode {
   frame(
     'Frame first',
     'Send a pressure trace before painting, then draw between frames. May take longer after lift.',
+  ),
+  viewport(
+    'Viewport',
+    'Preview visible paint on a separate worker. Detail sharpens as final ink arrives. Restricted layers use a guide.',
   );
 
   const InkMode(this.label, this.description);

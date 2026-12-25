@@ -1361,7 +1361,7 @@ class Sketch {
   // Keep the neutral guide on restricted layers and for other tools.
   bool get canTraceInk {
     final layer = _layers[_active];
-    return (inkMode == InkMode.preview || inkMode == InkMode.stamps || inkMode == InkMode.frame) && wetStroke &&
+    return (inkMode == InkMode.preview || inkMode == InkMode.stamps || inkMode == InkMode.frame || inkMode == InkMode.viewport) && wetStroke &&
         tool == DrawingTool.pen && activeBrush?.usesStamps == true &&
         activeBrush?.dynamics != null && activeLayerOnTop &&
         !layer.locked && !layer.alphaLocked && layer.clipSourceId == null &&
@@ -1478,7 +1478,9 @@ class Sketch {
     final factor = activeBrush?.dynamics?.interval(
       _colorSeed, _intervalIndex++, pressure, strokeSpeed,
     ) ?? 1.0;
-    return math.max(math.min(1.0, _strokeDiameter * .25), step * factor);
+    // The scratch surface uses fewer pixels. Intervals and dynamics must
+    // still track the full distance travelled on the document.
+    return math.max(math.min(1.0, _strokeDiameter * .25), step * factor) / _dabPixelSize;
   }
   final _reservoirs = <int, _PaintReservoir>{};
   final _wetPigment=<int,int>{};
@@ -2509,7 +2511,7 @@ class Sketch {
     }
     final delta = point - previous;
     final distance = delta.distance;
-    if (distance < .05) return;
+    if (distance * _dabPixelSize < .05) return;
     _pathSegment = previous;
     _pathEnd = point;
     _pathTravel += _pathLength;
@@ -2585,7 +2587,7 @@ class Sketch {
       {bool initial = true}) {
     // Preserve the exact input, RNG and pigment state until the first frame
     // is submitted. Synchronous drains and resumptions cannot defer again.
-    if (initial && deadline != null && inkMode == InkMode.frame) {
+    if (initial && deadline != null && (inkMode == InkMode.frame || inkMode == InkMode.viewport)) {
       final speed = strokeSpeed;
       _stampContinuation = (limit) {
         strokeSpeed = speed;
@@ -2633,7 +2635,7 @@ class Sketch {
         lerpDouble(_pressure, pressure, t)!,
         lerpDouble(_tilt, tilt, t)!,
         delta.direction,
-        _stampTravel + travelled,
+        (_stampTravel + travelled) * _dabPixelSize,
         deadline: deadline,
       );
       if (_slice == null) travelled += math.max(minStep, _nextInterval(lerpDouble(_pressure, pressure, t)!));

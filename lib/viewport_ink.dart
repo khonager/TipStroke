@@ -1,0 +1,485 @@
+import 'dart:async';
+import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'brush_catalog.dart';
+import 'ink_mode.dart';
+import 'sketch.dart';
+import 'tile_overview.dart';
+
+/// Sample a visible power-of-two grid anchored to document coordinates.
+/// Rotation is applied once by the existing paper camera. No dimensions in
+/// this class constrain the brush diameter or the actual drawing.
+class ViewportGrid {
+  const ViewportGrid._(this.origin, this.step, this.width, this.height);
+  final ui.Offset origin;
+  final int step, width, height;
+  static const side = Sketch.tileSize;
+  int get columns => (width + side - 1) ~/ side;
+  int get count => columns * ((height + side - 1) ~/ side);
+  ui.Rect get bounds =>
+      origin & ui.Size((width * step).toDouble(), (height * step).toDouble());
+  ui.Offset project(ui.Offset p) => (p - origin) / step.toDouble();
+
+  static ViewportGrid? fit(
+    ui.Rect area,
+    double physicalScale, {
+    required bool occupied,
+    double diameter = 0,
+  }) {
+    if (area.isEmpty ||
+        !area.isFinite ||
+        !physicalScale.isFinite ||
+        physicalScale <= 0)
+      return null;
+    // When one radius spans the viewport, avoid waiting for several
+    // entire tiles before the worker can replace the initial color guide.
+    final limit = occupied || diameter >= 2 * area.longestSide
+        ? side
+        : 2 * side;
+    var step = occupied ? 2 : 1;
+    while (step < Sketch.maxDimension && step * physicalScale < 1) {
+      step *= 2;
+    }
+    while (step <= Sketch.maxDimension * 2) {
+      final x = (area.left / step).floor(), y = (area.top / step).floor();
+      final w = (area.right / step).ceil() - x;
+      final h = (area.bottom / step).ceil() - y;
+      if (w <= limit && h <= limit) {
+        return ViewportGrid._(
+          ui.Offset((x * step).toDouble(), (y * step).toDouble()),
+          step,
+          w,
+          h,
+        );
+      }
+      step *= 2;
+    }
+    return null;
+  }
+
+  /// Before the deferred first stamp, copy at most one 128-square preimage.
+  /// Never enqueue a layer, a palette or an undo chain.
+  Uint32List? sampleBase(Sketch doc) {
+    if (doc.tiles.isEmpty) return null;
+    assert(count == 1);
+    Uint32List? result;
+    final sx = origin.dx.toInt() + step ~/ 2;
+    final sy = origin.dy.toInt() + step ~/ 2;
+    for (int y = 0; y < height; y++) {
+      final py = math.min(doc.height - 1, sy + y * step);
+      final row = (py ~/ side) * doc.columns;
+      final offset = (py % side) * side;
+      for (int x = 0; x < width;) {
+        final px = math.min(doc.width - 1, sx + x * step);
+        final tile = doc.rawPaintTile(row + px ~/ side, doc.activeLayer);
+        final end = math.min(width, x + 1 + (side - 1 - px % side) ~/ step);
+        if (tile != null) {
+          final dst = result ??= Uint32List(Sketch.tilePixels);
+          for (int j = x; j < end; j++) {
+            dst[y * side + j] =
+                tile[offset + math.min(doc.width - 1, sx + j * step) % side];
+          }
+        }
+        x = end;
+      }
+    }
+    return result;
+  }
+}
+
+/// The worker reuses normal stamp, texture, pigment and dual engines.
+/// Spacing and travel stay in document units. Destination sampling and
+/// the footprint available to pickup are approximate.
+class ViewportRaster {
+  ViewportRaster(
+    this.grid,
+    LibraryBrush brush,
+    double diameter,
+    int color,
+    this.seed,
+    this.base,
+  ) : paint =
+          Sketch.forTipPreview(
+              width: grid.width,
+              height: grid.height,
+              documentPixelsPerSample: grid.step,
+              documentOrigin: grid.origin,
+            )
+            ..inkMode = InkMode.sliced
+            ..tool = DrawingTool.pen
+            ..libraryBrush = brush
+            ..color = color
+            ..size = diameter {
+    if (base != null) paint.addImportedTiles(0, {0: base!});
+    _sent = List.of(paint.revisions);
+  }
+  final ViewportGrid grid;
+  final Sketch paint;
+  final int seed;
+  final Uint32List? base;
+  late final List<int> _sent;
+  bool _started = false;
+  bool _lifting = false;
+  bool done = false;
+  final List<RevealPoint> _input = [];
+  bool get more =>
+      !done && (_input.isNotEmpty || paint.hasPendingStamps || _lifting);
+
+  // A suspended impression and the rest of its segment stay on the worker.
+  void advance(List<RevealPoint> input, bool lift, bool Function() spent) {
+    assert(!done);
+    _input.addAll(input);
+    _lifting = _lifting || lift;
+    while (more) {
+      if (paint.hasPendingStamps) {
+        paint.resumeStamps(spent);
+      } else if (_input.isNotEmpty) {
+        final sample = _input.removeAt(0);
+        paint.strokeSpeed = sample.speed;
+        final p = grid.project(sample.point);
+        if (!_started) {
+          _started = true;
+          paint.start(
+            p,
+            sample.pressure,
+            sample.tilt,
+            sample.direction,
+            colorSeed: seed,
+            deadline: spent,
+          );
+        } else {
+          paint.extend(
+            p,
+            sample.pressure,
+            sample.tilt,
+            sample.direction,
+            deadline: spent,
+          );
+        }
+      } else if (paint.awaitingBearing) {
+        paint.stampTap(spent);
+      } else {
+        paint.finish();
+        done = true;
+      }
+      if (spent()) break;
+    }
+  }
+
+  // Recover added coverage for compositing over existing ink. A fully
+  // opaque preimage has no invertible alpha. Replace just changed samples.
+  static int overlay(int old, int value) {
+    if (old == value) return 0;
+    final a = old >>> 24, b = value >>> 24;
+    if (a == 0 || a >= b) return value;
+    final gain = (b - a) / (255 - a);
+    int channel(int shift) =>
+        ((((value >> shift) & 255) * b -
+                    ((old >> shift) & 255) * a * (1 - gain)) /
+                (255 * gain))
+            .round()
+            .clamp(0, 255);
+    return ((gain * 255).round() << 24) |
+        (channel(16) << 16) |
+        (channel(8) << 8) |
+        channel(0);
+  }
+
+  Map<int, Uint8List> dirty() {
+    final out = <int, Uint8List>{};
+    for (int k = 0; k < _sent.length; k++) {
+      if (_sent[k] == paint.revisions[k]) continue;
+      _sent[k] = paint.revisions[k];
+      final tile = paint.rawPaintTile(k, 0);
+      if (tile == null) {
+        out[k] = Uint8List(0);
+      } else if (base == null) {
+        out[k] = tileBgra(tile, Sketch.tileSize, 1);
+      } else {
+        final delta = Uint32List(Sketch.tilePixels);
+        for (int i = 0; i < delta.length; i++) {
+          delta[i] = overlay(base![i], tile[i]);
+        }
+        out[k] = tileBgra(delta, Sketch.tileSize, 1);
+      }
+    }
+    return out;
+  }
+}
+
+typedef _Start = ({
+  SendPort reply,
+  ViewportGrid grid,
+  LibraryBrush brush,
+  double size,
+  int color,
+  int seed,
+  Uint32List? base,
+});
+typedef _Packet = ({List<RevealPoint> points, bool lift});
+typedef _Update = ({
+  Map<int, Uint8List> pixels,
+  int dabs,
+  bool more,
+  bool done,
+});
+
+void _rasterWorker(_Start start) {
+  final input = ReceivePort();
+  final raster = ViewportRaster(
+    start.grid,
+    start.brush,
+    start.size,
+    start.color,
+    start.seed,
+    start.base,
+  );
+  start.reply.send(input.sendPort);
+  input.listen((message) {
+    final packet = message as _Packet;
+    final watch = Stopwatch()..start();
+    raster.advance(
+      packet.points,
+      packet.lift,
+      () => watch.elapsedMicroseconds >= 5000,
+    );
+    start.reply.send((
+      // A partial first stamp can contain only its upper edge. Swapping
+      // the guide for that strip would momentarily erase the contact.
+      pixels: raster.paint.guideIndex == 0 && raster.more
+          ? const <int, Uint8List>{}
+          : raster.dirty(),
+      dabs: raster.paint.guideIndex,
+      more: raster.more,
+      done: raster.done,
+    ));
+    if (raster.done) input.close();
+  });
+}
+
+/// One contact owns one worker, one raster packet in flight and at most
+/// four current plus four incoming tiles. Exact work never waits on it.
+class ViewportInk {
+  ViewportInk._(this.grid, this.size, this._repaint);
+  final ViewportGrid grid;
+  final double size;
+  final ui.VoidCallback _repaint;
+  final _results = ReceivePort();
+  final _points = <RevealPoint>[];
+  final _images = <int, ui.Image>{};
+  Isolate? _worker;
+  SendPort? _requests;
+  bool _closed = false,
+      _busy = false,
+      _more = false,
+      _release = false,
+      _done = false;
+  int _dabs = 0;
+  static bool _sync = true;
+  // A cancelled launch cannot be killed until the isolate handle arrives.
+  // During that interval the next contact uses the ordinary trace.
+  static bool _launching = false;
+
+  static ViewportInk? start(
+    Sketch doc,
+    ui.Rect visible,
+    double scale,
+    RevealPoint first,
+    ui.VoidCallback repaint,
+  ) {
+    if (_launching ||
+        doc.inkMode != InkMode.viewport ||
+        !doc.canTraceInk ||
+        doc.region != null ||
+        doc.guideIndex != 0)
+      return null;
+    final grid = ViewportGrid.fit(
+      visible.intersect(ui.Offset.zero & doc.documentSize),
+      scale,
+      occupied: doc.tiles.isNotEmpty,
+      diameter: doc.contactDiameter,
+    );
+    if (grid == null || doc.contactDiameter < grid.step * 3) return null;
+    final tip = doc.activeBrush!;
+    int bytes(LibraryBrush? b) =>
+        (b?.shapePixels?.length ?? 0) + (b?.mask?.length ?? 0);
+    if (bytes(tip) + bytes(tip.secondary) > 1024 * 1024) return null;
+    final session = ViewportInk._(grid, doc.contactDiameter, repaint);
+    session._points.add(first);
+    session._results.listen(session._receive);
+    session._start((
+      reply: session._results.sendPort,
+      grid: grid,
+      brush: tip,
+      size: session.size,
+      color: doc.color,
+      seed: doc.guideSeed,
+      base: grid.sampleBase(doc),
+    ));
+    return session;
+  }
+
+  Future<void> _start(_Start request) async {
+    _launching = true;
+    try {
+      final worker = await Isolate.spawn(
+        _rasterWorker,
+        request,
+        onError: _results.sendPort,
+        errorsAreFatal: true,
+        debugName: 'Viewport ink',
+      );
+      if (_closed) {
+        worker.kill(priority: Isolate.immediate);
+      } else {
+        _worker = worker;
+      }
+    } catch (_) {
+      // Keep the pen guide when the platform can't launch a worker.
+      dispose();
+    } finally {
+      _launching = false;
+    }
+  }
+
+  void add(RevealPoint point) {
+    if (_closed) return;
+    // The exact queue owns input. Retire a preview that can't keep up.
+    if (_points.length >= 128) {
+      dispose();
+      return;
+    }
+    _points.add(point);
+  }
+
+  void lift(RevealPoint? endpoint) {
+    if (endpoint != null) add(endpoint);
+    _release = true;
+    request();
+  }
+
+  void request() {
+    if (_closed || _done || _busy || _requests == null) return;
+    if (!_more && !_release && _points.isEmpty) return;
+    _busy = true;
+    if (_more) {
+      _requests!.send((points: const <RevealPoint>[], lift: false));
+    } else {
+      _requests!.send((points: _points, lift: _release));
+      _points.clear();
+    }
+  }
+
+  static Future<ui.Image> _decode(Uint8List pixels) {
+    const side = Sketch.tileSize;
+    if (_sync) {
+      try {
+        return Future.value(
+          ui.decodeImageFromPixelsSync(
+            pixels,
+            side,
+            side,
+            ui.PixelFormat.bgra8888,
+          ),
+        );
+      } catch (_) {
+        _sync = false;
+      }
+    }
+    final complete = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+      pixels,
+      side,
+      side,
+      ui.PixelFormat.bgra8888,
+      complete.complete,
+    );
+    return complete.future;
+  }
+
+  Future<void> _receive(dynamic event) async {
+    if (_closed) return;
+    if (event is SendPort) {
+      _requests = event;
+      request();
+      return;
+    }
+    if (event is! _Update) {
+      dispose();
+      return;
+    }
+    final incoming = <int, ui.Image>{};
+    try {
+      for (final item in event.pixels.entries) {
+        if (item.value.isNotEmpty)
+          incoming[item.key] = await _decode(item.value);
+        if (_closed) return;
+      }
+      // Swap a coherent batch. Old tiles stay visible throughout upload.
+      for (final key in event.pixels.keys) {
+        _images.remove(key)?.dispose();
+      }
+      _images.addAll(incoming);
+      incoming.clear();
+      _more = event.more;
+      _done = event.done;
+      _dabs = event.dabs;
+      _busy = false;
+      if (_done) _results.close();
+      _repaint();
+    } catch (_) {
+      dispose();
+    } finally {
+      for (final image in incoming.values) {
+        image.dispose();
+      }
+    }
+  }
+
+  bool paint(ui.Canvas canvas, Sketch doc) {
+    if (_closed ||
+        !doc.wetStroke ||
+        !doc.canTraceInk ||
+        size != doc.contactDiameter)
+      return false;
+    request();
+    if (_images.isEmpty || (doc.guideIndex > 0 && doc.guideIndex >= _dabs))
+      return false;
+    // Exact ink takes over. Never apply Add or Screen to the same light twice.
+    final remaining = _dabs == 0 ? 1.0 : 1 - doc.guideIndex / _dabs;
+    final tint = ui.Paint()
+      ..filterQuality = ui.FilterQuality.low
+      ..color = const ui.Color(0xffffffff)
+          .withValues(alpha: math.min(.88, remaining * 2));
+    canvas.save();
+    canvas.translate(grid.origin.dx, grid.origin.dy);
+    canvas.scale(grid.step.toDouble());
+    canvas.clipRect(
+      ui.Rect.fromLTWH(0, 0, grid.width.toDouble(), grid.height.toDouble()),
+    );
+    for (final e in _images.entries) {
+      final x = (e.key % grid.columns) * Sketch.tileSize;
+      final y = (e.key ~/ grid.columns) * Sketch.tileSize;
+      canvas.drawImage(e.value, ui.Offset(x.toDouble(), y.toDouble()), tint);
+    }
+    canvas.restore();
+    return true;
+  }
+
+  void dispose() {
+    if (_closed) return;
+    _closed = true;
+    _results.close();
+    _requests = null;
+    _worker?.kill(priority: Isolate.immediate);
+    _worker = null;
+    _points.clear();
+    for (final image in _images.values) {
+      image.dispose();
+    }
+    _images.clear();
+  }
+}

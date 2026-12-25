@@ -13,6 +13,9 @@ import 'tip_icon.dart';
 /// Enabled only after opening Brush rendering. Keep a single bounded input
 /// stream locally until the next contact. Never serialize it or copy paths.
 class InkTrials {
+  InkTrials(this._trail);
+  final ProcessingTrail _trail;
+  int _startFrames = 0;
   final _latest = <InkMode, _Trial>{};
   _Trial? _active;
   _Capture? _capture;
@@ -30,6 +33,7 @@ class InkTrials {
         doc.activePixelTip != null)
       return;
     final trial = _Trial(doc.inkMode, brush.name, doc.diameterAtScale(scale));
+    _startFrames = _trail.viewportFrames;
     _active = trial;
     _capture = _Capture(trial, doc.contactId + 1, viewport, down);
     // Register before any raster continuation, including on pointer down.
@@ -65,6 +69,12 @@ class InkTrials {
       return;
     }
     trial.drain = trial.watch.elapsedMicroseconds - trial.lift!;
+    if (trial.mode == InkMode.viewport) {
+      final count = _trail.viewportFrames - _startFrames;
+      trial.detail = count == 0
+          ? 'Worker preview frames 0 · guide or final paint only'
+          : 'Worker preview frames $count';
+    }
     _latest[trial.mode] = trial;
     _capture?.revision = doc.artworkRevision;
   }
@@ -310,10 +320,12 @@ class _Trial {
   int moves = 0;
   int? frame, lift;
   late int drain;
+  String? detail;
   String _ms(int us) => (us / 1000).toStringAsFixed(1);
   String get timing {
     final first = frame == null ? '–' : _ms(frame!);
-    return 'Frame $first ms · Finish ${_ms(drain)} ms';
+    final time = 'Frame $first ms · Finish ${_ms(drain)} ms';
+    return detail == null ? time : '$time\n$detail';
   }
 
   String get result => '$name · ${size.round()} px · $moves moves\n$timing';

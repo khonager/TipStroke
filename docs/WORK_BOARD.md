@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Viewport experiment** · [Worker preview](BRUSH_ENGINE.md#viewport-worker) showed an initial trace in frame one and reduced paint in frame two on four large host cases. All 32 matched runs finished with identical pixels. Wet dual completion after lift took longer. Check the transition and responsiveness on one device stroke with Compare last stroke. Standard stays selected by default.
+
 **One-stroke comparison** · [Brush rendering](BRUSH_ENGINE.md#development-selector) can now compare the latest eligible pen stroke with the actual committed layer locally. [Pointer regressions](../test/ink_fidelity_test.dart) cover varying pressure, overfull queues, speed during elastic fit, replay, cancellation, undo and reopening. Ask for the copied summary from one real tablet stroke. Keep Standard as default.
 
 **Development A/B test** · [Brush rendering](BRUSH_ENGINE.md#development-selector) offers Standard, Sliced, Live preview, Visible first, Shape preview and Frame first. All 108 measured host buffers matched. A second full-screen CPU raster exceeded the host frame budget. Next check one rapid stroke in Frame first and Shape preview on hardware, including catch-up on lift. The [timeline test](../test/timeline_ui_test.dart) scrolls the expanded menu and checks that the action is tappable. Device feedback on the temporary trace and the completed line is mixed. Check final pixel counts and catch-up after lift separately.

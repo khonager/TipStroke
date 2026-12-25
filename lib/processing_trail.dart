@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'ink_mode.dart';
 import 'sketch.dart';
 import 'stamp_guide.dart';
+import 'viewport_ink.dart';
 
 /// Let the compositor present the last completed ink and a thin guide to the
 /// remaining input before spending another frame's budget on rasterization.
@@ -15,6 +16,20 @@ class ProcessingTrail {
   final VoidCallback repaint;
   final int budgetMicros;
   StampGuide? _stampGuide;
+  ViewportInk? _viewport;
+  int viewportFrames = 0;
+
+  void previewViewport(
+    Sketch doc,
+    Rect visible,
+    double density,
+    RevealPoint first,
+  ) {
+    _owner = doc;
+    _contact = doc.contactId;
+    _viewport = ViewportInk.start(doc, visible, density, first, repaint);
+  }
+
   final _watch = Stopwatch();
   final _waiting = <RevealPoint>[];
   int _revision = 0;
@@ -50,7 +65,7 @@ class ProcessingTrail {
         doc.activeBrush?.dynamics == null)
       return _budget;
     return switch (doc.inkMode) {
-      InkMode.frame => 0,
+      InkMode.frame || InkMode.viewport => 0,
       InkMode.preview || InkMode.stamps => _budget ~/ 4,
       _ => _budget,
     };
@@ -71,6 +86,7 @@ class ProcessingTrail {
         micros: endpoint.micros,
       ));
     }
+    _viewport?.lift(endpoint == null ? null : _waiting.last);
     _commit = commit;
     _schedule();
   }
@@ -83,7 +99,8 @@ class ProcessingTrail {
     void Function(bool Function()) stamp,
   ) {
     assert(!pending);
-    clear();
+    // An oriented tap receives its bearing at lift without a second input.
+    if (!_current(doc) || _viewport == null || !doc.awaitingBearing) clear();
     final budget = _inputBudget(doc);
     _watch.start();
     stamp(() => _watch.elapsedMicroseconds >= budget);
@@ -101,6 +118,7 @@ class ProcessingTrail {
 
   void add(Sketch doc, RevealPoint sample) {
     if (!_current(doc)) clear();
+    _viewport?.add(sample);
     _contact = doc.contactId;
     _owner = doc;
     final budget = _inputBudget(doc);
@@ -113,7 +131,7 @@ class ProcessingTrail {
       // The extra queue is bounded, temporary and contains no pixel data.
       final limit = doc.activeBrush?.usesStamps != true
           ? 4
-          : doc.inkMode == InkMode.frame
+          : doc.inkMode == InkMode.frame || doc.inkMode == InkMode.viewport
           ? 128
           : 32;
       if (_waiting.length >= limit) _apply(doc, _waiting.removeAt(0), null);
@@ -168,7 +186,7 @@ class ProcessingTrail {
       } while (_waiting.isNotEmpty && _watch.elapsedMicroseconds < budget);
       if (!pending) _stampGuide?.clear();
       if (!pending && releasing) {
-        finish();
+        finish(keepFrame: true);
       } else {
         repaint();
         _schedule();
@@ -176,7 +194,7 @@ class ProcessingTrail {
     });
   }
 
-  void finish() {
+  void finish({bool keepFrame = false}) {
     final doc = _owner;
     if (doc != null && _current(doc) && doc.wetStroke) {
       for (final sample in _waiting) {
@@ -186,11 +204,31 @@ class ProcessingTrail {
     final commit = doc != null && _current(doc) && doc.wetStroke
         ? _commit
         : null;
+    final frame = keepFrame && doc != null && _current(doc) ? _submitted : null;
+    if (frame != null) _submitted = null;
+    final revision = doc?.artworkRevision;
     clear();
     commit?.call();
+    if (frame != null &&
+        doc != null &&
+        !doc.wetStroke &&
+        (commit == null || doc.artworkRevision != revision)) {
+      _submitted = frame;
+      _settling = (
+        contact: doc.contactId,
+        revision: doc.artworkRevision,
+        layer: doc.activeLayer,
+        frame: doc.selectedFrame,
+      );
+    } else {
+      frame?.dispose();
+    }
   }
 
   void clear() {
+    _discardPicture();
+    _viewport?.dispose();
+    _viewport = null;
     _stampGuide?.clear();
     _revision++;
     _commit = null;
@@ -202,13 +240,92 @@ class ProcessingTrail {
     _scheduled = false;
   }
 
+  // A Skia upload can complete one or two frames after the transaction.
+  // Retain one display list, clipped to still-missing textures. Never wait
+  // on this during undo, save, input or a command that forces completion.
+  Picture? _submitted;
+  bool get awaitingUpload =>
+      _submitted != null && _settling == null && !pending;
+  ({int contact, int revision, int layer, int frame})? _settling;
+  int _age = 0;
+  Path? _missing;
+
+  void _discardPicture() {
+    _submitted?.dispose();
+    _submitted = null;
+    _settling = null;
+    _missing = null;
+    _age = 0;
+  }
+
+  void afterTilePaint(Sketch doc, Set<int> uploads) {
+    if (_submitted == null || pending) return;
+    final finished = _settling;
+    final valid = finished == null
+        ? _current(doc) && doc.wetStroke
+        : !doc.wetStroke &&
+              doc.contactId == finished.contact &&
+              doc.artworkRevision == finished.revision &&
+              doc.activeLayer == finished.layer &&
+              doc.selectedFrame == finished.frame;
+    if (!valid ||
+        uploads.isEmpty ||
+        ++_age > 2 ||
+        doc.inkMode != InkMode.viewport) {
+      _discardPicture();
+      return;
+    }
+    const edge = Sketch.tileSize * 1.0;
+    final path = Path();
+    for (final i in uploads.take(256)) {
+      path.addRect(
+        Rect.fromLTWH(
+          i % doc.columns * edge,
+          i ~/ doc.columns * edge,
+          edge,
+          edge,
+        ),
+      );
+    }
+    _missing = path;
+  }
+
   void paint(Canvas canvas, double scale) {
+    if (!pending && _submitted != null && _missing != null) {
+      canvas.save();
+      canvas.clipPath(_missing!, doAntiAlias: false);
+      canvas.drawPicture(_submitted!);
+      canvas.restore();
+      return;
+    }
+    final doc = _owner;
+    if (doc != null &&
+        pending &&
+        _current(doc) &&
+        doc.canTraceInk &&
+        doc.inkMode == InkMode.viewport) {
+      _discardPicture();
+      final recorder = PictureRecorder();
+      _paintPending(Canvas(recorder, canvas.getLocalClipBounds()), scale);
+      final picture = recorder.endRecording();
+      canvas.drawPicture(picture);
+      _submitted = picture;
+      return;
+    }
+    _paintPending(canvas, scale);
+  }
+
+  void _paintPending(Canvas canvas, double scale) {
     final doc = _owner;
     if (_waiting.isEmpty || doc == null || !_current(doc) || !doc.wetStroke)
       return;
     final start = doc.wetEndpoint;
     if (start == null) return;
     if (doc.canTraceInk) {
+      if (_viewport?.paint(canvas, doc) == true) {
+        viewportFrames++;
+        return;
+      }
       if (doc.inkMode == InkMode.stamps &&
           (_stampGuide ??= StampGuide()).paint(
             canvas,

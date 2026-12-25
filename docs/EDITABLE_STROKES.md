@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Viewport preview** · [Editor tests](../test/viewport_editor_test.dart) compare input, seed, cancellation, replay and final layer pixels at two transforms. A bounded worker owns temporary pixels only. The upload transition also covers taps released on either side of the first frame. How visible is the switch from reduced pigment to final paint? Next check a large wet or textured stroke through lift on a tablet.
+
 **M4 · Render scheduling** · [Visible row tests](../test/ink_visible_test.dart), [temporary mask tests](../test/stamp_guide_test.dart) and [editor tests](../test/ink_fidelity_test.dart) cover dry additive traversal, wet and dual fallback, cancellation, a Layers action immediately after lift, replay and reopening. Six modes matched across all 108 host trial buffers. Does drawing the guide before starting raster leave a distracting tail? Next time one fast tablet pen stroke through lift and a layer change.
 
 **M4 · Same-input comparison** · [InkReplay](../lib/ink_replay.dart) borrows the last gesture's pre-stroke tiles, settings and seed only while checking a matching contact, cel, revision and undo token. A private copy per scheduler is compared with the original painted pixels. [Editor tests](../test/ink_fidelity_test.dart) include a deliberately missing mark and additional scratch paint, cancellation, pressure, wet duals and saved additive paint. No new serialized fields. Does hardware deliver different point density under load? Next inspect the gap, pressure, accepted order and pixel counts in one device report.

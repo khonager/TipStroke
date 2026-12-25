@@ -248,7 +248,7 @@ can still block while final pixels catch up.
 - **Frame first** queues the initial dynamic stamp and moves before raster.
   It submits the pressure trace first and drains exact work after the frame.
   The bounded queue accepts 128 waiting samples before synchronous pressure
-  relief, versus 32 in the other stamp paths. A stabilized endpoint can append
+  relief, as in Viewport, versus 32 in the other stamp paths. A stabilized endpoint can append
   one more on release. Forced drain, rapid new contacts and large backlogs
   can still delay input. No idle worker is kept running.
 
@@ -290,11 +290,68 @@ A private feasibility run painted the same three stylus events on a clear
 for a textured dual (three host debug repeats). This already exceeds the
 frame budget before uploading a preview and painting the actual document.
 A screen-sized RGBA buffer alone costs about 11.3 MiB at 1170 × 2532.
-Halving geometry changes texture phase and minimum spacing. The isolated
-dab preview constructor scales radius separately from stroke intervals.
-A full viewport experiment needs an ordered document-space stamp stream,
-a bounded visible tile sampler and a cancellation fence on camera or layer
-changes. Keep exact pigment reduction and secondary history authoritative.
+This ruled out synchronous full-screen duplication.
+
+### Viewport worker
+
+**Canvas actions → Brush rendering → Viewport** first submits a pressure
+trace. A Dart isolate can then show reduced brush paint while the original
+ordered engine completes. Try a large textured stroke and **Compare last
+stroke** before editing. This compares final pixels. Standard stays selected
+unless changed explicitly.
+
+[ViewportInk](../lib/viewport_ink.dart) takes the inverse paper camera at
+contact. A power-of-two sample step accounts for physical density, zoom
+and a 256 × 256 limit on the visible crop. With paint on the layer or a
+brush radius spanning the viewport, the limit is 128 × 128. Only the
+sampled footprint is copied. The worker uses the actual pressure, tilt,
+speed, color, seed, intervals and document travel. The paper transform
+rotates and clips the result. Pickup outside the crop, subpixel texture,
+reconstructed coverage over old pigment and overlap with partially
+painted tiles remain approximate. No preview pixels enter the project.
+
+The worker accepts one packet at a time. It checks a 5 ms budget between
+slices and sends dirty tiles. An unsliced impression can take longer.
+At most four current and four incoming 128 × 128 textures carry 512 KiB
+of BGRA payload. Transfers, a retained display list, masks, brush state and
+the worker heap add memory. A partial first stamp cannot replace the guide.
+A display list bridges up to two paints over pending uploads for the same
+contact, layer, cel and revision. Cancellation and forced drain discard it.
+
+A busy launch, footprint under three sample pixels, masks over 1 MiB,
+selection, restricted layer or preview queue over 128 pending samples
+leaves only a guide. Exact input keeps independent backpressure. New
+contacts and commands can still force synchronous completion. There is
+no idle worker, native display-resolution guarantee or GPU kernel.
+
+Run `./tipstroke test --no-pub --dart-define=TIPSTROKE_VIEW_BENCH=true test/viewport_editor_test.dart`.
+The [editor test](../test/viewport_editor_test.dart) sends stylus events,
+compares accepted samples, seeds and every layer pixel. All 32 matched
+Viewport runs agreed with Standard at fit and 3.09× zoom with 0.297 rad
+rotation. [Worker tests](../test/viewport_ink_test.dart) cover textured,
+luminous and wet paint, dual masks and cancellation. A 40 × 40 readback
+saw green in frame one for Viewport and frame two for Standard in all
+eight pairs. All four huge cases showed worker paint on frame two.
+A short stroke can finish before a worker image arrives. The selector
+and copied comparison report the worker frame count, including zero.
+
+Host debug medians over three repetitions on an 896 × 640 document at fit.
+Times in ms cover the first Flutter callback, longest callback gap, lift
+through completion and total through the last pump, respectively. Each
+pump includes a 2 ms real yield for messages. This does not measure
+physical display latency. A slow initial contact delays lift itself.
+
+| Tip and diameter | Standard | Viewport |
+| --- | ---: | ---: |
+| Image 96 | 14.1 / 16.8 / 16.5 / 30.1 | 7.8 / 25.8 / 18.2 / 33.0 |
+| Image 65536 | 45.1 / 45.1 / 15.8 / 62.2 | 7.5 / 22.6 / 47.0 / 62.9 |
+| Wet dual 96 | 17.4 / 18.1 / 16.4 / 35.7 | 7.8 / 21.3 / 12.4 / 29.0 |
+| Wet dual 65536 | 88.1 / 88.1 / 19.0 / 108.4 | 7.0 / 22.2 / 135.9 / 151.5 |
+
+Peak sampled process RSS for these large wet dual cases was 413.4 and
+430.6 MiB. They ran in sequence in a shared VM with other tests, so this
+difference includes GC and previous trials. Check memory, catch-up after
+lift and frame pacing on hardware before changing any defaults.
 
 The existing Soft Lab fragment shader handles a single Gaussian family.
 No native raster kernel currently implements the shared brush semantics.
