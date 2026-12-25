@@ -55,6 +55,7 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
   final used = <String>{
     'name',
     'author',
+    'authorName',
     r'$class',
     'blendGammaCorrect',
     'shapeFilter',
@@ -171,6 +172,7 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       fields.containsKey('renderingRecursiveMixing') ||
       fields.containsKey('renderingMaxTransfer') ||
       fields.containsKey('renderingModulatedTransfer');
+  final rotation = number('shapeRotation').clamp(-1.0, 1.0);
   final dynamics = StampDynamics({
     'spacingJitter': (number('plotSpacingJitter') / 10).clamp(0, 1),
     'speedSpacing': (number('plotSpacingSpeed') / 10).clamp(-1, 1),
@@ -225,7 +227,13 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'sizeJitter': unit('dynamicsJitterSize'),
     'opacityJitter': unit('dynamicsJitterOpacity'),
     'count': (unit('shapeCount', 1 / 16) * 16).round().clamp(1, 8),
-    'followDirection': number('shapeRotation') >= .99,
+    'followDirection': rotation != 0,
+    if (rotation != 0) 'pathRotation': rotation,
+    'randomStart': flag('shapeRandomise'),
+    'flipX': flag('shapeFlipXJitter'),
+    'flipY': flag('shapeFlipYJitter'),
+    'countJitter': unit('shapeCountJitter'),
+    'vectorGrain': application == 0,
   });
   final package = <String, dynamic>{
     'format': 'tipstroke-brush',
@@ -234,7 +242,7 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'engine': 'INK',
     'id': id,
     'name': name.isEmpty ? fallback : name,
-    'author': _label(fields['author'], 80),
+    'author': _label(fields['author'] ?? fields['authorName'], 80),
     'size': diameter,
     if (record.collection != null) 'importedSet': _label(record.collection, 60),
     if (shapeId.isNotEmpty) 'shapeRef': shapeId,

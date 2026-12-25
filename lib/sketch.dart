@@ -1379,6 +1379,7 @@ class Sketch {
   double _stampTravel = 0, _untilStamp = 0;
   _MaskPath? _maskPath;
   _GrainGrid? _grainGrid;
+  double? _shapeBearing;
   int _intervalIndex = 0;
   double _peakPressure = 0;
 
@@ -2372,10 +2373,13 @@ class Sketch {
       _stampTravel = 0;
       _stampIndex = 0;
       _intervalIndex = 0;
+      _shapeBearing = null;
       _peakPressure = 0;
       _untilStamp = _nextInterval(pressure);
       _pendingStamp =
-          waitForBearing || _maskPath?.tip.dynamics?.followDirection==true ||
+          waitForBearing ||
+          (brush?.dynamics?.pathRotation != null && brush?.dynamics?.followDirection == true) ||
+          _maskPath?.tip.dynamics?.followDirection==true ||
           tool == DrawingTool.pen && brush?.style == TipStyle.fur;
       if (!_pendingStamp) _emitStamp(point, pressure, tilt, 0, 0);
     } else if (waitForBearing) {
@@ -2526,7 +2530,10 @@ class Sketch {
       return;
     }
     final tiltScale = 1 + brush.tiltSize * (tilt / 1.2).clamp(0, 1);
-    for (int i = 0; i < motion.value('count').round(); i++) {
+    _shapeBearing = motion.unwrap(bearing, _shapeBearing);
+    final impressions = motion.impressions(_stampIndex, _colorSeed);
+    for (int i = 0; i < impressions; i++) {
+      final reflection = motion.reflection(_stampIndex, _colorSeed);
       final dab = motion.dab(
         _stampIndex++,
         _strokeDiameter,
@@ -2535,6 +2542,7 @@ class Sketch {
         color,
         speed:strokeSpeed,
         strokeSeed: _colorSeed,
+        continuousBearing: _shapeBearing,
         release: (_peakPressure - pressure).clamp(0.0, 1.0),
         pressure: pressure,
         tilt: tilt,
@@ -2551,6 +2559,7 @@ class Sketch {
         sizeScale: dab.size * tiltScale,
         stampOpacity: dab.opacity,
         stampAngle: dab.angle,
+        reflection: reflection,
         strokeColor: dab.color,
       );
     }
@@ -2564,6 +2573,7 @@ class Sketch {
     double direction, {
     double sizeScale = 1,
     double stampAngle = 0,
+    int reflection = 0,
     double stampOpacity = 1,
     int? strokeColor,
   }) {
@@ -2576,7 +2586,7 @@ class Sketch {
           tilt,
           direction,
           sizeScale: sizeScale,
-          stampAngle: stampAngle,
+          stampAngle: stampAngle, reflection: reflection,
           stampOpacity: stampOpacity,
           strokeColor: strokeColor,
         ),
@@ -2603,7 +2613,7 @@ class Sketch {
         direction,
         copy: copy,
         sizeScale: sizeScale,
-        stampAngle: stampAngle,
+        stampAngle: stampAngle, reflection: reflection,
         stampOpacity: stampOpacity,
         strokeColor: strokeColor,
       );
@@ -2668,6 +2678,7 @@ class Sketch {
     ({DeskStroke desk, double diameter, double speed})? guide,
     double sizeScale = 1,
     double stampAngle = 0,
+    int reflection = 0,
     double stampOpacity = 1,
     int? strokeColor,
   }) {
@@ -2883,8 +2894,11 @@ class Sketch {
     final secondary=brush?.usesStamps==true?brush!.secondary:null;
     final path=_maskPath;
     final maskSize = path == null ? Size.zero : documentSize;
-    final dual=secondary==null||path!=null?null:_StampMask(secondary,diameter/brush!.size,pressure,tilt,strokeSpeed,_dabBearing,_dabTravel,_colorSeed);
-    final treatment=brush==null?null:_GrainTreatment.forTip(brush,diameter,_dabBearing,_dabTravel,_colorSeed,_stampIndex);
+    final displacement = brush?.dynamics?.vectorGrain == true || secondary?.dynamics?.vectorGrain == true
+        ? (center - (copy == 0 ? _pathStart : aids.copyPoint(_pathStart, copy, documentSize))) * pixelSize
+        : Offset.zero;
+    final dual=secondary==null||path!=null?null:_StampMask(secondary,diameter/brush!.size,pressure,tilt,strokeSpeed,_dabBearing,_dabTravel,_colorSeed,displacement: displacement);
+    final treatment=brush==null?null:_GrainTreatment.forTip(brush,diameter,_dabBearing,_dabTravel,_colorSeed,_stampIndex, displacement);
     final baseGrain = treatment?.tile??brush?.stampGrain;
     final grain = pixelSize == 1
         ? baseGrain
@@ -2972,7 +2986,7 @@ class Sketch {
         _dabDocumentOrigin == Offset.zero && burnEdge == 0 && wetEdge == 0 &&
         pigment >>> 24 == 255) {
       _imageStamp(
-        tiles, brush, treatment, center, cs, sn, wide, minor, radius,
+        tiles, brush, treatment, center, cs, sn, wide, minor, radius, reflection,
         left, top, right, bottom, baseOpacity, stampOpacity, gradation, pigment,
       );
       return;
@@ -3325,7 +3339,7 @@ class Sketch {
                   : -1.0;
               if (masked == 0) continue;
               final shapeCoverage = customShape
-                  ? brush.shapeAt(u, v)
+                  ? brush.shapeAt(reflection.isOdd ? -u : u, reflection >= 2 ? -v : v)
                   : u.abs() > 1 || v.abs() > 1
                   ? 0.0
                   : 1.0;
@@ -3465,6 +3479,7 @@ class Sketch {
     double wide,
     double minor,
     double radius,
+    int reflection,
     int left,
     int top,
     int right,
@@ -3507,9 +3522,11 @@ class Sketch {
           if (u.abs() > 1) continue;
           final v = (yc - dx * sn) / minor;
           if (v.abs() > 1) continue;
+          final sx = reflection.isOdd ? -u : u;
+          final sy = reflection >= 2 ? -v : v;
           final shape = image == null
-              ? brush.shapeAt(u, v)
-              : smoothImageAt(image, width, height, u, v);
+              ? brush.shapeAt(sx, sy)
+              : smoothImageAt(image, width, height, sx, sy);
           if (shape == 0) continue;
           final a = grid == null
               ? grain.apply(shape, dx, dy, x.toDouble(), y.toDouble())

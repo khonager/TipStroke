@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Stamp transforms** · [Shape tests](../test/shape_import_test.dart) cover seeded orientation, direction wrap, secondary transforms, undo and exchange. All 82 prior private ramps retained their pixels. Do signed partial angles and moving grain follow the same phase on iPad? Next compare a marked arrow on a striped grain through a reversal at fixed pressure.
+
 **M4 · Linear light** · [Stamp tests](../test/stamp_blending_test.dart) cover legacy and opt-in exchange, saturated and pale colors, undo, cancel and replay. A private stylus test with both supplied masks crossed green over red and produced #FFEA00. How closely do the fringe and pressure response match on device? Next check matching canvas exports on clear and painted layers. The available photographs establish hue behavior only.
 
 **M4 · Grain coordinates and secondary blocks** · [Editor and sampling tests](../test/image_stamp_test.dart) compare placement, grain filtering and replay. [Tile reuse](../test/mask_path_test.dart) checks gaps after FIFO eviction. Private 41 ramps and 96 large-canvas checkpoints matched the prior renderer. How much time is still spent between input, CPU painting and presentation on mobile? Next follow the [release tracing plan](BRUSH_ENGINE.md#next-performance-gate).

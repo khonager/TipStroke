@@ -316,11 +316,13 @@ class LibraryBrush {
             !stampBlends.keys.any((mode) => mode.storage == tip['paintBlend'])) {
           throw const FormatException('Unknown stamp blend.');
         }
-        for (final key in ['smoothShape', 'smoothGrain', 'luminanceBlend', 'linearEmission']) {
+        for (final key in ['smoothShape', 'smoothGrain', 'luminanceBlend', 'linearEmission', ...StampDynamics.flags]) {
           if (tip.containsKey(key) && tip[key] is! bool) {
             throw const FormatException('Invalid mask filtering.');
           }
         }
+        if (tip.containsKey('pathRotation')) check(tip, 'pathRotation', -1, 1);
+        if (tip.containsKey('countJitter')) check(tip, 'countJitter', 0, 1);
         if (tip['count'] is! int || tip['followDirection'] is! bool)
           throw const FormatException('Invalid stamp controls.');
         check(tip, 'grainDepth', 0, 1);
@@ -388,7 +390,7 @@ class LibraryBrush {
           ..remove('grainMode')
           ..remove('transfer')
           ..remove('grainTexture')
-          ..removeWhere((key, _) => StampDynamics.optional.contains(key))
+          ..removeWhere((key, _) => StampDynamics.optional.contains(key) || StampDynamics.transforms.contains(key))
           ..remove('paintBlend')
           ..remove('linearEmission')
           ..remove('luminanceBlend')

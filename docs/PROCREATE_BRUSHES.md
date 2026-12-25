@@ -99,11 +99,21 @@ set embeds those images. Thumbnails cannot supply the missing masks.
 | Masks | White luminance times alpha, fitted to 256 px square. Edit, invert or replace in Studio | No thumbnails or bundled assets. Named missing masks use independently generated 128 px patterns where recognized. Unknown shapes use round and unknown grains use none. Resampling and polarity need comparison |
 | Size and spacing | Estimate 12–240 px from paintSize and maxSize, otherwise start at 32 px. Modern spacing uses a nonlinear slider fit. Procedural stamps have a 3.5% floor | Match diameter manually. UI percentages and size limits are uncalibrated |
 | Pressure | Positive size response sets minimum width. Positive opacity and flow responses combine into minimum opacity. Fit up to six dictionary or string points per curve in log space. Compose the overall response with size and an amplitude-weighted combination of opacity and flow exponents. Studio limits both exponents to .25–2 | Inverse responses attenuate the full scale. No independent flow curve, spline or Pencil calibration. Unknown curve forms use linear |
-| Shape | Angle from radians, roundness as aspect, full positive rotation follows bearing. Normalized count ×16, limited to 1–8 | No partial rotation, flip, azimuth, barrel roll or count jitter |
+| Shape | Angle from radians, roundness as aspect, signed fractional bearing with angle unwrapping, seeded random start per gesture and independent X/Y flips per impression. Normalized count ×16, limited to 1–8 with jitter down to one | No azimuth or barrel roll. Distribution and fractional rotation convention are estimates |
 | Jitter and scatter | Independent seeded offsets along and across the path use the modern slider fit, shape scatter becomes angular jitter up to 180°. Size and opacity jitter use seeded dabs | Spacing jitter and signed speed spacing divide plotSpacingJitter and plotSpacingSpeed by ten as in ProCraft. Distributions and random seed differ |
 | Motion | Larger of smoothing and moving average sets stabilization. Speed taper or growth, speed opacity, tilt expansion, gradation and opacity, entry width and opacity ramp | No FFT filtering, activation thresholds or automatic pen-up taper. Studio can taper with falling pressure. Pencil entry takes precedence over touch |
-| Grain | Depth and estimated repeat period of 64 × √scale px. Texturized uses canvas. Moving interpolates stamp slip along path distance. Advanced exposes grain blend, brightness, contrast, seeded phase, depth jitter, direction and size tracking. Inversion applies on import | Mask blending and height response are estimates. No independent camera rotation or material maps |
+| Grain | Depth and estimated repeat period of 64 × √scale px. Texturized uses canvas. New moving imports interpolate two-axis displacement from first contact in the rotated grain frame. At full roll, a fixed scale and heading keep the repeat stationary even through reversals. Old tips retain their original sampling unless edited. Advanced exposes grain blend, brightness, contrast, seeded phase, depth jitter, direction and size tracking. Inversion applies on import | Mask blending and height response are estimates. No independent camera rotation or material maps |
 | Paint | Normal, Multiply, Screen, Add and Lighten on active-layer pixels. Opt-in linear-light buildup for Add and Screen. Seeded stamp and stroke color, secondary ink, pressure and tilt color response | Approximate glaze, pigment pickup and rim effects. No barrel roll, exact dual paths or exact source rendering presets |
+
+[Brush Studio](https://help.procreate.com/procreate/handbook/brushes/brush-studio-settings)
+describes random start, scatter, count jitter, axis flips and rolling versus dragging.
+Studio exposes the translations in Advanced. Old packages with no new options
+retain the former bearing and texture behavior. Reimport a copy to compare.
+[Shape tests](../test/shape_import_test.dart) check both parts of a synthetic
+combined brush, angle wraparound, deterministic flips and a vertical stripe mask.
+Across 41 same-seed ramps, 36 new imports with supplied masks and 35 without
+changed pixels. All 82 previously saved tips retained their exact earlier pixels.
+A changed image alone gives no measure of agreement with Procreate.
 
 An artist-provided studio photograph gave a rough check for a cloud brush.
 Modern slider fits reproduced 21% spacing and 23% jitter on both axes.

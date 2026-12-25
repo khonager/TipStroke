@@ -13,6 +13,8 @@ class _StampMask {
     double travel,
     int seed, {
     int? sequence,
+    Offset displacement = Offset.zero,
+    double? continuousBearing,
     double release = 0,
   }) {
     final motion = tip.dynamics!;
@@ -23,7 +25,8 @@ class _StampMask {
     final index =
         sequence ?? (travel / math.max(1, size * tip.spacing)).floor();
     strength = tip.opacityAt(pressure) * (sequence == null ? tip.flow : 1.0);
-    for (int i = 0; i < motion.value('count').round(); i++) {
+    final n = motion.impressions(73871 + index * 8, seed);
+    for (int i = 0; i < n; i++) {
       final d = motion.dab(
         73871 + index * 8 + i,
         size,
@@ -32,6 +35,8 @@ class _StampMask {
         0xff000000,
         speed: speed,
         strokeSeed: seed,
+        mask: true,
+        continuousBearing: continuousBearing,
         release: release,
         pressure: pressure,
         tilt: tilt,
@@ -57,9 +62,18 @@ class _StampMask {
         d.opacity,
         r,
         extent,
+        motion.reflection(73871 + index * 8 + i, seed),
       ));
     }
-    treatment = _GrainTreatment.forTip(tip, size, bearing, travel, seed, index);
+    treatment = _GrainTreatment.forTip(
+      tip,
+      size,
+      bearing,
+      travel,
+      seed,
+      index,
+      displacement,
+    );
     grain = treatment?.tile ?? tip.stampGrain;
   }
   late final _GrainTreatment? treatment;
@@ -69,11 +83,11 @@ class _StampMask {
   late final bool box;
   late final Uint8List? image;
   double radiusX = 0, radiusY = 0;
-  final marks = <(Offset, double, double, double, double, double)>[];
+  final marks = <(Offset, double, double, double, double, double, int)>[];
   double sample(double x, double y, double px, double py) {
     double total = 0;
     for (int i = 0; i < marks.length; i++) {
-      final (offset, c, s, opacity, r, extent) = marks[i];
+      final (offset, c, s, opacity, r, extent, reflection) = marks[i];
       final dx = x - offset.dx, dy = y - offset.dy;
       if (dx.abs() > extent || dy.abs() > extent) continue;
       final u = dx * c + dy * s, v = (dy * c - dx * s) / tip.aspect;
@@ -81,16 +95,24 @@ class _StampMask {
           ? math.max(u.abs(), v.abs())
           : math.sqrt(u * u + (tip.shape == 'OVAL' ? 4 : 1) * v * v);
       if (dist > 1) continue;
+      final sx = reflection.isOdd ? -u : u, sy = reflection >= 2 ? -v : v;
       final data = image;
       var a =
           (data == null
-              ? tip.shapeAt(u, v)
-              : smoothImageAt(data, tip.shapeWidth, tip.shapeHeight, u, v)) *
+              ? tip.shapeAt(sx, sy)
+              : smoothImageAt(data, tip.shapeWidth, tip.shapeHeight, sx, sy)) *
           opacity;
       if (a == 0) continue;
       if (dist > hardness) a *= math.pow((1 - dist) / (1 - hardness), 2);
       if (treatment != null) {
-        a = treatment!.apply(a, dx, dy, px, py);
+        final roll = treatment!.roll;
+        a = treatment!.apply(
+          a,
+          dx + offset.dx * roll,
+          dy + offset.dy * roll,
+          px,
+          py,
+        );
       } else if (grain != null)
         a *= tip.grainOnCanvas
             ? grain!.sample(px, py)
@@ -111,6 +133,7 @@ class _GrainTreatment {
     double travel,
     int seed,
     int index,
+    Offset displacement,
   ) {
     final d = b.dynamics;
     if (d == null ||
@@ -118,10 +141,20 @@ class _GrainTreatment {
         b.grainType == 'NONE' ||
         b.grainDepth == 0)
       return null;
-    if (b.grainMode == 1 &&
+    if (!d.vectorGrain &&
+        b.grainMode == 1 &&
         !StampDynamics.grainInputs.any((k) => d.value(k) != 0))
       return null;
-    return _GrainTreatment(b, d, diameter, angle, travel, seed, index);
+    return _GrainTreatment(
+      b,
+      d,
+      diameter,
+      angle,
+      travel,
+      seed,
+      index,
+      displacement,
+    );
   }
 
   _GrainTreatment(
@@ -132,6 +165,7 @@ class _GrainTreatment {
     double travel,
     int seed,
     int index,
+    Offset displacement,
   ) : tile = b.grainTile(true)!,
       mode = b.grainMode,
       canvas = b.grainOnCanvas {
@@ -141,10 +175,20 @@ class _GrainTreatment {
     c = math.cos(turn) * scale;
     s = math.sin(turn) * scale;
     final offset = b.grainScale * d.value('grainOffset');
+    final movement = 1 - d.value('grainSlip');
+    roll = d.vectorGrain && !canvas ? movement : 0;
+    // At full roll the local displacement cancels the moving dab center.
+    // Old packages retain their one-dimensional distance phase.
     ox =
         offset * StampDynamics.noise(seed, 53) +
-        (canvas ? 0 : travel * scale * (1 - d.value('grainSlip')));
-    oy = offset * StampDynamics.noise(seed, 54);
+        (canvas
+            ? 0
+            : d.vectorGrain
+            ? (displacement.dx * c + displacement.dy * s) * roll
+            : travel * scale * movement);
+    oy =
+        offset * StampDynamics.noise(seed, 54) +
+        (displacement.dy * c - displacement.dx * s) * roll;
     contrast = math.pow(4, d.value('grainContrast')).toDouble();
     bias = .5 * (1 - contrast) + d.value('grainBrightness');
     final depthFloor = math.min(b.grainDepth, d.value('grainFloor'));
@@ -157,7 +201,7 @@ class _GrainTreatment {
   final StampGrainTile tile;
   final bool canvas;
   final int mode;
-  late final double c, s, ox, oy, contrast, bias, depth;
+  late final double c, s, ox, oy, contrast, bias, depth, roll;
   double apply(double shape, double x, double y, double px, double py) {
     if (shape == 0) return 0;
     final v = canvas
@@ -257,6 +301,9 @@ class _MaskPath {
     next *= step / prior;
   }
 
+  late Offset _origin;
+  double? _bearing;
+
   void begin(
     Offset p,
     double pressure,
@@ -264,6 +311,7 @@ class _MaskPath {
     double speed,
     double bearing,
   ) {
+    _origin = p;
     _emit(p, pressure, tilt, speed, bearing, 0);
     next = _interval(pressure, speed);
   }
@@ -311,6 +359,7 @@ class _MaskPath {
     double travel,
   ) {
     peakPressure = math.max(peakPressure, pressure);
+    _bearing = tip.dynamics!.unwrap(bearing, _bearing);
     final m = _StampMask(
       tip,
       diameter / base,
@@ -321,6 +370,8 @@ class _MaskPath {
       travel,
       seed,
       sequence: sequence++,
+      continuousBearing: _bearing,
+      displacement: (p - _origin) * pixelSize,
       release: (peakPressure - pressure).clamp(0.0, 1.0),
     );
     if (_history.length == 16) _history.removeAt(0);

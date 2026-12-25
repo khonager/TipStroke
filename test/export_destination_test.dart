@@ -697,6 +697,7 @@ void main() {
       await libraryAction(t,'Edit tip');
       await t.pumpAndSettle();
       await tapStudio(t,'studio-advanced');
+      await tapStudio(t,'switch-randomStart');
       await tapStudio(t,'switch-linearEmission');
       await tapStudio(t,'switch-luminanceBlend');
       await tapStudio(t,'paintBlend-Screen');
@@ -706,6 +707,7 @@ void main() {
       final edited = (await t.runAsync(() => BrushPreferences.load(dir)))!;
       final copy = edited.brushes.singleWhere((b) => b.id == tip.id);
       expect(copy.stampBlend,LayerBlendMode.screen);
+      expect(copy.dynamics!.randomStart,isTrue);
       expect(copy.linearEmission,isFalse);
       expect(copy.luminanceBlend,isTrue);
       expect(source.readAsBytesSync(),original);

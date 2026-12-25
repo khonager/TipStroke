@@ -10,6 +10,12 @@ class StampDynamics {
       values[key] = (source[key] as num? ?? (key == 'count' ? 1 : 0))
           .toDouble();
     }
+    randomStart = source['randomStart'] == true;
+    flipX = source['flipX'] == true;
+    flipY = source['flipY'] == true;
+    vectorGrain = source['vectorGrain'] == true;
+    pathRotation = (source['pathRotation'] as num?)?.toDouble();
+    countJitter = (source['countJitter'] as num? ?? 0).toDouble();
     followDirection = source['followDirection'] as bool? ?? false;
   }
   static const ranges = <String, (String, double, double)>{
@@ -129,12 +135,49 @@ class StampDynamics {
     'linearJitter',
   };
   final values = <String, double>{};
-  late bool followDirection;
+  late bool followDirection, randomStart, flipX, flipY, vectorGrain;
+  double? pathRotation;
+  late double countJitter;
+  static const flags = ['randomStart', 'flipX', 'flipY', 'vectorGrain'];
+  static const transforms = [...flags, 'pathRotation', 'countJitter'];
+
+  // Resolve the ±pi seam before applying a fractional rotation.
+  double unwrap(double bearing, double? previous) {
+    if (!followDirection ||
+        pathRotation == null ||
+        previous == null ||
+        pathRotation!.abs() == 1)
+      return bearing;
+    return bearing +
+        ((previous - bearing) / (2 * math.pi)).round() * 2 * math.pi;
+  }
+
+  int impressions(int mark, int stroke) {
+    final max = value('count').round();
+    if (countJitter == 0 || max == 1) return max;
+    final min = (max * (1 - countJitter)).round().clamp(1, max);
+    return min +
+        (noise(mark ^ stroke, 60) * (max - min + 1)).floor().clamp(
+          0,
+          max - min,
+        );
+  }
+
+  int reflection(int mark, int stroke) =>
+      (flipX && noise(mark ^ stroke, 61) < .5 ? 1 : 0) |
+      (flipY && noise(mark ^ stroke, 62) < .5 ? 2 : 0);
+
   Map<String, dynamic> get package => {
     for (final e in values.entries)
       if (e.value != 0 || !optional.contains(e.key)) e.key: e.value,
     'count': values['count']!.toInt(),
     'followDirection': followDirection,
+    if (randomStart) 'randomStart': true,
+    if (flipX) 'flipX': true,
+    if (flipY) 'flipY': true,
+    if (vectorGrain) 'vectorGrain': true,
+    if (pathRotation != null) 'pathRotation': pathRotation,
+    if (countJitter > 0) 'countJitter': countJitter,
   };
   double value(String key) => values[key]!;
   // One interval per path mark, shared by all impressions in its count.
@@ -162,6 +205,8 @@ class StampDynamics {
     int color, {
     double speed = 0,
     int strokeSeed = 0,
+    double? continuousBearing,
+    bool mask = false,
     double pressure = 0,
     double release = 0,
     double tilt = 0,
@@ -270,7 +315,10 @@ class StampDynamics {
     return (
       offset: offset,
       angle:
-          (followDirection ? bearing : 0) +
+          (followDirection
+              ? (continuousBearing ?? bearing) * (pathRotation ?? 1)
+              : 0) +
+          (randomStart ? 2 * math.pi * noise(strokeSeed, mask ? 64 : 63) : 0) +
           (noise(seed, 4) * 2 - 1) * value('rotationJitter') * math.pi / 180,
       size:
           taper *

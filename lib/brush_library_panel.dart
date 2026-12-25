@@ -530,7 +530,33 @@ Future<bool> tuneLibraryBrush(
               (v) => motion.followDirection = v,
             );
             if (brush.style == TipStyle.stamp) {
+              final initial = original.dynamics;
+              if (motion.followDirection) {
+                final rotation = motion.pathRotation ?? 1.0;
+                choices<double>('pathRotation', 'Rotation with direction', rotation,
+                    initial?.pathRotation ?? 1.0, {
+                      for (final n in {-1.0, -.5, .5, 1.0, rotation, ?initial?.pathRotation})
+                        n: '${(100*n).toStringAsFixed(n*100 == (n*100).round() ? 0 : 2)}%',
+                    }, (v) => motion.pathRotation = v);
+              }
+              toggle('randomStart', 'Random starting angle', motion.randomStart,
+                  initial?.randomStart ?? false, (v) => motion.randomStart = v);
+              toggle('flipX', 'Random horizontal flip', motion.flipX,
+                  initial?.flipX ?? false, (v) => motion.flipX = v);
+              toggle('flipY', 'Random vertical flip', motion.flipY,
+                  initial?.flipY ?? false, (v) => motion.flipY = v);
+              if (motion.value('count') > 1) {
+                choices<double>('countJitter', 'Count jitter', motion.countJitter,
+                    initial?.countJitter ?? 0.0, {
+                      for (final n in {0.0, .5, 1.0, motion.countJitter, ?initial?.countJitter})
+                        n: '${(100*n).toStringAsFixed(n*100 == (n*100).round() ? 0 : 2)}%',
+                    }, (v) => motion.countJitter = v);
+              }
               if(brush.grainType!='NONE'){
+                if (!brush.grainOnCanvas) {
+                  toggle('vectorGrain', 'Roll grain in both axes', motion.vectorGrain,
+                      initial?.vectorGrain ?? false, (v) => motion.vectorGrain = v);
+                }
                 choices('grainMode','Grain blend',brush.grainMode,original.grainMode,maskModes,(v)=>brush.grainMode=v);
                 ranges(StampDynamics.grainInputs.toList());
               }
