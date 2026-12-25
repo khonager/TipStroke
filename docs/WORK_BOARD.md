@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Record before creating frames** · [Selection and stroke review](INPUT.md) uses transient timed input. [Gesture tests](../test/gesture_take_test.dart) cover sampling, GIF timing, undo and reopen. [Editor checks](../test/motion_guides_test.dart) and [tablet turns](../test/tablet_panels_test.dart) exercise the real controls. Next measure recording latency and peak memory on Android and iPad with a large selection.
+
 **Brush blend and source checklist** · [Stamp blending and source resolution](PROCREATE_BRUSHES.md) cover active-layer compositing, seeded color variation and a shared image checklist. The 41-tip collection used 62 missing primary references. Next compare authorized controlled taps, actual grain sources and physical stylus strokes on both hosts.
 
 **Source bundles and spray** · [ZIP matching and coverage checks](PROCREATE_BRUSHES.md) cover supplied masks, independent filtering and spray profiles. Pending controlled reference taps and native device checks.
