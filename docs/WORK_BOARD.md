@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Paint starter group** · [Four native recipes](BRUSH_LIBRARY.md#paint) exercise the wet reservoir. The grouped picker, upgrade collisions and painted stripe tests pass on the Flutter host. Next check directional bristle tracks and wash opacity on release hardware.
+
 **Brush previews** · [Stamp and stroke specimens](PROCREATE_BRUSHES.md#library-preview) share settings across the dock and library. Check scale and redraw latency on mobile, including imported single stamps in narrow docks.
 
 **Local source ZIP** · [Installation and reuse](PROCREATE_BRUSHES.md#local-source-library) tested through the library picker and shelf reload. Verify file providers and available storage during replacement on both mobile hosts.

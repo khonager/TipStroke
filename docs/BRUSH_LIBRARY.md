@@ -88,9 +88,26 @@ Round replaces Direct round and Stabilized round as the default. Use Tip Studio 
 
 ### Editable starter groups
 
-In the expanded Tip library, open the folder and choose **Manage tip groups** to create, rename and arrange groups or choose their tips. Use the pin icon to pin rows, unpin them or drag their handles. Preview strokes remain visible until you apply or cancel. The starting collection includes Pens & Pencils, Light & Fire, Airbrushes, Digital, Manga, Textures & Stamps, Nature & Weather, and Glass & Bubbles. Each uses the same controls as a group you create.
+In the expanded Tip library, open the folder and choose **Manage tip groups** to create, rename and arrange groups or choose their tips. Use the pin icon to pin rows, unpin them or drag their handles. Preview strokes remain visible until you apply or cancel. The starting collection includes Pens & Pencils, Light & Fire, Airbrushes, Digital, Manga, Textures & Stamps, Nature & Weather, Glass & Bubbles, and Paint. Each uses the same controls as a group you create.
 
 An upgrade adds missing groups once and keeps existing groups in their original order. **Remove group only** leaves its tips in the library. **Add a default group** restores a fresh copy without replacing your edits.
+
+### Paint
+
+Start a stroke on the active layer, drag it through another color and lift to
+reload. **Loaded Round** lays down a strong base. **Flat Bristle** turns with
+the stroke to leave tracks. **Watercolor Wash** adds a soft transparent layer.
+**Color Mixer** starts with very little paint and picks up pigment from the
+active layer. The library shows strokes on clear pixels. Try the mixer on
+existing marks to see its full effect.
+
+Open **Edit tip → Advanced → Wet paint reservoir** to adjust dilution, charge,
+attack, pickup, grade and wetness jitter. The four tips use procedural shapes
+and ordinary editable settings. No source files are required.
+
+On upgrade, a name collision creates a numbered Paint group. With automatic
+groups pinned, Paint starts in the full library to preserve their dock slots.
+Use Manage tip groups to pin it. Removing it is remembered.
 
 ### Sort and hide tips on this device
 

@@ -66,4 +66,10 @@ const starterTipGroups = <String, List<String>>{
     'experimental-liquid-glass-v1',
     'experimental-bubbles-v1',
   ],
+  'Paint': [
+    'paint-round-oil-v1',
+    'paint-flat-bristle-v1',
+    'paint-wash-v1',
+    'paint-mixer-v1',
+  ],
 };

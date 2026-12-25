@@ -1,5 +1,6 @@
 import 'brush_source.dart';
 import 'starter_tip_groups.dart';
+import 'paint_presets.dart';
 import 'studio_activity.dart';
 
 import 'dart:convert';
@@ -369,7 +370,9 @@ class BrushPreferences {
   // a group under its original name.
   void addStarterGroup(String template) {
     final available = brushes.map((brush) => brush.id).toSet();
-    final ids = starterTipGroups[template]!.where(available.contains).toSet();
+    final ids = starterTipGroups[template]!
+        .where((id) => available.contains(id) && !custom.contains(id))
+        .toSet();
     if (ids.isEmpty) return;
     var name = template;
     for (var n = 2; hasCategory(name); n++) {
@@ -632,7 +635,13 @@ class BrushPreferences {
     final pack = await _experimentalPack();
     return BrushPreferences(file, LibraryBrush.parse(catalog))
       .._addPixelTools()
-      .._addExperimental(pack);
+      .._addExperimental(pack)
+      .._addPaint();
+  }
+
+  void _addPaint() {
+    final taken = brushes.map((b) => b.id).toSet();
+    brushes.addAll(paintPresets().where((b) => !taken.contains(b.id)));
   }
 
   void _addPixelTools() {
@@ -745,6 +754,7 @@ class BrushPreferences {
       }
       result._addPixelTools();
       result._addExperimental(experimental);
+      result._addPaint();
       result._ownedDefaults.addAll(
         (prefs['ownedDefaults'] as List? ?? []).whereType<String>().where(
           result.custom.contains,
@@ -861,6 +871,7 @@ class BrushPreferences {
     } else {
       result._addPixelTools();
       result._addExperimental(experimental);
+      result._addPaint();
     }
     if (!prefs.containsKey('favorites')) {
       result.favorites.addAll(const ['pencil-v1', 'ink-v1', 'airbrush-v1']);
@@ -868,7 +879,19 @@ class BrushPreferences {
     if (prefs['starterTipGroupsAdded'] != true) {
       // Existing names, membership, visibility and order belong to the artist.
       for (final name in starterTipGroups.keys) {
-        if (!result.hasCategory(name)) result.addStarterGroup(name);
+        if (name != 'Paint' && !result.hasCategory(name)) {
+          result.addStarterGroup(name);
+        }
+      }
+    }
+    // Install once even on shelves which already received the older groups.
+    // A name collision creates a new group, never a merge with user content.
+    if (prefs['paintGroupAdded'] != true) {
+      final count = result.categories.length;
+      result.addStarterGroup('Paint');
+      // Automatic pins follow the category strip. Never shift those slots.
+      if (result.pinnedAutomatic.isNotEmpty && result.categories.length > count) {
+        result.hiddenDockCategories.add(result.categories.keys.last);
       }
     }
     return result;
@@ -957,6 +980,7 @@ class BrushPreferences {
       'hiddenTips': _hiddenTips.toList(),
       'nibSlots': Map.of(_nibSlots),
       'starterTipGroupsAdded': true,
+      'paintGroupAdded': true,
       'showTipNames': showTipNames,
       'pinnedAutomatic': pinnedAutomatic.toList(),
       'categoryDefaults': {
