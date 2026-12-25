@@ -1,0 +1,300 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui';
+
+import 'package:crypto/crypto.dart';
+import 'package:image/image.dart' as image;
+
+import 'desk_stroke.dart';
+import 'ink_mode.dart';
+import 'ink_cases.dart';
+import 'selection_geometry.dart';
+import 'sketch.dart';
+
+// Identify the exact local recipe, including its sources, without exporting it.
+String inkRecipeHash(InkCase job) =>
+    sha256.convert(utf8.encode(jsonEncode(job.brush.package()))).toString();
+
+/// The isolated paper times engine calls excluding waits, editor dispatch,
+/// and readback. Measure nested resumes only once.
+class InkTestSketch extends Sketch {
+  InkTestSketch(InkCase job, InkMode mode)
+    : seed = job.seed,
+      super(width: job.width, height: job.height) {
+    inkMode = mode;
+    tool = DrawingTool.pen;
+    libraryBrush = job.brush;
+    size = job.size.toDouble();
+    color = job.color;
+    retainLastStroke = true;
+  }
+  final int seed;
+  final paintTime = Stopwatch();
+  final elapsed = Stopwatch();
+  int? committed;
+  final slices = <int>[];
+  final input = <List<num>>[];
+  T _measure<T>(T Function() body) {
+    if (paintTime.isRunning) return body();
+    final prior = paintTime.elapsedMicroseconds;
+    paintTime.start();
+    try {
+      return body();
+    } finally {
+      paintTime.stop();
+      slices.add(paintTime.elapsedMicroseconds - prior);
+    }
+  }
+
+  @override
+  void start(
+    Offset point,
+    double pressure,
+    double tilt,
+    double direction, {
+    double canvasScale = 1,
+    DeskStroke? desk,
+    int? colorSeed,
+    bool Function()? deadline,
+  }) {
+    input.add([point.dx, point.dy, pressure, tilt, direction, strokeSpeed]);
+    _measure(
+      () => super.start(
+        point,
+        pressure,
+        tilt,
+        direction,
+        canvasScale: canvasScale,
+        desk: desk,
+        colorSeed: seed,
+        deadline: deadline,
+      ),
+    );
+  }
+
+  @override
+  void extend(
+    Offset point,
+    double pressure,
+    double tilt,
+    double direction, {
+    bool Function()? deadline,
+  }) {
+    input.add([point.dx, point.dy, pressure, tilt, direction, strokeSpeed]);
+    _measure(
+      () => super.extend(point, pressure, tilt, direction, deadline: deadline),
+    );
+  }
+
+  @override
+  void stampTap(bool Function() deadline) =>
+      _measure(() => super.stampTap(deadline));
+  @override
+  void resumeStamps([bool Function()? deadline]) =>
+      _measure(() => super.resumeStamps(deadline));
+  @override
+  bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    final changed = _measure(
+      () => super.finish(
+        selectedBefore: selectedBefore,
+        selectedAfter: selectedAfter,
+      ),
+    );
+    committed = elapsed.elapsedMicroseconds;
+    return changed;
+  }
+
+  String get inputHash =>
+      sha256.convert(utf8.encode(jsonEncode(input))).toString();
+}
+
+class _Digest implements Sink<Digest> {
+  late Digest value;
+  @override
+  void add(Digest data) => value = data;
+  @override
+  void close() {}
+}
+
+/// Borrow the finished Standard tiles for this case without flattening.
+/// Hash in 128 px tile order including holes.
+class InkReference {
+  static final _empty = Uint32List(Sketch.tilePixels);
+  List<Uint32List?>? _tiles;
+  String? _input;
+  Map<String, dynamic> compare(InkTestSketch doc) {
+    final baseline = doc.inkMode == InkMode.baseline;
+    final samples = doc.inputHash;
+    final reference = _tiles;
+    if (baseline) {
+      _tiles = [
+        for (int k = 0; k < doc.columns * doc.rows; k++) doc.rawPaintTile(k, 0),
+      ];
+      _input = samples;
+    }
+    int painted = 0, diff = 0;
+    final digest = _Digest();
+    final sink = sha256.startChunkedConversion(digest);
+    for (int k = 0; k < doc.columns * doc.rows; k++) {
+      final tile = doc.rawPaintTile(k, 0) ?? _empty;
+      final original = reference?[k] ?? _empty;
+      sink.add(Uint8List.sublistView(tile));
+      for (int i = 0; i < tile.length; i++) {
+        if (tile[i] >>> 24 != 0) painted++;
+        if (reference != null && tile[i] != original[i]) diff++;
+      }
+    }
+    sink.close();
+    final captured = InkReplay.last(doc, doc.contactId, doc.artworkRevision);
+    return {
+      'paintedPixels': painted,
+      'tileSha256': digest.value.toString(),
+      'inputSha256': samples,
+      'inputSamples': doc.input.length,
+      'replayCount': captured?.count,
+      'actualSeed': doc.guideSeed,
+      'sameInput': _input == null ? null : _input == samples,
+      'differentPixels': baseline || reference != null ? diff : null,
+    };
+  }
+}
+
+int? percentile(Iterable<int> values, [double p = .95]) {
+  final sorted = values.toList()..sort();
+  return sorted.isEmpty
+      ? null
+      : sorted[(sorted.length * p).ceil().clamp(1, sorted.length) - 1];
+}
+
+String inkMs(num? us) => us == null ? '–' : (us / 1000).toStringAsFixed(1);
+
+/// A small readback of the test paper. Detect changes from the empty
+/// frame without assuming a specific brush color.
+class InkReadback {
+  InkReadback(this.rgba, this.width, this.height);
+  final Uint8List rgba;
+  final int width, height;
+  int difference(InkReadback other) {
+    if (width != other.width || height != other.height)
+      throw StateError('Viewport changed');
+    int count = 0;
+    for (int i = 0; i < rgba.length; i += 4) {
+      for (int c = 0; c < 4; c++) {
+        if ((rgba[i + c] - other.rgba[i + c]).abs() > 3) {
+          count++;
+          break;
+        }
+      }
+    }
+    return count;
+  }
+
+  String png() => base64Encode(
+    image.encodePng(
+      image.Image.fromBytes(
+        width: width,
+        height: height,
+        bytes: rgba.buffer,
+        bytesOffset: rgba.offsetInBytes,
+        numChannels: 4,
+      ),
+      level: 1,
+    ),
+  );
+}
+
+typedef InkRow = Map<String, dynamic>;
+Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
+  final runs = rows.where((r) => r['status'] == 'ok').toList();
+  final failed = rows.where((r) => r['status'] == 'timeout').length;
+  final errors = rows.where((r) => r['status'] == 'error').length;
+  final mismatches = runs
+      .where(
+        (r) =>
+            r['sameInput'] == false || (r['differentPixels'] as int? ?? 0) > 0,
+      )
+      .length;
+  final missing = runs.where((r) => r['differentPixels'] == null).length;
+  final blank = runs.where((r) => r['paintedPixels'] == 0).length;
+  final groups = <InkRow>[];
+  final text = StringBuffer(
+    'TipStroke · Brush rendering · $state\n${rows.length}/$total trials · $failed timed out · $errors errors · $blank no mark\n$mismatches mismatches · $missing without reference\n',
+  );
+  final headline = text.toString().trimRight();
+  text.writeln(
+    'Median first visible sample / p95 frame gap / median lift to commit (ms)',
+  );
+  for (final mode in InkMode.values) {
+    final group = runs.where((r) => r['mode'] == mode.name).toList();
+    if (group.isEmpty) continue;
+    int? median(String key) =>
+        percentile(group.map((r) => r[key]).whereType<int>(), .5);
+    final first = median('firstVisibleUs'), drain = median('afterLiftUs');
+    final gaps = group.expand((r) => (r['gapsUs'] as List).cast<int>());
+    final gap = percentile(gaps);
+    final fallbacks = group.where((r) => r['fallback'] == true).length;
+    groups.add({
+      'mode': mode.label,
+      'runs': group.length,
+      'firstVisibleUs': first,
+      'gapP95Us': gap,
+      'peakGapUs': percentile(gaps, 1),
+      'afterLiftUs': drain,
+      'commitUs': median('commitUs'),
+      'engineUs': median('engineUs'),
+      'fallbacks': fallbacks,
+    });
+    text.writeln(
+      '${mode.label}  ${inkMs(first)} / ${inkMs(gap)} / ${inkMs(drain)}  (n=${group.length}${fallbacks > 0 ? ", $fallbacks fallback" : ""})',
+    );
+  }
+  text.write(
+    'Sampled Flutter frames on a test canvas. Display latency is unmeasured.',
+  );
+  return {
+    'summary': text.toString(),
+    'headline': headline,
+    'groups': groups,
+    'mismatches': mismatches,
+    'timeouts': failed,
+    'noMark': blank,
+    'errors': errors,
+    'unmatched': missing,
+  };
+}
+
+/// FrameTiming arrives in batches and may span several cases. Attribute only
+/// reported frame IDs to their original trial, even after the next one starts.
+class InkFrameLog {
+  final _waiting = <int, (InkRow, int)>{};
+  final _data = <InkRow, Map<int, FrameTiming>>{};
+  void mark(int id, InkRow row, int number) {
+    if (id < 0) return;
+    if (_waiting.length >= 512) _waiting.remove(_waiting.keys.first);
+    _waiting[id] = (row, number);
+  }
+
+  void receive(List<FrameTiming> timings) {
+    for (final t in timings) {
+      final owner = _waiting.remove(t.frameNumber);
+      if (owner == null) continue;
+      (_data[owner.$1] ??= {})[owner.$2] = t;
+    }
+  }
+
+  InkRow metrics(InkRow row) {
+    final data = _data[row];
+    if (data == null) return {'timedFrames': 0};
+    final builds = data.values.map((t) => t.buildDuration.inMicroseconds);
+    final rasters = data.values.map((t) => t.rasterDuration.inMicroseconds);
+    return {
+      'timedFrames': data.length,
+      'buildP95Us': percentile(builds),
+      'buildPeakUs': percentile(builds, 1),
+      'rasterP95Us': percentile(rasters),
+      'rasterPeakUs': percentile(rasters, 1),
+      'firstVisibleFrameRasterDurationUs':
+          data[row['firstVisibleFrame']]?.rasterDuration.inMicroseconds,
+    };
+  }
+}
