@@ -2872,7 +2872,11 @@ class Sketch {
                 pixelSize,
             ink,
           );
+    final stampMode = tool == DrawingTool.pen && brush != null &&
+            brush.usesStamps && brush.studio.buildUp && layer.linkedColor == null
+        ? brush.stampBlend : LayerBlendMode.normal;
     final skipPainted =
+        stampMode == LayerBlendMode.normal &&
         brush != null &&
         tool == DrawingTool.pen &&
         unrestricted &&
@@ -3254,6 +3258,11 @@ class Sketch {
               final alpha = math.min(old >>> 24,
                   ((src >>> 24) * (1 - amount.clamp(0, 1))).round());
               value = alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24);
+            } else if (stampMode != LayerBlendMode.normal) {
+              value = compositeStampPixel(
+                _inside ? old | 0xff000000 : old, pigment, amount,
+                stampMode, brush!.luminanceBlend,
+              );
             } else if (skipPainted && amount >= 1) {
               value = pigment;
             } else if (coverageMask != null) {

@@ -23,9 +23,16 @@ class StampDynamics {
     'fadeOutPx': ('Fade out', 0, 2000),
     'hueJitter': ('Hue jitter', 0, 1),
     'saturationJitter': ('Saturation jitter', 0, 1),
+    'lightnessJitter': ('Lightness jitter', 0, 1),
+    'darknessJitter': ('Darkness jitter', 0, 1),
     'count': ('Count', 1, 8),
   };
-  static const optional = {'lateralJitter', 'linearJitter'};
+  static const optional = {
+    'lightnessJitter',
+    'darknessJitter',
+    'lateralJitter',
+    'linearJitter',
+  };
   final values = <String, double>{};
   late bool followDirection;
   Map<String, dynamic> get package => {
@@ -65,6 +72,21 @@ class StampDynamics {
           )
           .toColor()
           .toARGB32();
+    }
+    if (value('lightnessJitter') != 0 || value('darknessJitter') != 0) {
+      final shift =
+          noise(seed, 10) * value('lightnessJitter') -
+          noise(seed, 11) * value('darknessJitter');
+      int channel(int bits) {
+        final v = (color >>> bits) & 255;
+        return (v + (shift > 0 ? 255 - v : v) * shift).round();
+      }
+
+      color =
+          (color & 0xff000000) |
+          (channel(16) << 16) |
+          (channel(8) << 8) |
+          channel(0);
     }
     var offset = Offset(math.cos(theta) * radius, math.sin(theta) * radius);
     if (value('lateralJitter') != 0 || value('linearJitter') != 0) {

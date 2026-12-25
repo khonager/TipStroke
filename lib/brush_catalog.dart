@@ -6,6 +6,15 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'stamp_dynamics.dart';
+import 'layer_blend.dart';
+
+const stampBlends = {
+  LayerBlendMode.normal: 'Normal',
+  LayerBlendMode.multiply: 'Multiply',
+  LayerBlendMode.screen: 'Screen',
+  LayerBlendMode.add: 'Add',
+  LayerBlendMode.lighten: 'Lighten',
+};
 
 class _TextureCoverage {
   _TextureCoverage.fromBytes(Uint8List bytes)
@@ -93,6 +102,8 @@ class LibraryBrush {
       shapeWidth = shape['width'] as int;
       shapeHeight = shape['height'] as int;
     }
+    stampBlend = LayerBlendMode.fromStorage(stamp['paintBlend'] as String? ?? 'NORMAL');
+    luminanceBlend = stamp['luminanceBlend'] == true;
     smoothShape = stamp['smoothShape'] == true;
     smoothGrain = stamp['smoothGrain'] == true;
     dynamics = data['stamp'] == null ? null : StampDynamics(stamp);
@@ -274,7 +285,11 @@ class LibraryBrush {
           if (StampDynamics.optional.contains(e.key) && !tip.containsKey(e.key)) continue;
           check(tip, e.key, e.value.$2, e.value.$3);
         }
-        for (final key in ['smoothShape', 'smoothGrain']) {
+        if (tip.containsKey('paintBlend') &&
+            !stampBlends.keys.any((mode) => mode.storage == tip['paintBlend'])) {
+          throw const FormatException('Unknown stamp blend.');
+        }
+        for (final key in ['smoothShape', 'smoothGrain', 'luminanceBlend']) {
           if (tip.containsKey(key) && tip[key] is! bool) {
             throw const FormatException('Invalid mask filtering.');
           }
@@ -341,9 +356,14 @@ class LibraryBrush {
       'stamp': {
         ...(Map.of(_options)
           ..remove('grainTexture')
+          ..removeWhere((key, _) => StampDynamics.optional.contains(key))
+          ..remove('paintBlend')
+          ..remove('luminanceBlend')
           ..remove('smoothShape')
           ..remove('smoothGrain')
           ..remove('shapeTexture')),
+        if (stampBlend != LayerBlendMode.normal) 'paintBlend': stampBlend.storage,
+        if (luminanceBlend) 'luminanceBlend': true,
         if (smoothShape) 'smoothShape': true,
         if (smoothGrain) 'smoothGrain': true,
         ..._tipValues,
@@ -476,7 +496,8 @@ class LibraryBrush {
   int shapeWidth = 0, shapeHeight = 0;
   late String shape, grainType;
   StampDynamics? dynamics;
-  late bool smoothShape, smoothGrain;
+  late bool smoothShape, smoothGrain, luminanceBlend;
+  late LayerBlendMode stampBlend;
   late double grainScale, grainDepth;
   TexturePosition texturePosition = TexturePosition.canvas;
   bool get grainOnCanvas => texturePosition == TexturePosition.canvas;

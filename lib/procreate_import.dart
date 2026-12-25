@@ -55,6 +55,7 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'name',
     'author',
     r'$class',
+    'blendGammaCorrect',
     'shapeFilter',
     'textureFilter',
     'bundledShapePath',
@@ -72,6 +73,42 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
 
   double unit(String key, [double fallback = 0]) =>
       number(key, fallback).clamp(0, 1);
+  bool flag(String key) {
+    used.add(key);
+    return fields[key] == true || fields[key] == 1;
+  }
+
+  final code = number(
+    'extendedBlend2',
+    number('extendedBlend', number('blendMode')),
+  );
+  const names = {
+    0: 'NORMAL',
+    1: 'MULTIPLY',
+    2: 'SCREEN',
+    3: 'ADD',
+    4: 'LIGHTEN',
+  };
+  final blend = names[code];
+  final light = flag('blendGammaCorrect');
+  final emitting = blend == 'ADD' || blend == 'SCREEN';
+  final grainCode = number(
+    'grainBlendModeExtended',
+    number('grainBlendMode', 1),
+  );
+  final rendering = switch ((
+    flag('renderingRecursiveMixing'),
+    flag('renderingMaxTransfer'),
+    flag('renderingModulatedTransfer'),
+  )) {
+    (false, true, false) => 'Light glaze',
+    (false, true, true) => 'Uniform glaze',
+    (false, false, false) => 'Intense glaze',
+    (false, false, true) => 'Heavy glaze',
+    (true, false, true) => 'Uniform blending',
+    (true, false, false) => 'Intense blending',
+    _ => 'Unknown rendering mode',
+  };
   final name = _label(fields['name'], 60);
   final exponent = _exponent(fields['dynamicsPressureOverall']);
   final transfer = unit('dynamicsPressureOpacityTransfer');
@@ -121,6 +158,10 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'rotationJitter': unit('shapeScatter') * 180,
     'lateralJitter': jitter('plotJitter'),
     'linearJitter': jitter('plotJitterLongitudinal'),
+    'hueJitter': unit('dynamicsJitterHue'),
+    'saturationJitter': unit('dynamicsJitterSaturation'),
+    'lightnessJitter': unit('dynamicsJitterLightness'),
+    'darknessJitter': unit('dynamicsJitterDarkness'),
     'sizeJitter': unit('dynamicsJitterSize'),
     'opacityJitter': unit('dynamicsJitterOpacity'),
     'count': (unit('shapeCount', 1 / 16) * 16).round().clamp(1, 8),
@@ -166,6 +207,8 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'shadeTransition': .4,
     'stamp': <String, dynamic>{
       ...dynamics.package,
+      if (blend != null && blend != 'NORMAL') 'paintBlend': blend,
+      if (light && emitting) 'luminanceBlend': true,
       if (fields['shapeFilter'] == true || fields['shapeFilter'] == 1)
         'smoothShape': true,
       if (fields['textureFilter'] == true || fields['textureFilter'] == 1)
@@ -180,9 +223,13 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       'tiltSize': unit('dynamicsTiltSize'),
       // Keep a continuous spray film through the darkest parts of a
       // generated moving mist. Never attenuate artist-supplied images.
-      'grainDepth': unit('grainDepth', 1) *
-          (!supplied && record.grain == null && family == 'spray' &&
-                  grainFamily == 'mist' && movement > 0
+      'grainDepth':
+          unit('grainDepth', 1) *
+          (!supplied &&
+                  record.grain == null &&
+                  family == 'spray' &&
+                  grainFamily == 'mist' &&
+                  movement > 0
               ? .70
               : 1.0),
       'grainScale': (64 * math.sqrt(number('textureScale', 1).clamp(0, 16)))
@@ -207,13 +254,52 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
   }
 
   final ignored = fields.keys.whereType<String>().where(
-    (key) => !used.contains(key) && fields[key] != null,
+    (key) =>
+        !used.contains(key) &&
+        (fields[key] == true || fields[key] is num && fields[key] != 0) &&
+        !key.endsWith('TiltAngle'),
   );
   package['description'] = _label(
     [
-      'Approximate Procreate conversion. Normal blending. Keep the original file.',
+      'Approximate Procreate conversion. Keep the original file.',
+      if (fields.containsKey('renderingRecursiveMixing'))
+        '$rendering approximated by stamp buildup.',
+      if (blend == null)
+        'Unknown blend $code replaced with Normal.'
+      else if (code != 0)
+        'Custom blend: $blend on the active layer.',
+      if (light)
+        emitting
+            ? 'Approximate luminance blending.'
+            : 'Luminance blending omitted.',
+      if (grainCode != 1 &&
+          grainId.isNotEmpty &&
+          !grainId.toLowerCase().contains('blank'))
+        'Grain blend $grainCode approximated by Multiply.',
+      if ([
+        'dynamicsMix',
+        'dynamicsMixSoftening',
+        'dynamicsPressureMix',
+        'wetEdgesAmount',
+        'burntEdgesAmount',
+      ].any((key) => number(key) != 0))
+        'Wet mixing and edge effects omitted.',
+      if (number('wetEdgesAmount') != 0) 'wetEdgesAmount is unsupported.',
+      if (number('dynamicsRollSize') != 0 || flag('shapeRoll'))
+        'Stylus roll omitted.',
+      if (number('dynamicsTiltOpacity') != 0 ||
+          number('dynamicsTiltGradation') != 0)
+        'Tilt opacity and gradation omitted.',
       if (record.dual) 'Combined brush. Only the primary tip was imported.',
-      if (number('blendMode') != 0) 'Custom blend mode omitted.',
+      if (number('textureRotation') != 0 ||
+          number('textureZoom') != 0 ||
+          flag('textureOffsetJitter'))
+        'Grain rotation, zoom and random offset omitted.',
+      if (number('dynamicsSpeedOpacity') != 0 ||
+          number('dynamicsSpeedSize') > 0)
+        'Speed opacity and positive speed size omitted.',
+      if (number('pencilTaperSize') != 0 || number('taperSize') != 0)
+        'Source taper omitted.',
       if (number('dynamicsPressureSize') < 0 ||
           number('dynamicsPressureOpacity') < 0)
         'Inverse pressure omitted.',
@@ -221,10 +307,12 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       if (record.suppliedGrain) 'Grain from supplied PNG.',
       if (record.shape == null)
         'No embedded shape${missingName("bundledShapePath")}.',
-      if (record.grain == null)
+      if (record.grain == null &&
+          grainId.isNotEmpty &&
+          !grainId.toLowerCase().contains('blank'))
         'No embedded grain${missingName("bundledGrainPath")}.',
       if (ignored.isNotEmpty)
-        'Unmapped fields include ${ignored.take(18).join(', ')}.',
+        'Unmapped settings include ${ignored.take(18).join(', ')}.',
     ].join(' '),
     1000,
   );
@@ -290,10 +378,13 @@ Future<BrushConversion> convertProcreate(
         final supplied = grain ? record.suppliedGrain : record.suppliedShape;
         final BrushSource? source;
         if (embedded == null) {
-          source = generated['$grain:${_reference(record, grain).toLowerCase()}'];
+          source =
+              generated['$grain:${_reference(record, grain).toLowerCase()}'];
         } else if (supplied) {
-          source = suppliedImages[embedded] ??=
-              await decodeBrushSource(embedded, whiteOnBlack: true);
+          source = suppliedImages[embedded] ??= await decodeBrushSource(
+            embedded,
+            whiteOnBlack: true,
+          );
         } else {
           source = await decodeBrushSource(embedded, whiteOnBlack: true);
         }
@@ -332,12 +423,19 @@ Future<BrushConversion> convertProcreate(
     tips.add(LibraryBrush.fromPackage(brush.package()));
   }
   final dual = records.where((record) => record.dual).length;
-  final absentShapes = records.where((r) => r.shape == null &&
-      sourceFamily(_reference(r, false), false) == null).length;
+  final absentShapes = records
+      .where(
+        (r) =>
+            r.shape == null &&
+            sourceFamily(_reference(r, false), false) == null,
+      )
+      .length;
   final absentGrains = records.where((r) {
     final name = _reference(r, true);
-    return r.grain == null && name.isNotEmpty &&
-        !name.toLowerCase().contains('blank') && sourceFamily(name, true) == null;
+    return r.grain == null &&
+        name.isNotEmpty &&
+        !name.toLowerCase().contains('blank') &&
+        sourceFamily(name, true) == null;
   }).length;
   final missing = [
     if (suppliedCount > 0)
@@ -359,7 +457,7 @@ Future<BrushConversion> convertProcreate(
         '${tips.length == 1 ? tips.single.name : "$title · ${tips.length} editable tips"}\n'
         'Embedded shapes $shapes/${tips.length} · Grains $grains/${tips.length}\n\n'
         '${missing.isEmpty ? "" : "$missing "}'
-        'Pressure, movement and texture scale are approximate. All tips use Normal blending. Wet mixing and dual tips are unsupported.\n\n'
+        'Stamp blending, pressure, movement and grain are approximate. Wet mixing, stylus roll and dual tips are unsupported.\n\n'
         'Keep the original file. Replace missing sources in Tip Studio or add matching PNGs under Sources/Shapes and Sources/Grains in the ZIP.',
   );
 }

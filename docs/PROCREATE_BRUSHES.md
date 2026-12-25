@@ -65,7 +65,7 @@ set embeds those images. Thumbnails cannot supply the missing masks.
 | Jitter and scatter | Independent seeded offsets along and across the path use the modern slider fit, shape scatter becomes angular jitter up to 180°. Size and opacity jitter use seeded dabs | Different distributions, no spacing jitter or shared random seed |
 | Motion | Larger of smoothing and moving average sets stabilization. Negative speed size maps to taper. Tilt size expands the stamp | No FFT filtering, tilt thresholds, gradation or tilt opacity |
 | Grain | Depth and estimated repeat period of 64 × √scale px. Texturized uses canvas. Moving uses stamp at zero movement, otherwise Follow path | No continuous slip, rotation, zoom, depth modulation, contrast or blend modes |
-| Paint | Paint opacity capped by maximum opacity and glazed flow tuned by material, normal compositing | No wet mixing, edge effects, color dynamics, special blend modes or dual tips |
+| Paint | Normal, Multiply, Screen, Add and Lighten on active-layer pixels. Approximate lightness for Add and Screen. Seeded per-dab hue, saturation, lightness and darkness | No wet mixing, edge effects, pressure or per-stroke color, dual tips or exact source rendering presets |
 
 An artist-provided studio photograph gave a rough check for a cloud brush.
 Modern slider fits reproduced 21% spacing and 23% jitter on both axes.
@@ -148,12 +148,12 @@ Keep the original screenshot and always compare unmodified before/after data.
 ## Repeating the collection check
 
 Run `./tipstroke test --dart-define=BRUSH_COMPARISON=/absolute/path/Brushes.zip test/brush_comparison_test.dart`
-locally. The test prints the temporary directory holding private red-on-white
-coverage sheets, up to ten tips each. It draws a full pressure tap and
+locally. The test prints the temporary directory holding private color sheets on
+white and dark backgrounds, up to ten tips each. It draws a full pressure tap and
 straight lines at 25%, 60% and 100% with an 84 px diameter, zero tilt and
 one sample per pixel. Every replay after tip exchange must match exactly.
 Use the same diameter and gestures for reference exports. Compare on a
-common pixel grid. The sheet shows coverage only and can clip unusually
+common pixel grid. The sheets can clip unusually
 wide scatter. Delete private sheets after review. Without an input the test
 uses the original synthetic fixture and writes no files.
 
@@ -174,3 +174,31 @@ uses the original synthetic fixture and writes no files.
   and previews. [Procreate Brush Decoder](https://github.com/aumlette-lab/procreate-brush-decoder)
   documents UI controls and claims MIT in its README. No standalone license
   was verified for that project. No third-party code or textures were copied.
+
+## Stamp blending and luminous brushes
+
+In Tip Studio, open Advanced with Placement set to Stamps and Build up
+across strokes enabled. Stamp blend selects the active-layer operation.
+Add and Screen expose **Blend lightness**. A lone dab on transparency keeps
+its RGB. Repeated light-emitting dabs combine alpha-weighted lightness,
+then constrain the result to displayable RGB. A saturated color can build a
+white core with a colored halo. This approximates the
+[Procreate handbook's luminance option](https://help.procreate.com/procreate/handbook/brushes/brush-studio-settings).
+It cannot illuminate separate layers or brighten opaque white. Use a clear
+painting layer over dark paper to check the halo. Erasing, linked colors,
+continuous placement and even paint keep their existing compositing paths.
+
+The importer reads extendedBlend2, extendedBlend and blendMode in that order.
+ProCraft's native mapping and Brush Bridge agree on codes 0 through 4.
+The blendGammaCorrect flag requests lightness. A missing glow source gets a
+narrow emitter with a diffuse fringe. Supplied and embedded masks take priority.
+The six source rendering presets are identified in descriptions and currently
+share stamp buildup. Grain still multiplies coverage. Color burn, linear burn,
+difference and height grain modes, source taper, random grain offsets, wet
+transport, roll and dual-tip composition need controlled comparisons.
+The private 41-tip audit found five Add, one Screen, one Multiply, one Lighten
+and 33 Normal tips. Of three lightness requests, two use Add or Screen.
+[Stamp tests](../test/stamp_blending_test.dart) check primary color buildup,
+pressure, exchange, undo and replay. No matched original luminous stroke was
+available. Neither a selected library row nor an isolated screenshot identifies
+all brush inputs.

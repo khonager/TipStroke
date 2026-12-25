@@ -523,6 +523,14 @@ Future<bool> tuneLibraryBrush(
               (v) => motion.followDirection = v,
             );
             if (brush.style == TipStyle.stamp) {
+              if (brush.studio.buildUp) {
+                choices('paintBlend', 'Stamp blend', brush.stampBlend,
+                    original.stampBlend, stampBlends, (v) => brush.stampBlend = v);
+                if (const ['ADD', 'SCREEN'].contains(brush.stampBlend.storage)) {
+                  toggle('luminanceBlend', 'Blend lightness', brush.luminanceBlend,
+                      original.luminanceBlend, (v) => brush.luminanceBlend = v);
+                }
+              }
               toggle('smoothShape', 'Smooth shape sampling', brush.smoothShape,
                   original.smoothShape, (v) => brush.smoothShape = v);
               toggle('smoothGrain', 'Smooth grain sampling', brush.smoothGrain,

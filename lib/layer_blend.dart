@@ -137,3 +137,42 @@ int compositeLayerPixel(
       (out(b.$2, s.$2, blend.$2) << 8) |
       out(b.$3, s.$3, blend.$3);
 }
+
+/// Approximate light-emitting paint in straight RGBA on the active layer.
+/// Combine lightness separately from hue so even a fully saturated primary
+/// can approach white as energy builds. A lone dab retains its original RGB.
+int compositeStampPixel(
+  int dest,
+  int src,
+  double coverage,
+  LayerBlendMode mode,
+  bool luminance,
+) {
+  if (!luminance ||
+      (mode != LayerBlendMode.add && mode != LayerBlendMode.screen) ||
+      dest >>> 24 == 0) {
+    return compositeLayerPixel(dest, src, coverage, mode);
+  }
+  final sa = (src >>> 24) / 255 * coverage;
+  if (sa <= 0) return dest;
+  final da = (dest >>> 24) / 255;
+  final plus = mode == LayerBlendMode.add;
+  final alpha = plus ? math.min(1.0, da + sa) : da + sa - da * sa;
+  _Rgb rgb(int v) =>
+      (((v >>> 16) & 255) / 255, ((v >>> 8) & 255) / 255, (v & 255) / 255);
+  final b = rgb(dest), s = rgb(src);
+  final back = _lum(b) * da, incoming = _lum(s) * sa;
+  final target = ((back + incoming - (plus ? 0 : back * incoming)) / alpha)
+      .clamp(0.0, 1.0);
+  double mix(double d, double c) => (d * da + c * sa) / (da + sa);
+  final result = _withLum((
+    mix(b.$1, s.$1),
+    mix(b.$2, s.$2),
+    mix(b.$3, s.$3),
+  ), target);
+  int byte(double v) => (255 * v).round().clamp(0, 255);
+  return byte(alpha) << 24 |
+      byte(result.$1) << 16 |
+      byte(result.$2) << 8 |
+      byte(result.$3);
+}

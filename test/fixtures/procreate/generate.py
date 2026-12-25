@@ -27,6 +27,13 @@ def settings(name):
                   'paintOpacity': .87, 'dynamicsPressureSize': .13, 'dynamicsPressureOpacity': 1.,
                   'textureScale': 2., 'textureMovement': 1., 'grainDepth': 1.,
                   'bundledShapePath': 'Sample-Spray.jpg', 'bundledGrainPath': 'Sample-Clouds.png'}
+    if name == 'Emitter':
+        fields = {'$class': uid(3), 'name': uid(2), 'plotSpacingVersion': 1,
+                  'plotSpacing': .0004, 'blendMode': 1, 'extendedBlend2': 3,
+                  'blendGammaCorrect': True, 'shapeFilter': True, 'textureFilter': True,
+                  'renderingRecursiveMixing': True, 'dynamicsPressureSize': 1.,
+                  'dynamicsPressureOpacity': .2, 'textureScale': 4., 'textureMovement': 1.,
+                  'bundledShapePath': 'Sample-Glow.jpg', 'bundledGrainPath': 'Sample-Clouds.png'}
     if name == 'Vapor':
         fields.update(plotSpacingVersion=1, plotSpacing=.0634, plotJitter=.1132,
                       plotJitterLongitudinal=.1132, paintSize=.55, maxSize=8.,
@@ -80,3 +87,6 @@ with ZipFile(root / 'Vapor.brush', 'w') as archive:
 
 with ZipFile(root / 'Atomizer.brush', 'w') as archive:
     add('Brush.archive', settings('Atomizer'))
+
+with ZipFile(root / 'Emitter.brush', 'w') as archive:
+    add('Brush.archive', settings('Emitter'))

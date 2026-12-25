@@ -48,6 +48,11 @@ void main() {
       final rows = tips.skip(start).take(10).toList();
       final page = img.Image(width: 1230, height: rows.length * 170)
         ..clear(img.ColorRgb8(255, 255, 255));
+      final dark =
+          output == null
+                ? null
+                : img.Image(width: 1230, height: rows.length * 170)
+            ?..clear(img.ColorRgb8(22, 22, 33));
       for (final (row, tip) in rows.indexed) {
         final copy = decodeBrushFile(encodeBrushFile([tip])).brushes.single;
         final top = 170 * row;
@@ -59,6 +64,16 @@ void main() {
           y: top + 5,
           color: img.ColorRgb8(40, 40, 40),
         );
+        if (dark != null) {
+          img.drawString(
+            dark,
+            '${start + row + 1}  ${tip.name}     Tap / 25% / 60% / 100%',
+            font: img.arial14,
+            x: 12,
+            y: top + 5,
+            color: img.ColorRgb8(240, 240, 240),
+          );
+        }
         int left = 0, painted = 0;
         for (final (index, p) in [1.0, .25, .6, 1.0].indexed) {
           final tap = index == 0, w = tap ? 140 : 360;
@@ -71,21 +86,30 @@ void main() {
               );
             final alpha = data[i] >>> 24;
             if (alpha > 0) painted++;
-            page.setPixelRgb(
-              left + i % w,
-              top + 25 + i ~/ w,
-              255,
-              255 - alpha,
-              255 - alpha,
-            );
+            void paint(img.Image target, int base) {
+              final rgb = Sketch.blend(base, data[i], 1);
+              target.setPixelRgb(
+                left + i % w,
+                top + 25 + i ~/ w,
+                (rgb >> 16) & 255,
+                (rgb >> 8) & 255,
+                rgb & 255,
+              );
+            }
+
+            paint(page, 0xffffffff);
+            if (dark != null) paint(dark, 0xff161621);
           }
           left += w;
         }
         expect(painted, greaterThan(0), reason: 'Empty row ${start + row + 1}');
       }
-      if (output != null)
+      if (output != null && dark != null) {
+        File('${output.path}/dark-${start ~/ 10 + 1}.png')
+            .writeAsBytesSync(img.encodePng(dark));
         File('${output.path}/page-${start ~/ 10 + 1}.png')
             .writeAsBytesSync(img.encodePng(page));
+      }
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

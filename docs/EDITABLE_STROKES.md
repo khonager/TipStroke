@@ -1,5 +1,7 @@
 # Editable strokes
 
+**Stamp color** · [Buildup and replay](../test/stamp_blending_test.dart) cover active-layer blend, lightness and dab variation. Earlier packages retain Normal and zero variation. Next compare paired exported strokes on dark and white at a known diameter and pressure.
+
 **M4 · Mask sampling** · Shape and grain smoothing are independent stamp options, off for earlier packages. [Coverage tests](../test/mask_sampling_test.dart) measure spray at three pressures and two diameters. Next compare a registered tap with original textures and test device performance.
 
 **M4 · Imported tips** · Lateral and linear jitter replay from independent seed channels with the stroke bearing. Studio can replace matching referenced sources after confirmation. [Tests](../test/procreate_import_test.dart) check directional offsets, pressure and portable masks. Next compare the same gesture using authorized source PNGs.

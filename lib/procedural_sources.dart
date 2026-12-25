@@ -32,7 +32,8 @@ String? sourceFamily(String id, bool grain) {
     if (has('disco|hessian')) return 'lattice';
     if (has('brick|earth')) return 'chalk';
     if (has('water|blotch|seashell')) return 'wash';
-    if (has('soft|glow')) return 'air';
+    if (has('glow|luminous')) return 'glow';
+    if (has('soft')) return 'air';
     if (has('spike|flare')) return 'star';
     if (has('flowing|scribble')) return 'filaments';
     if (has('ink2|oval')) return 'nib';
@@ -150,6 +151,10 @@ BrushSource proceduralSource(String id, String family) {
       case 'fibres':
         return .12 +
             .8 * _smooth(f + .52 * (dust - .5) + .17 * m.sin(v * 163.36));
+      case 'glow':
+        // Compact emitter with a broader, faint penumbra. Color comes
+        // from the selected pigment and the stamp compositing mode.
+        return edge * (.90 * m.exp(-38 * r * r) + .10 * m.exp(-4 * r * r));
       case 'air':
         return edge * m.exp(-5 * r * r);
       case 'lens':
