@@ -536,7 +536,13 @@ Future<bool> tuneLibraryBrush(
               toggle('smoothGrain', 'Smooth grain sampling', brush.smoothGrain,
                   original.smoothGrain, (v) => brush.smoothGrain = v);
             }
-            ranges(StampDynamics.ranges.keys.toList());
+            ranges(StampDynamics.ranges.keys.where((k)=>!StampDynamics.colorInputs.contains(k)).toList());
+            group = 'Color · Stamps and strokes';
+            ranges(StampDynamics.colorInputs.where((k)=>k.startsWith('accent')||k.startsWith('stroke')).toList());
+            group = 'Color · Pressure';
+            ranges(StampDynamics.colorInputs.where((k)=>k.startsWith('pressure')).toList());
+            group = 'Color · Tilt';
+            ranges(StampDynamics.colorInputs.where((k)=>k.startsWith('tilt')).toList());
           }
           group = '';
           if (brush.supportsTexture && !brush.pencil) {
@@ -687,7 +693,14 @@ Future<bool> tuneLibraryBrush(
                           'Accent',
                           brush.studio.accent,
                           0xffffd590,
-                          (v) => brush.studio.accent = v ?? 0xffffd590,
+                          (v) {
+                            brush.studio.accent = v ?? 0xffffd590;
+                            final d = brush.dynamics;
+                            if(v!=null && brush.usesStamps && d!=null && brush.studio.mix==0 &&
+                                ['accentJitter','strokeAccent','pressureAccent','tiltAccent'].every((key)=>d.value(key)==0)){
+                              d.values['accentJitter']=.5;
+                            }
+                          },
                         ),
                       if (brush.plume case final p? when p.fire) ...[
                         inkButton(

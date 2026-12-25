@@ -74,7 +74,7 @@ set embeds those images. Thumbnails cannot supply the missing masks.
 | Jitter and scatter | Independent seeded offsets along and across the path use the modern slider fit, shape scatter becomes angular jitter up to 180°. Size and opacity jitter use seeded dabs | Different distributions, no spacing jitter or shared random seed |
 | Motion | Larger of smoothing and moving average sets stabilization. Negative speed size maps to taper. Tilt size expands the stamp | No FFT filtering, tilt thresholds, gradation or tilt opacity |
 | Grain | Depth and estimated repeat period of 64 × √scale px. Texturized uses canvas. Moving uses stamp at zero movement, otherwise Follow path | No continuous slip, rotation, zoom, depth modulation, contrast or blend modes |
-| Paint | Normal, Multiply, Screen, Add and Lighten on active-layer pixels. Approximate lightness for Add and Screen. Seeded per-dab hue, saturation, lightness and darkness | No wet mixing, edge effects, pressure or per-stroke color, dual tips or exact source rendering presets |
+| Paint | Normal, Multiply, Screen, Add and Lighten on active-layer pixels. Approximate lightness for Add and Screen. Seeded stamp and stroke color, secondary ink, pressure and tilt color response | No wet mixing, edge effects, barrel roll, dual tips or exact source rendering presets |
 
 An artist-provided studio photograph gave a rough check for a cloud brush.
 Modern slider fits reproduced 21% spacing and 23% jitter on both axes.
@@ -235,3 +235,37 @@ mist texture and a narrower spray film. Existing saved masks stay intact.
 Import again into a new numbered group to compare before deleting anything.
 These remain independent procedural estimates. A matching filename or
 average mask intensity does not establish source identity or stroke fidelity.
+
+## Testing accent and color dynamics
+
+Select a stamp tip in **Edit tip**. Pick the primary ink and **Accent**.
+When all accent inputs are off, choosing an accent enables **Accent per
+stamp** at 50%. Set it back to zero for an unmodulated primary ink. To
+isolate a response, set the other color amounts and Accent mix to zero.
+
+* **Accent per stamp** mixes a different proportion into each impression.
+  Increase spacing to see the individual colors.
+* **Stroke accent** chooses one proportion for a whole stroke. Draw several
+  strokes. Its seed is retained when editing the last gesture.
+* **Pressure accent** and **Tilt accent** move toward the accent with
+  pressure or angle away from vertical. Negative values reverse the input.
+  The comparison sheets use zero tilt, so test tilt with a stylus.
+* Compare with red #FF3030 and blue #0066FF on white and dark paper.
+  Pressure hue at 100% traverses one hue circle. Pressure saturation at
+  100% moves from gray to fully saturated. Positive brightness moves
+  toward white at low pressure and black at high pressure.
+
+These approximate the separate color inputs described in the
+[Procreate handbook](https://help.procreate.com/procreate/handbook/brushes/brush-studio-settings).
+The importer reads jitterSecondary and jitterStrokeSecondary, stroke HSV
+and lightness/darkness jitter, and pressure/tilt hue, saturation, brightness
+and secondary color amounts. Curves, tilt thresholds, color space,
+barrel roll and exact random distributions can differ. TipStroke uses
+the saved tip accent as secondary ink. Existing saved tips retain their
+previous behavior until edited or imported into a fresh group.
+
+In the private set, none of 41 primary tips requested nonzero secondary
+amounts. Two used pressure hue, one also used pressure saturation and
+one used per-stroke hue. Reimport to pick up these mappings. [Color
+tests](../test/stamp_color_test.dart) cover import, Studio edits, real
+pixels, exchange, last-stroke replay and undo.

@@ -4,7 +4,8 @@ typedef _Appearance = ({double width, double opacity, int color, double light});
 
 class _Gesture {
   _Gesture(Sketch doc, this.layer)
-    : frame = layer.frameId,
+    : colorSeed = doc._colorSeed,
+      frame = layer.frameId,
       tool = doc.tool,
       nib = doc.nib,
       pixel = doc.tool == DrawingTool.pen ? doc.pixelTip : null,
@@ -25,6 +26,7 @@ class _Gesture {
         light: 0.0,
       );
 
+  final int colorSeed;
   final _Layer layer;
   final String frame;
   final DrawingTool tool;
@@ -334,6 +336,7 @@ class LastStrokeEdit {
               sample.pressure,
               sample.tilt,
               sample.direction,
+              colorSeed: gesture.colorSeed,
             );
           } else {
             painter._resizeStroke(gesture.widthAt(index) * ratio);

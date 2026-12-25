@@ -127,6 +127,9 @@ ComparisonRow compareTip(ComparisonInput input) {
   final configured = b.size;
   final params = <String, dynamic>{
     'style': b.style.name,
+    'accentArgb': b.studio.accent,
+    'accentMix': b.studio.mix,
+    'accentInput': b.studio.input.name,
     'configuredSize': configured,
     'testSize': size,
     'spacing': b.spacing,
@@ -181,7 +184,7 @@ ComparisonRow compareTip(ComparisonInput input) {
         72 + (k == 4 ? 20 * math.sin(t * math.pi * 2) : 0),
       );
       if (i == 0) {
-        s.start(point, p, 0, 0);
+        s.start(point, p, 0, 0, colorSeed: k);
       } else {
         s.extend(point, p, 0, 0);
       }

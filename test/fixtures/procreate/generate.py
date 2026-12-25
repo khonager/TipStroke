@@ -27,6 +27,12 @@ def settings(name):
                   'paintOpacity': .87, 'dynamicsPressureSize': .13, 'dynamicsPressureOpacity': 1.,
                   'textureScale': 2., 'textureMovement': 1., 'grainDepth': 1.,
                   'bundledShapePath': 'Sample-Spray.jpg', 'bundledGrainPath': 'Sample-Clouds.png'}
+    if name == 'Spectrum':
+        fields = {'$class': uid(3), 'name': uid(2), 'plotSpacing': .25,
+                  'jitterSecondary': .5, 'jitterStrokeSecondary': .75,
+                  'dynamicsJitterStrokeHue': .12, 'dynamicsPressureHue': .6,
+                  'dynamicsTiltHue': -.2, 'dynamicsPressureSaturation': .4,
+                  'dynamicsPressureSecondaryColor': 1., 'dynamicsTiltSecondaryColor': 1.}
     if name == 'Emitter':
         fields = {'$class': uid(3), 'name': uid(2), 'plotSpacingVersion': 1,
                   'plotSpacing': .0004, 'blendMode': 1, 'extendedBlend2': 3,
@@ -90,3 +96,6 @@ with ZipFile(root / 'Atomizer.brush', 'w') as archive:
 
 with ZipFile(root / 'Emitter.brush', 'w') as archive:
     add('Brush.archive', settings('Emitter'))
+
+with ZipFile(root / 'Spectrum.brush', 'w') as archive:
+    add('Brush.archive', settings('Spectrum'))

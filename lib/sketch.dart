@@ -1375,6 +1375,7 @@ class Sketch {
   double _pathLength = 0, _pathTravel = 0;
   double _stampTravel = 0, _untilStamp = 0;
   int _stampIndex = 0;
+  int _colorSequence = 0, _colorSeed = 0;
   bool _pendingStamp = false;
   ({double direction, double speed})? _pendingContact;
   bool get _spacedStroke =>
@@ -2247,6 +2248,7 @@ class Sketch {
     double direction, {
     double canvasScale = 1,
     DeskStroke? desk,
+    int? colorSeed,
   }) {
     cancel();
     if (tool == DrawingTool.cloneStamp && cloneStamp.picking) {
@@ -2279,6 +2281,7 @@ class Sketch {
     _pathLength = _pathTravel = 0;
     _previousSolidDab = null;
     _lastSpray = null;
+    _colorSeed = colorSeed ?? _colorSequence++;
     if (retainLastStroke && _canCaptureStroke) {
       _pendingStroke = _Gesture(this, layer);
     }
@@ -2495,6 +2498,10 @@ class Sketch {
         travel,
         bearing,
         color,
+        strokeSeed: _colorSeed,
+        pressure: pressure,
+        tilt: tilt,
+        accent: brush.studio.accent,
       );
       if (dab.opacity <= 0) continue;
       final center = point + dab.offset / _dabPixelSize;

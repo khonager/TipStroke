@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Stamp color response** · [Color tests](../test/stamp_color_test.dart) exercise per-dab and per-gesture accent variance. The retained gesture stores its stroke color seed for editing. Do pressure and tilt match physical stylus reference ramps? Next compare original and imported taps at known input values.
+
 **M4 · Comparison evidence** · [Runner tests](../test/comparison_runner_test.dart) check deterministic samples, timing boundaries, cancellation and split ZIPs. Do controlled tap widths and buildup match after replacing a generated source? Next compare paired same-size exports and device reports on both hosts.
 
 **Stamp color** · [Buildup and replay](../test/stamp_blending_test.dart) cover active-layer blend, lightness and dab variation. Earlier packages retain Normal and zero variation. Next compare paired exported strokes on dark and white at a known diameter and pressure.
