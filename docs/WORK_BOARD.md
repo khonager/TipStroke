@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Replay** · The bottom controls share a sampling plan with full-range export. [Background GIF test](../test/export_destination_test.dart) decodes the result after seeking, changing speed and drawing again. Check mobile destinations and MP4 timing on both hosts.
+
 **Active drawing time** · The header, optional gallery field and Year in review use local per-project counters. [Clock tests](../test/drawing_time_test.dart) cover real pen input in the editor, idle, lifecycle, reopen, duplicate and New Year attribution. Check application switching, long edits and compact header readability on Android and iOS.
 
 **Library and dock** · [Picker checks](../test/library_dock_scroll_test.dart) cover distant imported slots, unpinned tips, rapid selection, manual swipes after rotation and the saved Aa setting in both pickers. Next verify a long strip on a physical phone and tablet.

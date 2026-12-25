@@ -8,6 +8,7 @@ import 'gallery_resample.dart';
 
 import 'package:flutter/material.dart';
 
+import 'export_destination.dart';
 import 'fine_slider.dart';
 import 'editor_chrome.dart';
 import 'tip_icon.dart';
@@ -78,13 +79,7 @@ Future<void> showDrawingProgress(
         pageBuilder: (_, _, _) => FutureBuilder<void>(
           future: ready,
           builder: (_, state) => state.connectionState == ConnectionState.done
-              ? _Replay(
-                  recording: recording,
-                  name: name,
-                  turns: turns,
-                  frame: frame,
-                  navigation: navigation,
-                )
+              ? _Replay(recording: recording, name: name, turns: turns, frame: frame, navigation: navigation)
               : const Scaffold(
                   backgroundColor: Colors.transparent,
                   body: Center(child: CircularProgressIndicator()),
@@ -123,7 +118,8 @@ class _ReplayState extends State<_Replay> {
     if (mounted) setState(() => controls = !controls);
   }
 
-  late final backdrop = widget.navigation?.call(context, toggleControls) ??
+  late final backdrop =
+      widget.navigation?.call(context, toggleControls) ??
       GestureDetector(behavior: HitTestBehavior.opaque, onTap: toggleControls);
   int desired = 0, displayed = -1;
   bool loading = false, playing = false;
@@ -201,27 +197,35 @@ class _ReplayState extends State<_Replay> {
   int? seconds;
   bool full = false, controls = true;
   double speed = 1;
-  double get duration => full
-      ? widget.recording.count / ProgressRecording.framesPerSecond
-      : seconds?.toDouble() ?? math.min(15, widget.recording.count / ProgressRecording.framesPerSecond);
-  double get interval => duration * 1000000 / (math.max(1, widget.recording.count - 1) * speed);
+  ReplayTiming get timing =>
+      ReplayTiming.toolbar(widget.recording.count, full: full, seconds: seconds, speed: speed);
+  double get duration => timing.total / timing.fps;
 
   void schedule([Duration rendered = Duration.zero]) {
     timer?.cancel();
-    final last = widget.recording.count - 1;
-    if (desired >= last) {
-      clock.stop();
-      setState(() => playing = false);
-      return;
-    }
-    final wait = full
-        ? interval.round() - rendered.inMicroseconds
-        : ((desired + 1 - startStep) * interval).round() - clock.elapsedMicroseconds;
+    final plan = timing;
+    final current = plan.indexOf(desired);
+    final origin = plan.micros(startStep);
+    final wait =
+        plan.micros(current + 1) -
+        (full ? plan.micros(current) + rendered.inMicroseconds : origin + clock.elapsedMicroseconds);
     timer = Timer(Duration(microseconds: math.max(0, wait)), () {
-      final next = full
-          ? desired + 1
-          : math.max(desired + 1, startStep + (clock.elapsedMicroseconds / interval).floor());
-      seek(math.min(last, next));
+      if (current + 1 >= plan.count) return pause();
+      var next = current + 1;
+      if (!full) {
+        final elapsed = origin + clock.elapsedMicroseconds;
+        // Find the held frame without decoding a backlog after a stall.
+        var end = plan.count;
+        while (next + 1 < end) {
+          final mid = (next + end) ~/ 2;
+          if (plan.micros(mid) <= elapsed) {
+            next = mid;
+          } else {
+            end = mid;
+          }
+        }
+      }
+      seek(plan.step(next));
     });
   }
 
@@ -235,7 +239,7 @@ class _ReplayState extends State<_Replay> {
     if (playing) return pause();
     setState(() => playing = true);
     final restart = desired >= widget.recording.count - 1;
-    startStep = restart ? 0 : desired;
+    startStep = restart ? 0 : timing.indexOf(desired);
     clock
       ..reset()
       ..start();
@@ -253,22 +257,101 @@ class _ReplayState extends State<_Replay> {
     if (resume) toggle();
   }
 
-  String time(double s) =>
-      '${(s ~/ 60).toString().padLeft(2, "0")}:${(s.floor() % 60).toString().padLeft(2, "0")}';
+  String time(double s) => s > 0 && s < 1
+      ? "${s.toStringAsFixed(2)}s"
+      : '${(s ~/ 60).toString().padLeft(2, "0")}:${(s.floor() % 60).toString().padLeft(2, "0")}';
 
-  void export() {
+  ClipFormat format = ClipFormat.gif;
+  late String filename = exportBaseName('${widget.name} progress');
+  late double scale = math.min(1.0, 512 / math.max(widget.recording.width, widget.recording.height));
+
+  Future<void> export({bool share = false}) async {
+    if (saving) return;
     pause();
-    final r = widget.recording;
-    final initial = full || seconds == null && r.count <= 15 * ProgressRecording.framesPerSecond
-        ? ProgressExportSpeed.normal
-        : ProgressExportSpeed.custom(seconds ?? 15);
-    showClipExport(
-      context,
-      progressSource(r, r.width, r.height, turns: widget.turns),
-      '${widget.name} progress',
-      backgroundRecording: r,
-      initialSpeed: initial,
-      progressAtSpeed: (speed) => progressSource(r, r.width, r.height, turns: widget.turns, speed: speed),
+    setState(() {
+      saving = true;
+      settingError = null;
+    });
+    try {
+      final r = widget.recording;
+      final source = progressSource(r, r.width, r.height, turns: widget.turns, timing: timing);
+      final selected = format, fraction = scale, name = '${exportBaseName(filename)}.${format.extension}';
+      final destination = share
+          ? ExportDestination.share
+          : await chooseExportDestination(context, selected.mime);
+      if (!mounted || destination == null) return;
+      startProgressExport(context, r, source, destination, name, selected, fraction);
+      Navigator.pop(context);
+    } on Exception catch (e) {
+      settingError = 'Could not start export. $e';
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> rename() async {
+    pause();
+    var value = filename;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Export filename'),
+        content: TextFormField(
+          initialValue: value,
+          autofocus: true,
+          onChanged: (v) => value = v,
+          decoration: InputDecoration(suffixText: '.${format.extension}'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, value), child: const Text('Apply')),
+        ],
+      ),
+    );
+    if (mounted && result != null) setState(() => filename = exportBaseName(result));
+  }
+
+  String multiplier(double v) => '${v == v.round() ? v.round() : v}×';
+
+  Widget outputControls(ProgressRecording r) {
+    final sizes = widget.turns.isOdd ? clipSizes(r.height, r.width) : clipSizes(r.width, r.height);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PopupMenuButton<ClipFormat>(
+            tooltip: 'Export format',
+            initialValue: format,
+            itemBuilder: (_) => [
+              for (final f in ClipFormat.values) PopupMenuItem(value: f, child: Text(f.label)),
+            ],
+            onSelected: (f) => setState(() => format = f),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(format == ClipFormat.sequence ? 'PNG ZIP' : format.extension.toUpperCase()),
+            ),
+          ),
+          PopupMenuButton<double>(
+            tooltip: 'Export size',
+            initialValue: scale,
+            itemBuilder: (_) => [
+              for (final e in sizes.entries) PopupMenuItem(value: e.key, child: Text(e.value)),
+            ],
+            onSelected: (v) => setState(() => scale = v),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text('${math.max(1, (math.max(r.width, r.height) * scale).round())} px ▾'),
+            ),
+          ),
+          IconButton(tooltip: 'Export filename', onPressed: rename, icon: const TipIcon(Icons.edit_outlined)),
+          IconButton(
+            tooltip: 'Share',
+            onPressed: saving || r.count == 0 ? null : () => export(share: true),
+            icon: const TipIcon(Icons.share_outlined),
+          ),
+        ],
+      ),
     );
   }
 
@@ -313,8 +396,7 @@ class _ReplayState extends State<_Replay> {
         fit: StackFit.expand,
         children: [
           backdrop,
-          if (n == 0)
-            const IgnorePointer(child: Center(child: Text('No recorded steps yet'))),
+          if (n == 0) const IgnorePointer(child: Center(child: Text('No recorded steps yet'))),
           if (controls)
             SafeArea(
               child: Padding(
@@ -333,7 +415,7 @@ class _ReplayState extends State<_Replay> {
                         const Spacer(),
                         ChromeIsland(
                           child: TextButton.icon(
-                            onPressed: n == 0 ? null : export,
+                            onPressed: n == 0 || saving ? null : export,
                             icon: const TipIcon(Icons.ios_share, size: 18),
                             label: const Text('Export'),
                           ),
@@ -407,15 +489,9 @@ class _ReplayState extends State<_Replay> {
                                         PopupMenuButton<String>(
                                           tooltip: 'Replay length',
                                           itemBuilder: (_) => const [
-                                            PopupMenuItem(
-                                              value: 'quick',
-                                              child: Text('Quick · up to 15 s'),
-                                            ),
+                                            PopupMenuItem(value: 'quick', child: Text('Quick · up to 15 s')),
                                             PopupMenuItem(value: 'full', child: Text('Full · all steps')),
-                                            PopupMenuItem(
-                                              value: 'custom',
-                                              child: Text('Custom duration…'),
-                                            ),
+                                            PopupMenuItem(value: 'custom', child: Text('Custom duration…')),
                                           ],
                                           onSelected: (value) {
                                             if (value == 'custom') {
@@ -425,12 +501,14 @@ class _ReplayState extends State<_Replay> {
                                                 steps: n,
                                                 onChanged: (v) => setState(() {
                                                   seconds = v.seconds;
+                                                  speed = 1;
                                                   full = false;
                                                 }),
                                               ).chooseDuration(context);
                                             } else {
                                               changeTiming(() {
                                                 full = value == 'full';
+                                                if (full && speed > 4) speed = 4;
                                                 seconds = null;
                                               });
                                             }
@@ -463,16 +541,20 @@ class _ReplayState extends State<_Replay> {
                                         PopupMenuButton<double>(
                                           tooltip: 'Playback speed',
                                           itemBuilder: (_) => [
-                                            for (final v in [.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0])
-                                              PopupMenuItem(
-                                                value: v,
-                                                child: Text('${v.toStringAsFixed(v < 1 ? 1 : 0)}×'),
-                                              ),
+                                            for (final v in [
+                                              .25,
+                                              .5,
+                                              1.0,
+                                              2.0,
+                                              4.0,
+                                              if (!full) ...[8.0, 16.0, 32.0],
+                                            ])
+                                              PopupMenuItem(value: v, child: Text(multiplier(v))),
                                           ],
                                           onSelected: (v) => changeTiming(() => speed = v),
                                           child: Padding(
                                             padding: const EdgeInsets.all(14),
-                                            child: Text('${speed.toStringAsFixed(speed < 1 ? 1 : 0)}×'),
+                                            child: Text(multiplier(speed)),
                                           ),
                                         ),
                                         IconButton(
@@ -489,6 +571,7 @@ class _ReplayState extends State<_Replay> {
                                       ],
                                     ),
                                   ),
+                                  outputControls(r),
                                   FittedBox(
                                     fit: BoxFit.scaleDown,
                                     child: Text(

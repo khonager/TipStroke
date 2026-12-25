@@ -215,10 +215,26 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 350));
       await waitFor('Export');
-      await t.tap(find.text('Export'));
+      await t.tap(find.byTooltip('Replay length'));
       await t.pump();
-      await t.pump(const Duration(milliseconds: 350));
-      await t.tap(find.text('Save'));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.tap(find.text('Custom duration…'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      await t.enterText(find.byType(TextFormField), '4');
+      await t.tap(find.text('Apply'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      await t.tap(find.byTooltip('Playback speed'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      await t.tap(find.text('2×'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.text('00:02'), findsOneWidget);
+      t.widget<Slider>(find.byType(Slider)).onChanged!(1);
+      await t.pump();
+      await t.tap(find.text('Export'));
       await waitFor('Exporting 50%');
       await t.pump(const Duration(milliseconds: 500));
       expect(find.byType(AlertDialog), findsNothing);
@@ -236,6 +252,7 @@ void main() {
       }
       final gif = img.decodeGif(files.saved!)!;
       expect(gif.numFrames, 2);
+      expect(gif.frames.map((f)=>f.frameDuration).reduce((a,b)=>a+b),2000);
       expect(gif.frames.last.getPixel(8, 8).r, lessThan(80));
       expect(gif.frames.last.getPixel(24, 24).r, greaterThan(200));
       expect(t.takeException(), isNull);

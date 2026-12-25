@@ -131,7 +131,13 @@ class ProgressRecording {
 
   final SketchStore store;
   final int budget, queueBudget, actionLimit;
-  int _width = 0, _height = 0, bytes = 0, _queued = 0, _pendingBytes = 0;
+  int _width = 0, _height = 0, _bytes = 0, _queued = 0, _pendingBytes = 0;
+  final persistedSize = ValueNotifier<int>(0);
+  int get bytes => _bytes;
+  set bytes(int value) {
+    _bytes = value;
+    persistedSize.value = replayBytes;
+  }
   AppleProgress? _original;
   // Retain decoded frames until an in-flight export finishes.
   int _exportReaders = 0;
@@ -239,6 +245,7 @@ class ProgressRecording {
       );
       originalIssue = original == null ? issue : null;
       _original = original;
+      persistedSize.value = replayBytes;
       if (_width == 0) {
         _width = original?.width ?? 0;
         _height = original?.height ?? 0;

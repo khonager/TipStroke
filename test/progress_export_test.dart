@@ -27,6 +27,21 @@ void dab(Sketch doc, int color, {double x = 8}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('toolbar covers the full range with holds or endpoint sampling', () {
+    final quick = ReplayTiming.toolbar(900, full: false, speed: 2);
+    expect(quick.count, 225);
+    expect(quick.step(224), 899);
+    expect(quick.micros(225), 7500000);
+    final full = ReplayTiming.toolbar(900, full: true, speed: 4);
+    expect(full.count, 900);
+    expect(full.fps, 48);
+    for (var i = 0; i < 900; i++) expect(full.step(i), i);
+    final held = ReplayTiming.toolbar(7, full: false, speed: .5, seconds: 9);
+    expect(held.count, 7);
+    expect(held.micros(7), 18000000);
+    expect(held.step(0), 0);
+    expect(held.step(6), 6);
+  });
   late Directory dir;
   setUp(
     () async =>

@@ -80,12 +80,28 @@ class _ProgressControlsState extends State<_ProgressControls> {
   late int limit = initial.limitMB ?? (drawing ? inherit : 0);
   late int warn =
       initial.warnMB ?? (drawing ? inherit : ProgressSettings.defaultWarning);
+  bool available(int size) {
+    final mb = size == inherit
+        ? widget.recording?.defaults.warnMB ?? ProgressSettings.defaultWarning
+        : size;
+    return mb * ProgressSettings.mb > (widget.recording?.replayBytes ?? 0);
+  }
+
   var saving = false;
   String? error;
 
   @override
   Widget build(BuildContext context) {
+    if (!drawing) return controls(context);
+    return ListenableBuilder(
+      listenable: widget.recording!.persistedSize,
+      builder: (context, _) => controls(context),
+    );
+  }
+
+  Widget controls(BuildContext context) {
     final recording = widget.recording;
+    final hasHigher = ProgressSettings.sizes.any(available);
     final root = widget.root;
     final update = setState;
     final defaults = recording?.defaults;
@@ -120,19 +136,27 @@ class _ProgressControlsState extends State<_ProgressControls> {
           const Text('Warn at'),
           DropdownButton<int>(
             isExpanded: true,
-            value: warn,
+            value: available(warn) ? warn : null,
+            hint: Text(
+              hasHigher
+                  ? 'Choose a higher warning'
+                  : 'No higher warning available',
+              overflow: TextOverflow.ellipsis,
+            ),
             items: [
-              if (drawing)
+              if (drawing && available(inherit))
                 DropdownMenuItem(
                   value: inherit,
                   child: Text(
                     'Default · ${defaults?.warnMB ?? ProgressSettings.defaultWarning} MB',
                   ),
                 ),
-              for (final n in ProgressSettings.sizes)
+              for (final n in ProgressSettings.sizes.where(available))
                 DropdownMenuItem(value: n, child: Text('$n MB')),
             ],
-            onChanged: saving ? null : (v) => update(() => warn = v!),
+            onChanged: saving || !hasHigher
+                ? null
+                : (v) => update(() => warn = v!),
           ),
         ],
         const SizedBox(height: 12),
@@ -156,9 +180,15 @@ class _ProgressControlsState extends State<_ProgressControls> {
             : () async {
                 update(() => saving = true);
                 try {
+                  final chosen = !available(warn)
+                      ? initial.warnMB
+                      : warn == inherit
+                      ? null
+                      : warn;
                   final settings = ProgressSettings(
                     limitMB: limit == inherit ? null : limit,
-                    warnMB: warn == inherit ? null : warn,
+                    warnMB: chosen,
+                    remindAt: chosen == initial.warnMB ? initial.remindAt : 0,
                   );
                   if (recording != null) {
                     await recording.configure(settings);

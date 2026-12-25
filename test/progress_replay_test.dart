@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/progress_recording.dart';
+import 'package:ink_lab/progress_settings.dart';
 import 'package:ink_lab/progress_replay.dart';
 import 'package:ink_lab/sketch.dart';
 
@@ -17,6 +18,11 @@ class _Recording extends ProgressRecording {
   }
   @override
   Future<void> prepareOriginalPlayback() async {}
+  @override
+  Future<void> configure(ProgressSettings value) async {
+    settings = value;
+  }
+
   final frames = List.generate(3, (_) => Completer<Sketch>());
   @override
   int get count => frames.length;
@@ -67,10 +73,21 @@ void main() {
     await t.tap(find.text('Apply'));
     await t.pumpAndSettle();
     expect(find.text('00:08'), findsOneWidget);
-    await t.tap(find.text('Export'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('Custom · 8 s'), findsOneWidget);
+    await t.tap(find.byTooltip('Playback speed'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('2×'));
+    await t.pumpAndSettle();
+    expect(find.text('00:04'), findsOneWidget);
+    await t.tap(find.byTooltip('Export format'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('MP4 video'));
+    await t.pumpAndSettle();
+    expect(find.text('MP4'), findsOneWidget);
+    await t.tap(find.byTooltip('Export size'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('50% · 4 × 4'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('4 px'), findsOneWidget);
   });
 
   testWidgets('recording options are reachable with large text on a phone', (t) async {
@@ -104,6 +121,23 @@ void main() {
     expect(find.text('Warn at'), findsOneWidget);
     expect(find.text('Default · 100 MB'), findsOneWidget);
     expect(find.text('Save'), findsOneWidget);
+    DropdownButton<int> warning() => t.widget<DropdownButton<int>>(find.byType(DropdownButton<int>).last);
+    recording.bytes = 99999999;
+    await t.pump();
+    expect(warning().items!.map((e) => e.value), [-2, 100, 250, 500, 1000, 2000]);
+    recording.bytes = 100000000;
+    await t.pump();
+    expect(warning().items!.map((e) => e.value), [250, 500, 1000, 2000]);
+    expect(warning().value, isNull);
+    warning().onChanged!(250);
+    await t.pump();
+    recording.bytes = 2000000000;
+    await t.pump();
+    expect(warning().onChanged, isNull);
+    expect(warning().items, isEmpty);
+    await t.tap(find.text('Save'));
+    await t.pump();
+    expect(recording.settings.warnMB, isNull);
     expect(t.takeException(), isNull);
   });
 

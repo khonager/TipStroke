@@ -409,27 +409,52 @@ ClipSource timelineSource(
   ), copy.galleryRotationQuarterTurns);
 }
 
+/// Shared sampling plan. Each rendered frame is held until the next boundary.
+class ReplayTiming {
+  const ReplayTiming(this.steps, this.fps, this.total);
+  factory ReplayTiming.toolbar(
+    int steps, {
+    required bool full,
+    int? seconds,
+    required double speed,
+  }) {
+    const base = ProgressRecording.framesPerSecond;
+    if (full || (seconds == null && steps <= 15 * base && speed <= 4)) {
+      return ReplayTiming(steps, (base * speed).round().clamp(1, 60), steps);
+    }
+    final target = seconds?.toDouble() ?? math.min(15.0, steps / base);
+    return ReplayTiming(steps, 30, math.max(2, (target * 30 / speed).round()));
+  }
+  final int steps, fps, total;
+  int get count => math.min(steps, total);
+  int step(int i) => count <= 1 ? i : (i * (steps - 1) / (count - 1)).round();
+  int indexOf(int step) => steps <= 1 ? 0 : (step * (count - 1) / (steps - 1)).round();
+  int boundary(int i) => count == 0 ? 0 : (i * total / count).round();
+  int micros(int i) => (boundary(i) * 1000000 / fps).round();
+}
+
 ClipSource progressSource(
   ProgressRecording progress,
   int width,
   int height, {
   ProgressExportSpeed speed = ProgressExportSpeed.normal,
   int turns = 0,
+  ReplayTiming? timing,
 }) {
   final steps = progress.count;
-  final total = speed.seconds == null ? steps : speed.seconds! * speed.fps;
-  final count = math.min(steps, total);
-  // Sample both endpoints when compressing, or distribute held ticks using
-  // cumulative boundaries so rounding never changes the requested runtime.
-  int step(int i) => count <= 1 ? i : (i * (steps - 1) / (count - 1)).round();
-  int boundary(int i) => (i * total / count).round();
+  final plan =
+      timing ??
+      ReplayTiming(steps, speed.fps, speed.seconds == null ? steps : speed.seconds! * speed.fps);
+  final count = plan.count;
+  final step = plan.step;
+  final boundary = plan.boundary;
   return _oriented((
     audio: const <AudioSourceClip>[],
     playbackMode: PlaybackMode.loop,
     count: count,
     renderVideo: (i, w, h) => renderProgressFrame(progress, step(i), w, h),
     sameRenderedFrame: null,
-    fps: speed.fps,
+    fps: plan.fps,
     width: width,
     height: height,
     frame: (i) => progress.frame(step(i)),
@@ -1017,20 +1042,55 @@ class _ClipDialog extends StatefulWidget {
   State<_ClipDialog> createState() => _ClipDialogState();
 }
 
+Map<double, String> clipSizes(int width, int height) {
+  final longest = math.max(width, height);
+  return {
+    for (final n in [512, 1024, 2048])
+      if (n < longest) n / longest: 'Up to $n px',
+    for (final part in [.25, .5, 1.0])
+      part:
+          '${part == 1 ? "Document size" : "${(part * 100).round()}%"} · '
+          '${math.max(1, (width * part).round())} × ${math.max(1, (height * part).round())}',
+  };
+}
+
+void startProgressExport(
+  BuildContext context,
+  ProgressRecording recording,
+  ClipSource source,
+  ExportDestination destination,
+  String name,
+  ClipFormat selected,
+  double fraction,
+) {
+  BackgroundExport.start(
+    context,
+    destination: destination,
+    name: name,
+    mime: selected.mime,
+    private: VaultShield.of(context)?.active ?? false,
+    release: recording.releaseExport,
+    write: (file, progress) async {
+      if (selected == ClipFormat.gif) {
+        await file.writeAsBytes(
+          await encodeClip(source, selected, 0, scaleFraction: fraction, progress: progress),
+        );
+      } else {
+        final write = selected == ClipFormat.mp4 ? writeClipMp4 : writeClipSequence;
+        await write(file, source, scaleFraction: fraction, progress: progress);
+      }
+    },
+  );
+  recording.holdForExport();
+}
+
 class _ClipDialogState extends State<_ClipDialog> {
   late var speed = widget.initialSpeed;
   var format = ClipFormat.gif;
   late String fileName = exportBaseName(widget.title);
   int get longest => math.max(widget.source.width, widget.source.height);
   late double scale = math.min(1.0, 512 / longest);
-  Map<double, String> get sizes => {
-    for (final n in [512, 1024, 2048])
-      if (n < longest) n / longest: 'Up to $n px',
-    for (final part in [.25, .5, 1.0])
-      part:
-          '${part == 1 ? "Document size" : "${(part * 100).round()}%"} · '
-          '${math.max(1, (widget.source.width * part).round())} × ${math.max(1, (widget.source.height * part).round())}',
-  };
+  Map<double,String> get sizes => clipSizes(widget.source.width,widget.source.height);
   bool busy = false;
   String? error;
   int complete = 0;
@@ -1079,40 +1139,7 @@ class _ClipDialogState extends State<_ClipDialog> {
       final name = '${exportBaseName(fileName)}.${format.extension}';
       final recording = widget.backgroundRecording;
       if (recording != null) {
-        final selected = format;
-        final fraction = scale;
-        BackgroundExport.start(
-          context,
-          destination: destination,
-          name: name,
-          mime: selected.mime,
-          private: VaultShield.of(context)?.active ?? false,
-          release: recording.releaseExport,
-          write: (file, progress) async {
-            if (selected == ClipFormat.gif) {
-              await file.writeAsBytes(
-                await encodeClip(
-                  source,
-                  selected,
-                  0,
-                  scaleFraction: fraction,
-                  progress: progress,
-                ),
-              );
-            } else {
-              final write = selected == ClipFormat.mp4
-                  ? writeClipMp4
-                  : writeClipSequence;
-              await write(
-                file,
-                source,
-                scaleFraction: fraction,
-                progress: progress,
-              );
-            }
-          },
-        );
-        recording.holdForExport();
+        startProgressExport(context, recording, source, destination, name, format, scale);
         Navigator.pop(context, false);
         return;
       }

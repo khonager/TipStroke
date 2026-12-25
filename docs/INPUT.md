@@ -226,8 +226,16 @@ Press Play
 or scrub to an edit. Tap the drawing to hide or restore the controls.
 Quick targets up to 15 seconds. Full visits every retained step. Custom
 sets a duration from 1 to 3600 seconds. Timed playback can skip intermediate
-steps to keep pace. Speed changes affect viewing only. Export starts with
-the selected duration and offers independent playback settings.
+steps to keep pace. Choosing a custom duration resets speed to 1×. The
+multiplier changes both the displayed duration and the exported timing.
+Full allows up to 4× (48 steps per second). Use the bottom bar to choose
+GIF, MP4 or PNG ZIP, output size and filename, or share directly. Export
+uses the full recording from first to last regardless of the scrub position.
+GIF delays and video durations are rounded to format precision.
+
+Per-drawing **Warn at** offers only thresholds above the saved recording
+size, including earlier retained progress. If none remain, no new threshold
+is required. Saving other settings preserves a dismissed reminder.
 
 **Replay drawing progress → Export** returns to the canvas when rendering
 starts. Continue drawing while the export runs. Only steps saved at the start

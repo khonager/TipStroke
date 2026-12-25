@@ -202,9 +202,9 @@ void main() {
         expect(rendered, step == 2 ? lessThan(10) : greaterThan(80));
         expect(camera(), viewed);
       }
-      await t.tap(find.text('Export'));
+      await t.tap(find.byTooltip('Export filename'));
       await t.pumpAndSettle();
-      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.text('Export filename'), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Close'));
