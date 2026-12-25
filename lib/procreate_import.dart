@@ -169,6 +169,11 @@ LibraryBrush _convert(
         4 * unit(pencilEntry ? 'pencilTaperStartLength' : 'taperStartLength'),
     'taperWidth': unit(pencilEntry ? 'pencilTaperSize' : 'taperSize'),
     'taperAlpha': unit(pencilEntry ? 'pencilTaperOpacity' : 'taperOpacity'),
+    // Pull alone is also populated on dry presets. Require a water signal.
+    'wetPaint':
+        !secondary &&
+        (unit('dynamicsMix') > 0 || unit('dynamicsWetnessJitter') > 0),
+    'wetVariation': unit('dynamicsWetnessJitter'),
     'dilution': unit('dynamicsMix'),
     'charge': unit('dynamicsLoad'),
     'attack': unit('dynamicsPressureMix'),
@@ -349,7 +354,9 @@ LibraryBrush _convert(
       if (grainCode != 34 && !maskModes.containsKey(grainCode))
         'Unknown grain blend $grainCode uses Multiply.',
       if (number('wetEdgesAmount') != 0) 'wetEdgesAmount uses a stamp rim.',
-      if (unit('dynamicsMix') > 0 || flag('renderingRecursiveMixing'))
+      if (dynamics.wetPaint)
+        'Wet paint reservoir with approximate contact pickup.'
+      else if (!secondary && flag('renderingRecursiveMixing'))
         'Approximate color pickup at stamp centers.',
       if (number('dynamicsRollSize') != 0 || flag('shapeRoll'))
         'Stylus roll omitted.',
@@ -592,7 +599,7 @@ Future<BrushConversion> convertProcreate(
         '${tips.length == 1 ? tips.single.name : "$title · ${tips.length} editable tips"}\n'
         'Embedded shapes $shapes/${parts.length} · Grains $grains/${parts.length}\n\n'
         '${missing.isEmpty ? "" : "$missing "}'
-        'Stamp blending, pressure, movement and grain are approximate. Wet pickup and edges are estimates. No stylus roll or end taper.\n\n'
+        'Stamp blending, pressure, movement and grain are approximate. Wet paint and edges are estimates. No stylus roll or end taper.\n\n'
         '${remaining}Keep the original file. '
         '${addedLibrary
             ? "Selected images become part of your editable tips and their exports."

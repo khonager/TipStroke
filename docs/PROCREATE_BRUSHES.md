@@ -72,6 +72,20 @@ Open **Dual brush** near the top of Studio, choose **Combine masks**, and use **
 
 This approximates the [Dual Brush controls](https://help.procreate.com/procreate/handbook/brushes/dual-brush). A stroke keeps 48 sparse 64 × 64 blocks (960 KiB of alpha and generation data) and 16 recent mask impressions. Only pixels visited by the primary are evaluated. After long gaps or eviction, older unsampled marks can be lost. Earlier paint is never recomposited when the mask advances. There is no second color or wet transport. Height modes are estimates. Old saved tips keep their original settings. Reimport to add a secondary.
 
+## Wet paint imports
+
+[Brush Studio Wet Mix](https://help.procreate.com/procreate/handbook/brushes/brush-studio-settings)
+describes water, charge, attack, pull, grade and wetness jitter. New primary
+imports with positive dynamicsMix or dynamicsWetnessJitter select the
+[wet reservoir](BRUSH_ENGINE.md#wet-paint-reservoir). All 47 components in
+the private sample store positive dynamicsWetAccumulation, including dry
+tips. Using that value alone would change many dry imports. Three primaries
+contained water, one of them with nonzero jitter. One secondary stored
+water but only its mask contributes. Wet dispersion, speed of pressure
+response, diffusion and the mapping of attack to pressure remain unverified.
+The field counts below describe the original audit at a568a48, before
+wetness jitter support.
+
 ## Field diagnostics
 
 On import the [field inventory](../lib/procreate_audit.dart) classifies each

@@ -334,7 +334,7 @@ Map<String, FieldRule> _buildRules() {
     'Wet',
     '0',
     'Stamp-center pickup and pigment retention model',
-    r'dynamicsMix dynamicsLoad dynamicsPressureMix dynamicsWetAccumulation dynamicsMixSoftening',
+    r'dynamicsMix dynamicsLoad dynamicsPressureMix dynamicsWetAccumulation dynamicsMixSoftening dynamicsWetnessJitter',
   );
   add(
     'estimate',
@@ -417,8 +417,8 @@ Map<String, FieldRule> _buildRules() {
     'unsupported',
     'Wet',
     'ignored',
-    'No independent diffusion, wet jitter or rim mode',
-    r'burntEdgesBlendMode burntEdgesBlendModeExtended dynamicsBlur dynamicsBlurJitter dynamicsWetnessJitter',
+    'No independent diffusion or rim mode',
+    r'burntEdgesBlendMode burntEdgesBlendModeExtended dynamicsBlur dynamicsBlurJitter',
   );
   add(
     'unsupported',
@@ -500,7 +500,9 @@ Map<String, FieldRule> auditBrush(
       (fields['bundledGrainPath'] is! String ||
           isBlankGrain((fields['bundledGrainPath'] as String).split('/').last));
   final motion = number('textureApplication', 1) == 0;
-  final pickup = on('renderingRecursiveMixing') || number('dynamicsMix') > 0;
+  final reservoir =
+      number('dynamicsMix') > 0 || number('dynamicsWetnessJitter') > 0;
+  final pickup = on('renderingRecursiveMixing') || reservoir;
   final result = <String, FieldRule>{};
   for (final key in fields.keys.whereType<String>()) {
     final rule = _rules[key] ?? _unknown;
@@ -546,6 +548,18 @@ Map<String, FieldRule> auditBrush(
         'inactive',
         'Secondary contributes coverage only on the shared path',
       );
+    } else if (reservoir && family == 'Wet' && key.startsWith('dynamics')) {
+      mark('estimate', switch (key) {
+        'dynamicsMix' => 'Reservoir water reduces deposit opacity',
+        'dynamicsLoad' => 'Initial charge and travel to depletion',
+        'dynamicsPressureMix' => 'Pressure-driven deposit attack',
+        'dynamicsWetAccumulation' =>
+          'Coverage-weighted pickup from active layer',
+        'dynamicsMixSoftening' => 'Contrast of combined coverage',
+        _ => 'Seeded variation of water per impression',
+      });
+    } else if (key == 'dynamicsWetnessJitter') {
+      mark('inactive', 'No water signal');
     } else if ((family == 'Dual' && !record.dual) ||
         (family == 'Roll' && !motion) ||
         (family == 'Entry' &&

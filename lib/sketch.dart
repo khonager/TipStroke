@@ -37,6 +37,7 @@ part 'layer_actions.dart';
 part 'text_layers.dart';
 part 'character.dart';
 part 'shadow_pull.dart';
+part 'wet_paint.dart';
 part 'flood_fill.dart';
 part 'fill_bridge.dart';
 part 'fill_grain.dart';
@@ -1390,6 +1391,7 @@ class Sketch {
     ) ?? 1.0;
     return math.max(math.min(1.0, _strokeDiameter * .25), step * factor);
   }
+  final _reservoirs = <int, _PaintReservoir>{};
   final _wetPigment=<int,int>{};
   int _stampIndex = 0;
   double _dabBearing=0,_dabTravel=0;
@@ -2296,6 +2298,7 @@ class Sketch {
       return;
     }
     if (tool == DrawingTool.pen || tool == DrawingTool.pencil) _desk = desk;
+    _reservoirs.clear();
     _wetPigment.clear();
     _pathStart = _pathSegment = _pathEnd = point;
     _pathLength = _pathTravel = 0;
@@ -2328,7 +2331,7 @@ class Sketch {
         singleCoverage && brush?.sweepsRoundTip == true && labSoftDab == null
         ? brush
         : null;
-    _strokeBase = _emission != null || tipOpacity < 1 || singleCoverage || brush?.stampGrain != null || (brush?.dynamics?.value('dilution') ?? 0)>0
+    _strokeBase = brush?.dynamics?.wetPaint == true || _emission != null || tipOpacity < 1 || singleCoverage || brush?.stampGrain != null || (brush?.dynamics?.value('dilution') ?? 0)>0
         ? _before
         : null;
     if (tool.filtersPixels || tool == DrawingTool.cloneStamp) _strokeBase = _before;
@@ -2941,6 +2944,7 @@ class Sketch {
                 pixelSize,
             ink,
           );
+    _PaintReservoir? wet;
     double wetEdge=0,burnEdge=0,gradation=0;
     if(brush!=null&&brush.usesStamps&&brush.dynamics!=null&&tool==DrawingTool.pen){
       final d=brush.dynamics!;
@@ -2950,12 +2954,19 @@ class Sketch {
       final transfer=switch(brush.transfer){
         'Light glaze'=>.55,'Uniform glaze'=>.7+.3*pressure,'Intense glaze'=>.82,'Heavy glaze'=>1+.45*pressure,'Uniform blending'=>.8+.2*pressure,_=>1.0,
       };
-      baseOpacity=(baseOpacity*strength*retention*transfer).clamp(0.0,1.0);
+      if (d.wetPaint && layer.linkedColor == null) {
+        wet = _reservoirs[copy] ??= _PaintReservoir();
+        pigment = wet.begin(d, pigment, pressure, diameter, _dabTravel,
+            _stampIndex, _colorSeed, brush.flow);
+        baseOpacity = (baseOpacity * wet.deposit * transfer).clamp(0.0, 1.0);
+      } else {
+        baseOpacity=(baseOpacity*strength*retention*transfer).clamp(0.0,1.0);
+      }
       wetEdge=d.value('wetEdge');
       burnEdge=d.value('burnEdge');
       gradation=d.value('leanGradation')*(tilt/1.2).clamp(0.0,1.0);
       final pull=d.value('pull');
-      if(pull>0&&(brush.recursiveTransfer||dilution>0)&&layer.linkedColor==null){
+      if(wet==null&&pull>0&&(brush.recursiveTransfer||dilution>0)&&layer.linkedColor==null){
         final x=center.dx.floor(),y=center.dy.floor();
         if(x>=0&&y>=0&&x<width&&y<height&&(selection==null||selection.contains(x,y))){
           final old=read(x,y);
@@ -2987,7 +2998,7 @@ class Sketch {
         pigment >>> 24 == 255) {
       _imageStamp(
         tiles, brush, treatment, center, cs, sn, wide, minor, radius, reflection,
-        left, top, right, bottom, baseOpacity, stampOpacity, gradation, pigment,
+        left, top, right, bottom, baseOpacity, stampOpacity, gradation, pigment, wet,
       );
       return;
     }
@@ -2997,7 +3008,9 @@ class Sketch {
         path.tip.flow == 1 && unrestricted && tool == DrawingTool.pen &&
         stampMode == LayerBlendMode.normal && layer.linkedColor == null &&
         _inkCoverage == null && !_inside;
-    final skipPainted = burnEdge==0 &&
+    final wetReference = wet == null || unrestricted || _inside
+        ? null : _layers.where((l) => l.reference && l != layer).firstOrNull;
+    final skipPainted = wet == null && burnEdge==0 &&
         stampMode == LayerBlendMode.normal &&
         brush != null &&
         tool == DrawingTool.pen &&
@@ -3283,8 +3296,9 @@ class Sketch {
         final base = _strokeBase;
         final emission = _emission;
         var light = emission?[key];
-        final inkSource = (coverageMask != null || emission != null) && base != null && base.containsKey(key)
+        final inkSource = (wet != null || coverageMask != null || emission != null) && base != null && base.containsKey(key)
             ? base[key] : tile;
+        final wetClip = wetReference?.tiles[key];
         var changed = false;
         for (int x = span; x < stop; x++) {
           if (selection != null && !selection.contains(x, y)) continue;
@@ -3367,7 +3381,7 @@ class Sketch {
                 final secondaryAlpha=dual.sample((reflected?-1:1)*X*pixelSize,Y*pixelSize,documentX.toDouble(),documentY.toDouble());
                 maskAlpha+=(mixMask(maskAlpha,secondaryAlpha,brush.combineMode)-maskAlpha)*dual.strength;
               }
-              amount*=maskAlpha;
+              amount*=wet == null ? maskAlpha : wet.texture(maskAlpha);
               if(wetEdge>0||gradation>0){
                 amount*=(1-wetEdge*(1-lengthSquared.clamp(0.0,1.0))*.8)*(1-gradation*(v+1).clamp(0.0,2.0)*.5);
               }
@@ -3384,6 +3398,16 @@ class Sketch {
             } else if (graphite) {
               final grain = ((documentX * 73856093) ^ grainRow) & 255;
               amount *= _pencilGrainCoverage(grain, pressure);
+            }
+            if (wet != null && amount > 0 && !layer.locked) {
+              final contact = inkSource?[offset] ?? 0;
+              if (wetReference == null) {
+                if (!(_inside || layer.alphaLocked || layer.reference) || contact >>> 24 != 0) {
+                  wet.sample(contact, amount);
+                }
+              } else {
+                wet.sample(contact, amount * ((wetClip?[offset] ?? 0) >>> 24) / 255);
+              }
             }
             final paint=burnEdge==0?pigment:Sketch.blend(pigment,0xff000000,burnEdge*lengthSquared.clamp(0.0,1.0));
             if (erase) {
@@ -3488,6 +3512,7 @@ class Sketch {
     double opacity,
     double gradation,
     int pigment,
+    _PaintReservoir? wet,
   ) {
     final cx = center.dx, cy = center.dy, stride = _stride;
     final full = base * opacity;
@@ -3512,11 +3537,12 @@ class Sketch {
         final key = line + col, end = math.min(right, (col + 1) * tileSize);
         final offset = row - col * tileSize;
         var tile = tiles[key];
+        final contact = wet != null && _strokeBase!.containsKey(key) ? _strokeBase![key] : tile;
         bool changed = false;
         for (int x = start; x < end; x++) {
           final j = offset + x;
           final old = tile?[j] ?? 0;
-          if (old == pigment) continue;
+          if (wet == null && old == pigment) continue;
           final dx = x + .5 - cx;
           final u = (dx * cs + ys) / wide;
           if (u.abs() > 1) continue;
@@ -3533,9 +3559,10 @@ class Sketch {
               : grain.combine(shape, grid.sample(x - left, samples, smooth));
           if (a == 0) continue;
           final rim = (1 - math.max(u.abs(), v.abs())) * radius + .5;
-          var amount = (rim >= 1 ? full : rim * base * opacity) * a;
+          var amount = (rim >= 1 ? full : rim * base * opacity) * (wet == null ? a : wet.texture(a));
           if (gradation > 0) amount *= 1 - gradation * (v + 1) * .5;
           if (amount <= 0) continue;
+          wet?.sample(contact?[j] ?? 0, amount);
           final value = _sourceOver(old, pigment, amount.clamp(0.0, 1.0));
           if (old == value) continue;
           if (!changed) {

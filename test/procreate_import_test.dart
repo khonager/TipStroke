@@ -126,6 +126,7 @@ void main() {
     expect(b.shapePixels!.first,0);
     expect(b.mask!.last,0);
     expect(b.transfer,'Uniform blending');
+    expect(b.dynamics!.wetPaint,isTrue);
     for(final e in {'grainSlip':.65,'grainTurn':-.5,'grainZoom':.75,'grainVariation':.24,'dilution':.23,'attack':.44,'pull':.4,'charge':.55,'speedGrowth':.32,'speedOpacity':.81,'leanOpacity':-.75,'taperWidth':.84,'entryLength':1.0}.entries){
       expect(b.dynamics!.value(e.key),closeTo(e.value,.00001));
     }

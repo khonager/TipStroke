@@ -90,6 +90,32 @@ erasers and constrained layers retain the general pixel calculation.
 
 The editor budgets 8 ms of freehand extension work before showing pending samples in a processing trail. It retains at most four pending samples, drains them after presentation and flushes on lift. Cancellation discards them. Pixel tools, rulers, erasing and live or reveal recording bypass the queue. CPU stress tests call the renderer directly.
 
+## Wet paint reservoir
+
+In Tip Studio, open Advanced on a Stamp tip and enable **Wet paint reservoir**.
+Use Dilution for water, Charge for fresh paint and Attack for pressure-sensitive
+deposit. Increase Pigment pickup to carry underlying color. Pigment grade
+changes combined mask contrast. Wetness jitter varies water deterministically.
+The off state preserves the older transfer and center pickup.
+
+Each symmetry copy starts a fresh [well](../lib/wet_paint.dart). During the
+existing dab pass it accumulates contact coverage and alpha-weighted RGB
+from the active pre-stroke tiles. Empty paper adds no pigment. The next
+impression exchanges pigment according to distance in diameters. Fresh
+and carried paint deplete independently. Lift restores charge. The response
+constants and grade curve are TipStroke estimates. This is transport of
+color without subtracting paint from the source or simulating diffusion.
+The primary owns paint in combined brushes. Linked-color layers retain their
+single ink. No additional mask scan, timer or canvas-sized buffer is needed.
+
+Private debug CPU measurements for a 56 px, 60-segment crossing used two
+warmups and seven alternating pairs with local sources. Median whole-stroke
+times with legacy versus reservoir settings were 19.3 to 22.4 ms, 166.3 to
+182.6 ms and 14.4 to 15.9 ms. The cost depends on contact area. These
+are host measurements excluding presentation. Across 41 ramps with and
+without local sources, the 38 dry imports matched earlier pixels in both
+runs and all 82 tips matched their own portable round trips.
+
 ## Desk preview
 
 During a live stroke, the painter sends footprints that reach outside the page to a temporary path before clipping raster work. The guide reuses the computed axes, angle and stamp locations. Glass and pixel tools supply their swept segments. The editor keeps up to four chunks of 512 footprints with no off-page tiles. The guide approximates texture, transparency and soft falloff with solid shapes. When a video cel or image needs preparation, the initial approach uses geometry alone until the pen crosses the page.

@@ -10,6 +10,7 @@ class StampDynamics {
       values[key] = (source[key] as num? ?? (key == 'count' ? 1 : 0))
           .toDouble();
     }
+    wetPaint = source['wetPaint'] == true;
     randomStart = source['randomStart'] == true;
     flipX = source['flipX'] == true;
     flipY = source['flipY'] == true;
@@ -60,6 +61,7 @@ class StampDynamics {
     'taperWidth': ('Taper width response', 0, 1),
     'taperAlpha': ('Taper opacity response', 0, 1),
     'entryLength': ('Entry length in diameters', 0, 10),
+    'wetVariation': ('Wetness jitter', 0, 1),
     'dilution': ('Dilution', 0, 1),
     'charge': ('Charge', 0, 1),
     'attack': ('Attack', 0, 1),
@@ -108,6 +110,7 @@ class StampDynamics {
     'attack',
     'pull',
     'grade',
+    'wetVariation',
     'wetEdge',
     'burnEdge',
   };
@@ -135,10 +138,16 @@ class StampDynamics {
     'linearJitter',
   };
   final values = <String, double>{};
-  late bool followDirection, randomStart, flipX, flipY, vectorGrain;
+  late bool wetPaint, followDirection, randomStart, flipX, flipY, vectorGrain;
   double? pathRotation;
   late double countJitter;
-  static const flags = ['randomStart', 'flipX', 'flipY', 'vectorGrain'];
+  static const flags = [
+    'wetPaint',
+    'randomStart',
+    'flipX',
+    'flipY',
+    'vectorGrain',
+  ];
   static const transforms = [...flags, 'pathRotation', 'countJitter'];
 
   // Resolve the ±pi seam before applying a fractional rotation.
@@ -172,6 +181,7 @@ class StampDynamics {
       if (e.value != 0 || !optional.contains(e.key)) e.key: e.value,
     'count': values['count']!.toInt(),
     'followDirection': followDirection,
+    if (wetPaint) 'wetPaint': true,
     if (randomStart) 'randomStart': true,
     if (flipX) 'flipX': true,
     if (flipY) 'flipY': true,

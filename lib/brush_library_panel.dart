@@ -562,7 +562,10 @@ Future<bool> tuneLibraryBrush(
               }
               if(!editingMask){
                 choices('transfer','Paint transfer',brush.transfer,original.transfer,{for(final m in LibraryBrush.transfers)m:m},(v)=>brush.transfer=v);
-                ranges(StampDynamics.wetInputs.toList());
+                toggle('wetPaint', 'Wet paint reservoir', motion.wetPaint,
+                    initial?.wetPaint ?? false, (v) => motion.wetPaint = v);
+                ranges(StampDynamics.wetInputs.where((k) =>
+                    k != 'wetVariation' || motion.wetPaint).toList());
               }
               if (brush.studio.buildUp) {
                 choices('paintBlend', 'Stamp blend', brush.stampBlend,

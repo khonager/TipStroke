@@ -697,6 +697,8 @@ void main() {
       await libraryAction(t,'Edit tip');
       await t.pumpAndSettle();
       await tapStudio(t,'studio-advanced');
+      final wasWet = tip.dynamics!.wetPaint;
+      await tapStudio(t,'switch-wetPaint');
       await tapStudio(t,'switch-randomStart');
       await tapStudio(t,'switch-linearEmission');
       await tapStudio(t,'switch-luminanceBlend');
@@ -707,6 +709,7 @@ void main() {
       final edited = (await t.runAsync(() => BrushPreferences.load(dir)))!;
       final copy = edited.brushes.singleWhere((b) => b.id == tip.id);
       expect(copy.stampBlend,LayerBlendMode.screen);
+      expect(copy.dynamics!.wetPaint,!wasWet);
       expect(copy.dynamics!.randomStart,isTrue);
       expect(copy.linearEmission,isFalse);
       expect(copy.luminanceBlend,isTrue);
