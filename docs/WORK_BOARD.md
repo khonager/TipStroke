@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Source bundles and spray** · [ZIP matching and coverage checks](PROCREATE_BRUSHES.md) cover supplied masks, independent filtering and spray profiles. Pending controlled reference taps and native device checks.
+
 **Import groups and cleanup** · [Phone and tablet checks](../test/imported_groups_test.dart) cover numbered imports, row selection, protected tips, confirmation and undo. Verify on hardware with system file pickers.
 
 **Procreate source matching** · [Studio and conversion tests](PROCREATE_BRUSHES.md) cover named procedural approximations, independent jitter, mask replacement and a 41-tip render check. Pending matching source PNGs and registered strokes.

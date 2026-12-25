@@ -217,6 +217,8 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       if (number('dynamicsPressureSize') < 0 ||
           number('dynamicsPressureOpacity') < 0)
         'Inverse pressure omitted.',
+      if (record.suppliedShape) 'Shape from supplied PNG.',
+      if (record.suppliedGrain) 'Grain from supplied PNG.',
       if (record.shape == null)
         'No embedded shape${missingName("bundledShapePath")}.',
       if (record.grain == null)
@@ -271,6 +273,8 @@ Future<BrushConversion> convertProcreate(
   );
   final title = base.isEmpty ? 'Procreate' : base;
   final tips = <LibraryBrush>[];
+  final suppliedImages = <Uint8List, BrushSource>{};
+  int suppliedCount = 0;
   int shapes = 0, grains = 0, estimatedShapes = 0, estimatedGrains = 0;
   for (final record in records) {
     final index = tips.length + 1;
@@ -283,18 +287,29 @@ Future<BrushConversion> convertProcreate(
       for (final grain in [false, true]) {
         final role = grain ? 'grain' : 'shape';
         final embedded = grain ? record.grain : record.shape;
-        final source = embedded != null
-            ? await decodeBrushSource(embedded, whiteOnBlack: true)
-            : generated['$grain:${_reference(record, grain).toLowerCase()}'];
+        final supplied = grain ? record.suppliedGrain : record.suppliedShape;
+        final BrushSource? source;
+        if (embedded == null) {
+          source = generated['$grain:${_reference(record, grain).toLowerCase()}'];
+        } else if (supplied) {
+          source = suppliedImages[embedded] ??=
+              await decodeBrushSource(embedded, whiteOnBlack: true);
+        } else {
+          source = await decodeBrushSource(embedded, whiteOnBlack: true);
+        }
         if (source == null) continue;
         setBrushSource(brush, source, grain: grain);
-        brush.source['${role}Origin'] = embedded != null
+        brush.source['${role}Origin'] = supplied
+            ? 'Supplied'
+            : embedded != null
             ? 'Embedded'
             : 'Approximation';
         brush.source['${role}Digest'] = sha256
             .convert(source.coverage)
             .toString();
-        if (embedded != null) {
+        if (supplied) {
+          suppliedCount++;
+        } else if (embedded != null) {
           grain ? grains++ : shapes++;
         } else {
           grain ? estimatedGrains++ : estimatedShapes++;
@@ -317,13 +332,21 @@ Future<BrushConversion> convertProcreate(
     tips.add(LibraryBrush.fromPackage(brush.package()));
   }
   final dual = records.where((record) => record.dual).length;
+  final absentShapes = records.where((r) => r.shape == null &&
+      sourceFamily(_reference(r, false), false) == null).length;
+  final absentGrains = records.where((r) {
+    final name = _reference(r, true);
+    return r.grain == null && name.isNotEmpty &&
+        !name.toLowerCase().contains('blank') && sourceFamily(name, true) == null;
+  }).length;
   final missing = [
+    if (suppliedCount > 0)
+      'Supplied PNGs filled $suppliedCount source slots (${suppliedImages.length} files).',
     if (dual > 0) 'Only the primary tip is used for $dual combined brushes.',
     if (estimatedShapes + estimatedGrains > 0)
       'TipStroke approximations cover $estimatedShapes shapes and $estimatedGrains grains.',
-    if (shapes + estimatedShapes < tips.length)
-      'Missing shapes use a round stamp.',
-    if (grains + estimatedGrains < tips.length) 'Missing grains are omitted.',
+    if (absentShapes > 0) 'Missing shapes use a round stamp. ($absentShapes)',
+    if (absentGrains > 0) 'Missing grains are omitted. ($absentGrains)',
   ].join(' ');
   return (
     pack: (
@@ -337,6 +360,6 @@ Future<BrushConversion> convertProcreate(
         'Embedded shapes $shapes/${tips.length} · Grains $grains/${tips.length}\n\n'
         '${missing.isEmpty ? "" : "$missing "}'
         'Pressure, movement and texture scale are approximate. All tips use Normal blending. Wet mixing and dual tips are unsupported.\n\n'
-        'Keep the original file. Replace missing sources in Tip Studio.',
+        'Keep the original file. Replace missing sources in Tip Studio or add matching PNGs under Sources/Shapes and Sources/Grains in the ZIP.',
   );
 }

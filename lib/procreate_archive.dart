@@ -11,6 +11,8 @@ typedef BrushRecord = ({
   Map settings,
   Uint8List? shape,
   Uint8List? grain,
+  bool suppliedShape,
+  bool suppliedGrain,
   bool dual,
   String? collection,
 });
@@ -48,6 +50,18 @@ List<BrushRecord> readProcreateArchive(Uint8List bytes) {
 // Shared limits across the envelope and all nested brushes. A ZIP can wrap
 // multiple .brush/.brushset files, but no arbitrary recursive archives.
 class _Collection {
+  // Only a top-level, role-specific source directory can fill missing
+  // references. Resolve by complete basename, never by opening a path.
+  final _sources = <String, Uint8List>{};
+
+  Uint8List? _lookup(String role, Object? value) {
+    if (value is! String) return null;
+    final name = value.split('/').last.toLowerCase();
+    if (name.isEmpty || name.length > 120 || name == r'$null') return null;
+    final file = name.endsWith('.png') ? name : '$name.png';
+    return _sources['sources/$role/$file'];
+  }
+
   int total = 0,
       pixels = 0,
       brushes = 0,
@@ -113,7 +127,11 @@ class _Collection {
           parts.contains('__macosx') ||
           sub >= 0)
         continue;
-      final isSource = RegExp(r'(^|[-_])(shape|grain)\.png$')
+      final supplied = !nested && parts.length == 3 &&
+          parts.first == 'sources' &&
+          (parts[1] == 'shapes' || parts[1] == 'grains') &&
+          parts.last.endsWith('.png');
+      final isSource = supplied || RegExp(r'(^|[-_])(shape|grain)\.png$')
           .hasMatch(parts.last);
       if (!child && !isSource && parts.last != 'brush.archive') continue;
       if (child && nested)
@@ -184,7 +202,11 @@ class _Collection {
             pixels > 128 * 1024 * 1024)
           _invalid('Texture dimensions too large. Export a smaller set.');
       }
-      files[name] = sink.bytes;
+      if (supplied) {
+        _sources[name] = sink.bytes;
+      } else {
+        files[name] = sink.bytes;
+      }
     }
     if (pos != end) _invalid('Invalid ZIP directory size.');
     final result = <BrushRecord>[];
@@ -216,7 +238,14 @@ class _Collection {
         return matches.length == 1 ? files[matches.single] : null;
       }
 
+      final shape = source('shape'), grain = source('grain');
+      final extraShape = shape == null
+          ? _lookup('shapes', settings['bundledShapePath']) : null;
+      final extraGrain = grain == null
+          ? _lookup('grains', settings['bundledGrainPath']) : null;
       result.add((
+        suppliedShape: extraShape != null,
+        suppliedGrain: extraGrain != null,
         collection: collection,
         dual: seen.any(
           (key) =>
@@ -225,8 +254,8 @@ class _Collection {
                   .hasMatch(key.substring(prefix.length)),
         ),
         settings: settings,
-        shape: source('shape'),
-        grain: source('grain'),
+        shape: shape ?? extraShape,
+        grain: grain ?? extraGrain,
       ));
     }
     if (result.isEmpty) _invalid('No readable Brush.archive found.');

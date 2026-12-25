@@ -17,6 +17,24 @@ Reimport older conversions from the original ZIP to use the new mapping.
 Keep your source file. The importer leaves it untouched and does not embed it
 in shared tips. Only import and share artwork you have permission to use.
 
+## Resolve multiple source images
+
+Put your .brush or .brushset files and a Sources directory together at
+the root of a ZIP. Add authorized white-on-black PNG masks in
+`Sources/Shapes/` or `Sources/Grains/`. Match the complete filename in
+Studio, ignoring case. Keep a .png name unchanged and append .png to any
+other extension. For example, a shape called `My-Nozzle.jpg` uses
+`Sources/Shapes/My-Nozzle.jpg.png`. A grain called `Paper.png` uses
+`Sources/Grains/Paper.png`. Export the actual pixels as PNG.
+
+Each matching PNG fills missing slots of that role across the collection.
+The importer prioritizes embedded masks and reports the number of supplied
+files and filled slots. Review these numbers before confirming. No local
+folders are searched. Edit the result in Studio. The new group leaves earlier
+edits intact. A tip already saved with generated images keeps those images
+until you replace them. A screenshot of a stroke can check appearance but
+does not identify both masks uniquely.
+
 ## Evidence and limits
 
 This is an experimental translation. A private ZIP of 41 exports produced 41
@@ -126,3 +144,33 @@ and from 38% holes to zero. Its edge transition was .55 W versus .65 W in
 the reference. Texture correlation fell to .018 W versus .022 W. Different
 gestures, pressure, zoom and JPEG artifacts limit this screening comparison.
 Keep the original screenshot and always compare unmodified before/after data.
+
+## Repeating the collection check
+
+Run `./tipstroke test --dart-define=BRUSH_COMPARISON=/absolute/path/Brushes.zip test/brush_comparison_test.dart`
+locally. The test prints the temporary directory holding private red-on-white
+coverage sheets, up to ten tips each. It draws a full pressure tap and
+straight lines at 25%, 60% and 100% with an 84 px diameter, zero tilt and
+one sample per pixel. Every replay after tip exchange must match exactly.
+Use the same diameter and gestures for reference exports. Compare on a
+common pixel grid. The sheet shows coverage only and can clip unusually
+wide scatter. Delete private sheets after review. Without an input the test
+uses the original synthetic fixture and writes no files.
+
+### Community comparisons
+
+- [ProCraft](https://github.com/bearcraft-studios/procraft/blob/HEAD/crates/engine/src/brushfile.rs)
+  (MIT or Apache 2.0) separates shape and grain filtering and supports a
+  second tip and a stroke builder. Its spacing and jitter curves agree with
+  the modern slider fits. [Issue 353](https://github.com/bearcraft-studios/procraft/issues/353)
+  describes individual tests, without establishing a general pixel match.
+- [Brush Bridge](https://github.com/CanderFlower/brush-bridge/blob/HEAD/brush_bridge/formats/procreate.py)
+  (MIT) tries a local library before approximating built-ins. Its pressure
+  flow and opacity labels differ from ProCraft's. Isolate these effects
+  with controlled pressure ramps before changing their interpretation.
+- [Brush Converters](https://github.com/sandyseacastle/brush-converters/blob/HEAD/lib/krita/from-procreate.js)
+  (MIT) maps settings into Krita and can use generated grains.
+  [Brushkit](https://github.com/pmwoz/brushkit) (MIT) is for reading tips
+  and previews. [Procreate Brush Decoder](https://github.com/aumlette-lab/procreate-brush-decoder)
+  documents UI controls and claims MIT in its README. No standalone license
+  was verified for that project. No third-party code or textures were copied.
