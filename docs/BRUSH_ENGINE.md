@@ -164,6 +164,62 @@ prototype should isolate disjoint tile work and preserve dab order with a
 barrier for wet pickup and secondary history. Any faster overlay must stay
 out of undo, saved paint and export.
 
+### Live preview and exact painting
+
+`Sketch.inkMode` defaults to Standard. Sliced uses the intra-dab cursor.
+Live preview uses the same cursor but reserves most of the first interval
+for feedback. Dynamic pen input gets a quarter of the normal raster budget
+(2 ms at 60 Hz). The post-frame drain uses the normal refresh-aware budget.
+All deadlines are soft. No idle polling, additional workers or extra
+persistent image surfaces are required.
+
+The painter draws one translucent pressure-width path over pending samples
+in document coordinates, clipped to the paper and active selection. Very
+large preview widths compress toward 96 logical pixels to leave context
+visible. This is a guide in the current color. It does not simulate the
+texture or predict blended color. Alpha locks, clipping sources, reference
+layers, symmetry and other restricted cases keep the neutral guide.
+The full-resolution stroke alone enters paint tiles. The preview vanishes
+as the queue drains and is rejected on cancellation or contact replacement.
+The same bounded queue and synchronous fences still apply in all modes.
+
+Run the [opt-in comparison](../test/ink_comparison_test.dart) with
+`./tipstroke test --no-pub --dart-define=TIPSTROKE_INK_BENCH=true test/ink_comparison_test.dart`.
+The test paints two synthetic tips with pressure and tilt changes in the
+actual 1024 × 768 Flutter editor. Three measured repetitions per combination
+follow warm-up. All 54 measured buffers matched the Standard output.
+The separate 65,536 px wet tap capture found green in 0, 0 and 4,096 of the
+central 64 × 64 pixels on the first frame, respectively. Every mode reached
+4,096 after draining. The early green is temporary feedback.
+
+Host debug medians in ms, shown as first callback / maximum callback gap
+including the first / total completion. These simulated pumps exclude
+physical display latency and do not sleep for a refresh interval.
+
+| Tip and diameter | Standard | Sliced | Live preview |
+| --- | ---: | ---: | ---: |
+| Wet 96 | 13.6 / 17.8 / 31.7 | 7.8 / 15.7 / 24.0 | 9.0 / 17.8 / 27.1 |
+| Wet 1024 | 47.9 / 47.9 / 67.5 | 13.9 / 20.7 / 55.9 | 6.6 / 19.9 / 56.9 |
+| Wet 65536 | 50.9 / 50.9 / 71.2 | 12.6 / 21.5 / 69.3 | 6.8 / 19.8 / 59.5 |
+| Texture 96 | 16.0 / 21.7 / 37.2 | 13.3 / 16.1 / 30.2 | 7.4 / 20.2 / 30.6 |
+| Texture 1024 | 99.2 / 99.2 / 160.6 | 13.3 / 22.7 / 159.1 | 6.2 / 18.6 / 153.5 |
+| Texture 65536 | 54.0 / 54.0 / 71.8 | 12.9 / 19.6 / 60.7 | 5.8 / 18.9 / 60.7 |
+
+Sampled process RSS peaked at 426, 564 and 440 MiB respectively. This
+includes Flutter, previous trials, GC and test image transfers. The largest
+Sliced sample was already resident before input. For Texture 1024 the median
+sampled increase over pre-contact RSS was 7.2, 14.6 and 8.4 MiB. Measure
+isolated release processes before attributing memory to a mode. A larger
+diameter can issue fewer stamps over the same distance.
+
+The existing Soft Lab fragment shader handles a single Gaussian family.
+No native raster kernel currently implements the shared brush semantics.
+Parallel wet reductions can reorder floating-point sums and tiled mask
+visits can change secondary cache eviction. Next benchmark a bounded row
+window of independent shape and grain weights, with ordered pixel commits,
+including transfer, tile upload, power and cancellation costs. Preserve
+sequential wet pickup and secondary history until equivalence is proven.
+
 ## Wet paint reservoir
 
 In Tip Studio, open Advanced on a Stamp tip and enable **Wet paint reservoir**.

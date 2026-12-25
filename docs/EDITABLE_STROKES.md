@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Preview isolation** · [Ink mode tests](../test/ink_mode_test.dart) verify that preview-only pixels stay out of tiles and that overflow, replay, wet duals and cancellation retain ordered results. All 54 measured host buffers matched. Does earlier visible feedback outweigh drain time on low-end devices? Next trace one wet and one textured tip on release hardware.
+
 **M4 · Dry glaze charge** · [Glaze tests](../test/glaze_charge_test.dart) cover shelf migration, exchange, pressure and history. Recorded dynamics remain authoritative for old strokes. Is vendor load active on a dry glaze? Next compare constant-pressure lines with only load changed.
 
 **M4 · Native Paint group** · [Preset tests](../test/paint_presets_test.dart) verify carried pigment after crossing a stripe, tip exchange, editable preview and undo/redo for all four native brushes. The 32 × 32 bristle shape travels inside the tip. No new replay fields are needed. How does pickup feel at light stylus pressure? Next compare the same painted crossing on both mobile hosts.

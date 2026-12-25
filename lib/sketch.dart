@@ -1,3 +1,4 @@
+import 'ink_mode.dart';
 import 'paper_surface.dart';
 export 'paper_surface.dart';
 import 'lettering.dart';
@@ -1326,7 +1327,30 @@ class Sketch {
   void Function(bool Function()? deadline)? _stampContinuation;
   // Session experiment only. Switch between contacts, never serialize a
   // scheduling preference into a document, recorded gesture or brush.
-  bool sliceLargeStamps = const bool.fromEnvironment('TIPSTROKE_SLICE_DABS');
+  InkMode _inkMode = const bool.fromEnvironment('TIPSTROKE_SLICE_DABS')
+      ? InkMode.sliced : InkMode.baseline;
+  InkMode get inkMode => _inkMode;
+  set inkMode(InkMode value) {
+    if (_before == null && !hasPendingStamps) _inkMode = value;
+  }
+  bool get sliceLargeStamps => inkMode != InkMode.baseline;
+  set sliceLargeStamps(bool enabled) =>
+      inkMode = enabled ? InkMode.sliced : InkMode.baseline;
+
+  // A temporary path cannot predict clipping sources or underlying pigment.
+  // Keep the neutral guide on restricted layers and for other tools.
+  bool get canTraceInk {
+    final layer = _layers[_active];
+    return inkMode == InkMode.preview && wetStroke &&
+        tool == DrawingTool.pen && activeBrush?.usesStamps == true &&
+        activeBrush?.dynamics != null && activeLayerOnTop &&
+        !layer.locked && !layer.alphaLocked && layer.clipSourceId == null &&
+        layer.strength == 1 && layer.blendMode == LayerBlendMode.normal &&
+        layer.linkedColor == null && layer.photo == null && !_inside &&
+        !aids.paintInside && !hasReferenceLayer && aids.mirrorCopies == 1;
+  }
+  double get contactDiameter => _strokeDiameter;
+
   _DabSlice? _slice;
 
   bool _pauseRow(_DabSlice cursor, int y, bool Function()? deadline) {

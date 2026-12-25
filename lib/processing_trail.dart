@@ -4,6 +4,7 @@ import 'dart:ui';
 
 import 'package:flutter/scheduler.dart';
 
+import 'ink_mode.dart';
 import 'sketch.dart';
 
 /// Let the compositor present the last completed ink and a thin guide to the
@@ -38,6 +39,16 @@ class ProcessingTrail {
         : budgetMicros;
   }
 
+  // Reserve most of the first interval for submitting the trace. After
+  // that, every mode gets the same refresh-aware exact raster budget.
+  int _inputBudget(Sketch doc) =>
+      doc.inkMode == InkMode.preview &&
+          doc.tool == DrawingTool.pen &&
+          doc.activeBrush?.usesStamps == true &&
+          doc.activeBrush?.dynamics != null
+      ? _budget ~/ 4
+      : _budget;
+
   // The caller has already ended input. The final point is still part of the
   // same undo transaction. An intervening edit can force a synchronous drain.
   void release(VoidCallback commit, {RevealPoint? endpoint}) {
@@ -59,11 +70,14 @@ class ProcessingTrail {
 
   // Reuse the initial sample only as a continuation marker. It must
   // never be submitted as a second extend or change the captured path.
-  void contact(Sketch doc, RevealPoint sample,
-      void Function(bool Function()) stamp) {
+  void contact(
+    Sketch doc,
+    RevealPoint sample,
+    void Function(bool Function()) stamp,
+  ) {
     assert(!pending);
     clear();
-    final budget = _budget;
+    final budget = _inputBudget(doc);
     _watch.start();
     stamp(() => _watch.elapsedMicroseconds >= budget);
     _watch.stop();
@@ -82,7 +96,7 @@ class ProcessingTrail {
     if (!_current(doc)) clear();
     _contact = doc.contactId;
     _owner = doc;
-    final budget = _budget;
+    final budget = _inputBudget(doc);
     if (_waiting.isEmpty && _watch.elapsedMicroseconds < budget) {
       if (!_apply(doc, sample, budget)) _waiting.add(sample);
     } else {
@@ -91,6 +105,9 @@ class ProcessingTrail {
       final limit = doc.activeBrush?.usesStamps == true ? 32 : 4;
       if (_waiting.length >= limit) _apply(doc, _waiting.removeAt(0), null);
       _waiting.add(sample);
+      if (doc.sliceLargeStamps && doc.activeBrush?.usesStamps == true) {
+        _yielded = true;
+      }
     }
     _schedule();
   }
@@ -171,9 +188,12 @@ class ProcessingTrail {
   }
 
   void paint(Canvas canvas, double scale) {
-    if (_waiting.isEmpty) return;
-    final start = _owner?.wetEndpoint;
+    final doc = _owner;
+    if (_waiting.isEmpty || doc == null || !_current(doc) || !doc.wetStroke)
+      return;
+    final start = doc.wetEndpoint;
     if (start == null) return;
+    if (doc.canTraceInk && _paintTrace(canvas, doc, start, scale)) return;
     final path = Path()..moveTo(start.dx, start.dy);
     for (final s in _waiting) {
       path.lineTo(s.point.dx, s.point.dy);
@@ -192,5 +212,48 @@ class ProcessingTrail {
     if (_waiting.length == 1 && start == _waiting.first.point) {
       canvas.drawCircle(start, 3 / scale, pen);
     }
+  }
+
+  // One translucent path per paint, bounded by the pending input queue.
+  // No mask decoding, tile writes, saveLayer or persistent preview surface.
+  bool _paintTrace(Canvas canvas, Sketch doc, Offset start, double scale) {
+    final brush = doc.activeBrush!;
+    final ink = Color(doc.color);
+    final alpha = ink.a * brush.opacityAt(_waiting.last.pressure) * brush.flow;
+    if (alpha <= 0 || !scale.isFinite || scale <= 0) return false;
+    // Compress very large widths on screen so the proxy never obscures
+    // the entire drawing. Final paint always uses the actual diameter.
+    double radius(double pressure) {
+      final width = doc.contactDiameter * brush.widthAt(pressure) * scale;
+      return (width / (1 + width / 96)) / (2 * scale);
+    }
+
+    final path = Path();
+    var previous = start, r = radius(_waiting.first.pressure);
+    path.addOval(Rect.fromCircle(center: start, radius: r));
+    for (final sample in _waiting) {
+      final point = sample.point;
+      final next = radius(sample.pressure);
+      final delta = point - previous;
+      final length = delta.distance;
+      if (length > 0) {
+        final normal = Offset(-delta.dy, delta.dx) / length;
+        final a = normal * r, b = normal * next;
+        path.addPolygon([
+          previous + a,
+          previous - a,
+          point - b,
+          point + b,
+        ], true);
+        path.addOval(Rect.fromCircle(center: point, radius: next));
+      }
+      previous = point;
+      r = next;
+    }
+    canvas.save();
+    if (doc.region case final region?) canvas.clipPath(region.path);
+    canvas.drawPath(path, Paint()..color = ink.withValues(alpha: .55 * alpha));
+    canvas.restore();
+    return true;
   }
 }
