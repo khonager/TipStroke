@@ -15,6 +15,7 @@ import 'color_tools.dart';
 import 'brush_exchange.dart';
 import 'procreate_import.dart';
 import 'brush_preferences.dart';
+import 'brush_comparison_dialog.dart';
 import 'brush_performance.dart';
 import 'brush_performance_run.dart';
 import 'brush_performance_dialog.dart';
@@ -247,6 +248,8 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             shelf.deleteCustom(tip.id);
           });
           refresh = true;
+        case 'compare':
+          await showBrushComparison(context, shelf, tip, row);
         case 'visible':
           await showBrushPerformance(context, [
             for (final b in shelf.brushesIn(null)) BrushProbe.library(b),
@@ -345,6 +348,8 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
               builder: (_, _) => Text(run.label),
             ),
           ),
+        if (tipTest.value?.active != true)
+          const PopupMenuItem(value: 'compare', child: Text('Compare brushes')),
         const PopupMenuItem(value: 'create', child: Text('Create tip')),
         const PopupMenuItem(value: 'groups', child: Text('Manage tip groups')),
         const PopupMenuItem(

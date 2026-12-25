@@ -417,3 +417,35 @@ The eraser chooser uses the drawing library, including pixel and custom tips. Se
 **Library rule** · Each tip must be reproducible with Tip Studio controls. Extend Studio when introducing a new brush behavior. Put operations that act on document content in Tools. For example, **Tools → Stroke eraser** removes whole editable marks independently of the selected erasing tip.
 
 In **Pinned**, hold and drag a tip onto another slot. For repeated moves, choose **Arrange pinned tips** and drag the tiles directly. Each drop saves the order and updates the canvas dock while the chooser stays open. The checkmark ends arranging. Pin replacement history follows each tip. **Arrange categories** still uses a separate list with confirmation and cancellation.
+
+## Compare brushes on this device
+
+Choose **Manage library → Compare brushes**. Use the current category, the
+selected tip or all visible tips (up to 200 per run). Tap **Run** and keep
+the window open. Cancel discards the run after the current worker returns.
+**Export** saves the selected file. **Share** opens the device share sheet.
+The app never sends a comparison automatically.
+
+The ZIP contains labeled JPEG previews, sheets of up to five rows, a readable
+report with source requirements for imported tips, and measurements.json.
+Large runs split into numbered files under 5 MiB each. Each part carries the
+whole report and a subset of images. Choose an individual sheet or text
+report from the file menu for a smaller upload. Review brush and device
+names before sharing. No gallery artwork, original archive or raw mask is
+included. Closing the comparison removes its temporary files.
+
+The visual pass uses an independent blank Sketch for each gesture at 84 px
+(16 for pixel brushes), zero tilt and red #FF3030. Read each row from left
+to right on white and dark paper. Compare a full tap, straight lines at
+25%, 60% and 100%, then a sinusoidal sweep from 25% to full and back.
+These are normalized comparisons. Wide sprays can clip, a pigment mixer
+may need existing paint, and JPEG is unsuitable for pixel equality tests.
+Use the row number to find full UTF-8 names in the report.
+
+For performance, repeat on the same hardware and build. Each worker warms
+up once and measures up to 20 new 24-sample strokes within a soft 1.5 s
+budget. The simulated input frame times two engine calls plus stroke finish
+on the last batch. Composite measures a separate viewport readback on CPU.
+UI frames measure only the progress dialog. Process RSS includes other
+work. Use the reported sample counts when interpreting median and nearest
+rank p95. Device presentation latency and stylus lag need hardware testing.
