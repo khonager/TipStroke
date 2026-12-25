@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**M4 · Shared sampling** · [Filtering tests](../test/mask_sampling_test.dart) cover power-of-two and irregular repeats across negative seams. The 41 fixed gestures matched every pixel after sharing the fast sampler and skipping transparent single-tip paint. Are tablet stalls during input or at lift? Next compare one dense single and one scattered pair in the same document, recording batch p95 separately from finish time.
+
 **M4 · Secondary sampling** · [Mask tests](../test/mask_path_test.dart) cover smooth interior and border samples. The full private 41-tip ramp stayed pixel-identical. The scattered pair dropped from 92 to 63 ms on the Flutter test host. Does this hold under sustained stylus input? Next check tablet timings on the release build.
 
 **M4 · Stamp intervals and release** · [Seeded path tests](../test/mask_path_test.dart) and [archive controls](../test/procreate_import_test.dart) cover path jitter, speed, pressure, release and editable replay. Pressure drop is opt-in. How much pressure fall do mobile hosts report before lift? Next measure physical releases before considering automatic end taper on wet strokes.

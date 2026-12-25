@@ -945,11 +945,29 @@ class StampGrainTile {
 double _linearMask(Uint8List pixels, int w, int h, double x, double y,
     {required bool repeat}) {
   final i = x.floor(), j = y.floor(), tx = x - i, ty = y - j;
-  final x0 = repeat ? i % w : i.clamp(0, w - 1);
-  final x1 = repeat ? (i + 1) % w : (i + 1).clamp(0, w - 1);
-  final y0 = (repeat ? j % h : j.clamp(0, h - 1)) * w;
-  final y1 = (repeat ? (j + 1) % h : (j + 1).clamp(0, h - 1)) * w;
-  final a = pixels[y0 + x0] * (1 - tx) + pixels[y0 + x1] * tx;
-  final b = pixels[y1 + x0] * (1 - tx) + pixels[y1 + x1] * tx;
+  // Interior samples need neither clamps nor wrapping. For repeating
+  // textures wrap each axis once, including at negative document positions.
+  int x0, x1, y0, y1;
+  if (repeat) {
+    x0 = (w & (w - 1)) == 0 ? i & (w - 1) : i % w;
+    x1 = x0 + 1 == w ? 0 : x0 + 1;
+    final row = (h & (h - 1)) == 0 ? j & (h - 1) : j % h;
+    y0 = row * w;
+    y1 = row + 1 == h ? 0 : y0 + w;
+  } else if (i >= 0 && j >= 0 && i + 1 < w && j + 1 < h) {
+    x0 = i;
+    x1 = i + 1;
+    y0 = j * w;
+    y1 = y0 + w;
+  } else {
+    x0 = i.clamp(0, w - 1);
+    x1 = (i + 1).clamp(0, w - 1);
+    y0 = j.clamp(0, h - 1) * w;
+    y1 = (j + 1).clamp(0, h - 1) * w;
+  }
+  final tl = pixels[y0 + x0], tr = pixels[y0 + x1], bl = pixels[y1 + x0], br = pixels[y1 + x1];
+  if ((tl | tr | bl | br) == 0) return 0;
+  final a = tl * (1 - tx) + tr * tx;
+  final b = bl * (1 - tx) + br * tx;
   return (a * (1 - ty) + b * ty) / 255;
 }

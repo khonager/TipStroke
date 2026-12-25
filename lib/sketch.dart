@@ -2952,6 +2952,10 @@ class Sketch {
     final stampMode = tool == DrawingTool.pen && brush != null &&
             brush.usesStamps && brush.studio.buildUp && layer.linkedColor == null
         ? brush.stampBlend : LayerBlendMode.normal;
+    // Independent masks must still visit transparent pixels for history.
+    final skipEmptyShape = dynamicStamp && secondary == null &&
+        stampMode == LayerBlendMode.normal && unrestricted &&
+        tool == DrawingTool.pen && !_inside;
     final skipPainted = burnEdge==0 &&
         stampMode == LayerBlendMode.normal &&
         brush != null &&
@@ -3292,6 +3296,7 @@ class Sketch {
                   : u.abs() > 1 || v.abs() > 1
                   ? 0.0
                   : 1.0;
+              if (skipEmptyShape && shapeCoverage == 0) continue;
               var maskAlpha = treatment!=null?treatment.apply(shapeCoverage,X*pixelSize,Y*pixelSize,documentX.toDouble(),documentY.toDouble()):grain == null
                   ? shapeCoverage
                   : shapeCoverage *

@@ -17,9 +17,6 @@ class _StampMask {
   }) {
     final motion = tip.dynamics!;
     box = tip.shape == 'IMAGE' || tip.shape == 'SQUARE';
-    smoothImage = tip.shape == 'IMAGE' && tip.smoothShape
-        ? tip.shapePixels
-        : null;
     hardness = tip.edgeHardness;
     final size = tip.size * scale;
     final index =
@@ -69,25 +66,6 @@ class _StampMask {
   late final StampGrainTile? grain;
   late final double strength, hardness;
   late final bool box;
-  late final Uint8List? smoothImage;
-
-  // Keep the same bilinear weights and order as shapeAt. On the interior
-  // there is no clamping. Skip empty texels before filtering and grain.
-  double _shape(double u, double v) {
-    final data = smoothImage;
-    if (data == null) return tip.shapeAt(u, v);
-    final w = tip.shapeWidth, h = tip.shapeHeight;
-    final x = (u + 1) * .5 * w - .5, y = (v + 1) * .5 * h - .5;
-    final i = x.floor(), j = y.floor();
-    if (i < 0 || j < 0 || i + 1 >= w || j + 1 >= h) return tip.shapeAt(u, v);
-    final p = j * w + i;
-    final a = data[p], b = data[p + 1], c = data[p + w], d = data[p + w + 1];
-    if ((a | b | c | d) == 0) return 0;
-    final tx = x - i, ty = y - j;
-    return ((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty) /
-        255;
-  }
-
   double radiusX = 0, radiusY = 0;
   final marks = <(Offset, double, double, double, double, double)>[];
   double sample(double x, double y, double px, double py) {
@@ -101,7 +79,7 @@ class _StampMask {
           ? math.max(u.abs(), v.abs())
           : math.sqrt(u * u + (tip.shape == 'OVAL' ? 4 : 1) * v * v);
       if (dist > 1) continue;
-      var a = _shape(u, v) * opacity;
+      var a = tip.shapeAt(u, v) * opacity;
       if (a == 0) continue;
       if (dist > hardness) a *= math.pow((1 - dist) / (1 - hardness), 2);
       if (treatment != null) {

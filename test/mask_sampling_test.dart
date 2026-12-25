@@ -29,6 +29,23 @@ void main() {
     },
   );
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('smooth repeat preserves bilinear weights across negative seams', () {
+    for (final (w, h) in [(1, 1), (4, 8), (3, 5), (8, 7)]) {
+      final data = Uint8List.fromList(
+        List.generate(w * h, (i) => (i * 73) % 256),
+      );
+      final tile = StampGrainTile(data, w, h, 12.5, smooth: true);
+      for (int k = -400; k <= 400; k++) {
+        final x = k * .37, y = k * .71;
+        final u = x / 12.5 * w - .5, v = y / 12.5 * h - .5;
+        final i = u.floor(), j = v.floor(), tx = u - i, ty = v - j;
+        double row(int r) =>
+            data[(r % h) * w + i % w] * (1 - tx) +
+            data[(r % h) * w + (i + 1) % w] * tx;
+        expect(tile.sample(x, y), (row(j) * (1 - ty) + row(j + 1) * ty) / 255);
+      }
+    }
+  });
   test(
     'mask filtering clamps shape edges, wraps grain and remains optional',
     () async {
