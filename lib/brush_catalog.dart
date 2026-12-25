@@ -93,6 +93,8 @@ class LibraryBrush {
       shapeWidth = shape['width'] as int;
       shapeHeight = shape['height'] as int;
     }
+    smoothShape = stamp['smoothShape'] == true;
+    smoothGrain = stamp['smoothGrain'] == true;
     dynamics = data['stamp'] == null ? null : StampDynamics(stamp);
     shape = stamp['shape'] as String? ?? 'ROUND';
     final textureSettings = data['texture'] as Map<String, dynamic>? ?? stamp;
@@ -272,6 +274,11 @@ class LibraryBrush {
           if (StampDynamics.optional.contains(e.key) && !tip.containsKey(e.key)) continue;
           check(tip, e.key, e.value.$2, e.value.$3);
         }
+        for (final key in ['smoothShape', 'smoothGrain']) {
+          if (tip.containsKey(key) && tip[key] is! bool) {
+            throw const FormatException('Invalid mask filtering.');
+          }
+        }
         if (tip['count'] is! int || tip['followDirection'] is! bool)
           throw const FormatException('Invalid stamp controls.');
         check(tip, 'grainDepth', 0, 1);
@@ -334,7 +341,11 @@ class LibraryBrush {
       'stamp': {
         ...(Map.of(_options)
           ..remove('grainTexture')
+          ..remove('smoothShape')
+          ..remove('smoothGrain')
           ..remove('shapeTexture')),
+        if (smoothShape) 'smoothShape': true,
+        if (smoothGrain) 'smoothGrain': true,
         ..._tipValues,
         ...dynamics!.package,
         'shape': shape,
@@ -465,6 +476,7 @@ class LibraryBrush {
   int shapeWidth = 0, shapeHeight = 0;
   late String shape, grainType;
   StampDynamics? dynamics;
+  late bool smoothShape, smoothGrain;
   late double grainScale, grainDepth;
   TexturePosition texturePosition = TexturePosition.canvas;
   bool get grainOnCanvas => texturePosition == TexturePosition.canvas;
@@ -690,6 +702,14 @@ class LibraryBrush {
     }
     final texture = shapePixels;
     if (shape != 'IMAGE' || texture == null) return 1;
+    if (smoothShape) {
+      return _linearMask(
+        texture, shapeWidth, shapeHeight,
+        (u + 1) * .5 * shapeWidth - .5,
+        (v + 1) * .5 * shapeHeight - .5,
+        repeat: false,
+      );
+    }
     final x = ((u + 1) * .5 * shapeWidth).floor().clamp(0, shapeWidth - 1),
         y = ((v + 1) * .5 * shapeHeight).floor().clamp(0, shapeHeight - 1);
     return texture[y * shapeWidth + x] / 255;
@@ -718,7 +738,7 @@ class LibraryBrush {
     return values;
   }
 
-  (String, double, double, Uint8List?, int, int)? _grainSettings;
+  (String, double, double, Uint8List?, int, int, bool)? _grainSettings;
   StampGrainTile? _cachedGrain;
 
   StampGrainTile? get stampGrain {
@@ -739,7 +759,7 @@ class LibraryBrush {
         : image == null
         ? 64
         : maskHeight;
-    final settings = (grainType, grainDepth, grainScale, image, width, height);
+    final settings = (grainType, grainDepth, grainScale, image, width, height, smoothGrain);
     if (settings == _grainSettings) return _cachedGrain;
     final Uint8List samples;
     if (image != null && grainDepth == 1) {
@@ -758,7 +778,7 @@ class LibraryBrush {
       }
     }
     _grainSettings = settings;
-    return _cachedGrain = StampGrainTile(samples, width, height, grainScale);
+    return _cachedGrain = StampGrainTile(samples, width, height, grainScale, smooth: smoothGrain);
   }
 
   double textureAt(int x, int y) =>
@@ -771,7 +791,9 @@ class LibraryBrush {
 }
 
 class StampGrainTile {
-  StampGrainTile(this.samples, this.width, this.height, this.period);
+  StampGrainTile(this.samples, this.width, this.height, this.period,
+      {this.smooth = false});
+  final bool smooth;
   final Uint8List samples;
   final int width, height;
   final double period;
@@ -782,6 +804,10 @@ class StampGrainTile {
       samples.every((sample) => sample == 0 || sample == 255);
 
   double sample(double x, double y) {
+    if (smooth) {
+      return _linearMask(samples, width, height,
+          x / period * width - .5, y / period * height - .5, repeat: true);
+    }
     final col = (x / period * width).floor() % width;
     final row = (y / period * height).floor() % height;
     return samples[row * width + col] / 255;
@@ -821,6 +847,21 @@ class StampGrainTile {
       width,
       height,
       period,
+      smooth: smooth,
     );
   }
+}
+
+// Sample at texel centers. Shape edges clamp, repeating grain wraps across
+// both seams, including negative coordinates on a rotated path.
+double _linearMask(Uint8List pixels, int w, int h, double x, double y,
+    {required bool repeat}) {
+  final i = x.floor(), j = y.floor(), tx = x - i, ty = y - j;
+  final x0 = repeat ? i % w : i.clamp(0, w - 1);
+  final x1 = repeat ? (i + 1) % w : (i + 1).clamp(0, w - 1);
+  final y0 = (repeat ? j % h : j.clamp(0, h - 1)) * w;
+  final y1 = (repeat ? (j + 1) % h : (j + 1).clamp(0, h - 1)) * w;
+  final a = pixels[y0 + x0] * (1 - tx) + pixels[y0 + x1] * tx;
+  final b = pixels[y1 + x0] * (1 - tx) + pixels[y1 + x1] * tx;
+  return (a * (1 - ty) + b * ty) / 255;
 }

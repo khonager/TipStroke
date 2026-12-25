@@ -22,7 +22,8 @@ String? sourceFamily(String id, bool grain) {
     if (has('paper|wash|cardboard|bark|crayon')) return 'fibres';
   } else {
     if (has('cloud')) return 'cloud';
-    if (has('splash|flicks|fat')) return 'drops';
+    if (has(r'(^|[-_ ])(fat|spray|aerosol|nozzle)([-_ .]|$)')) return 'spray';
+    if (has('splash|flicks')) return 'drops';
     if (has('orbs|bokeh')) return 'lens';
     if (has('acrylic|flat-brush|charcoal-block')) return 'bristle';
     if (has('grass|summer')) return 'blades';
@@ -104,6 +105,14 @@ BrushSource proceduralSource(String id, String family) {
         return edge *
             (_smooth(peak * 1.25) * (.57 + .96 * f) +
                 .23 * _smooth((1 - r) * 2) * f);
+      case 'spray':
+        // A dense cone of atomized paint. The diffuse film falls off faster
+        // than the individual droplets, leaving isolated particles at the rim.
+        final radius = r + .07 * (n - .5);
+        final film = _smooth((.92 - radius) * 1.45);
+        final probability = .55 * _smooth((1 - radius) * 1.45);
+        final droplet = _smooth((probability - dust) * 28);
+        return edge * (film * (.62 + .12 * fine) + droplet * .31);
       case 'snow':
       case 'drops':
         double peak = 0;

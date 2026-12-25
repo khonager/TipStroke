@@ -102,3 +102,27 @@ before shelf installation. Split large sets in Procreate.
    Hand-drawn motion is approximate. Claim exact parity only for identical
    input samples and settings with zero channel errors on every tested pixel.
    Verify OS picking and reopening on Android and iPad separately.
+
+## Spray and filtering check
+
+Shape and texture filter flags select independent bilinear sampling in Studio.
+Both modes of filtered input use one approximation. Earlier tips default to
+nearest sampling. Shapes clamp and repeating grain wraps. A generated spray
+uses a continuous film plus finer particles and, with generated moving mist,
+70% of the requested grain depth to avoid large holes. The brush name never
+selects a renderer. Reimporting creates an independent copy.
+
+Run `./tipstroke test test/mask_sampling_test.dart`. Compare red on white at
+44 and 180 px diameter at .25, .6 and 1 pressure. Sample perpendicular to
+a straight portion. Average red minus green over the path length and divide
+the profile area by its peak for equivalent width W. Measure the central
+24% of W for coverage and holes below .15. Measure the width between 90%
+and 10% of peak on each flank. Subtract a Gaussian blur along the path
+(sigma W/10) and measure the first half-correlation distance in the outer
+band from .36 to .73 W. Normalize these distances by W before comparing zooms.
+The two private screenshots show roughly .83 and .28 center coverage with
+zero and 40% holes. A 180 px .6 pressure test went from .40 to .88 coverage
+and from 38% holes to zero. Its edge transition was .55 W versus .65 W in
+the reference. Texture correlation fell to .018 W versus .022 W. Different
+gestures, pressure, zoom and JPEG artifacts limit this screening comparison.
+Keep the original screenshot and always compare unmodified before/after data.

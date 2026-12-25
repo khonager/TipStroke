@@ -20,6 +20,13 @@ def settings(name):
         'grainDepth': .85, 'textureScale': .25, 'textureApplication': 1,
         'dynamicsPressureOverall': uid(4), 'wetEdgesAmount': .2,
     }
+    if name == 'Atomizer':
+        fields = {'$class': uid(3), 'name': uid(2), 'plotSpacingVersion': 1,
+                  'plotSpacing': .047, 'plotJitter': .044, 'plotJitterLongitudinal': .044,
+                  'shapeScatter': 1., 'shapeFilter': True, 'textureFilter': True,
+                  'paintOpacity': .87, 'dynamicsPressureSize': .13, 'dynamicsPressureOpacity': 1.,
+                  'textureScale': 2., 'textureMovement': 1., 'grainDepth': 1.,
+                  'bundledShapePath': 'Sample-Spray.jpg', 'bundledGrainPath': 'Sample-Clouds.png'}
     if name == 'Vapor':
         fields.update(plotSpacingVersion=1, plotSpacing=.0634, plotJitter=.1132,
                       plotJitterLongitudinal=.1132, paintSize=.55, maxSize=8.,
@@ -70,3 +77,6 @@ with ZipFile(root / 'Paired.brush', 'w') as archive:
 
 with ZipFile(root / 'Vapor.brush', 'w') as archive:
     add('Brush.archive', settings('Vapor'))
+
+with ZipFile(root / 'Atomizer.brush', 'w') as archive:
+    add('Brush.archive', settings('Atomizer'))

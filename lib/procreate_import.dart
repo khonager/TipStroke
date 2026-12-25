@@ -55,6 +55,8 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'name',
     'author',
     r'$class',
+    'shapeFilter',
+    'textureFilter',
     'bundledShapePath',
     'bundledGrainPath',
     'dynamicsPressureOverall',
@@ -164,6 +166,10 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'shadeTransition': .4,
     'stamp': <String, dynamic>{
       ...dynamics.package,
+      if (fields['shapeFilter'] == true || fields['shapeFilter'] == 1)
+        'smoothShape': true,
+      if (fields['textureFilter'] == true || fields['textureFilter'] == 1)
+        'smoothGrain': true,
       'shape': 'ROUND',
       'grain': 'NONE',
       'aspectRatio': unit('shapeRoundness', 1).clamp(.1, 1),
@@ -172,7 +178,13 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
           180,
       'flow': (flowScale * unit('dynamicsGlazedFlow', 1)).clamp(.01, 1),
       'tiltSize': unit('dynamicsTiltSize'),
-      'grainDepth': unit('grainDepth', 1),
+      // Keep a continuous spray film through the darkest parts of a
+      // generated moving mist. Never attenuate artist-supplied images.
+      'grainDepth': unit('grainDepth', 1) *
+          (!supplied && record.grain == null && family == 'spray' &&
+                  grainFamily == 'mist' && movement > 0
+              ? .70
+              : 1.0),
       'grainScale': (64 * math.sqrt(number('textureScale', 1).clamp(0, 16)))
           .clamp(2, 512),
       'grainPlacement': grainFamily == 'strands' && record.grain == null

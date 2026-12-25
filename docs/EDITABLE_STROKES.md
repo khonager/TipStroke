@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Mask sampling** · Shape and grain smoothing are independent stamp options, off for earlier packages. [Coverage tests](../test/mask_sampling_test.dart) measure spray at three pressures and two diameters. Next compare a registered tap with original textures and test device performance.
+
 **M4 · Imported tips** · Lateral and linear jitter replay from independent seed channels with the stroke bearing. Studio can replace matching referenced sources after confirmation. [Tests](../test/procreate_import_test.dart) check directional offsets, pressure and portable masks. Next compare the same gesture using authorized source PNGs.
 
 **Earlier import check** · [Synthetic Procreate tests](../test/procreate_import_test.dart) check deterministic shape and grain pixels after exchange and Reset using the existing stamp engine. A private collection produced 41 distinct strokes with exact TipStroke exchange replay. Combined tips currently use only their primary component. Does the repeat period match a moving grain on iPad? Next, [compare a reference tap and pressure ramp](PROCREATE_BRUSHES.md#reproducing-comparisons) before changing the renderer.

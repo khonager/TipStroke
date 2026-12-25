@@ -522,6 +522,12 @@ Future<bool> tuneLibraryBrush(
               original.dynamics?.followDirection ?? false,
               (v) => motion.followDirection = v,
             );
+            if (brush.style == TipStyle.stamp) {
+              toggle('smoothShape', 'Smooth shape sampling', brush.smoothShape,
+                  original.smoothShape, (v) => brush.smoothShape = v);
+              toggle('smoothGrain', 'Smooth grain sampling', brush.smoothGrain,
+                  original.smoothGrain, (v) => brush.smoothGrain = v);
+            }
             ranges(StampDynamics.ranges.keys.toList());
           }
           group = '';
