@@ -166,8 +166,14 @@ jobs:
         run: |
           build=$((7 + GITHUB_RUN_NUMBER))
           if (( GITHUB_RUN_ATTEMPT > 1 )); then build="$build.$GITHUB_RUN_ATTEMPT"; fi
+          archive_args="CURRENT_PROJECT_VERSION=$build"
+          if [[ "$GITHUB_REF" == refs/heads/unstable ]]; then
+            existing=$(sed -n 's/^DART_DEFINES=//p' ios/Flutter/Generated.xcconfig)
+            flag=$(printf %s TIPSTROKE_INK_EXPERIMENTS=true | base64)
+            archive_args+=" DART_DEFINES=${existing:+$existing,}$flag"
+          fi
           xcode-project build-ipa --workspace "$XCODE_CONTAINER" --scheme Runner \
-            --archive-xcargs "CURRENT_PROJECT_VERSION=$build"
+            --archive-xcargs "$archive_args"
 
       - name: Report Xcode archive and export errors
         if: failure() && steps.archive.outcome == 'failure'

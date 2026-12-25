@@ -55,6 +55,8 @@ import 'linux_pen.dart';
 import 'stylus_hover.dart';
 import 'desk_stroke.dart';
 import 'processing_trail.dart';
+import 'ink_mode.dart';
+import 'ink_experiments.dart';
 import 'gesture_panel.dart';
 import 'brush_catalog.dart';
 import 'brush_preferences.dart';
@@ -2605,6 +2607,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       setState(() => _previewOpen = !_previewOpen);
     } else if (v == 'hide-controls') {
       setState(() => _controlsHidden = true);
+    } else if (v == 'ink-mode' && showInkExperiments) {
+      final paper = surface.currentState;
+      if (paper == null || doc.wetStroke || doc.liveRecording) return;
+      final trials = paper._inkTrials ??= InkTrials();
+      final selected = await chooseInkMode(context, doc.inkMode, trials);
+      if (selected != null && mounted && surface.currentState == paper &&
+          !doc.wetStroke && !doc.liveRecording) {
+        doc.inkMode = selected;
+      }
     } else if (v == 'diagnostics') {
       setState(
         () =>
@@ -3836,6 +3847,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
                           const PopupMenuItem(value: 'export-animation', child: Text('Export animation')),
                         ],
+                        if (showInkExperiments && !widget.iconDraft)
+                          PopupMenuItem(
+                            value: 'ink-mode',
+                            enabled: !doc.wetStroke && !doc.liveRecording && !animationPlaying,
+                            child: const Text('Brush rendering'),
+                          ),
                         PopupMenuItem(
                           value: 'brush-size-unit',
                           enabled: brushPrefs != null,
@@ -5197,6 +5214,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
     if (old.doc != widget.doc || generation != widget.doc.generation) {
+      if (old.doc != widget.doc) _inkTrials = null;
+      _inkTrials?.cancel();
       _processing.clear();
       _deskStroke.clear();
       _deskDown = null;
@@ -5580,6 +5599,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (measures != null) {
       final activity = fitStart != null ? 'Pinch to fit' :
         widget.doc.previewingLayerOpacity ? 'Layer opacity' :
+        _inkTrials?.measuring == true && (active != null || _processing.pending) && !navigating
+            ? 'Stroke · ${doc.inkMode.label}' :
         active != null && !navigating ? 'Stroke' : null;
       if (activity != null) {
         measures.markFrame(WidgetsBinding.instance.platformDispatcher.frameData.frameNumber, activity, View.of(context).display.refreshRate);
@@ -5800,6 +5821,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   final _deskStroke = DeskStroke();
+  InkTrials? _inkTrials;
   late final _processing = ProcessingTrail(_schedule);
   PointerEvent? _deskDown;
 
@@ -5829,6 +5851,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   void abort({bool preservePolygon = false}) {
     flushReleasedInk();
+    _inkTrials?.cancel();
     _cancelStrokeErase();
     _deskDown = null;
     _processing.clear();
@@ -6346,6 +6369,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         desk: _deskStroke,
         deadline: deadline,
       );
+      _inkTrials?.begin(doc, base * zoom);
       if (doc.sliceLargeStamps && doc.tool == DrawingTool.pen && doc.activeBrush?.dynamics != null &&
           !doc.liveRecording && !doc.revealArmed && !doc.aids.hasRuler &&
           doc.activePixelTip == null && !_processing.pending) {
@@ -6552,6 +6576,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         if ((doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil) &&
             !doc.liveRecording && !doc.revealArmed && !doc.aids.hasRuler &&
             doc.activePixelTip == null && doc.wetStroke) {
+          _inkTrials?.moved();
           _processing.add(doc, _shapeSample(p, e));
         } else {
           doc.extend(p, _lastPressure, _lastTilt, _lastDirection);
@@ -6675,6 +6700,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           TipTapObserver.dismisses(context, e)) {
         cancel = true;
       }
+      _inkTrials?.lift();
       _finishStrokeEdge();
       // Only ordinary, captured stamp gestures may outlive their pointer.
       // A new contact or command synchronously fences this transaction.
@@ -6702,6 +6728,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           clearShape();
           _processing.release(() {
             final changed = doc.finish();
+            _inkTrials?.complete(changed);
             _deskStroke.clear();
             if (mounted && widget.doc == doc) {
               if (changed) widget.onChanged();
@@ -6780,7 +6807,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         }
         // Queued samples and the final stabilized point can still emit
         // off-page dabs during release. Clear them after the stroke finishes.
-        if (!deferInk) _deskStroke.clear();
+        if (!deferInk) {
+          _inkTrials?.complete(changed);
+          _deskStroke.clear();
+        }
         active = null;
         stylus = false;
         draft = null;

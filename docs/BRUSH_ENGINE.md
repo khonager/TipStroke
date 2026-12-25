@@ -164,6 +164,25 @@ prototype should isolate disjoint tile work and preserve dab order with a
 barrier for wet pickup and secondary history. Any faster overlay must stay
 out of undo, saved paint and export.
 
+### Development selector
+
+Open **Canvas actions (…) → Brush rendering** in debug builds or an
+unstable Android dev APK or TestFlight archive compiled with
+`--dart-define=TIPSTROKE_INK_EXPERIMENTS=true`. Standard stays selected
+unless explicitly changed. Choices apply between strokes, only in this open
+drawing. The renderer remains local and uses no idle timer.
+
+For a short device check, choose Standard, then tap a wet stamp on an empty
+top layer at 1024 px. Undo. Try the same tap with Sliced and Live preview.
+Repeat with one short fast textured stroke at the same zoom. Warm up once
+if possible. Reopen the selector to compare the last completed stroke per
+mode. Frame starts at the editor's stamp handler just before Sketch.start
+and ends at the next Flutter post-frame callback. Finish starts in the lift
+handler and ends after Sketch.finish. Neither includes screen presentation.
+The per-mode measurements reset on editor close. For build and raster
+timings, enable Diagnostics and copy the report after the trial.
+Tip Studio's CPU stress harness bypasses this interactive scheduler.
+
 ### Live preview and exact painting
 
 `Sketch.inkMode` defaults to Standard. Sliced uses the intra-dab cursor.

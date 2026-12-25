@@ -138,6 +138,29 @@ void main() {
       }
 
       final doc = view.paper.widget.doc as Sketch;
+      await t.tap(find.byTooltip('Canvas actions'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Brush rendering'));
+      await t.tap(find.text('Brush rendering'));
+      await t.pumpAndSettle();
+      for (final size in [const Size(720, 1152), const Size(1152, 720)]) {
+        t.view.physicalSize = size;
+        t.platformDispatcher.textScaleFactorTestValue = 1.5;
+        for (final turn in [1, 3, 2, 0]) {
+          turns.add(turn);
+          await t.pumpAndSettle();
+          for (final mode in ['Live preview', 'Sliced', 'Standard']) {
+            final choice = find.text(mode);
+            await t.ensureVisible(choice);
+            await t.pumpAndSettle();
+            expect(choice.hitTestable(), findsOneWidget);
+          }
+          expect(t.takeException(), isNull);
+        }
+      }
+      await t.tap(find.text('Standard'));
+      t.platformDispatcher.textScaleFactorTestValue = 1;
+      await t.pumpAndSettle();
       doc.addImportedTiles(0, {
         0: Uint32List(Sketch.tilePixels)..[64 * 128 + 60] = 0xffdd1122,
       });
