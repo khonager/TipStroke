@@ -1721,6 +1721,13 @@ class TimelinePanelState extends State<TimelinePanel>
           widget.preview();
           return;
         }
+        if (action == 'reveal' && doc.canTakeInk) {
+          openMotion();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _motionKey.currentState?.recordTake(ink: true);
+          });
+          return;
+        }
         final range = await showDialog<(int, RecordingTiming)>(
           context: context,
           builder: (_) => _RecordRange(doc, motion: action == 'motion'),

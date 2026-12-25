@@ -63,8 +63,16 @@ class FrameRateField extends StatelessWidget {
   );
 }
 
+enum RateField { guide, project, frames }
+
 class GuideRateDialog extends StatefulWidget {
-  const GuideRateDialog({super.key, required this.rate, required this.max});
+  const GuideRateDialog({
+    super.key,
+    required this.rate,
+    required this.max,
+    this.field = RateField.guide,
+  });
+  final RateField field;
   final int rate, max;
   @override
   State<GuideRateDialog> createState() => _GuideRateDialogState();
@@ -82,10 +90,34 @@ class _GuideRateDialogState extends State<GuideRateDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
-    title: const Text('Drawing rate'),
+    title: Text(switch (widget.field) {
+      RateField.guide => 'Drawing rate',
+      RateField.project => 'Project FPS',
+      RateField.frames => 'Frames',
+    }),
     content: Form(
       key: form,
-      child: FrameRateField(controller: rate, max: widget.max, guide: true),
+      child: widget.field == RateField.frames
+          ? TextFormField(
+              controller: rate,
+              selectAllOnFocus: true,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: 'Output frames',
+                hintText: '2–${widget.max}',
+              ),
+              validator: (value) {
+                final n = int.tryParse(value ?? '', radix: 10);
+                return n == null || n < 2 || n > widget.max
+                    ? 'Enter 2–${widget.max}'
+                    : null;
+              },
+            )
+          : FrameRateField(
+              controller: rate,
+              max: widget.max,
+              guide: widget.field == RateField.guide,
+            ),
     ),
     actions: [
       TextButton(

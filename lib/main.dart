@@ -3207,7 +3207,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             transform: _transform,
             preview: _previewOpen ? _canvasPreview : null,
             pageCamera:widget.pageCameras?[widget.book?.currentId],
-            canOnlyNavigate: () => vector?.play != null || _layersOpen || doc.guides.subject != null || (animationPlaying && !doc.liveRecording) ||
+            canOnlyNavigate: () => vector?.play != null || _layersOpen || doc.guides.subject != null || doc.guides.gesture != null || (animationPlaying && !doc.liveRecording) ||
                 (_timelineKey.currentState?.loadingDrawing ?? false),
             edgeAxis: tablet || _controlsHidden ? null : landscapeRails ? Axis.horizontal : Axis.vertical,
             fitViewport: _strokeViewport,
@@ -6708,6 +6708,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       void guide(PointerEvent e, {bool start = false, bool end = false}) {
         final point = logical(e.localPosition);
         if (start && !canvasBounds.contains(point)) return;
+        if (doc.guides.gesture case final take?) {
+          final angles = penAngles(e);
+          take.contact(e.pointer, point,
+            e.timeStamp == Duration.zero ? doc.guides.elapsed : e.timeStamp.inMicroseconds,
+            start: start, end: end, scale: base * zoom, pressure: pressure(e),
+            tilt: angles.tilt, direction: angles.direction - rotation);
+          return;
+        }
         doc.guides.contact(e.pointer, point, start: start, end: end);
       }
       return Listener(
@@ -6760,7 +6768,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   (index) => rawVersions[index]?.$1,
                   _beginTilePaint,
                   _endTilePaint,
-                  repaint,
+                  doc.guides.gesture?.mode == GestureMode.ink
+                      ? Listenable.merge([repaint, doc.guides])
+                      : repaint,
                   fillFeedback,
                   origin,
                   base * zoom,

@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:ink_lab/sketch.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -135,6 +137,64 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      final doc = view.paper.widget.doc as Sketch;
+      doc.addImportedTiles(0, {
+        0: Uint32List(Sketch.tilePixels)..[64 * 128 + 60] = 0xffdd1122,
+      });
+      doc.selection = const Rect.fromLTWH(50, 54, 20, 20);
+      await t.tap(find.byTooltip('Expand timeline'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Frame actions'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Motion guides'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Move selection'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Record'));
+      await t.pump();
+      await t.tap(find.text('Stretch'));
+      await t.pump();
+      final stroke = await t.startGesture(
+        view.screen(doc.width / 2, doc.height / 2),
+      );
+      await t.pump(const Duration(milliseconds: 500));
+      await stroke.moveBy(const Offset(0, -12));
+      await stroke.up();
+      await t.tap(find.text('Stop'));
+      await t.pumpAndSettle();
+      final draft = doc.guides.gesture!;
+      expect(draft.at(draft.duration).scaleY, greaterThan(1));
+      for (final size in [const Size(1152, 720), const Size(720, 1152)]) {
+        t.view.physicalSize = size;
+        t.platformDispatcher.textScaleFactorTestValue = size.width == 720
+            ? 1.5
+            : 1;
+        for (final turn in [1, 3, 2, 0]) {
+          turns.add(turn);
+          await t.pumpAndSettle();
+          expect(doc.guides.gesture, same(draft));
+          expect(find.byTooltip('Play motion').hitTestable(), findsOneWidget);
+          expect(find.text('Apply').hitTestable(), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('project fps')).hitTestable(),
+            findsOneWidget,
+          );
+          expect(
+            bounds(find.byType(TimelinePanel))
+                .overlaps(bounds(find.byType(CanvasDock))),
+            isFalse,
+          );
+        }
+      }
+      await t.tap(find.byTooltip('Cancel recording'));
+      await t.pumpAndSettle();
+      expect(doc.frameCount, 1);
+      expect(doc.selection, isNotNull);
+      doc.selection = null;
+      t.view.physicalSize = const Size(1152, 720);
+      t.platformDispatcher.textScaleFactorTestValue = 1;
+      await t.tap(find.byTooltip('Collapse timeline'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('Colors'));
       await checkPanel(find.byKey(const ValueKey('color-palette')));
       await t.tap(find.byTooltip('Close colors'));

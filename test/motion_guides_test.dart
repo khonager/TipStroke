@@ -113,6 +113,28 @@ void main() {
     await tap('Stop guide recording');
     expect(doc.frameCount, 1);
     expect(doc.layerPixel(0, 64, 64), 0xff112233);
+    expect(doc.guides.takes, isEmpty);
+    expect(find.text('24 frames'), findsOneWidget);
+    await t.tap(find.text('24 frames'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField), '6');
+    await t.tap(find.widgetWithText(FilledButton, 'Apply'));
+    await t.pumpAndSettle();
+    expect(find.text('6 frames'), findsOneWidget);
+    await t.tap(find.text('24 project fps'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('12 fps'));
+    await t.tap(find.widgetWithText(FilledButton, 'Apply'));
+    await t.pumpAndSettle();
+    expect(doc.fps, 24);
+    await t.tap(find.byKey(const ValueKey('motion scrub')));
+    await t.pumpAndSettle();
+    expect(doc.guides.gesture!.pose!.offset.dx, closeTo(50, 2));
+    await t.tap(find.text('Smooth'));
+    await t.pumpAndSettle();
+    while (doc.guides.gesture!.pose!.offset.dx > 0) {
+      await tap('Previous guide drawing');
+    }
     await tap('Next guide drawing');
     final pixels = await view.pixels();
     int pixel(double x) {
@@ -130,6 +152,13 @@ void main() {
     await t.pumpAndSettle();
     expect(doc.layerCount, 2);
     expect(doc.frameCount, 6);
+    expect(doc.fps, 12);
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 260));
+    expect(doc.selectedFrame, 3);
+    await t.tap(find.byTooltip('Pause animation'));
+    await t.pumpAndSettle();
     doc.selectFrame(5);
     expect(doc.layerPixel(1, 164, 64), 0xff112233);
     await view.close();

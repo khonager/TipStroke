@@ -47,7 +47,12 @@ class _MotionPanelState extends State<_MotionPanel>
       message('Select painted pixels on one unlocked drawing layer first.');
       return;
     }
-    seek(clip?.at ?? now);
+    if (doc.videoEdit == null && track.subject != null) {
+      track.following = null;
+      setState(() {});
+    } else {
+      seek(clip?.at ?? now);
+    }
     widget.preview();
   }
 
@@ -105,6 +110,14 @@ class _MotionPanelState extends State<_MotionPanel>
       tab = _GuideTab.trim;
       replacing = null;
       drawingTimes = const [];
+    } else if (track.gesture case final take?) {
+      if (!take.valid && !generating) {
+        ticker.stop();
+        track.clearSubject();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.playing(false);
+        });
+      }
     } else if (track.subject != null && !track.subject!.current) {
       track.clearSubject();
     } else if (tab == _GuideTab.frames &&
@@ -176,7 +189,57 @@ class _MotionPanelState extends State<_MotionPanel>
     setState(() {});
   }
 
+  int count = 6, outputFps = 12;
+  double progress = 0, from = 0;
+  bool stepped = false;
+  int get position => (progress * (count - 1)).round();
+
+  void recordTake({bool ink = false}) {
+    final take = doc.beginTake(ink: ink);
+    if (take == null) {
+      message('Choose a single unlocked drawing layer.');
+      return;
+    }
+    track.gestureClock = 0;
+    progress = 0;
+    stepped = false;
+    outputFps = doc.fps;
+    widget.playing(true);
+    ticker.start();
+    setState(() {});
+  }
+
+  void showPose(double value) {
+    final take = track.gesture!;
+    progress = value.clamp(0, 1);
+    if (stepped) progress = position / (count - 1);
+    take.seek(
+      stepped
+          ? take.duration * position ~/ (count - 1)
+          : (take.duration * progress).round(),
+    );
+    setState(() {});
+  }
+
+  void pauseTake() {
+    if (running) {
+      ticker.stop();
+      widget.playing(false);
+    }
+  }
+
   void tick(Duration elapsed) {
+    if (track.gesture case final take?) {
+      if (take.recording) {
+        track.gestureClock = elapsed.inMicroseconds;
+        if (take.full || track.gestureClock >= MotionGuides.maxUs) stop();
+      } else {
+        final t = from + elapsed.inMicroseconds * outputFps / (count * 1000000);
+        if (t >= 1) pauseTake();
+        showPose(stepped ? (t * count).floor() / (count - 1) : t);
+      }
+      return;
+    }
     final time = start + (elapsed.inMicroseconds * track.speed).round();
     if (time >= stopAt || track.full) {
       seek(math.min(stopAt - 1, time));
@@ -187,6 +250,8 @@ class _MotionPanelState extends State<_MotionPanel>
   }
 
   void run({required bool record, bool retake = false}) {
+    if (record && track.subject != null && doc.videoEdit == null)
+      return recordTake();
     final take = clip;
     final video = doc.videoEdit;
     replacing = retake ? saved : null;
@@ -219,6 +284,26 @@ class _MotionPanelState extends State<_MotionPanel>
   }
 
   void stop() {
+    if (track.gesture case final take?) {
+      pauseTake();
+      if (take.recording) {
+        take.recording = false;
+        if (take.empty || take.overflow) {
+          close();
+          message(
+            take.empty
+                ? 'No motion recorded.'
+                : 'Stroke too large. Try a smaller brush.',
+          );
+          return;
+        }
+        count = (take.duration * outputFps / 1000000).round().clamp(2, 24);
+        showPose(0);
+      } else {
+        setState(() {});
+      }
+      return;
+    }
     ticker.stop();
     final recording = track.recording;
     final take = recording
@@ -275,8 +360,244 @@ class _MotionPanelState extends State<_MotionPanel>
   }
 
   void close() {
+    pauseTake();
     track.reset();
     widget.close();
+  }
+
+  Future<void> applyTake(GestureTake take) async {
+    pauseTake();
+    setState(() => generating = true);
+    try {
+      final ok = await take.apply(count, outputFps);
+      if (!mounted) return;
+      if (ok) {
+        track.reset();
+        widget.change();
+        widget.close();
+        return;
+      }
+      message(
+        'Could not create frames. Check the layer or reduce the size or count.',
+      );
+    } catch (error) {
+      if (mounted) message('Could not create frames. $error');
+    }
+    if (mounted) {
+      setState(() => generating = false);
+      if (take.valid) showPose(progress);
+    }
+  }
+
+  Widget takeControls(GestureTake take) {
+    final ink = take.subject == null;
+    Widget icon(String label, IconData glyph, VoidCallback? action) =>
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: label,
+          onPressed: action,
+          icon: TipIcon(glyph, size: 21),
+        );
+    Widget adjust(
+      String text,
+      int n,
+      int min,
+      int max,
+      ValueChanged<int> update,
+    ) => Row(
+      children: [
+        SizedBox(
+          width: 110,
+          child: TextButton(
+            style: TextButton.styleFrom(padding: EdgeInsets.zero),
+            onPressed: () async {
+              pauseTake();
+              setState(() {});
+              final value = await showDialog<int>(
+                context: context,
+                builder: (_) => GuideRateDialog(
+                  rate: n,
+                  max: max,
+                  field: min == 2 ? RateField.frames : RateField.project,
+                ),
+              );
+              if (!mounted || value == null || track.gesture != take) return;
+              update(value);
+              showPose(progress);
+            },
+            child: Text('$n $text', style: const TextStyle(fontSize: 13)),
+          ),
+        ),
+        Expanded(
+          child: FineSlider(
+            sliderKey: ValueKey(text),
+            value: n.toDouble(),
+            min: min.toDouble(),
+            max: max.toDouble(),
+            divisions: max - min,
+            activeColor: canvasAccent,
+            onChanged: (v) {
+              pauseTake();
+              update(v.round());
+              showPose(progress);
+            },
+          ),
+        ),
+      ],
+    );
+    void step(int direction) {
+      pauseTake();
+      showPose((position + direction) / (count - 1));
+    }
+
+    return ChromeIsland(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .48,
+        ),
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    icon('Cancel recording', Icons.close, close),
+                    Expanded(
+                      child: Text(
+                        take.recording
+                            ? (ink ? 'Draw one stroke' : 'Recording')
+                            : 'Source ${seconds(take.duration)}',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    if (take.recording)
+                      Tooltip(
+                        message: 'Stop guide recording',
+                        child: TextButton.icon(
+                          onPressed: stop,
+                          icon: const Icon(Icons.stop, color: canvasAccent),
+                          label: const Text('Stop'),
+                        ),
+                      )
+                    else ...[
+                      icon('Retake', Icons.replay, () {
+                        pauseTake();
+                        recordTake(ink: ink);
+                      }),
+                      TextButton(
+                        onPressed: () => applyTake(take),
+                        child: const Text('Apply'),
+                      ),
+                    ],
+                  ],
+                ),
+                if (take.recording && !ink) ...[
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final entry in {
+                        GestureMode.move: 'Move',
+                        GestureMode.stretch: 'Stretch',
+                        GestureMode.rotate: 'Rotate',
+                      }.entries)
+                        ChoiceChip(
+                          label: Text(entry.value),
+                          selected: take.mode == entry.key,
+                          showCheckmark: false,
+                          onSelected: (_) =>
+                              setState(() => take.mode = entry.key),
+                        ),
+                    ],
+                  ),
+                  Text(switch (take.mode) {
+                    GestureMode.stretch =>
+                      'Drag up to stretch, sideways to widen.',
+                    GestureMode.rotate => 'Drag around the center to turn.',
+                    _ => 'Drag to move. Lift to switch tools.',
+                  }, style: const TextStyle(fontSize: 12)),
+                ],
+                if (!take.recording) ...[
+                  Row(
+                    children: [
+                      icon(
+                        running ? 'Pause motion' : 'Play motion',
+                        running ? Icons.pause : Icons.play_arrow,
+                        () {
+                          if (running) return stop();
+                          from = progress >= 1
+                              ? 0
+                              : stepped
+                              ? position / count
+                              : progress;
+                          widget.playing(true);
+                          ticker.start();
+                          setState(() {});
+                        },
+                      ),
+                      icon(
+                        'Previous guide drawing',
+                        Icons.chevron_left,
+                        position == 0 ? null : () => step(-1),
+                      ),
+                      Expanded(
+                        child: FineSlider(
+                          sliderKey: const ValueKey('motion scrub'),
+                          value: progress,
+                          activeColor: canvasAccent,
+                          onChanged: (v) {
+                            pauseTake();
+                            showPose(
+                              stepped
+                                  ? (v * (count - 1)).round() / (count - 1)
+                                  : v,
+                            );
+                          },
+                        ),
+                      ),
+                      icon(
+                        'Next guide drawing',
+                        Icons.chevron_right,
+                        position == count - 1 ? null : () => step(1),
+                      ),
+                    ],
+                  ),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TextButton.icon(
+                        icon: const Icon(Icons.swap_horiz, size: 18),
+                        onPressed: () {
+                          pauseTake();
+                          stepped = !stepped;
+                          showPose(stepped ? position / (count - 1) : progress);
+                        },
+                        label: Text(
+                          stepped ? 'Frame ${position + 1}/$count' : 'Smooth',
+                        ),
+                      ),
+                      Text(
+                        'Output ${seconds(count * 1000000 ~/ outputFps)} · ${(take.duration * outputFps / (count * 1000000)).toStringAsFixed(2)}×',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                  adjust(
+                    'frames',
+                    count,
+                    2,
+                    GestureTake.maxFrames,
+                    (n) => count = n,
+                  ),
+                  adjust('project fps', outputFps, 1, 60, (n) => outputFps = n),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> generate() async {
@@ -332,6 +653,7 @@ class _MotionPanelState extends State<_MotionPanel>
         ),
       );
     }
+    if (track.gesture case final draft?) return takeControls(draft);
     final moving = track.subject != null;
     final end =
         video?.durationUs ??
@@ -475,7 +797,7 @@ class _MotionPanelState extends State<_MotionPanel>
                               ),
                             ),
                     ),
-                    if (!running)
+                    if (!running && (!moving || video != null))
                       PopupMenuButton<double>(
                         tooltip: 'Recording speed',
                         onSelected: (v) => setState(() => speed = v),
@@ -788,19 +1110,30 @@ class _MotionPanelState extends State<_MotionPanel>
                         padding: const EdgeInsets.fromLTRB(2, 0, 8, 6),
                         child: Row(
                           children: [
-                            Tooltip(message: 'Drawing rate', child: TextButton.icon(
-                              onPressed: () async {
-                                final next = await showEditorPanel<int>(
-                                  context, anchor: context, size: const Size(380, 340),
-                                  builder: (_) => GuideRateDialog(rate: rate, max: doc.fps),
-                                );
-                                if (!mounted || next == null) return;
-                                rate = next;
-                                reviewFrames();
-                              },
-                              icon: const TipIcon(Icons.edit_outlined, semanticLabel: 'Drawing rate'),
-                              label: Text('$rate fps'),
-                            )),
+                            Tooltip(
+                              message: 'Drawing rate',
+                              child: TextButton.icon(
+                                onPressed: () async {
+                                  final next = await showEditorPanel<int>(
+                                    context,
+                                    anchor: context,
+                                    size: const Size(380, 340),
+                                    builder: (_) => GuideRateDialog(
+                                      rate: rate,
+                                      max: doc.fps,
+                                    ),
+                                  );
+                                  if (!mounted || next == null) return;
+                                  rate = next;
+                                  reviewFrames();
+                                },
+                                icon: const TipIcon(
+                                  Icons.edit_outlined,
+                                  semanticLabel: 'Drawing rate',
+                                ),
+                                label: Text('$rate fps'),
+                              ),
+                            ),
                             Expanded(
                               child: Text(
                                 drawingTimes.length == 1
