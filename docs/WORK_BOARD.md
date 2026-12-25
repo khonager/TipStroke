@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Import diagnostics** · The [field inventory](PROCREATE_BRUSHES.md#field-diagnostics) distinguishes translation, estimates, inactive controls and gaps across 248 observed keys. Check asymmetric masks, pressure speed and wet crossings with controlled device exports.
+
 **Stamp transforms** · [Shape and grain tests](../test/shape_import_test.dart) cover signed rotation, count jitter, flips and rolling on both axes. Check reimports against known asymmetric masks and straight then reversing paths on device.
 
 **Light-emitting stamps** · [Linear light](PROCREATE_BRUSHES.md#stamp-blending-and-luminous-brushes) is opt-in for saved tips. Two of 41 private imports select it. Check same-layer overlaps on mobile. Only Lightpen has a photographic color reference.

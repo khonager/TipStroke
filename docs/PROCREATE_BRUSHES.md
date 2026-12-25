@@ -72,6 +72,63 @@ Open **Dual brush** near the top of Studio, choose **Combine masks**, and use **
 
 This approximates the [Dual Brush controls](https://help.procreate.com/procreate/handbook/brushes/dual-brush). A stroke keeps 48 sparse 64 × 64 blocks (960 KiB of alpha and generation data) and 16 recent mask impressions. Only pixels visited by the primary are evaluated. After long gaps or eviction, older unsampled marks can be lost. Earlier paint is never recomposited when the mask advances. There is no second color or wet transport. Height modes are estimates. Old saved tips keep their original settings. Reimport to add a secondary.
 
+## Field diagnostics
+
+On import the [field inventory](../lib/procreate_audit.dart) classifies each
+decoded settings key on each active component. **Compare brushes** includes
+the counts and bounded key lists in the measurement JSON under
+`importDiagnostics` for each component. Unknown keys come first, including
+zero, null and structured values. The former `unmappedCount` now counts
+unsupported, unverified and unknown entries, excluding metadata and inactive
+options. A disabled parameter can still belong to an unsupported family.
+No raw unknown values are copied into a tip.
+
+For an offline report, set the input and a *new* output path. Omit the
+source variable to check the archive on its own.
+
+```sh
+TIPSTROKE_AUDIT_INPUT=/absolute/path/brushes.zip \
+TIPSTROKE_AUDIT_SOURCES=/absolute/path/sources.zip \
+TIPSTROKE_AUDIT_OUTPUT=/absolute/path/new-report.json \
+./tipstroke test --no-pub test/procreate_matrix_test.dart
+```
+
+The report uses the production binary plist decoder and validates counts
+against actual converted tips. It lists each root key with decoded types
+(after UID resolution and extraction of up to six points on fitted curves),
+observed numeric range, true or nonzero count, occurrences by component role,
+import fallback, runtime effect and exceptions. Fallback describes TipStroke,
+not a verified Procreate default. No mask or string values are exported.
+Keep the output private because field names can be user-defined.
+
+| Per-occurrence status | Meaning | Private sample with supplied sources |
+| --- | --- | ---: |
+| mapped | Direct translation such as angle or inversion, no guarantee of mask identity | 305 |
+| estimate | Editable counterpart with approximate calibration, including neutral inputs | 3,155 |
+| inactive | Overridden or no applicable channel, including secondary pigment | 1,097 |
+| unsupported | No implementation or unsupported code, including unused defaults | 5,178 |
+| unverified | Uncertain semantics, missing image or unexpected representation | 471 |
+| metadata | Identity, previews, tool history or settings for other tools | 1,175 |
+| unknown | Future or undocumented key outside the inventory | 0 |
+
+The 41 active archives and six secondary masks had 248 distinct root keys.
+Reset copies and nested helper objects are excluded. This is a static
+capability report. It cannot infer which defaults an artist intended.
+For the private 72 px test, disabling only the new shape transforms changed
+26 of 41 images and disabling only two-axis grain changed 25, with 15 in
+common. The six duals all changed. A separate control with no new features
+retained the earlier pixels for every saved tip.
+
+Highest-value reference tests use the same diameter, color, masks and
+transparent background. Export lossless strokes alongside the settings.
+Compare an asymmetric arrow on stripes along an L and reversal for movement,
+zoom and signed rotation. For pressure-dependent speed fields (23 size,
+22 opacity) and end taper, draw the same pressure ramp slowly and quickly
+with both abrupt and gradual lift. For pickup and glaze, cross red with
+green in one stroke and after lifting, with and without a painted base.
+Use widely spaced dots in a dual to isolate mask phase and overlap order.
+QuickLook lacks those inputs. It cannot calibrate pressure or hue.
+
 ## Evidence and limits
 
 This is an experimental translation. A private ZIP of 41 exports produced 41

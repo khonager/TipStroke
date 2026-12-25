@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Field diagnostics** · [Matrix tests](../test/procreate_matrix_test.dart) compare import diagnostics with the decoder, including future values and secondary channels. Of 47 private components, 23 store nonzero size speed and 22 store opacity speed under pressure. Are those filters or velocity gains? Next compare the same pressure ramp at two speeds with a fixed mask before mapping either field.
+
 **M4 · Stamp transforms** · [Shape tests](../test/shape_import_test.dart) cover seeded orientation, direction wrap, secondary transforms, undo and exchange. All 82 prior private ramps retained their pixels. Do signed partial angles and moving grain follow the same phase on iPad? Next compare a marked arrow on a striped grain through a reversal at fixed pressure.
 
 **M4 · Linear light** · [Stamp tests](../test/stamp_blending_test.dart) cover legacy and opt-in exchange, saturated and pale colors, undo, cancel and replay. A private stylus test with both supplied masks crossed green over red and produced #FFEA00. How closely do the fringe and pressure response match on device? Next check matching canvas exports on clear and painted layers. The available photographs establish hue behavior only.

@@ -9,6 +9,7 @@ import 'brush_catalog.dart';
 import 'brush_exchange.dart';
 import 'brush_source.dart';
 import 'procreate_archive.dart';
+import 'procreate_audit.dart';
 import 'procedural_sources.dart';
 import 'stamp_dynamics.dart';
 
@@ -50,31 +51,14 @@ double _exponent(Object? curve) {
   return xx == 0 ? 1 : (xy / xx).clamp(.25, 2);
 }
 
-LibraryBrush _convert(BrushRecord record, String id, String fallback) {
+LibraryBrush _convert(
+  BrushRecord record,
+  String id,
+  String fallback, {
+  required bool secondary,
+}) {
   final fields = record.settings;
-  final used = <String>{
-    'name',
-    'author',
-    'authorName',
-    r'$class',
-    'blendGammaCorrect',
-    'shapeFilter',
-    'dynamicsRollSize',
-    'shapeRoll',
-    'pencilTaperEndLength',
-    'taperEndLength',
-    'shapeInverted',
-    'textureInverted',
-    'textureFilter',
-    'bundledShapePath',
-    'bundledGrainPath',
-    'dynamicsPressureOverall',
-    'dynamicsPressureSizeCurve',
-    'dynamicsPressureOpacityCurve',
-    'dynamicsPressureTransferModulationCurve',
-  };
   double number(String key, [double fallback = 0]) {
-    used.add(key);
     final value = fields[key];
     return value is num && value.isFinite ? value.toDouble() : fallback;
   }
@@ -82,7 +66,6 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
   double unit(String key, [double fallback = 0]) =>
       number(key, fallback).clamp(0, 1);
   bool flag(String key) {
-    used.add(key);
     return fields[key] == true || fields[key] == 1;
   }
 
@@ -332,9 +315,18 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     return source.isEmpty ? '' : ' ($source)';
   }
 
-  final ignored = fields.keys.whereType<String>().where(
+  final audit = auditBrush(record, secondary: secondary);
+  final counts = <String, int>{};
+  for (final field in audit.values) {
+    counts.update(field.status, (n) => n + 1, ifAbsent: () => 1);
+  }
+  final gaps = [
+    for (final status in ['unknown', 'unverified', 'unsupported'])
+      for (final e in audit.entries)
+        if (e.value.status == status) e.key,
+  ];
+  final ignored = gaps.where(
     (key) =>
-        !used.contains(key) &&
         (fields[key] == true ||
             fields[key] is num && fields[key] != 0 ||
             fields[key] is String &&
@@ -378,13 +370,16 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
   );
   // Keep the diagnostic bounded and portable. Never retain arbitrary archive
   // objects, source paths, or unknown field values inside the native package.
-  final unknown = fields.keys.whereType<String>().where(
-    (k) => !used.contains(k),
-  );
   package['importDiagnostics'] = <String, dynamic>{
     'componentCount': record.dual ? 2 : 1,
-    'unmappedCount': unknown.length,
-    'unmappedKeys': unknown.take(64).map((k) => _label(k, 64)).toList(),
+    'fieldCounts': counts,
+    'unknownKeys': gaps
+        .take(counts['unknown'] ?? 0)
+        .take(32)
+        .map((k) => _label(k, 64))
+        .toList(),
+    'unmappedCount': gaps.length,
+    'unmappedKeys': gaps.take(64).map((k) => _label(k, 64)).toList(),
     'unsupported': [
       if (number('dynamicsRollSize') != 0 || flag('shapeRoll')) 'stylus roll',
       if (unit('pencilTaperEndLength') > 0 || unit('taperEndLength') > 0)
@@ -456,8 +451,13 @@ Future<BrushConversion> convertProcreate(
   final suppliedImages = <Uint8List, BrushSource>{};
   int suppliedCount = 0;
   int shapes = 0, grains = 0, estimatedShapes = 0, estimatedGrains = 0;
-  Future<LibraryBrush> build(BrushRecord record, String id, String name) async {
-    final brush = _convert(record, id, name);
+  Future<LibraryBrush> build(
+    BrushRecord record,
+    String id,
+    String name, {
+    bool secondary = false,
+  }) async {
+    final brush = _convert(record, id, name, secondary: secondary);
     try {
       for (final grain in [false, true]) {
         final role = grain ? 'grain' : 'shape';
@@ -518,6 +518,7 @@ Future<BrushConversion> convertProcreate(
         second,
         '$id-sub',
         _label('$name mask', 60),
+        secondary: true,
       );
     }
     return LibraryBrush.fromPackage(brush.package());
