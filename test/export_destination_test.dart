@@ -407,6 +407,75 @@ void main() {
       expect(source.readAsBytesSync(), original);
     });
   }
+  for (final size in [const Size(360, 760),const Size(1120,820)]) {
+    testWidgets('Emitter controls and source checklist at $size', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = size;
+      addTearDown(t.view.reset);
+      final dir = Directory.systemTemp.createTempSync('procreate-picker');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final brushes = LibraryBrush.parse(
+        File('assets/brushes/android_presets.json').readAsStringSync(),
+      );
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
+      final source=File('test/fixtures/procreate/Emitter.brush');
+      final original = source.readAsBytesSync();
+      final previous = FilePickerPlatform.instance;
+      final files = _Files()
+        ..nextFile = LinuxPlatformFile.fromPath(source.absolute.path);
+      FilePickerPlatform.instance = files;
+      addTearDown(() => FilePickerPlatform.instance = previous);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: tipStrokeTheme(),
+          builder: (_, child) => MediaQuery(
+            data: MediaQueryData(size: size, textScaler: TextScaler.linear(1.4)),
+            child: child!,
+          ),
+          home: Scaffold(
+            backgroundColor: size.width < 500 ? Colors.black : Colors.white,
+            body: libraryMenu(library: prefs, active: brushes.last),
+          ),
+        ),
+      );
+      for (final action in ['Cancel', 'Import']) {
+        await libraryAction(t, 'Import tip or pack');
+        for (var i = 0; i < 250 && find.text('Import').evaluate().isEmpty; i++) {
+          await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 12)));
+          await t.pump(const Duration(milliseconds: 25));
+        }
+        await t.pumpAndSettle();
+        expect(find.text('Import from Procreate?'), findsOneWidget);
+        expect(prefs.custom, isEmpty);
+        await t.tap(find.text(action));
+        await t.pumpAndSettle();
+      }
+      await settleWrites(t, prefs);
+      final restored = (await t.runAsync(() => BrushPreferences.load(dir)))!;
+      final tip=restored.brushes.singleWhere((b)=>b.name=='Emitter');
+      expect(tip.stampBlend,LayerBlendMode.add);
+      expect(tip.luminanceBlend,isTrue);
+      await t.pumpWidget(MaterialApp(theme:tipStrokeTheme(),home:Scaffold(
+          body:libraryMenu(library:restored,active:tip))));
+      await libraryAction(t,'Export source checklist');
+      final text=String.fromCharCodes(files.saved!);
+      expect(text,contains('Sources/Shapes/Sample-Glow.jpg.png'));
+      expect(text,contains('Sources/Grains/Sample-Clouds.png'));
+      await libraryAction(t,'Edit tip');
+      await t.pumpAndSettle();
+      await tapStudio(t,'studio-advanced');
+      await tapStudio(t,'switch-luminanceBlend');
+      await tapStudio(t,'paintBlend-Screen');
+      await t.tap(find.text('Done'));
+      await t.pumpAndSettle();
+      await settleWrites(t,restored);
+      final edited = (await t.runAsync(() => BrushPreferences.load(dir)))!;
+      final copy = edited.brushes.singleWhere((b) => b.id == tip.id);
+      expect(copy.stampBlend,LayerBlendMode.screen);
+      expect(copy.luminanceBlend,isFalse);
+      expect(source.readAsBytesSync(),original);
+    });
+  }
   testWidgets('Source images replaces a matching grain only on Done', (t) async {
     final dir=Directory.systemTemp.createTempSync('source-studio');
     addTearDown(()=>dir.deleteSync(recursive:true));

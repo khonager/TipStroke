@@ -19,6 +19,15 @@ in shared tips. Only import and share artwork you have permission to use.
 
 ## Resolve multiple source images
 
+Choose **Manage library → Export source checklist** to save a plain text list
+across custom tips. Shared references appear once per role, most widely used
+first. Only unresolved and generated primary sources are requested. Blank
+grains and supplied or edited masks are excluded. If the same name appears
+in multiple groups it is listed once. Use a single authorized PNG for each
+listed path. If no image is available, a full-pressure tap on an empty layer
+and a pressure ramp at a known size help compare behavior. They cannot
+uniquely recover missing source pixels.
+
 Put your .brush or .brushset files and a Sources directory together at
 the root of a ZIP. Add authorized white-on-black PNG masks in
 `Sources/Shapes/` or `Sources/Grains/`. Match the complete filename in

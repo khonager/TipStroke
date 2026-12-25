@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
+
+import 'imported_sources.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
@@ -287,6 +290,12 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
               ),
             );
           }
+        case 'sources':
+          final list = sourceChecklist(
+            shelf.brushes.where((b) => shelf.custom.contains(b.id)),
+          );
+          await deliverExport(context, ExportDestination.files,
+              'TipStroke source checklist.txt', utf8.encode(list), 'text/plain');
         case 'pack':
           await export(
             shelf.brushesIn(BrushPreferences.categorySection(row)),
@@ -349,6 +358,10 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             ],
           ),
         ),
+        if (shelf.brushes.any((b) => shelf.custom.contains(b.id) &&
+            (sourceReference(b, false) != null || sourceReference(b, true) != null)))
+          const PopupMenuItem(
+              value: 'sources', child: Text('Export source checklist')),
         if(shelf.custom.isNotEmpty)
           const PopupMenuItem(value:'bulk',child:Text('Delete multiple tips')),
         if (row.isNotEmpty)

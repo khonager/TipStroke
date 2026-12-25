@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Brush blend and source checklist** · [Stamp blending and source resolution](PROCREATE_BRUSHES.md) cover active-layer compositing, seeded color variation and a shared image checklist. The 41-tip collection used 62 missing primary references. Next compare authorized controlled taps, actual grain sources and physical stylus strokes on both hosts.
+
 **Source bundles and spray** · [ZIP matching and coverage checks](PROCREATE_BRUSHES.md) cover supplied masks, independent filtering and spray profiles. Pending controlled reference taps and native device checks.
 
 **Import groups and cleanup** · [Phone and tablet checks](../test/imported_groups_test.dart) cover numbered imports, row selection, protected tips, confirmation and undo. Verify on hardware with system file pickers.

@@ -46,3 +46,62 @@ void supplySource(LibraryBrush brush, BrushSource mask, bool grain) {
   setBrushSource(brush, mask, grain: grain);
   if (grain && brush.grainDepth == 0) brush.grainDepth = 1;
 }
+
+/// One line per missing primary mask, independent of brush name and group.
+/// Emit plain text only. No file is opened using these untrusted names.
+String sourceChecklist(Iterable<LibraryBrush> tips) {
+  final byPath = <String, Set<String>>{};
+  final spelling = <String, String>{};
+  final manual = <String>{};
+  String clean(String s) => s.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ');
+  for (final tip in tips) {
+    if (tip.style != TipStyle.stamp) continue;
+    for (final grain in [false, true]) {
+      final ref = sourceReference(tip, grain);
+      if (ref == null || grain && ref.toLowerCase().contains('blank')) continue;
+      final status = sourceStatus(tip, grain);
+      if (status != 'Approximation' && status != 'Unresolved') continue;
+      final name = clean(tip.name);
+      if (RegExp(r'[/\\:\x00-\x1f]').hasMatch(ref) ||
+          ref == '.' ||
+          ref == '..') {
+        manual.add("$name (${grain ? 'grain' : 'shape'})");
+        continue;
+      }
+      final png = ref.toLowerCase().endsWith('.png') ? ref : '$ref.png';
+      final path = "Sources/${grain ? 'Grains' : 'Shapes'}/$png";
+      final key = path.toLowerCase();
+      spelling.putIfAbsent(key, () => path);
+      (byPath[key] ??= <String>{}).add(name);
+    }
+  }
+  final keys = byPath.keys.toList()
+    ..sort((a, b) {
+      final n = byPath[b]!.length.compareTo(byPath[a]!.length);
+      return n != 0 ? n : a.compareTo(b);
+    });
+  final out = StringBuffer()
+    ..writeln('TipStroke source checklist')
+    ..writeln(
+      "${keys.length} requested primary image${keys.length == 1 ? '' : 's'} across the library",
+    )
+    ..writeln()
+    ..writeln(
+      'Use only images you have permission to use. Save white-on-black PNGs at the paths below in a ZIP alongside the original brushes. Keep the original files. Importing creates a new group.',
+    )
+    ..writeln(
+      'For individual replacements, use Tip Studio > Source images > Also apply. Existing embedded, supplied and edited masks are excluded. Brush names are listed once per image. Secondary tips and unsupported effects are not included.',
+    );
+  for (final key in keys) {
+    out
+      ..writeln()
+      ..writeln('[ ] ${spelling[key]}')
+      ..writeln('    ${(byPath[key]!.toList()..sort()).join(', ')}');
+  }
+  if (manual.isNotEmpty)
+    out
+      ..writeln()
+      ..writeln('Replace manually in Tip Studio')
+      ..writeln(manual.join(', '));
+  return out.toString();
+}

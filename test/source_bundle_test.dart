@@ -47,6 +47,11 @@ void main() {
     ];
     expect(corners(tips.first.shapePixels), [255, 0, 255, 0]);
     expect(tips.first.grainDepth, 1);
+    final report = sourceChecklist([...tips, ...tips]);
+    expect(report, contains('1 requested primary image across'));
+    expect(report, contains('Sources/Shapes/Sample-Cloud.png'));
+    expect(report, isNot(contains('Sample-Spray')));
+    expect(report, isNot(contains('Sources/Grains/')));
     expect(sourceStatus(tips.first, false), 'Supplied or edited');
     expect(sourceStatus(tips[1], false), 'Approximation');
     expect(sourceStatus(tips.last, false), 'Embedded');
