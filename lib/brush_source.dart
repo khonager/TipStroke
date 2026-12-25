@@ -82,13 +82,14 @@ Future<Uint8List?> pickSourceBytes() async {
 Future<BrushSource> decodeBrushSource(
   Uint8List encoded, {
   bool whiteOnBlack = false,
+  int maxSide = 16384,
 }) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(encoded);
   try {
     final descriptor = await ui.ImageDescriptor.encoded(buffer);
     try {
       final w = descriptor.width, h = descriptor.height;
-      if (w < 1 || h < 1 || w > 16384 || h > 16384) {
+      if (w < 1 || h < 1 || w > maxSide || h > maxSide) {
         throw const FormatException('Unsupported image dimensions.');
       }
       var sample = 1;

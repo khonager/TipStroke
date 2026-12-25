@@ -49,9 +49,74 @@ class _LimitedSink implements Sink<List<int>> {
   }
 }
 
-List<BrushRecord> readProcreateArchive(Uint8List bytes) {
+bool isBlankGrain(String name) => RegExp(
+  r'^(brush-preset-)?blank(\.png)?$',
+  caseSensitive: false,
+).hasMatch(name);
+
+// A separate, user-selected image library may be larger than a tip pack.
+// Inflate only exact matches and retain the existing per-entry and total limits.
+const maxSourceLibraryBytes = 256 * 1024 * 1024;
+
+List<BrushRecord> readProcreateArchive(
+  Uint8List bytes, {
+  Uint8List? sourceLibrary,
+  File? sourceFile,
+}) {
   try {
-    return _Collection().records(bytes);
+    final records = _Collection().records(bytes);
+    if (sourceLibrary == null && sourceFile == null) return records;
+    final library = _Collection();
+    final wanted = <String, Set<String>>{};
+    for (final r in records.expand((r) => r.parts)) {
+      for (final role in ['Shape', 'Grain']) {
+        if ((role == 'Shape' ? r.shape : r.grain) != null) continue;
+        final ref = r.settings['bundled${role}Path'];
+        if (ref is! String) continue;
+        final name = ref.split('/').last.toLowerCase();
+        if (name.isEmpty ||
+            name.length > 120 ||
+            name == r'$null' ||
+            role == 'Grain' && isBlankGrain(name))
+          continue;
+        final key = '${role.toLowerCase()}s/$name';
+        (wanted[name] ??= {}).add(key);
+        if (!name.endsWith('.png')) (wanted['$name.png'] ??= {}).add(key);
+      }
+    }
+    final file = sourceFile?.openSync();
+    try {
+      library.records(
+        sourceLibrary ?? Uint8List(0),
+        wanted: wanted,
+        file: file,
+      );
+    } finally {
+      file?.closeSync();
+    }
+    final images = library._sources;
+    if (images.isEmpty) _invalid('No matching PNG or JPEG sources found.');
+    BrushRecord resolve(BrushRecord r) {
+      Uint8List? source(String role) {
+        final ref = r.settings['bundled${role}Path'];
+        if (ref is! String) return null;
+        return images['${role.toLowerCase()}s/${ref.split('/').last.toLowerCase()}'];
+      }
+
+      final shape = r.shape ?? source('Shape');
+      final grain = r.grain ?? source('Grain');
+      return BrushRecord(
+        settings: r.settings,
+        collection: r.collection,
+        shape: shape,
+        grain: grain,
+        suppliedShape: r.suppliedShape || r.shape == null && shape != null,
+        suppliedGrain: r.suppliedGrain || r.grain == null && grain != null,
+        secondary: r.secondary == null ? null : resolve(r.secondary!),
+      );
+    }
+
+    return records.map(resolve).toList();
   } on FormatException {
     rethrow;
   } catch (_) {
@@ -83,40 +148,68 @@ class _Collection {
 
   List<BrushRecord> records(
     Uint8List bytes, {
+    Map<String, Set<String>>? wanted,
+    RandomAccessFile? file,
     bool nested = false,
     String? collection,
   }) {
-    if (bytes.length > maxBrushFileBytes) _invalid('File exceeds 32 MiB.');
-    final b = ByteData.sublistView(bytes);
-    int short(int p) => b.getUint16(p, Endian.little);
-    int word(int p) => b.getUint32(p, Endian.little);
-    int end = bytes.length - 22;
+    final length = file?.lengthSync() ?? bytes.length;
+    if (length > (wanted == null ? maxBrushFileBytes : maxSourceLibraryBytes)) {
+      _invalid(
+        wanted == null ? 'File exceeds 32 MiB.' : 'Source ZIP exceeds 256 MiB.',
+      );
+    }
+    // A picked library can be much larger than its matching images. Read
+    // only the end record, central directory and selected ranges off the UI.
+    Uint8List range(int offset, int size) {
+      if (offset < 0 || size < 0 || offset + size > length)
+        _invalid('Invalid ZIP range.');
+      if (file == null)
+        return Uint8List.sublistView(bytes, offset, offset + size);
+      file.setPositionSync(offset);
+      final block = file.readSync(size);
+      if (block.length != size) _invalid('Truncated ZIP.');
+      return block;
+    }
+
+    final tailSize = length.clamp(0, 65557);
+    final tail = ByteData.sublistView(range(length - tailSize, tailSize));
+    int end = tailSize - 22;
     while (end >= 0 &&
-        end >= bytes.length - 65557 &&
-        (word(end) != 0x06054b50 ||
-            end + 22 + short(end + 20) != bytes.length)) {
+        (tail.getUint32(end, Endian.little) != 0x06054b50 ||
+            end + 22 + tail.getUint16(end + 20, Endian.little) != tailSize)) {
       end--;
     }
     if (end < 0 ||
-        end < bytes.length - 65557 ||
-        word(end + 4) != 0 ||
-        short(end + 8) != short(end + 10))
+        tail.getUint16(end + 4, Endian.little) != 0 ||
+        tail.getUint16(end + 8, Endian.little) !=
+            tail.getUint16(end + 10, Endian.little))
       _invalid('Expected a single ZIP archive.');
-    final count = short(end + 10), directory = word(end + 16);
+    final count = tail.getUint16(end + 10, Endian.little),
+        directory = tail.getUint32(end + 16, Endian.little),
+        directorySize = tail.getUint32(end + 12, Endian.little);
     entries += count;
-    if (entries > 4096 || directory + word(end + 12) != end)
+    if (entries > 4096 ||
+        directory + directorySize != length - tailSize + end ||
+        file != null && directorySize > 8 * 1024 * 1024)
       _invalid('Invalid or oversized ZIP directory.');
+    final index = range(directory, directorySize);
+    final b = ByteData.sublistView(index);
+    int short(int p) => b.getUint16(p, Endian.little);
+    int word(int p) => b.getUint32(p, Endian.little);
     final files = <String, Uint8List>{};
     final setNames = <String, String>{};
     final seen = <String>{};
-    var pos = directory;
+    var pos = 0;
+    var selectedPacked = 0;
     for (int i = 0; i < count; i++) {
       final p = pos;
       if (word(p) != 0x02014b50) _invalid('Invalid ZIP entry.');
       final n = short(p + 28);
       pos += 46 + n + short(p + 30) + short(p + 32);
-      if (pos > end || n > 512 || n == 0) _invalid('Invalid ZIP name.');
-      final original = utf8.decoder.convert(bytes, p + 46, p + 46 + n);
+      if (pos > directorySize || n > 512 || n == 0)
+        _invalid('Invalid ZIP name.');
+      final original = utf8.decoder.convert(index, p + 46, p + 46 + n);
       final name = original.toLowerCase();
       if (name.endsWith('.brushset')) {
         final leaf = original.split('/').last;
@@ -135,6 +228,28 @@ class _Collection {
           parts.contains('reset') ||
           parts.contains('__macosx'))
         continue;
+      final matches = <String>[];
+      if (wanted != null) {
+        final leaf = parts.last;
+        if (!wanted.containsKey(leaf) ||
+            !RegExp(r'\.(png|jpe?g)$').hasMatch(leaf))
+          continue;
+        final parent = parts.length > 1 ? parts[parts.length - 2] : '';
+        if (parent != '' &&
+            parent != 'images' &&
+            parent != 'shapes' &&
+            parent != 'grains')
+          continue;
+        for (final key in wanted[leaf]!) {
+          if ((parent == 'shapes' || parent == 'grains') &&
+              !key.startsWith('$parent/'))
+            continue;
+          if (_sources.containsKey(key))
+            _invalid('Ambiguous source name: $leaf');
+          matches.add(key);
+        }
+        if (matches.isEmpty) continue;
+      }
       final supplied =
           !nested &&
           parts.length == 3 &&
@@ -147,12 +262,18 @@ class _Collection {
               !parts.contains('quicklook') &&
               !parts.contains('preview') &&
               parts.last != 'thumbnail.png');
-      if (!child && !isSource && parts.last != 'brush.archive') continue;
+      if (wanted == null &&
+          !child &&
+          !isSource &&
+          parts.last != 'brush.archive')
+        continue;
       if (child && nested)
         _invalid('Too many nested archives. Open the brush set separately.');
       final settings = parts.last == 'brush.archive';
       if (settings && ++brushes > maxBrushPackMembers)
-        _invalid('More than 200 brushes. Split the set in Procreate and import each file separately.');
+        _invalid(
+          'More than 200 brushes. Split the set in Procreate and import each file separately.',
+        );
       final local = word(p + 42),
           method = short(p + 10),
           packed = word(p + 20),
@@ -170,21 +291,23 @@ class _Collection {
           total > 64 * 1024 * 1024) {
         _invalid('Brush data too large. Export a smaller set.');
       }
-      final start = local + 30 + n + short(local + 28);
-      if (word(local) != 0x04034b50 ||
-          short(local + 26) != n ||
+      selectedPacked += packed;
+      if (wanted != null && selectedPacked > 68 * 1024 * 1024)
+        _invalid('Too much compressed source data.');
+      final header = range(local, 30 + n);
+      final h = ByteData.sublistView(header);
+      final start = local + 30 + n + h.getUint16(28, Endian.little);
+      if (h.getUint32(0, Endian.little) != 0x04034b50 ||
+          h.getUint16(26, Endian.little) != n ||
           start + packed > directory ||
-          short(local + 8) != method ||
-          short(local + 6) != short(p + 8) ||
+          h.getUint16(8, Endian.little) != method ||
+          h.getUint16(6, Endian.little) != short(p + 8) ||
           short(p + 8) & 1 != 0 ||
           (method != 0 && method != 8) ||
-          utf8.decoder
-                  .convert(bytes, local + 30, local + 30 + n)
-                  .toLowerCase() !=
-              name) {
+          utf8.decoder.convert(header, 30).toLowerCase() != name) {
         _invalid('Unsupported or inconsistent ZIP entry.');
       }
-      final data = Uint8List.sublistView(bytes, start, start + packed);
+      final data = range(start, packed);
       final sink = _LimitedSink(size);
       if (method == 0) {
         sink
@@ -199,6 +322,21 @@ class _Collection {
       }
       if (sink.written != size || getCrc32(sink.bytes) != word(p + 16))
         _invalid('Damaged brush data.');
+      if (wanted != null) {
+        // The image descriptor checks dimensions before decoding. ZIP images
+        // never become settings or recursively opened archives.
+        final data = sink.bytes;
+        if (data.length < 8 ||
+            !(data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff ||
+                ByteData.sublistView(data).getUint64(0) ==
+                    0x89504e470d0a1a0a)) {
+          _invalid('Expected a PNG or JPEG image.');
+        }
+        for (final key in matches) {
+          _sources[key] = data;
+        }
+        continue;
+      }
       if (!settings && !child) {
         final png = ByteData.sublistView(sink.bytes);
         if (size < 33 ||
@@ -222,7 +360,8 @@ class _Collection {
         files[name] = sink.bytes;
       }
     }
-    if (pos != end) _invalid('Invalid ZIP directory size.');
+    if (pos != directorySize) _invalid('Invalid ZIP directory size.');
+    if (wanted != null) return [];
     final result = <BrushRecord>[];
 
     final subfolders = <String, String>{};

@@ -432,6 +432,94 @@ void main() {
       expect(restored.categories['Studio'],prefs.categories['Studio']);
     },
   );
+  testWidgets(
+    'Add source ZIP reviews before saving and restores supplied pixels',
+    (t) async {
+      const size = Size(360, 760);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = size;
+      addTearDown(t.view.reset);
+      final dir = Directory.systemTemp.createTempSync('source-picker');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final brushes = LibraryBrush.parse(
+        File('assets/brushes/android_presets.json').readAsStringSync(),
+      );
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
+      final source = File('test/fixtures/procreate/Vapor.brush');
+      final images = File('${dir.path}/Images.zip')
+        ..writeAsBytesSync(
+          ZipEncoder().encodeBytes(
+            Archive()..addFile(
+              ArchiveFile.bytes(
+                'Images/Sample-Cloud.png',
+                ZipDecoder()
+                    .decodeBytes(
+                      File('test/fixtures/procreate/Weave.brush')
+                          .readAsBytesSync(),
+                    )
+                    .findFile('Shape.png')!
+                    .content,
+              ),
+            ),
+          ),
+        );
+      final previous = FilePickerPlatform.instance;
+      final files = _Files();
+      FilePickerPlatform.instance = files;
+      addTearDown(() => FilePickerPlatform.instance = previous);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: tipStrokeTheme(),
+          builder: (_, child) => MediaQuery(
+            data: MediaQueryData(
+              size: size,
+              textScaler: TextScaler.linear(1.4),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: libraryMenu(library: prefs, active: brushes.last),
+          ),
+        ),
+      );
+      Future<void> review(String label) async {
+        final match = find.textContaining(label);
+        for (var i = 0; i < 300 && match.evaluate().isEmpty; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 12)),
+          );
+          await t.pump(const Duration(milliseconds: 25));
+        }
+        await t.pumpAndSettle();
+        expect(match, findsOneWidget);
+        expect(prefs.custom, isEmpty);
+      }
+
+      for (final action in ['Cancel', 'Import']) {
+        files.nextFile = LinuxPlatformFile.fromPath(source.absolute.path);
+        await libraryAction(t, 'Import tip or pack');
+        await review('Add source ZIP');
+        files.nextFile = LinuxPlatformFile.fromPath(images.absolute.path);
+        await t.tap(find.text('Add source ZIP'));
+        await review('Source ZIP ·');
+        expect(find.textContaining('1 source slot (1 file)'), findsOneWidget);
+        expect(
+          find.textContaining('Grain · Sample-Clouds.png'),
+          findsOneWidget,
+        );
+        await t.tap(find.text(action));
+        await t.pumpAndSettle();
+      }
+      await settleWrites(t, prefs);
+      final restored = (await t.runAsync(() => BrushPreferences.load(dir)))!;
+      expect(restored.custom, hasLength(1));
+      final tip = restored.brushes.firstWhere(
+        (b) => restored.custom.contains(b.id),
+      );
+      expect(sourceStatus(tip, false), 'Supplied or edited');
+    },
+  );
+
   for (final (size, suffix) in [
     (const Size(360, 760), 'brush'),
     (const Size(1180, 820), 'brushset'),

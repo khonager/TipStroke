@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:image/image.dart' as img;
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_exchange.dart';
@@ -23,6 +24,76 @@ void main() {
     }
     return ZipEncoder().encodeBytes(a);
   }
+
+  test('separate source ZIP resolves dual references by role and preserves embedded pixels', () async {
+    final settings = ZipDecoder()
+        .decodeBytes(fixture('Vapor'))
+        .findFile('Brush.archive')!
+        .content;
+    final bytes = bundle({
+      'Brush.archive': settings,
+      'Shape.png': checks,
+      'Sub01/Brush.archive': settings,
+    });
+    final result = await convertProcreate(
+      'Pair.brush',
+      bytes,
+      sourceLibrary: bundle({
+        'User/Images/SAMPLE-CLOUD.png': stripes,
+        'Grains/Sample-Clouds.png': checks,
+        'Shapes/Sample-Clouds.png': stripes,
+        'Images/unrelated.png': [0],
+        'QuickLook/Sample-Cloud.png': checks,
+      }),
+    );
+    expect(result.report, contains('3 source slots (2 files)'));
+    expect(result.canSupply, isFalse);
+    final tip = decodeBrushFile(encodeBrushFile(result.pack.brushes))
+        .brushes
+        .single;
+    expect(sourceStatus(tip, false), 'Embedded');
+    expect(sourceStatus(tip.secondary!, false), 'Supplied or edited');
+    expect(tip.shapePixels, isNot(tip.secondary!.shapePixels));
+    expect(tip.mask, tip.secondary!.mask);
+    expect(tip.mask, tip.shapePixels);
+  });
+
+  test(
+    'separate ZIP reads JPEG luminance and rejects ambiguous or unsafe paths',
+    () async {
+      final brush = fixture('Atomizer');
+      final jpg = img.encodeJpg(
+        img.fillRect(
+          img.Image(width: 32, height: 32),
+          x1: 0,
+          y1: 0,
+          x2: 15,
+          y2: 31,
+          color: img.ColorRgb8(255, 255, 255),
+        ),
+      );
+      final result = await convertProcreate(
+        'Sample.brush',
+        brush,
+        sourceLibrary: bundle({'Sample-Spray.jpg': jpg}),
+      );
+      final pixels = result.pack.brushes.single.shapePixels!;
+      expect(pixels.first, greaterThan(220));
+      expect(pixels[255], lessThan(32));
+      for (final files in [
+        {'Images/sample-spray.jpg': jpg, 'Sample-Spray.jpg.png': checks},
+        {'Grains/sample-spray.jpg': jpg},
+        {'../Images/sample-spray.jpg': jpg},
+        {'Images/sample-spray.jpg': Uint8List(12)},
+      ]) {
+        expect(
+          () => readProcreateArchive(brush, sourceLibrary: bundle(files)),
+          throwsFormatException,
+        );
+      }
+      expect(isBlankGrain('Blanket.png'), isFalse);
+    },
+  );
 
   test('named PNGs stay local to their own component',()async{
     final settings=ZipDecoder().decodeBytes(fixture('Vapor')).findFile('Brush.archive')!.content;

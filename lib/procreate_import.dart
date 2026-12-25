@@ -1,3 +1,4 @@
+import 'dart:io' show File;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -11,7 +12,7 @@ import 'procreate_archive.dart';
 import 'procedural_sources.dart';
 import 'stamp_dynamics.dart';
 
-typedef BrushConversion = ({BrushPack pack, String report});
+typedef BrushConversion = ({BrushPack pack, String report, bool canSupply});
 
 String _label(Object? value, int limit) {
   if (value is! String) return '';
@@ -171,8 +172,8 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       fields.containsKey('renderingMaxTransfer') ||
       fields.containsKey('renderingModulatedTransfer');
   final dynamics = StampDynamics({
-    'spacingJitter': (number('plotSpacingJitter') / 10).clamp(0,1),
-    'speedSpacing': (number('plotSpacingSpeed') / 10).clamp(-1,1),
+    'spacingJitter': (number('plotSpacingJitter') / 10).clamp(0, 1),
+    'speedSpacing': (number('plotSpacingSpeed') / 10).clamp(-1, 1),
     'speedGrowth': unit('dynamicsSpeedSize'),
     'speedOpacity': number('dynamicsSpeedOpacity').clamp(-1, 1),
     'leanOpacity': number('dynamicsTiltOpacity').clamp(-1, 1),
@@ -243,7 +244,7 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
         .clamp(.05, 1),
     'hardness': 1,
     'spacing': (modern ? .72943 * math.pow(spacing, .4558) : spacing).clamp(
-      family == null ? .001 : .035,
+      supplied || family == null ? .001 : .035,
       2,
     ),
     'stabilization': math.max(
@@ -356,13 +357,11 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
         'Combined brush. Secondary mask on primary tip. ${maskModes.containsKey(combine) || combine == 34 ? '' : 'Unknown combine mode $combine uses Multiply.'}',
       if (unit('pencilTaperEndLength') > 0 || unit('taperEndLength') > 0)
         'End taper omitted.',
-      if (record.suppliedShape) 'Shape from supplied PNG.',
-      if (record.suppliedGrain) 'Grain from supplied PNG.',
+      if (record.suppliedShape) 'Shape from supplied image.',
+      if (record.suppliedGrain) 'Grain from supplied image.',
       if (record.shape == null)
         'No embedded shape${missingName("bundledShapePath")}.',
-      if (record.grain == null &&
-          grainId.isNotEmpty &&
-          !grainId.toLowerCase().contains('blank'))
+      if (record.grain == null && grainId.isNotEmpty && !isBlankGrain(grainId))
         'No embedded grain${missingName("bundledGrainPath")}.',
       if (ignored.isNotEmpty)
         'Unmapped settings include ${ignored.take(18).join(', ')}.',
@@ -400,9 +399,14 @@ String _reference(BrushRecord record, bool grain) {
 }
 
 (List<BrushRecord>, String, Map<String, BrushSource>) _prepare(
-  Uint8List bytes,
+  (Uint8List, Uint8List?, File?) input,
 ) {
-  final records = readProcreateArchive(bytes);
+  final (bytes, library, file) = input;
+  final records = readProcreateArchive(
+    bytes,
+    sourceLibrary: library,
+    sourceFile: file,
+  );
   final generated = <String, BrushSource>{};
   for (final record in records.expand((r) => r.parts)) {
     for (final grain in [false, true]) {
@@ -422,9 +426,16 @@ String _reference(BrushRecord record, bool grain) {
 
 Future<BrushConversion> convertProcreate(
   String filename,
-  Uint8List bytes,
-) async {
-  final (records, digest, generated) = await compute(_prepare, bytes);
+  Uint8List bytes, {
+  Uint8List? sourceLibrary,
+  File? sourceFile,
+}) async {
+  final (records, digest, generated) = await compute(_prepare, (
+    bytes,
+    sourceLibrary,
+    sourceFile,
+  ));
+  final addedLibrary = sourceLibrary != null || sourceFile != null;
   final base = _label(
     filename.replaceFirst(
       RegExp(r'\.(brush(set)?|zip)$', caseSensitive: false),
@@ -452,6 +463,7 @@ Future<BrushConversion> convertProcreate(
           source = suppliedImages[embedded] ??= await decodeBrushSource(
             embedded,
             whiteOnBlack: true,
+            maxSide: 4096,
           );
         } else {
           source = await decodeBrushSource(embedded, whiteOnBlack: true);
@@ -481,7 +493,7 @@ Future<BrushConversion> convertProcreate(
       }
     } catch (_) {
       throw FormatException(
-        'Could not read the PNG sources for ${brush.name}.',
+        'Could not read the image sources for ${brush.name}.',
       );
     }
     // Avoid squaring the sparse coverage of identical shape and grain files.
@@ -526,19 +538,39 @@ Future<BrushConversion> convertProcreate(
     final name = _reference(r, true);
     return r.grain == null &&
         name.isNotEmpty &&
-        !name.toLowerCase().contains('blank') &&
+        !isBlankGrain(name) &&
         sourceFamily(name, true) == null;
   }).length;
+  final unresolved = <String>{};
+  for (final part in parts) {
+    for (final grain in [false, true]) {
+      if ((grain ? part.grain : part.shape) != null) continue;
+      final name = _reference(part, grain);
+      if (name.isEmpty || grain && isBlankGrain(name)) continue;
+      unresolved.add('${grain ? "Grain" : "Shape"} · $name');
+    }
+  }
+  final canSupply = unresolved.isNotEmpty;
   final missing = [
     if (suppliedCount > 0)
-      'Supplied PNGs filled $suppliedCount source slots (${suppliedImages.length} files).',
+      'Supplied images filled $suppliedCount source ${suppliedCount == 1 ? 'slot' : 'slots'} (${suppliedImages.length} ${suppliedImages.length == 1 ? 'file' : 'files'}).',
     if (dual > 0)
       'Secondary masks modulate the primary tip in $dual combined brushes.',
     if (estimatedShapes + estimatedGrains > 0)
-      'TipStroke approximations cover $estimatedShapes shapes and $estimatedGrains grains.',
+      'TipStroke approximations cover $estimatedShapes shapes and $estimatedGrains ${estimatedGrains == 1 ? 'grain' : 'grains'}.',
     if (absentShapes > 0) 'Missing shapes use a round stamp. ($absentShapes)',
     if (absentGrains > 0) 'Missing grains are omitted. ($absentGrains)',
   ].join(' ');
+  final remaining = !addedLibrary || unresolved.isEmpty
+      ? ''
+      : [
+          'Still needed',
+          ...unresolved.take(4),
+          if (unresolved.length > 4)
+            'and ${unresolved.length - 4} more in Tip Studio',
+          '',
+          '',
+        ].join('\n');
   return (
     pack: (
       brushes: tips,
@@ -546,11 +578,17 @@ Future<BrushConversion> convertProcreate(
           ? title
           : null,
     ),
+    canSupply: canSupply,
     report:
         '${tips.length == 1 ? tips.single.name : "$title · ${tips.length} editable tips"}\n'
         'Embedded shapes $shapes/${parts.length} · Grains $grains/${parts.length}\n\n'
         '${missing.isEmpty ? "" : "$missing "}'
         'Stamp blending, pressure, movement and grain are approximate. Wet pickup and edges are estimates. No stylus roll or end taper.\n\n'
-        'Keep the original file. Replace missing sources in Tip Studio or add matching PNGs under Sources/Shapes and Sources/Grains in the ZIP.',
+        '${remaining}Keep the original file. '
+        '${addedLibrary
+            ? "Selected images become part of your editable tips and their exports."
+            : canSupply
+            ? "Optional: choose a ZIP of the Images folder with PNGs or JPEGs you have permission to use."
+            : "Edit individual masks in Tip Studio."}',
   );
 }

@@ -2,6 +2,7 @@ import 'package:crypto/crypto.dart';
 
 import 'brush_catalog.dart';
 import 'brush_source.dart';
+import 'procreate_archive.dart' show isBlankGrain;
 
 String? sourceReference(LibraryBrush brush, bool grain) {
   final id = brush.source[grain ? 'grainRef' : 'shapeRef'];
@@ -59,7 +60,7 @@ String sourceChecklist(Iterable<LibraryBrush> tips) {
     if (tip.style != TipStyle.stamp) continue;
     for (final grain in [false, true]) {
       final ref = sourceReference(tip, grain);
-      if (ref == null || grain && ref.toLowerCase().contains('blank')) continue;
+      if (ref == null || grain && isBlankGrain(ref)) continue;
       final status = sourceStatus(tip, grain);
       if (status != 'Approximation' && status != 'Unresolved') continue;
       final name = clean(tip.name);

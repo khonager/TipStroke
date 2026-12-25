@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**M4 · Local source libraries** · [Batch import](PROCREATE_BRUSHES.md#resolve-multiple-source-images) matches a second ZIP against both components. In 41 private ramps, 65 candidate files supplied 80 slots, two embedded images took priority and one grain still used an approximation. All 41 matched their own exchange round trips. Are the faint glaze results caused by pressure response or the masks? Next compare a fixed-pressure tap and line at a known diameter in both apps. Verify the large picker flow on Android and iOS. No external masks ship with the app.
+
 **Android comparison saves** · [Compare brushes](BRUSH_LIBRARY.md#compare-brushes-on-this-device) now verifies each saved document by reading it back. Native stream tests cover delayed and empty copies. Next confirm Save PDF on Xiaomi Android 14 in Downloads and the original provider, including cancellation and retry. The reported 0 B result has not been reproduced on hardware.
 
 **M4 · Textured sweeps** · [Image stamp tests](../test/image_stamp_test.dart) compare six sizes against the general path and exercise editable replay. The private 41 ramps and 72 [stress](BRUSH_ENGINE.md#textured-stamp-performance) snapshots retained identical pixels. How much of the 96 px release sweep still exceeds budget? Next compare the same three saved tips on one Android release, separating timeouts from measured p95.

@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Local source libraries** · [Batch import](PROCREATE_BRUSHES.md#resolve-multiple-source-images) matches a second ZIP against both components. In 41 private ramps, 65 candidate files supplied 80 slots, two embedded images took priority and one grain still used an approximation. All 41 matched their own exchange round trips. Are the faint glaze results caused by pressure response or the masks? Next compare a fixed-pressure tap and line at a known diameter in both apps. Verify the large picker flow on Android and iOS. No external masks ship with the app.
+
 **M4 · Textured sweeps** · [Image stamp tests](../test/image_stamp_test.dart) compare six sizes against the general path and exercise editable replay. The private 41 ramps and 72 [stress](BRUSH_ENGINE.md#textured-stamp-performance) snapshots retained identical pixels. How much of the 96 px release sweep still exceeds budget? Next compare the same three saved tips on one Android release, separating timeouts from measured p95.
 
 **M4 · Glaze flow** · [Transfer checks](../test/glaze_flow_test.dart) found the buildup correction for generated sources was lowering capped flow. Removing it on new imports changed nine primary flows and one mask in the 41 ramps. Previous packages retained all pixels. How does opposing pressure response compare on a real pen? Next compare matched samples with original sources before changing transfer curves.

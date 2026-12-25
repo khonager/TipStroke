@@ -1,3 +1,4 @@
+import 'dart:io' show Directory, File;
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -14,6 +15,7 @@ import 'brush_library_panel.dart';
 import 'color_tools.dart';
 import 'brush_exchange.dart';
 import 'procreate_import.dart';
+import 'procreate_archive.dart' show maxSourceLibraryBytes;
 import 'brush_preferences.dart';
 import 'brush_comparison_dialog.dart';
 import 'brush_performance.dart';
@@ -85,28 +87,67 @@ mixin TipLibraryActions<T extends StatefulWidget> on State<T> {
       buffer.add(part);
     }
     if (RegExp(r'\.(brush(set)?|zip)$', caseSensitive: false).hasMatch(file.name)) {
-      final result = await convertProcreate(file.name, buffer.takeBytes());
-      if (!mounted) return null;
-      final accepted = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          scrollable: true,
-          constraints: const BoxConstraints(maxWidth: 560),
-          title: const Text('Import from Procreate?'),
-          content: Text(result.report),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Import'),
-            ),
-          ],
-        ),
-      );
-      return accepted == true && mounted ? result.pack : null;
+      final original = buffer.takeBytes();
+      var result = await convertProcreate(file.name, original);
+      String? library;
+      while (mounted) {
+        final decision = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            scrollable: true,
+            constraints: const BoxConstraints(maxWidth: 560),
+            title: const Text('Import from Procreate?'),
+            content: Text([
+              if (library != null) 'Source ZIP · $library',
+              result.report,
+            ].join('\n\n')),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              if (library == null && result.canSupply)
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, 'sources'),
+                  child: const Text('Add source ZIP'),
+                ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, 'import'),
+                child: const Text('Import'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || decision == null) return null;
+        if (decision == 'import') return result.pack;
+        final images = await FilePicker.pickFile(type: FileType.any);
+        if (!mounted || images == null) continue;
+        const tooLarge = FormatException(
+          'Source ZIP exceeds 256 MiB. Choose a smaller selection.',
+        );
+        if ((await images.length() ?? 0) > maxSourceLibraryBytes) throw tooLarge;
+        final temp = await Directory.systemTemp.createTemp('tipstroke-sources-');
+        try {
+          final zip = File('${temp.path}/images.zip');
+          var count = 0;
+          final sink = zip.openWrite();
+          try {
+            await sink.addStream(images.readAsByteStream().map((part) {
+              count += part.length;
+              if (count > maxSourceLibraryBytes) throw tooLarge;
+              return part;
+            }));
+          } finally {
+            await sink.close();
+          }
+          if (!mounted) return null;
+          result = await convertProcreate(file.name, original, sourceFile: zip);
+        } finally {
+          await temp.delete(recursive: true);
+        }
+        library = images.name;
+      }
+      return null;
     }
     final pack = await compute(decodeBrushFile, buffer.takeBytes());
     return mounted ? pack : null;

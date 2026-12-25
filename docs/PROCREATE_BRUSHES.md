@@ -19,6 +19,28 @@ in shared tips. Only import and share artwork you have permission to use.
 
 ## Resolve multiple source images
 
+For a whole collection, pick the ZIP of brushes first. In **Import from Procreate?**
+choose **Add source ZIP** and select a ZIP of your local Images folder. Review the
+filled slots, remaining references and approximations. Tap **Import** once to
+install the collection in a new group. Repeated group names get a number.
+Settings come from the brushes. An image library alone cannot create presets.
+Selected images become local editable masks and travel with later tip exports.
+Only use and share images you have permission to use.
+
+In the separate ZIP, put PNG or JPEG files at the root or directly inside
+**Images**. Use **Shapes** and **Grains** directories to constrain a name to one
+role. Match the referenced filename ignoring case. The checklist's appended
+.png convention also works. Duplicate matches for one slot stop the import.
+Embedded and already supplied pixels take priority in each component.
+Supplied and embedded shapes use the archive spacing fit without the generated
+shape floor. The drawing engine still clamps intervals to at least 2% of diameter.
+
+The picker streams up to 256 MiB to a temporary file and removes it after
+conversion. An isolate reads the directory (8 MiB, 4096 entries) and matching
+entries only (68 MiB compressed, 64 MiB inflated, 16 MiB per image). The
+decoder checks 4096 px per side before fitting a 256 px mask. Use smaller
+selections if needed. No image library is installed globally.
+
 Choose **Manage library → Export source checklist** to save a plain text list
 across custom tips. Shared references appear once per role, most widely used
 first. Only unresolved and generated primary and secondary sources are requested. Blank
@@ -54,8 +76,9 @@ This approximates the [Dual Brush controls](https://help.procreate.com/procreate
 
 This is an experimental translation. A private ZIP of 41 exports produced 41
 editable tips on phone and tablet layouts. Six were combined brushes. Just one
-had embedded shape and grain pixels. The remaining references need source
-images from the artist to restore those textures. All 41 test strokes were
+had embedded shape and grain pixels. In a separate private test, 65 named candidate files filled 80 slots.
+One grain had no match. Two different grain names had identical file bytes.
+Matching names alone cannot authenticate the images. All 41 test strokes were
 nonempty and distinct and matched their TipStroke round trips. No matching
 Procreate render has been measured. Only synthetic data is checked in.
 
