@@ -1,5 +1,6 @@
 import 'mask_modes.dart';
 import 'procreate_archive.dart';
+import 'procreate_charge.dart';
 
 /// Semantic inventory, separate from whether the importer read a field.
 /// No unknown payload, file name or raw string is retained.
@@ -550,6 +551,8 @@ Map<String, FieldRule> auditBrush(
         'inactive',
         'Secondary contributes coverage only on the shared path',
       );
+    } else if (key == 'dynamicsLoad' && steadyGlaze(fields)) {
+      mark('inactive', 'Dry glaze without falloff uses a steady paint supply');
     } else if (reservoir && family == 'Wet' && key.startsWith('dynamics')) {
       mark('estimate', switch (key) {
         'dynamicsMix' => 'Reservoir water reduces deposit opacity',

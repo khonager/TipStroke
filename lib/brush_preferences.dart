@@ -1,6 +1,7 @@
 import 'brush_source.dart';
 import 'starter_tip_groups.dart';
 import 'paint_presets.dart';
+import 'procreate_charge.dart';
 import 'studio_activity.dart';
 
 import 'dart:convert';
@@ -838,6 +839,9 @@ class BrushPreferences {
           } else {
             brush.restore(values);
           }
+        }
+        if (result.custom.contains(brush.id) && !result.ownsDefault(brush)) {
+          upgradeGlazeCharge(brush);
         }
         if (erasers[brush.id] case final Map<String, dynamic> values) {
           result._eraserTips[brush.id] = LibraryBrush.fromPackage(

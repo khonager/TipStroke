@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Dry glaze charge** · [Glaze tests](../test/glaze_charge_test.dart) cover shelf migration, exchange, pressure and history. Recorded dynamics remain authoritative for old strokes. Is vendor load active on a dry glaze? Next compare constant-pressure lines with only load changed.
+
 **M4 · Native Paint group** · [Preset tests](../test/paint_presets_test.dart) verify carried pigment after crossing a stripe, tip exchange, editable preview and undo/redo for all four native brushes. The 32 × 32 bristle shape travels inside the tip. No new replay fields are needed. How does pickup feel at light stylus pressure? Next compare the same painted crossing on both mobile hosts.
 
 **M4 · Library preview** · [Isolation tests](../test/brush_preview_test.dart) verify that single stamps, pressure strokes and scale survive exchange without changing paint. All 59 private specimens survived exchange. How close is the relative size curve? Next compare matched picker captures at three preview sizes.

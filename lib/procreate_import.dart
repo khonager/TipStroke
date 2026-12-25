@@ -9,6 +9,7 @@ import 'brush_catalog.dart';
 import 'brush_exchange.dart';
 import 'brush_source.dart';
 import 'procreate_archive.dart';
+import 'procreate_charge.dart';
 import 'procreate_audit.dart';
 import 'procedural_sources.dart';
 import 'stamp_dynamics.dart';
@@ -175,7 +176,7 @@ LibraryBrush _convert(
         (unit('dynamicsMix') > 0 || unit('dynamicsWetnessJitter') > 0),
     'wetVariation': unit('dynamicsWetnessJitter'),
     'dilution': unit('dynamicsMix'),
-    'charge': unit('dynamicsLoad'),
+    'charge': !secondary && steadyGlaze(fields) ? 0 : unit('dynamicsLoad'),
     'attack': unit('dynamicsPressureMix'),
     'pull': unit('dynamicsWetAccumulation'),
     'grade': number('dynamicsMixSoftening').clamp(-1, 1),
@@ -380,6 +381,7 @@ LibraryBrush _convert(
   // Keep the diagnostic bounded and portable. Never retain arbitrary archive
   // objects, source paths, or unknown field values inside the native package.
   package['importDiagnostics'] = <String, dynamic>{
+    'loadMapping': 2,
     'componentCount': record.dual ? 2 : 1,
     'fieldCounts': counts,
     'unknownKeys': gaps

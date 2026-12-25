@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Dry glaze import** · The long-line regression now holds peak alpha across the stroke at two pressures. Five of 41 private imports changed. Existing shelf upgrades and native Paint tests pass. Next check stylus response on mobile.
+
 **Paint starter group** · [Four native recipes](BRUSH_LIBRARY.md#paint) exercise the wet reservoir. The grouped picker, upgrade collisions and painted stripe tests pass on the Flutter host. Next check directional bristle tracks and wash opacity on release hardware.
 
 **Brush previews** · [Stamp and stroke specimens](PROCREATE_BRUSHES.md#library-preview) share settings across the dock and library. Check scale and redraw latency on mobile, including imported single stamps in narrow docks.

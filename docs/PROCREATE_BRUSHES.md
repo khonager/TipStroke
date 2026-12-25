@@ -1,5 +1,9 @@
 # Importing Procreate brushes
 
+## Dry glaze load
+
+For explicitly non-recursive glazes with zero dilution, wetness variation, attack, grade and falloff, saved load no longer implies a distance fade. This is an inferred mapping. Native dry Charge zero means sustained paint. On shelf restore, earlier imports with diagnostics, matching dry defaults and unchanged Charge upgrade once. Saved strokes and standalone native files retain their recorded values. Older shelves without diagnostics need reimport or manual Charge zero with wet paint disabled. Old tips lack the original falloff field. Explicit vendor falloff is still not calibrated.
+
 Open the expanded **Tip Library → Manage library → Import tip or pack**.
 Choose a local `.brush`, `.brushset` or `.zip` containing them, check the source counts and choose
 **Import**. Cancel leaves the shelf unchanged. A set uses the filename as its
