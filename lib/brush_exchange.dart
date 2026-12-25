@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'brush_catalog.dart';
 
 const maxBrushPackMembers = 200;
@@ -32,7 +33,9 @@ BrushPack decodeBrushFile(Uint8List bytes) {
     throw const FormatException('Expected a TipStroke tip or tip pack.');
   }
   if (entries.isEmpty || entries.length > maxBrushPackMembers)
-    throw const FormatException('A pack needs 1–200 tips.');
+    throw const FormatException(
+      'Import 1–200 tips per pack. Split larger collections into separate files.',
+    );
   final seen = <String>{};
   final result = <LibraryBrush>[];
   for (final item in entries) {

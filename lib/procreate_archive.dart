@@ -152,7 +152,7 @@ class _Collection {
         _invalid('Too many nested archives. Open the brush set separately.');
       final settings = parts.last == 'brush.archive';
       if (settings && ++brushes > maxBrushPackMembers)
-        _invalid('More than 200 brushes.');
+        _invalid('More than 200 brushes. Split the set in Procreate and import each file separately.');
       final local = word(p + 42),
           method = short(p + 10),
           packed = word(p + 20),

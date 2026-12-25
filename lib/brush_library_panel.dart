@@ -1010,9 +1010,7 @@ Future<bool> tuneLibraryBrush(
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton(
-                          onPressed: library.custom.length >= 200
-                              ? null
-                              : () => saveVariation(context),
+                          onPressed: () => saveVariation(context),
                           child: const Text('Save as new tip'),
                         ),
                       ),

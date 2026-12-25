@@ -14,6 +14,19 @@ Stamp tips preserve their shape and grain. Ink, line, pencil and airbrush tips c
 
 ## Imported groups and cleanup
 
+The shared Flutter library has no fixed count limit for custom tips or groups.
+Import up to 200 tips per file, with a 32 MiB file limit. Split larger sets
+in Procreate and choose **Import tip or pack** for each file. For a ZIP,
+the limit applies across all nested sets. A named group holds up to 200 tips
+for pack exchange. Favorites and comparison runs also have separate 200-tip
+limits. None of these requires deleting earlier imports.
+
+The editor reads existing Flutter `brushes.json` files in place. It streams
+JSON in a background isolate, shares repeated encoded mask strings on load
+and flushes a temporary file before replacing the saved copy. Search builds
+visible previews on demand. The library still holds decoded tips in memory
+and writes a full snapshot on save. Large textures increase RAM and disk use.
+
 Each file import creates a separate group. Repeated names get a number.
 ZIPs with several sets use separate rows for the sets. Import the source or
 its converted pack once to avoid duplicate copies.
@@ -161,7 +174,7 @@ You can find stock brushes by searching for their author, TipStroke. Imported ti
 
 Saving a created or edited tip equips it for drawing and keeps the library open. Opening the library from a dock slot also assigns the saved tip to that slot.
 
-In the Flutter library, open a category and tap its export icon to save the complete pack in shelf order. Search only changes which brushes are shown. **Export visible brushes** in Library actions saves the filtered selection. Each category holds up to 200 brushes. At capacity, existing members can still be removed. Importing a pack that would overflow an existing category leaves the library intact.
+In the Flutter library, open the group and choose **Export [group] pack** from the library menu. Each named group holds up to 200 tips. Importing another file with the same name creates a numbered group.
 
 ## Original tips
 
@@ -233,7 +246,7 @@ introduced.
 
 ## Favorites and pinned groups
 
-The Flutter editor reads the original editor’s saved custom tips on Android and iOS. Current brush settings and artist-defined reset values carry over independently. A shared brush with the same ID keeps its settings. After migration, deleting a custom tip in Flutter persists across reopening. The library has room for 200 custom tips in addition to the bundled brushes. Native favorites and library order carry over when the corresponding Flutter preference is missing.
+The shared editor preserves earlier Flutter custom tips, settings, reset values, favorites and library order. Deleting a custom tip persists across reopening.
 
 Use the pin icon in the expanded library. Each pinned group has one preview. Tap **Unpin all** and then **Apply** to clear the toolbar while retaining the current tip. Old individual pins and their replacement history are ignored. Saved groups, favorites, defaults and group visibility carry over.
 
@@ -323,7 +336,7 @@ data fail without modifying the library. Pressure curves end at 1 to match the
 canvas controls.
 
 Packages are capped at 512 KiB; names at 60 characters, author at 80, description
-at 1,000. `files/brush-library.json` stores at most 200 presets and 32 MiB, using
+at 1,000. The retired Android store `files/brush-library.json` held at most 200 presets and 32 MiB, using
 AtomicFile replacement. Parsing and file IO run off the input thread. A failed
 load preserves the file and disables mutations. Shared attachments use a dedicated
 FileProvider cache directory bounded to 20 recent files. Imports always receive a
@@ -363,7 +376,7 @@ The picker and pinned shortcuts show white pressure strokes on charcoal, rendere
 
 The library's **Categories** control creates, renames, removes, and orders named categories. A tip's **More → Categories** control adds it to any number of groups, including built-in tips. Select a category and drag its tips to arrange the pack. Removing a category leaves its tips intact; deleting a custom tip removes its memberships.
 
-**Export [category] pack** writes an ordered `.tipbrushpack` JSON file (`tipstroke-brush-pack`, version 1), including each tip's settings, attribution, and embedded shape/grain textures. Import accepts both packs and existing `.tipbrush` files. Packs are fully validated before saving; imported tips receive new IDs and a new category, preserving existing tips. Limits: 64 categories, 200 tips per category/pack and in the custom library, 32 MiB per pack, and the existing individual-tip bounds. Category order and membership are local preferences, separate from drawing data. Pack reads/writes and library persistence run off the input thread.
+**Export [category] pack** writes an ordered `.tipbrushpack` JSON file (`tipstroke-brush-pack`, version 1), including each tip's settings, attribution, and embedded shape/grain textures. Import accepts both packs and existing `.tipbrush` files. Packs are fully validated before saving; imported tips receive new IDs and a new category, preserving existing tips. The retired Android editor limited the library to 64 categories and 200 custom tips. [Current Flutter limits](#imported-groups-and-cleanup) apply per group and file. Category order and membership are local preferences, separate from drawing data. Pack reads/writes and library persistence run off the input thread.
 
 Tips can be held and dragged to reorder. A floating stroke preview follows the pointer, with an insertion marker at the destination and edge scrolling for longer libraries. All tips, Ink and My tips share a persisted library order; categories and Favorites keep their own persisted order. Search filters preserve the relative order of hidden tips.
 

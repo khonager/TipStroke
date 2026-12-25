@@ -454,9 +454,7 @@ class _GroupEditor {
           IconButton(
             tooltip: 'Create category',
             icon: const TipIcon(Icons.create_new_folder_outlined),
-            onPressed: prefs.categories.length >= 64
-                ? null
-                : () => view.organize(TipLibraryEdit.naming),
+            onPressed: () => view.organize(TipLibraryEdit.naming),
           ),
           IconButton(
             tooltip: 'Done',
@@ -542,9 +540,7 @@ class _GroupEditor {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: TextButton(
-                    onPressed: data.library.categories.length >= 64
-                        ? null
-                        : () => view.organize(TipLibraryEdit.defaults),
+                    onPressed: () => view.organize(TipLibraryEdit.defaults),
                     child: const Text('Add a default group'),
                   ),
                 ),

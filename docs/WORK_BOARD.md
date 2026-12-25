@@ -16,6 +16,8 @@
 
 **M4 · Grain** · [Mask tests](../test/procreate_import_test.dart) cover slip, height, bounds and exchange. The private pair and grain pass changed 33 of 41 ramps from the earlier renderer. Which phase matches the original? Next measure a turn with identical source pixels.
 
+**Large tip libraries** · [Picker tests](../test/export_destination_test.dart) reopen 201, 500 and 1,000 tips at phone and tablet sizes. [Upgrade tests](../test/imported_groups_test.dart) cover duplicate drops and more than 64 groups. Six imports of a private 41-tip archive retained all 246 packages on the Flutter test host. Next measure sustained memory, scrolling and save time with large textures on Android and iPad.
+
 **Brush comparison PDF** · [Compare brushes](BRUSH_LIBRARY.md#compare-brushes-on-this-device) defaults to a PDF with timings and stroke samples. A 41-tip Flutter run fit in one 4.17 MB report. Verify Files and chat attachment on Android and iOS hardware.
 
 **M4 · Combined stamps** · [Secondary mask tests](../test/procreate_import_test.dart) cover sibling masks, exchange and reset. The private 41-tip ramp changed only the six pairs and reopened pixel-identically. How well does the shared path match independent spacing? Next compare against registered Procreate strokes with the 67 missing mask paths supplied.

@@ -505,6 +505,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
         }
       }
     }
+    final matches = results.entries.toList(growable: false);
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(
         dragDevices: PointerDeviceKind.values.toSet(),
@@ -670,13 +671,16 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                             ),
                           )
                         else
-                          GridView.extent(
-                            maxCrossAxisExtent: 115,
-                            mainAxisExtent: 62,
-                            children: [
-                              for (final entry in results.entries)
-                                tile(entry.value, data.visible[entry.key]!),
-                            ],
+                          GridView.builder(
+                            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 115,
+                              mainAxisExtent: 62,
+                            ),
+                            itemCount: matches.length,
+                            itemBuilder: (_, index) {
+                              final entry = matches[index];
+                              return tile(entry.value, data.visible[entry.key]!);
+                            },
                           ),
                     ],
                   );

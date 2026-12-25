@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'dart:convert';
+
+import 'package:ink_lab/brush_exchange.dart';
+import 'package:ink_lab/file_drops.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,11 +51,49 @@ void main() {
       while (prefs.categories.length < 63) {
         prefs.category('Test ${prefs.categories.length}');
       }
-      expect(
-        () => prefs.installCollection((group: 'Ink', brushes: [stock, nested])),
-        throwsFormatException,
+      prefs.installCollection((group: 'Ink', brushes: [stock, nested]));
+      expect(prefs.custom.length, before + 2);
+      expect(prefs.categories, hasLength(65));
+      await prefs.save();
+      final restored = await BrushPreferences.load(dir);
+      expect(restored.categories, prefs.categories);
+    },
+  );
+  test(
+    'drop into a full old shelf preserves originals and isolates copies',
+    () async {
+      final base = prefs.brushes.first;
+      final originals = [
+        for (var i = 0; i < 200; i++)
+          {...base.package(), 'id': 'old-$i', 'name': 'Old $i'},
+      ];
+      prefs.file.writeAsStringSync(
+        jsonEncode({
+          'custom': originals,
+          'presets': {
+            'old-0': {'size': 43.0},
+          },
+          'categories': {'Original': originals.map((b) => b['id']).toList()},
+          'penId': 'old-0',
+          'favorites': ['old-0'],
+        }),
       );
-      expect(prefs.custom.length, before);
+      final shelf = await BrushPreferences.load(dir);
+      final file = File('${dir.path}/Original.tipbrushpack')
+        ..writeAsBytesSync(encodeBrushFile([shelf.penTip!], group: 'Original'));
+      expect(await DroppedFile(file).install(shelf), 1);
+      expect(await DroppedFile(file).install(shelf), 1);
+      final restored = await BrushPreferences.load(dir);
+      expect(restored.custom, hasLength(202));
+      expect(restored.penTip!.size, 43);
+      expect(restored.penTip!.source['size'], base.source['size']);
+      expect(restored.favorites, ['old-0']);
+      expect(restored.categories['Original'], hasLength(200));
+      expect({
+        'old-0',
+        restored.categories['Original 2']!.single,
+        restored.categories['Original 3']!.single,
+      }, hasLength(3));
     },
   );
   test(
@@ -142,7 +184,9 @@ void main() {
         await tap(find.text('Cancel'));
         expect(prefs.categories.containsKey('Sketch'), true);
         await tap(find.byTooltip('Remove Sketch'));
-        await tap(find.widgetWithText(FilledButton, 'Delete group and 1 custom tip'));
+        await tap(
+          find.widgetWithText(FilledButton, 'Delete group and 1 custom tip'),
+        );
         await settleWrites(t, prefs);
         final restored = (await t.runAsync(() => BrushPreferences.load(dir)))!;
         expect(restored.categories.containsKey('Sketch'), false);

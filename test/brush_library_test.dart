@@ -483,7 +483,7 @@ void main() {
   });
 
   test(
-    'all 200 native custom slots remain available alongside bundled tips',
+    'Studio copies remain available past 200 custom tips',
     () async {
       final directory = Directory.systemTemp.createTempSync(
         'tipstroke-full-library',
@@ -497,11 +497,11 @@ void main() {
       for (var i = 0; i < 200; i++) {
         prefs.create('Custom tip $i', base);
       }
-      expect(() => prefs.create('Overflow', base), throwsFormatException);
+      prefs.create('Another copy', base);
       await prefs.save();
       final restored = await BrushPreferences.load(directory);
-      expect(restored.custom, hasLength(200));
-      expect(restored.brushesIn('/custom').last.name, 'Custom tip 199');
+      expect(restored.custom, hasLength(201));
+      expect(restored.brushesIn('/custom').last.name, 'Another copy');
       expect(restored.brushesIn(null).length, greaterThan(200));
     },
   );

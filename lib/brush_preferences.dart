@@ -322,10 +322,8 @@ class BrushPreferences {
 
   LibraryBrush create(String name, LibraryBrush base) {
     final title = name.trim();
-    if (title.isEmpty || title.length > 60 || custom.length >= 200)
-      throw const FormatException(
-        'Use a tip name of 1–60 characters. The library holds 200 custom tips.',
-      );
+    if (title.isEmpty || title.length > 60)
+      throw const FormatException('Use a tip name of 1–60 characters.');
     final b = LibraryBrush.fromPackage({
       ...base.package(),
       'name': title,
@@ -338,20 +336,28 @@ class BrushPreferences {
   }
 
   bool deleteCustom(String id) {
-    if (!custom.remove(id)) return false;
-    brushes.removeWhere((brush) => brush.id == id);
-    _hiddenTips.remove('draw:brush:$id');
-    _ownedDefaults.remove(id);
-    favorites.remove(id);
-    _libraryOrder.remove(id);
-    _eraserTips.remove(id);
-    if (penId == id) penId = null;
-    if (eraserId == id) eraserId = null;
-    for (final members in categories.values) {
-      members.remove(id);
-    }
-    categoryDefaults.removeWhere((_, value) => value == id);
+    if (!custom.contains(id)) return false;
+    _deleteCustom({id});
     return true;
+  }
+
+  void _deleteCustom(Set<String> ids) {
+    if (ids.isEmpty) return;
+    custom.removeAll(ids);
+    brushes.removeWhere((brush) => ids.contains(brush.id));
+    for (final id in ids) {
+      _hiddenTips.remove('draw:brush:$id');
+      _eraserTips.remove(id);
+    }
+    _ownedDefaults.removeAll(ids);
+    favorites.removeAll(ids);
+    _libraryOrder.removeWhere(ids.contains);
+    if (ids.contains(penId)) penId = null;
+    if (ids.contains(eraserId)) eraserId = null;
+    for (final members in categories.values) {
+      members.removeWhere(ids.contains);
+    }
+    categoryDefaults.removeWhere((_, value) => ids.contains(value));
   }
 
   bool hasCategory(String name) => categories.keys.any(
@@ -373,12 +379,8 @@ class BrushPreferences {
   }
 
   void category(String name) {
-    if (name.trim().isEmpty ||
-        name.trim().length > 80 ||
-        categories.length >= 64 && !categories.containsKey(name.trim()))
-      throw const FormatException(
-        'Use a category name of 1–80 characters. The library holds 64 categories.',
-      );
+    if (name.trim().isEmpty || name.trim().length > 80)
+      throw const FormatException('Use a category name of 1–80 characters.');
     categories.putIfAbsent(name.trim(), () => {});
   }
 
@@ -483,10 +485,8 @@ class BrushPreferences {
       final key = nested is String && nested.length <= 60 ? nested.trim() : '';
       (groups[key] ??= []).add(index);
     }
-    if (groups.isEmpty || categories.length + groups.length > 64) {
-      throw const FormatException(
-        'The library holds 64 groups. Remove a group first.',
-      );
+    if (groups.isEmpty) {
+      throw const FormatException('No tips in this collection.');
     }
     final members = installPack((brushes: incoming.brushes, group: null));
     final names = <String>[];
@@ -527,9 +527,7 @@ class BrushPreferences {
         if (_eraserTips[id] != null) id: _eraserTips[id]!,
     };
     final pen = penId, eraser = eraserId;
-    for (final id in ids) {
-      deleteCustom(id);
-    }
+    _deleteCustom(ids);
     if (group != null) {
       categories.remove(group);
       categoryDefaults.remove(group);
@@ -588,8 +586,6 @@ class BrushPreferences {
         members.add(copy);
       }
     }
-    if (custom.length + installed.length > 200)
-      throw const FormatException('The library holds 200 custom tips.');
     final group = incoming.group?.trim();
     final memberIds = members.map((brush) => brush.id);
     if (group != null) {
@@ -657,12 +653,30 @@ class BrushPreferences {
     }
   }
 
-  static (BrushPreferences, Map<String, dynamic>)
-  _readSaved(File file, String catalog, Uint8List experimental) {
+  static Future<BrushPreferences> _readSaved(
+    File file,
+    String catalog,
+    Uint8List experimental,
+  ) async {
     final result = BrushPreferences(file, LibraryBrush.parse(catalog));
     Map<String, dynamic> prefs = {};
     if (file.existsSync()) {
-      prefs = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      // Stream the existing JSON format. A mask often occurs in both the
+      // artist's reset values and the current preset, or across copies.
+      final masks = <String>{};
+      final decoder = JsonDecoder((key, value) {
+        if (key == 'coverage' && value is String && !masks.add(value)) {
+          return masks.lookup(value);
+        }
+        return value;
+      });
+      prefs =
+          await file
+                  .openRead()
+                  .transform(utf8.decoder)
+                  .transform(decoder)
+                  .single
+              as Map<String, dynamic>;
       if (prefs['finger'] case final bool finger) {
         result.finger = finger;
       }
@@ -719,15 +733,11 @@ class BrushPreferences {
         result.tips.restore(saved);
       }
       final entries = prefs['custom'] as List? ?? [];
-      // Older versions could migrate four retired presets into a full library.
-      if (entries.length > 200 + _retiredIds.length)
-        throw const FormatException('Too many saved tips.');
+      final ids = result.brushes.map((b) => b.id).toSet();
       for (final item in entries.cast<Map<String, dynamic>>()) {
         if (_retiredIds.contains(item['id'])) continue;
-        if (result.custom.length >= 200)
-          throw const FormatException('Too many saved tips.');
         final brush = LibraryBrush.fromPackage(item);
-        if (result.brushes.any((b) => b.id == brush.id))
+        if (!ids.add(brush.id))
           throw const FormatException('Duplicate saved tip.');
         result.brushes.add(brush);
         result.custom.add(brush.id);
@@ -850,7 +860,16 @@ class BrushPreferences {
       result._addPixelTools();
       result._addExperimental(experimental);
     }
-    return (result, prefs);
+    if (!prefs.containsKey('favorites')) {
+      result.favorites.addAll(const ['pencil-v1', 'ink-v1', 'airbrush-v1']);
+    }
+    if (prefs['starterTipGroupsAdded'] != true) {
+      // Existing names, membership, visibility and order belong to the artist.
+      for (final name in starterTipGroups.keys) {
+        if (!result.hasCategory(name)) result.addStarterGroup(name);
+      }
+    }
+    return result;
   }
 
   static Future<BrushPreferences> load(Directory directory) async {
@@ -860,20 +879,10 @@ class BrushPreferences {
     final experimental = await _experimentalPack();
     final file = File('${directory.path}/brushes.json');
     await _pendingWrites[file.absolute.path];
-    final (result, prefs) = await Isolate.run(
+    final result = await Isolate.run(
       () => _readSaved(file, source, experimental),
     );
     result.activity = await StudioActivity.open(directory);
-    if (!prefs.containsKey('favorites')) {
-      result.favorites.addAll(const ['pencil-v1', 'ink-v1', 'airbrush-v1']);
-    }
-    if (prefs['starterTipGroupsAdded'] != true) {
-      // Existing names, membership, visibility and order belong to the artist.
-      for (final name in starterTipGroups.keys) {
-        if (result.categories.length >= 64) break;
-        if (!result.hasCategory(name)) result.addStarterGroup(name);
-      }
-    }
     return result;
   }
 
@@ -884,7 +893,19 @@ class BrushPreferences {
     final file = File(path);
     file.parent.createSync(recursive: true);
     final tmp = File('$path.tmp');
-    tmp.writeAsStringSync(jsonEncode(snapshot), flush: true);
+    // Encode in bounded chunks even if a single non-ASCII name would
+    // otherwise widen the entire JSON string. Publish only after flush.
+    final output = tmp.openSync(mode: FileMode.write);
+    try {
+      JsonUtf8Encoder(
+        null,
+        null,
+        64 * 1024,
+      ).startChunkedConversion(_SnapshotSink(output)).add(snapshot);
+      output.flushSync();
+    } finally {
+      output.closeSync();
+    }
     tmp.renameSync(path);
   });
 
@@ -957,4 +978,15 @@ class BrushPreferences {
     });
     return write;
   }
+}
+
+class _SnapshotSink implements Sink<List<int>> {
+  _SnapshotSink(this.file);
+  final RandomAccessFile file;
+
+  @override
+  void add(List<int> chunk) => file.writeFromSync(chunk);
+
+  @override
+  void close() {} // The writer owns the file, including on encoding errors.
 }

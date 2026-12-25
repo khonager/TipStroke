@@ -286,6 +286,113 @@ void main() {
       }
     },
   );
+  for (final size in [const Size(360, 760), const Size(1120, 820)]) {
+    testWidgets('picker batches survive reopen, search and undo at $size', (
+      t,
+    ) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = size;
+      addTearDown(t.view.reset);
+      final dir = Directory.systemTemp.createTempSync('large-picker');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final previous = FilePickerPlatform.instance;
+      final files = _Files();
+      FilePickerPlatform.instance = files;
+      addTearDown(() => FilePickerPlatform.instance = previous);
+      var shelf = (await t.runAsync(() => BrushPreferences.load(dir)))!;
+      final base = shelf.brushes.firstWhere((b) => b.id == 'ink-v1');
+      final members = [
+        for (var i = 0; i < 200; i++)
+          LibraryBrush.fromPackage({
+            ...base.package(),
+            'id': 'batch-$i',
+            'name': '試 Ink $i',
+          }),
+      ];
+      final expected = <String, List<String>>{};
+      Future<void> open() async {
+        await t.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            home: Scaffold(
+              body: libraryMenu(library: shelf, active: shelf.brushes.first),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+      }
+
+      await open();
+      var total = 0;
+      for (final count in [200, 1, 199, 100, 200, 200, 100]) {
+        final file = File('${dir.path}/Studio.tipbrushpack')
+          ..writeAsBytesSync(
+            encodeBrushFile(members.take(count).toList(), group: 'Studio'),
+          );
+        files.nextFile = LinuxPlatformFile.fromPath(file.path);
+        await libraryAction(t, 'Import tip or pack');
+        total += count;
+        for (var i = 0; i < 400 && shelf.custom.length < total; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await t.pump(const Duration(milliseconds: 25));
+        }
+        await settleWrites(t, shelf);
+        await t.pumpAndSettle();
+        expect(shelf.custom, hasLength(total));
+        final group = expected.isEmpty
+            ? 'Studio'
+            : 'Studio ${expected.length + 1}';
+        expected[group] = shelf.categories[group]!.toList();
+        expect(expected[group], hasLength(count));
+        if (const {201, 500, 1000}.contains(total)) {
+          shelf = (await t.runAsync(() => BrushPreferences.load(dir)))!;
+          expect(
+            shelf.brushesIn('/custom').map((b) => b.id),
+            expected.values.expand((row) => row),
+          );
+          for (final row in expected.entries) {
+            expect(shelf.categories[row.key]!.toList(), row.value);
+          }
+          await open();
+        }
+      }
+      await t.tap(find.byTooltip('Search tips'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), '試 Ink');
+      await t.pumpAndSettle();
+      final grid = find.byType(GridView);
+      expect(
+        t.widget<GridView>(grid).childrenDelegate.estimatedChildCount,
+        1000,
+      );
+      final scroll = t.state<ScrollableState>(
+        find.descendant(of: grid, matching: find.byType(Scrollable)),
+      );
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await t.pumpAndSettle();
+      expect(find.text('試 Ink 99'), findsWidgets);
+      final group = shelf.brushesIn(BrushPreferences.categorySection('Studio'));
+      expect(
+        decodeBrushFile(encodeBrushFile(group, group: 'Studio')).brushes
+            .map((b) => b.id),
+        expected['Studio'],
+      );
+      expect(
+        decodeBrushFile(encodeBrushFile([group.last])).brushes.single.name,
+        '試 Ink 199',
+      );
+      final undo = shelf.removeTips(
+        group.map((b) => b.id).toSet(),
+        group: 'Studio',
+      );
+      expect(shelf.custom, hasLength(800));
+      expect(undo(), isTrue);
+      expect(shelf.custom, hasLength(1000));
+      expect(shelf.categories['Studio']!.toList(), expected['Studio']);
+    });
+  }
   testWidgets(
     'importing a named pack saves its group and tip',
     (tester) async {

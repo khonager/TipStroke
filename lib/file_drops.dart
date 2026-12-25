@@ -48,9 +48,9 @@ class DroppedFile {
     if (await file.length() > maxBrushFileBytes)
       throw const FormatException('Tip pack exceeds 32 MB.');
     final pack = await compute(decodeBrushFile, await file.readAsBytes());
-    final count = prefs.installPack(pack).length;
+    prefs.installCollection(pack);
     await prefs.save();
-    return count;
+    return pack.brushes.length;
   }
 }
 
