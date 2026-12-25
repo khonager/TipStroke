@@ -528,6 +528,10 @@ Future<bool> tuneLibraryBrush(
               (v) => motion.followDirection = v,
             );
             if (brush.style == TipStyle.stamp) {
+              if(brush.grainType!='NONE'){
+                choices('grainMode','Grain blend',brush.grainMode,original.grainMode,maskModes,(v)=>brush.grainMode=v);
+                ranges(StampDynamics.grainInputs.toList());
+              }
               if(!editingMask){
                 toggle('dual','Secondary mask',brush.secondary!=null,original.secondary!=null,(enabled){
                   brush.secondary=enabled?LibraryBrush.fromPackage(brush.package()):null;
@@ -555,7 +559,7 @@ Future<bool> tuneLibraryBrush(
               toggle('smoothGrain', 'Smooth grain sampling', brush.smoothGrain,
                   original.smoothGrain, (v) => brush.smoothGrain = v);
             }
-            ranges(StampDynamics.ranges.keys.where((k)=>!StampDynamics.colorInputs.contains(k)).toList());
+            ranges(StampDynamics.ranges.keys.where((k)=>!StampDynamics.colorInputs.contains(k)&&!StampDynamics.grainInputs.contains(k)).toList());
             group = 'Color · Stamps and strokes';
             ranges(StampDynamics.colorInputs.where((k)=>k.startsWith('accent')||k.startsWith('stroke')).toList());
             group = 'Color · Pressure';

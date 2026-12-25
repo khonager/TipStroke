@@ -143,7 +143,10 @@ class _Collection {
           parts.last.endsWith('.png');
       final isSource =
           supplied ||
-          RegExp(r'(^|[-_])(shape|grain)\.png$').hasMatch(parts.last);
+          (parts.last.endsWith('.png') &&
+              !parts.contains('quicklook') &&
+              !parts.contains('preview') &&
+              parts.last != 'thumbnail.png');
       if (!child && !isSource && parts.last != 'brush.archive') continue;
       if (child && nested)
         _invalid('Too many nested archives. Open the brush set separately.');
@@ -261,7 +264,15 @@ class _Collection {
                 key.substring(0, key.lastIndexOf('/') + 1) == prefix &&
                 (key.endsWith('-$role.png') || key.endsWith('_$role.png')),
           );
-          return matches.length == 1 ? files[matches.single] : null;
+          if (matches.length == 1) return files[matches.single];
+          final value =
+              settings[role == 'shape'
+                  ? 'bundledShapePath'
+                  : 'bundledGrainPath'];
+          if (value is! String || !value.toLowerCase().endsWith('.png'))
+            return null;
+          final leaf = value.split('/').last.toLowerCase();
+          return files['$prefix$leaf'];
         }
 
         final shape = source('shape'), grain = source('grain');

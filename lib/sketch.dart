@@ -20,6 +20,7 @@ import 'linked_paint.dart';
 export 'layer_filters.dart' show RasterFilter, FilterSettings, ColorizeInputs;
 export 'layer_blend.dart' show LayerBlendMode;
 import 'brush_catalog.dart';
+import 'stamp_dynamics.dart';
 import 'desk_stroke.dart';
 import 'native_graphite_grain.g.dart';
 import 'brush_aids.dart';
@@ -2849,7 +2850,8 @@ class Sketch {
     final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
     final secondary=brush?.usesStamps==true?brush!.secondary:null;
     final dual=secondary==null?null:_StampMask(secondary,diameter/brush!.size,pressure,tilt,strokeSpeed,_dabBearing,_dabTravel,_colorSeed);
-    final baseGrain = brush?.stampGrain;
+    final treatment=brush==null?null:_GrainTreatment.forTip(brush,diameter,_dabBearing,_dabTravel,_colorSeed,_stampIndex);
+    final baseGrain = treatment?.tile??brush?.stampGrain;
     final grain = pixelSize == 1
         ? baseGrain
         : baseGrain?.filteredForPreview(pixelSize);
@@ -2958,7 +2960,7 @@ class Sketch {
     // A fully opaque, binary grain fixed to the paper has an idempotent
     // interior too. The antialiased edge still uses the normal stamp math.
     final pattern =
-        skipPainted && dual==null &&
+        skipPainted && dual==null && treatment==null &&
             selection == null &&
             !stampGrain &&
             frame == null &&
@@ -3234,7 +3236,7 @@ class Sketch {
                   : u.abs() > 1 || v.abs() > 1
                   ? 0.0
                   : 1.0;
-              var maskAlpha = grain == null
+              var maskAlpha = treatment!=null?treatment.apply(shapeCoverage,X*pixelSize,Y*pixelSize,documentX.toDouble(),documentY.toDouble()):grain == null
                   ? shapeCoverage
                   : shapeCoverage *
                         (frame == null

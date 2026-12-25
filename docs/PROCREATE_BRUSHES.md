@@ -70,14 +70,14 @@ set embeds those images. Thumbnails cannot supply the missing masks.
 
 | Feature | Translation | Fidelity boundary |
 | --- | --- | --- |
-| Single and set | Binary NSKeyedArchiver root in Brush.archive, sibling Shape.png and Grain.png or uniquely role-labelled PNGs ending in -Shape, _Shape, -Grain or _Grain. Skip Reset, AppleDouble and __MACOSX. A direct SubNN component is read under the same metadata, pixel and component limits | One ZIP wrapper may contain brushes or sets in folders. No deeper archives, XML plists, manifest ordering or multiple/nested secondaries |
+| Single and set | Binary NSKeyedArchiver root in Brush.archive, sibling Shape.png and Grain.png or exact named sibling PNGs after uniquely role-labelled PNGs ending in -Shape, _Shape, -Grain or _Grain. Skip Reset, AppleDouble and __MACOSX. A direct SubNN component is read under the same metadata, pixel and component limits | One ZIP wrapper may contain brushes or sets in folders. No deeper archives, XML plists, manifest ordering or multiple/nested secondaries |
 | Masks | White luminance times alpha, fitted to 256 px square. Edit, invert or replace in Studio | No thumbnails or bundled assets. Named missing masks use independently generated 128 px patterns where recognized. Unknown shapes use round and unknown grains use none. Resampling and polarity need comparison |
 | Size and spacing | Estimate 12–240 px from paintSize and maxSize, otherwise start at 32 px. Modern spacing uses a nonlinear slider fit. Procedural stamps have a 3.5% floor | Match diameter manually. UI percentages and size limits are uncalibrated |
 | Pressure | Positive size response sets minimum width. Positive opacity and flow responses combine into minimum opacity. Fit up to six dictionary or string points per curve in log space. Compose the overall response with size and an amplitude-weighted combination of opacity and flow exponents. Studio limits both exponents to .25–2 | No inverse response, independent flow curve, spline or Pencil calibration. Unknown curve forms use linear |
 | Shape | Angle from radians, roundness as aspect, full positive rotation follows bearing. Normalized count ×16, limited to 1–8 | No partial rotation, flip, azimuth, barrel roll or count jitter |
 | Jitter and scatter | Independent seeded offsets along and across the path use the modern slider fit, shape scatter becomes angular jitter up to 180°. Size and opacity jitter use seeded dabs | Different distributions, no spacing jitter or shared random seed |
 | Motion | Larger of smoothing and moving average sets stabilization. Negative speed size maps to taper. Tilt size expands the stamp | No FFT filtering, tilt thresholds, gradation or tilt opacity |
-| Grain | Depth and estimated repeat period of 64 × √scale px. Texturized uses canvas. Moving uses stamp at zero movement, otherwise Follow path | No continuous slip, rotation, zoom, depth modulation, contrast or blend modes |
+| Grain | Depth and estimated repeat period of 64 × √scale px. Texturized uses canvas. Moving interpolates stamp slip along path distance. Advanced exposes grain blend, brightness, contrast, seeded phase, depth jitter, direction and size tracking. Inversion applies on import | Mask blending and height response are estimates. No independent camera rotation or material maps |
 | Paint | Normal, Multiply, Screen, Add and Lighten on active-layer pixels. Approximate lightness for Add and Screen. Seeded stamp and stroke color, secondary ink, pressure and tilt color response | No wet mixing, edge effects, barrel roll, exact dual paths or exact source rendering presets |
 
 An artist-provided studio photograph gave a rough check for a cloud brush.
@@ -206,7 +206,7 @@ ProCraft's native mapping and Brush Bridge agree on codes 0 through 4.
 The blendGammaCorrect flag requests lightness. A missing glow source gets a
 narrow emitter with a diffuse fringe. Supplied and embedded masks take priority.
 The six source rendering presets are identified in descriptions and currently
-share stamp buildup. Grain still multiplies coverage. Color burn, linear burn,
+share stamp buildup. Grain now blends shape coverage using a selectable operation. Color burn, linear burn,
 difference and height grain modes, source taper, random grain offsets, wet
 transport, roll and dual-tip composition need controlled comparisons.
 The private 41-tip audit found five Add, one Screen, one Multiply, one Lighten

@@ -24,6 +24,25 @@ void main() {
     return ZipEncoder().encodeBytes(a);
   }
 
+  test('named PNGs stay local to their own component',()async{
+    final settings=ZipDecoder().decodeBytes(fixture('Vapor')).findFile('Brush.archive')!.content;
+    final bytes=bundle({
+      'A/Brush.archive':settings,
+      'A/Sample-Cloud.png':stripes,
+      'A/Sub07/Brush.archive':settings,
+      'A/Sub07/Sample-Cloud.png':checks,
+      'A/QuickLook/Sample-Clouds.png':checks,
+    });
+    final tip=(await convertProcreate('Layers.brushset',bytes)).pack.brushes.single;
+    expect(sourceStatus(tip,false),'Embedded');
+    expect(sourceStatus(tip.secondary!,false),'Embedded');
+    expect(tip.shapePixels,isNot(tip.secondary!.shapePixels));
+    expect(sourceStatus(tip,true),'Approximation');
+    for(final extra in ['Sub02','Sub01/Sub03']){
+      expect(()=>readProcreateArchive(bundle({'Brush.archive':settings,'Sub01/Brush.archive':settings,'$extra/Brush.archive':settings})),throwsFormatException);
+    }
+  });
+
   test('outer role folders fill matching references across brushes and honor embedded pixels', () async {
     final bytes = bundle({
       'a.brush': fixture('Atomizer'),

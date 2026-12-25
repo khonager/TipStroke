@@ -57,6 +57,8 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     r'$class',
     'blendGammaCorrect',
     'shapeFilter',
+    'shapeInverted',
+    'textureInverted',
     'textureFilter',
     'bundledShapePath',
     'bundledGrainPath',
@@ -156,6 +158,16 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
       ? (scale * (family == 'cloud' ? 113 : 78)).round().clamp(12, 240)
       : 32;
   final dynamics = StampDynamics({
+    if (application == 0) ...{
+      'grainSlip': 1 - movement,
+      'grainZoom': 1 - unit('textureZoom', 1),
+      'grainTurn': number('textureRotation').clamp(-1, 1),
+      if (flag('textureOffsetJitter')) 'grainOffset': 1,
+    },
+    'grainContrast': number('textureContrast').clamp(-1, 1),
+    'grainBrightness': number('textureBrightness').clamp(-1, 1),
+    'grainVariation': unit('grainDepthJitter'),
+    'grainFloor': unit('grainDepthMinimum'),
     'rotationJitter': unit('shapeScatter') * 180,
     'lateralJitter': jitter('plotJitter'),
     'linearJitter': jitter('plotJitterLongitudinal'),
@@ -222,6 +234,8 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'shadeTransition': .4,
     'stamp': <String, dynamic>{
       ...dynamics.package,
+      if (grainCode == 34 || maskModes.containsKey(grainCode))
+        'grainMode': grainCode == 34 ? 19 : grainCode.toInt(),
       if (record.dual)
         'combineMode': combine == 34
             ? 19
@@ -293,10 +307,8 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
         emitting
             ? 'Approximate luminance blending.'
             : 'Luminance blending omitted.',
-      if (grainCode != 1 &&
-          grainId.isNotEmpty &&
-          !grainId.toLowerCase().contains('blank'))
-        'Grain blend $grainCode approximated by Multiply.',
+      if (grainCode != 34 && !maskModes.containsKey(grainCode))
+        'Unknown grain blend $grainCode uses Multiply.',
       if ([
         'dynamicsMix',
         'dynamicsMixSoftening',
@@ -313,10 +325,6 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
         'Tilt opacity and gradation omitted.',
       if (record.dual)
         'Combined brush. Secondary mask on primary tip. ${maskModes.containsKey(combine) || combine == 34 ? '' : 'Unknown combine mode $combine uses Multiply.'}',
-      if (number('textureRotation') != 0 ||
-          number('textureZoom') != 0 ||
-          flag('textureOffsetJitter'))
-        'Grain rotation, zoom and random offset omitted.',
       if (number('dynamicsSpeedOpacity') != 0 ||
           number('dynamicsSpeedSize') > 0)
         'Speed opacity and positive speed size omitted.',
@@ -406,14 +414,19 @@ Future<BrushConversion> convertProcreate(
           source = await decodeBrushSource(embedded, whiteOnBlack: true);
         }
         if (source == null) continue;
-        setBrushSource(brush, source, grain: grain);
+        final invert =
+            record.settings[grain ? 'textureInverted' : 'shapeInverted'];
+        final mask = invert == true || invert == 1
+            ? invertBrushSource(source)
+            : source;
+        setBrushSource(brush, mask, grain: grain);
         brush.source['${role}Origin'] = supplied
             ? 'Supplied'
             : embedded != null
             ? 'Embedded'
             : 'Approximation';
         brush.source['${role}Digest'] = sha256
-            .convert(source.coverage)
+            .convert(mask.coverage)
             .toString();
         if (supplied) {
           suppliedCount++;

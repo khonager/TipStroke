@@ -66,7 +66,7 @@ class LibraryBrush {
   late Map<String, dynamic> _options;
 
   LibraryBrush? secondary;
-  int combineMode=1;
+  int combineMode=1,grainMode=1;
   GlassFinish? finish;
   Plume? plume;
 
@@ -114,6 +114,9 @@ class LibraryBrush {
     if(secondary!=null && (secondary!.style!=TipStyle.stamp||!secondary!.usesStamps)){
       throw const FormatException('Expected a secondary stamp.');
     }
+    if(stamp['grainMode']!=null&&stamp['grainMode'] is! int||stamp['combineMode']!=null&&stamp['combineMode'] is! int)throw const FormatException('Expected integer mask modes.');
+    grainMode=stamp['grainMode']??1;
+    if(!maskModes.containsKey(grainMode))throw const FormatException('Invalid grain mode.');
     combineMode=stamp['combineMode']??1;
     if(!maskModes.containsKey(combineMode))throw const FormatException('Invalid combine mode.');
     stampBlend = LayerBlendMode.fromStorage(stamp['paintBlend'] as String? ?? 'NORMAL');
@@ -371,6 +374,7 @@ class LibraryBrush {
         ...(Map.of(_options)
           ..remove('secondary')
           ..remove('combineMode')
+          ..remove('grainMode')
           ..remove('grainTexture')
           ..removeWhere((key, _) => StampDynamics.optional.contains(key))
           ..remove('paintBlend')
@@ -378,6 +382,7 @@ class LibraryBrush {
           ..remove('smoothShape')
           ..remove('smoothGrain')
           ..remove('shapeTexture')),
+        if(grainMode!=1)'grainMode':grainMode,
         if(secondary!=null)...{'secondary':secondary!.package(),'combineMode':combineMode},
         if (stampBlend != LayerBlendMode.normal) 'paintBlend': stampBlend.storage,
         if (luminanceBlend) 'luminanceBlend': true,
@@ -779,7 +784,9 @@ class LibraryBrush {
   (String, double, double, Uint8List?, int, int, bool)? _grainSettings;
   StampGrainTile? _cachedGrain;
 
-  StampGrainTile? get stampGrain {
+  StampGrainTile? get stampGrain=>grainTile(false);
+  StampGrainTile? grainTile(bool raw) {
+    final grainDepth=raw?1.0:this.grainDepth;
     if (!supportsTexture || grainType == 'NONE' || grainDepth == 0) return null;
     final native = grainType == 'GRAPHITE';
     final image = native

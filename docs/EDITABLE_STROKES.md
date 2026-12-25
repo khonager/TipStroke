@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Grain** · [Mask tests](../test/procreate_import_test.dart) cover slip, height, bounds and exchange. The private pair and grain pass changed 33 of 41 ramps from the earlier renderer. Which phase matches the original? Next measure a turn with identical source pixels.
+
 **M4 · Combined stamps** · [Secondary mask tests](../test/procreate_import_test.dart) cover sibling masks, exchange and reset. The private 41-tip ramp changed only the six pairs and reopened pixel-identically. How well does the shared path match independent spacing? Next compare against registered Procreate strokes with the 67 missing mask paths supplied.
 
 **M4 · Stamp color response** · [Color tests](../test/stamp_color_test.dart) exercise per-dab and per-gesture accent variance. The retained gesture stores its stroke color seed for editing. Do pressure and tilt match physical stylus reference ramps? Next compare original and imported taps at known input values.

@@ -40,6 +40,14 @@ class StampDynamics {
     'tiltBrightness': ('Tilt brightness', -1, 1),
     'tiltAccent': ('Tilt accent', -1, 1),
     'count': ('Count', 1, 8),
+    'grainSlip': ('Texture slip', 0, 1),
+    'grainZoom': ('Texture size tracking', 0, 1),
+    'grainTurn': ('Texture direction', -1, 1),
+    'grainOffset': ('Texture offset jitter', 0, 1),
+    'grainContrast': ('Texture contrast', -1, 1),
+    'grainBrightness': ('Texture brightness', -1, 1),
+    'grainVariation': ('Texture depth jitter', 0, 1),
+    'grainFloor': ('Minimum texture depth', 0, 1),
   };
   static const colorInputs = {
     'accentJitter',
@@ -57,7 +65,18 @@ class StampDynamics {
     'tiltBrightness',
     'tiltAccent',
   };
+  static const grainInputs = {
+    'grainSlip',
+    'grainZoom',
+    'grainTurn',
+    'grainOffset',
+    'grainContrast',
+    'grainBrightness',
+    'grainVariation',
+    'grainFloor',
+  };
   static const optional = {
+    ...grainInputs,
     ...colorInputs,
     'lightnessJitter',
     'darknessJitter',

@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**M4 · Grain** · [Mask tests](../test/procreate_import_test.dart) cover slip, height, bounds and exchange. The private pair and grain pass changed 33 of 41 ramps from the earlier renderer. Which phase matches the original? Next measure a turn with identical source pixels.
+
 **Brush comparison PDF** · [Compare brushes](BRUSH_LIBRARY.md#compare-brushes-on-this-device) defaults to a PDF with timings and stroke samples. A 41-tip Flutter run fit in one 4.17 MB report. Verify Files and chat attachment on Android and iOS hardware.
 
 **M4 · Combined stamps** · [Secondary mask tests](../test/procreate_import_test.dart) cover sibling masks, exchange and reset. The private 41-tip ramp changed only the six pairs and reopened pixel-identically. How well does the shared path match independent spacing? Next compare against registered Procreate strokes with the 67 missing mask paths supplied.

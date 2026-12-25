@@ -71,6 +71,27 @@ void main() {
     expect(shift('linearJitter', 0).dx, isNot(0));
     expect(StampDynamics({}).package.containsKey('linearJitter'), false);
   });
+  test('mask operations stay bounded, moving grain replays at each setting',()async{
+    final result=await convertProcreate('Weave.brush',fixture());
+    final tip=result.pack.brushes.single;
+    for(final m in maskModes.keys){
+      for(final a in [0.0,.3,1.0]){
+        for(final b in [0.0,.7,1.0]){
+          expect(mixMask(a,b,m),inInclusiveRange(0,1));
+        }
+      }
+    }
+    tip.grainOnCanvas=false;
+    tip.grainMode=27;
+    tip.dynamics!.values.addAll({'grainVariation':.6,'grainFloor':.25,'grainContrast':.2,'grainBrightness':.15,'grainOffset':1,'grainZoom':.25});
+    final before=stroke(result.pack);
+    tip.dynamics!.values['grainSlip']=.45;
+    final after=stroke(result.pack);
+    expect(after,isNot(before));
+    expect(stroke(decodeBrushFile(encodeBrushFile([tip]))),after);
+    tip.grainMode=28;
+    expect(stroke(result.pack),isNot(after));
+  });
   test('combined tips isolate sibling sources and apply string pressure points', () async {
     final result = await convertProcreate(
       'Paired.brush',
