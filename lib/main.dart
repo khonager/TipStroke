@@ -4117,8 +4117,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           panelSpace: _panelSpace,
           navigation: (dialog) => surface.currentState?.panelNavigation(dialog) ?? const SizedBox.shrink(),
           child: Listener(
-            onPointerDown: (_) {
-              surface.currentState?.flushReleasedInk();
+            onPointerDown: (event) {
+              // The paper handles its own contact before this listener. Keep
+              // the fence for controls, without draining on a camera gesture.
+              if (!_canvasContacts.contains(event.pointer)) {
+                surface.currentState?.flushReleasedInk();
+              }
               _interaction();
             },
             onPointerMove: (_) => _interaction(),
@@ -5242,6 +5246,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       _processing.clear();
       _deskStroke.clear();
       _deskDown = null;
+      _pendingTouch = null;
     }
     if (_movePreview?.current == false || old.doc != widget.doc) _releaseMovePreview();
     if (!_showBrushHover) _clearStylusHover();
@@ -5875,6 +5880,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void abort({bool preservePolygon = false}) {
+    _pendingTouch = null;
     flushReleasedInk();
     _inkTrials?.cancel();
     _cancelStrokeErase();
@@ -6126,8 +6132,28 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   int? _hoverButtonPointer;
+  // The first finger of a pinch can also be a Draw contact. While a lifted
+  // stroke is draining, retain its original down until movement, tap or commit.
+  ({PointerEvent event, Offset point})? _pendingTouch;
+
+  bool _cameraTouch(PointerEvent e) {
+    if (e.kind != PointerDeviceKind.touch || widget.vector != null ||
+        widget.doc.tool != DrawingTool.pen || widget.onColorPoint != null ||
+        widget.doc.aids.placing != null) return false;
+    if (widget.navigationOnly || _hand) return true;
+    if (widget.drawingAction != null) return false;
+    return switch (widget.gestures.drag) {
+      FingerDrag.navigate || FingerDrag.disabled || FingerDrag.draw => true,
+      _ => false,
+    };
+  }
+
   void down(PointerEvent e) {
-    flushReleasedInk();
+    final mousePan = e.kind == PointerDeviceKind.mouse &&
+        e.buttons & (kSecondaryMouseButton | kMiddleMouseButton) != 0;
+    final camera = _processing.releasing && active == null &&
+        widget.doc.inkMode == InkMode.viewport && (mousePan || _cameraTouch(e));
+    if (!camera) flushReleasedInk();
     if (_finishingErase) return;
     if (defaultTargetPlatform == TargetPlatform.linux && pen(e) && e.buttons & kStylusContact == 0) {
       _hoverButtonPointer = e.pointer;
@@ -6136,8 +6162,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     _interruptFit();
     trackpad = null;
-    if (e.kind == PointerDeviceKind.mouse &&
-        e.buttons & (kSecondaryMouseButton | kMiddleMouseButton) != 0) {
+    if (mousePan) {
       if (active == null && pointers.isEmpty) {
         mousePanPointer = e.pointer;
         mousePanPoint = e.localPosition;
@@ -6211,7 +6236,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       // A pinch cancels only the in-flight tap. Accepted vertices already
       // belong to the document coordinate system and survive camera changes.
-      abort(preservePolygon: true);
+      if (camera) {
+        _pendingTouch = null;
+      } else {
+        abort(preservePolygon: true);
+      }
       navigating = true;
       setState(() {});
       return;
@@ -6263,6 +6292,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
     }
     final p = logical(e.localPosition);
+    if (camera) {
+      _pendingTouch = (event: e, point: p);
+      return;
+    }
+    _beginPaperContact(e, p);
+  }
+
+  void _beginPaperContact(PointerEvent e, Offset p) {
     if (!widget.doc.hasFloatingMove && !canvasBounds.contains(p)) {
       // Preserve desk taps, including those within a wide tip of the edge.
       if (widget.onColorPoint == null && widget.drawingAction == null &&
@@ -6437,6 +6474,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void drag(PointerMoveEvent e) {
+    if (_pendingTouch?.event.pointer == e.pointer) flushReleasedInk();
     if (_hoverButtonPointer == e.pointer) {
       if (e.buttons & kStylusContact != 0) {
         _hoverButtonPointer = null;
@@ -6510,7 +6548,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         e.kind == PointerDeviceKind.touch &&
         (widget.navigationOnly || widget.gestures.drag == FingerDrag.navigate) &&
         pointers.length == 1) {
-      setState(() => pan += e.position - previousPoint);
+      final delta = e.position - previousPoint;
+      setState(() {
+        pan += delta;
+        // A pinch or mouse pan can continue in the same input packet,
+        // before build derives the new origin from the finger pan.
+        if (_processing.releasing && widget.doc.inkMode == InkMode.viewport) {
+          origin += delta;
+        }
+      });
       return;
     }
     if (widget.vector case final tools?) {
@@ -6624,6 +6670,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void end(PointerEvent e, {bool cancel = false}) {
+    if (_pendingTouch?.event.pointer == e.pointer) {
+      if (cancel) {
+        _pendingTouch = null;
+      } else {
+        flushReleasedInk();
+      }
+    }
     if (_hoverButtonPointer == e.pointer) {
       _hoverButtonPointer = null;
       barrel = 0;
@@ -6769,6 +6822,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             if (mounted && widget.doc == doc) {
               if (changed) widget.onChanged();
               _schedule();
+              if (_pendingTouch case final touch?) {
+                _pendingTouch = null;
+                _beginPaperContact(touch.event, touch.point);
+              }
             }
           }, endpoint: endpoint);
         } else if (_strokeErase case final erase?) {
