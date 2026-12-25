@@ -1105,6 +1105,12 @@ Future<bool> tuneLibraryBrush(
                       ),
                   ],
                   footer: [
+                    if (editMetadata && brush.supportsTexture)
+                      _PreviewSettings(
+                        brush: brush,
+                        revision: revision,
+                        update: (change) => update(change),
+                      ),
                     if (editMetadata) ...[
                       TextFormField(
                         initialValue: author,
@@ -1297,4 +1303,70 @@ Future<bool> tuneLibraryBrush(
     brush.saveDefault();
   }
   return true;
+}
+
+
+class _PreviewSettings extends StatelessWidget {
+  const _PreviewSettings({
+    required this.brush,
+    required this.revision,
+    required this.update,
+  });
+
+  final LibraryBrush brush;
+  final int revision;
+  final ValueChanged<VoidCallback> update;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = brush.previewSize;
+    final autoStroke = ((brush.size * .72 - 4) / 30).clamp(0.0, 1.0);
+    final current = scale ?? (brush.stampPreview ? 1.0 : autoStroke * autoStroke);
+    void adjust(double delta) => update(() {
+      brush.previewSize = (current + delta).clamp(0.0, 1.0);
+    });
+
+    // Studio keeps every settings row laid out. Mount the extra specimen
+    // only while the artist is actually editing its appearance.
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: const Text('Library preview'),
+      children: [
+        BrushSpecimen(brush: brush, revision: revision, height: 60),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final mode in LibraryBrush.previewModes)
+              ChoiceChip(
+                key: ValueKey('preview-$mode'),
+                label: Text(mode),
+                selected: brush.previewMode == mode,
+                onSelected: (_) => update(() => brush.previewMode = mode),
+              ),
+          ],
+        ),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Preview size · ${scale == null ? "Auto" : "${(scale * 100).round()}%"}'),
+            IconButton(
+              tooltip: 'Smaller preview',
+              icon: const TipIcon(Icons.remove),
+              onPressed: current > 0 ? () => adjust(-.1) : null,
+            ),
+            IconButton(
+              tooltip: 'Larger preview',
+              icon: const TipIcon(Icons.add),
+              onPressed: current < 1 ? () => adjust(.1) : null,
+            ),
+            IconButton(
+              tooltip: 'Automatic preview size',
+              icon: const TipIcon(Icons.refresh),
+              onPressed: scale == null ? null : () => update(() => brush.previewSize = null),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }

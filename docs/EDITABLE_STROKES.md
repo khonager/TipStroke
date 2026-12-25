@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Library preview** · [Isolation tests](../test/brush_preview_test.dart) verify that single stamps, pressure strokes and scale survive exchange without changing paint. All 59 private specimens survived exchange. How close is the relative size curve? Next compare matched picker captures at three preview sizes.
+
 **M4 · Deferred stamp work** · [Queue tests](../test/processing_trail_test.dart) cover sliced wet duals, replacement contacts, pressure, replay and undo. All 27 private rapid gestures matched the earlier final pixels. Can a very large single stamp release the UI sooner? Next isolate sampling and dirty upload costs with a release trace.
 
 **M4 · Wet paint reservoir** · [Wet paint](BRUSH_ENGINE.md#wet-paint-reservoir) records controls in the tip and reconstructs transient load from ordered samples. Tests cover preview, undo, exchange and live stylus. How far should blue travel after a red stroke crosses it? Next compare equal-size PNGs with the same masks and pressure.

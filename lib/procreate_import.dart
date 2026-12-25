@@ -232,6 +232,8 @@ LibraryBrush _convert(
     'name': name.isEmpty ? fallback : name,
     'author': _label(fields['author'] ?? fields['authorName'], 80),
     'size': diameter,
+    if (fields['stamp'] is bool) 'previewMode': flag('stamp') ? 'Stamp' : 'Stroke',
+    if (fields['previewSize'] is num) 'previewSize': unit('previewSize'),
     if (record.collection != null) 'importedSet': _label(record.collection, 60),
     if (shapeId.isNotEmpty) 'shapeRef': shapeId,
     if (grainId.isNotEmpty) 'grainRef': grainId,

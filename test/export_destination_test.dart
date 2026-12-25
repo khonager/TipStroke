@@ -644,6 +644,15 @@ void main() {
       final name = find.widgetWithText(TextFormField, 'Tip name');
       await revealStudio(t, name);
       await t.enterText(name, 'My weave');
+      final preview = find.text('Library preview');
+      await revealStudio(t, preview);
+      await t.tap(preview);
+      await t.pumpAndSettle();
+      await tapStudio(t,'preview-Stamp');
+      final smaller = find.byTooltip('Smaller preview');
+      await revealStudio(t,smaller);
+      await t.tap(smaller);
+      await t.pumpAndSettle();
       if(paired){
         await tapStudio(t,'dual-brush');
         await tapStudio(t,'combineMode-Darken');
@@ -662,6 +671,8 @@ void main() {
       final edited = (await t.runAsync(() => BrushPreferences.load(dir)))!;
       final copy = edited.brushes.singleWhere((b) => b.id == tip.id);
       expect(copy.name, 'My weave');
+      expect(copy.previewMode,'Stamp');
+      expect(copy.previewSize,.9);
       if(paired){
         expect(copy.combineMode,19);
         expect(copy.secondary!.shape,'SQUARE');

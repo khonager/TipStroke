@@ -402,3 +402,32 @@ rename after index validation. No archive paths are extracted. Case-insensitive
 role collisions and JPEG/PNG aliases are rejected before installation. Only
 requested images incur decompression, CRC, signature and decode checks.
 The local ZIP itself is never included in a tip export.
+
+## Library preview
+
+Under **Edit tip → Library preview**, choose **Auto**, **Stroke** or
+**Stamp** for texture-capable tips. Adjust the specimen with minus and plus.
+Reset restores automatic sizing. The live drawing pad remains a separate test
+of how the brush paints. Pixel and special effect brushes retain their own
+previews.
+
+The [Brush Studio preview controls](https://help.procreate.com/procreate/handbook/brushes/brush-studio-settings)
+describe a single shape or a pressure stroke. A boolean `stamp` explicitly
+selects one of those. With the field absent, Auto shows a stamp for separate
+placement spaced at least one diameter apart. TipStroke stores the override
+in `previewMode` and the optional relative size in `previewSize` (0–1).
+Neither setting modifies the canvas diameter or stroke. Previously imported
+tips can be configured manually or reimported to read the original metadata.
+
+Stamps show the centered primary shape, independent of plot scatter. Image
+stamps use the engine's shape sampler at 4 × 4 subpixels inside a 54 px
+maximum square. Other stamps use a single centered contact on a temporary
+brush. Strokes use the canvas engine with the usual pressure ramp. Relative
+size maps to 10–54 px for stamps and 4–34 px for strokes with square-root
+compression and room for lateral motion. These are display estimates.
+Vendor pressure, tilt and wet preview overrides remain metadata.
+
+Rendering keeps the existing async 216 × 60 buffer and per-widget image
+lifetime. The Studio preview is built only when expanded. Private host tests
+covered 41 reference tips and 18 independent community tips with five explicit
+stamp previews, including export and reimport. None of those files ship here.

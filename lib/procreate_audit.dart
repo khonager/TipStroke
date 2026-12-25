@@ -36,7 +36,7 @@ Map<String, FieldRule> _buildRules() {
     'Identity',
     'none',
     'Archive identity or preview, no brush physics',
-    r'$class version creationDate importedFromABR previewPressureMinimum previewPressureScale previewRenderDisabled previewSize previewTiltAngleOffset previewTiltEnabled previewWetMixEnabled hoverFill hoverOutline hoverPressure savedEraseOpacities savedEraseSizes savedPaintOpacities savedPaintSizes savedSmudgeOpacities savedSmudgeSizes',
+    r'$class version creationDate importedFromABR previewPressureMinimum previewPressureScale previewRenderDisabled previewTiltAngleOffset previewTiltEnabled previewWetMixEnabled hoverFill hoverOutline hoverPressure savedEraseOpacities savedEraseSizes savedPaintOpacities savedPaintSizes savedSmudgeOpacities savedSmudgeSizes',
   );
   add(
     'metadata',
@@ -453,8 +453,10 @@ Map<String, FieldRule> _buildRules() {
     'Version',
     'ignored',
     'Unknown interaction with newer fields',
-    r'legacyNormalDual shapeFilterMode textureFilterMode stamp color',
+    r'legacyNormalDual shapeFilterMode textureFilterMode color',
   );
+  add('metadata', 'Library', 'Auto', 'Single shape or pressure stroke in pickers only', 'stamp');
+  add('metadata', 'Library', 'Adaptive', 'Relative specimen scale without changing paint size', 'previewSize');
   return rules;
 }
 

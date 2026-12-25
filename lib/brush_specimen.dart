@@ -14,6 +14,7 @@ import 'gallery_resample.dart';
 import 'sketch.dart';
 import 'pixel_tip_preview.dart';
 import 'stroke_filter.dart';
+import 'stamp_dynamics.dart';
 import 'tile_overview.dart';
 
 const defaultSpecimenColor = 0xfff0eeea;
@@ -32,9 +33,51 @@ Uint8List _sampleBrushPixels((Map<String, dynamic>, int) input) {
     ..libraryBrush = brush
     ..color = input.$2
     ..size = (brush.size * .72).clamp(2, 34);
-  if(brush.dynamics case final motion? when brush.source.containsKey('shapeRef')){
+  if (brush.stampPreview) {
+    final diameter = 10.0 + 44 * (brush.previewSize ?? 1.0);
+    if (brush.shape == 'IMAGE' && brush.shapePixels != null) {
+      // A shape specimen is independent of scatter, grain, taper and pigment.
+      // Sample the same normalized mask as the canvas over a bounded area.
+      final rgba = Uint8List(width * height * 4);
+      final radius = diameter / 2;
+      final color = input.$2;
+      final side = radius.ceil();
+      for (int y = -side; y < side; y++) {
+        for (int x = -side; x < side; x++) {
+          var alpha = 0.0;
+          for (int j = 0; j < 4; j++) {
+            for (int i = 0; i < 4; i++) {
+              alpha += brush.shapeAt(
+                (x + (i + .5) / 4) / radius,
+                (y + (j + .5) / 4) / radius,
+              );
+            }
+          }
+          if (alpha <= 0) continue;
+          final offset = ((height ~/ 2 + y) * width + width ~/ 2 + x) * 4;
+          rgba[offset] = color >>> 16;
+          rgba[offset + 1] = color >>> 8;
+          rgba[offset + 2] = color;
+          rgba[offset + 3] = ((color >>> 24) * alpha / 16).round();
+        }
+      }
+      return rgba;
+    }
+    for (final b in [brush, ?brush.secondary]) {
+      if (b.dynamics != null) b.dynamics = StampDynamics({});
+    }
+    doc.size = diameter;
+    doc.start(const Offset(width / 2, height / 2), 1, 0, 0, colorSeed: 17);
+    doc.finish();
+    return _pixels(doc);
+  }
+  if (brush.previewSize case final scale?) {
+    doc.size = 4 + 30 * math.sqrt(scale);
+  }
+  if (brush.dynamics case final motion?
+      when brush.source.containsKey('shapeRef')) {
     // Leave room for sideways motion in the 60 px specimen.
-    doc.size=math.min(doc.size,42/(1+motion.value('lateralJitter')));
+    doc.size = math.min(doc.size, 42 / (1 + motion.value('lateralJitter')));
   }
   if (brush.style == TipStyle.fire) {
     doc.size = math.min(doc.size, 36 / brush.plume!.length);
@@ -223,7 +266,9 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
       );
     }
     return Semantics(
-      label: widget.brush.pencil
+      label: brush.stampPreview
+          ? 'Single stamp preview'
+          : widget.brush.pencil
           ? 'Pressure and tilt preview'
           : 'Pressure preview',
       image: true,
@@ -231,11 +276,43 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
         height: widget.height,
         color: widget.color,
         child: Center(
-          child: RawImage(image: image, fit: BoxFit.contain),
+          child: brush.stampPreview && image != null
+              ? CustomPaint(
+                  size: Size.square(widget.height),
+                  painter: _StampPreview(image!),
+                )
+              : RawImage(image: image, fit: BoxFit.contain),
         ),
       ),
     );
   }
+}
+
+// Crop the unused sides of the common specimen buffer in narrow docks.
+class _StampPreview extends CustomPainter {
+  const _StampPreview(this.image);
+  final ui.Image image;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final side = math.min(size.width, size.height);
+    canvas.drawImageRect(
+      image,
+      Rect.fromCenter(
+        center: Offset(image.width / 2, image.height / 2),
+        width: _sampleHeight.toDouble(),
+        height: _sampleHeight.toDouble(),
+      ),
+      Rect.fromCenter(
+        center: size.center(Offset.zero),
+        width: side,
+        height: side,
+      ),
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_StampPreview old) => image != old.image;
 }
 
 class SpecimenFrame extends StatelessWidget {

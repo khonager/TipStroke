@@ -65,6 +65,11 @@ class LibraryBrush {
   late int _version;
   late Map<String, dynamic> _options;
 
+  static const previewModes = ['Auto', 'Stroke', 'Stamp'];
+  String previewMode = 'Auto';
+  double? previewSize;
+  bool get stampPreview => supportsTexture && (previewMode == 'Stamp' ||
+      previewMode == 'Auto' && usesStamps && spacing >= 1);
   LibraryBrush? secondary;
   static const transfers=['Standard','Light glaze','Uniform glaze','Intense glaze','Heavy glaze','Uniform blending','Intense blending'];
   String transfer='Standard';
@@ -76,6 +81,11 @@ class LibraryBrush {
   Plume? plume;
 
   void _setTip(Map<String, dynamic> data) {
+    previewMode = previewModes.contains(data['previewMode'])
+        ? data['previewMode'] as String : 'Auto';
+    final preview = data['previewSize'];
+    previewSize = preview is num && preview.isFinite
+        ? preview.toDouble().clamp(0, 1) : null;
     studio = TipStudioSettings.read(data['studio']);
     _engine = data['engine'] as String;
     _version = data['version'] as int;
@@ -182,6 +192,10 @@ class LibraryBrush {
         ![1, 2, 3, 4].contains(source['schemaVersion']) ||
         !['PENCIL', 'INK', 'AIRBRUSH'].contains(source['engine']))
       throw const FormatException('Unsupported tip format.');
+    if (source.containsKey('previewMode') && !previewModes.contains(source['previewMode'])) {
+      throw const FormatException('Unknown tip preview mode.');
+    }
+    if (source.containsKey('previewSize')) check(source, 'previewSize', 0, 1);
     string('id', 100);
     string('name', 60);
     string('author', 80, required: false);
@@ -350,6 +364,8 @@ class LibraryBrush {
   };
   late TipStudioSettings studio;
   Map<String, dynamic> get _studioFields => {
+    if (previewMode != 'Auto') 'previewMode': previewMode,
+    if (previewSize != null) 'previewSize': previewSize,
     if (studio.fields.isNotEmpty) 'studio': studio.fields,
     if (style != TipStyle.stamp &&
         (grainType != 'NONE' ||
@@ -369,6 +385,8 @@ class LibraryBrush {
       ..remove('pixelMode')
       ..remove('plume')
       ..remove('separateStamps')
+      ..remove('previewMode')
+      ..remove('previewSize')
       ..remove('studio')
       ..remove('texture')),
     'version': _version,

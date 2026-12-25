@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Brush previews** · [Stamp and stroke specimens](PROCREATE_BRUSHES.md#library-preview) share settings across the dock and library. Check scale and redraw latency on mobile, including imported single stamps in narrow docks.
+
 **Local source ZIP** · [Installation and reuse](PROCREATE_BRUSHES.md#local-source-library) tested through the library picker and shelf reload. Verify file providers and available storage during replacement on both mobile hosts.
 
 **Freehand responsiveness** · [Stamp scheduling](BRUSH_ENGINE.md#cooperative-stamp-scheduling) yields inside long input segments. Check first visible ink, time to drain, and interruption by a new stroke on release hardware. Large individual dabs remain synchronous.
