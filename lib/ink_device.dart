@@ -28,6 +28,7 @@ class _InkDeviceState extends State<_InkDevicePage>
   final _started = DateTime.now().toUtc().toIso8601String();
   InkCase? _case;
   InkTestSketch? _doc;
+  late CanvasMeasurements _measurements;
   InkRow? _report;
   InkRow _device = {};
   String? _stop, _error, _receipt, _exportError;
@@ -124,7 +125,7 @@ class _InkDeviceState extends State<_InkDevicePage>
       'suiteBudgetSeconds': _suiteLimit,
       'thermalAtStop': _thermal,
       'interactionVersion': 1,
-      'method': 'Flutter editor stylus handlers. Input time fixed at 120 Hz. Two events per frame or one 9-event burst. Time in microseconds. Engine time is synchronous Sketch work. First visible records the first post-frame sample with an RGBA change over 3. FrameTiming covers matched IDs only. Neither measures physical presentation. Readbacks add overhead. Tile hash uses 128 px tiles in row order, native ARGB32 bytes including zeros. Drain gaps start at lift and include the first callback following commit. A separate burst repeats with immediate lift, reverse pen down/move/up and a 7 by 5 logical pixel middle-button pan in one packet. Follow-up dispatch measures synchronous editor handlers.',
+      'method': 'Flutter editor stylus handlers. Input time fixed at 120 Hz. Two events per frame or one 9-event burst. Time in microseconds. Engine time is elapsed wall time inside synchronous Sketch calls, including interruptions. Texture submission covers tile conversion and decode request only, excluding asynchronous completion and display. First visible records the first post-frame sample with an RGBA change over 3. FrameTiming covers matched IDs only. Neither measures physical presentation. Readbacks add overhead. Tile hash uses 128 px tiles in row order, native ARGB32 bytes including zeros. Drain gaps start at lift and include the first callback following commit. A separate burst repeats with immediate lift, reverse pen down/move/up and a 7 by 5 logical pixel middle-button pan in one packet. Follow-up dispatch measures synchronous editor handlers.',
       ...summary,
       'summary':
           '${_device["device"]} · ${_device["buildMode"]} · ${_long ? "Stress" : "Quick"}\n${summary["summary"]}',
@@ -422,6 +423,7 @@ class _InkDeviceState extends State<_InkDevicePage>
     setState(() {
       _case = job;
       _doc = doc;
+      _measurements = CanvasMeasurements();
       _key = GlobalKey<_PaperState>();
     });
     await _binding.endOfFrame;
@@ -673,6 +675,9 @@ class _InkDeviceState extends State<_InkDevicePage>
       'fallback': actual != mode.label,
       'dispatched': point,
       'queuePeak': backlog,
+      'spareSlices': trail.spareSlices,
+      'spareUs': trail.spareMicros,
+      'sparePeakUs': trail.peakSpareMicros,
       'frames': frame,
       'firstCallbackUs': gaps.firstOrNull,
       'gapsUs': gaps,
@@ -691,6 +696,12 @@ class _InkDeviceState extends State<_InkDevicePage>
       'dispatchPeakUs': percentile(handlers, 1),
       'dispatchP95Us': percentile(handlers),
       'engineUs': doc.paintTime.elapsedMicroseconds,
+      'resumeCalls': doc.resumeCalls,
+      'textureSubmissions': _measurements.textures,
+      'textureBytes': _measurements.textureBytes,
+      'textureSubmissionUs': _measurements.textureTime.elapsedMicroseconds,
+      'textureSubmissionPeakUs': _measurements.texturePeakUs,
+      'paperPaints': _measurements.paints,
       'finishUs': doc.finishTimes,
       'lastCommitToSettledUs': settled ? now - commit : null,
       'engineSlicePeakUs': percentile(doc.slices, 1),
@@ -779,7 +790,7 @@ class _InkDeviceState extends State<_InkDevicePage>
         clipPlayback: _playback,
         onPlacingPhotos: (_) {},
         zoomPercent: _zoom,
-        diagnostics: null,
+        diagnostics: _measurements,
         shadowOpacity: 0,
         tipValue: _value,
         tipName: _name,

@@ -1,5 +1,6 @@
 import 'app_accents.dart' show AppAccents;
 
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/scheduler.dart';
@@ -78,6 +79,18 @@ class ProcessingTrail {
   final _watch = Stopwatch();
   final _waiting = <RevealPoint>[];
   int _revision = 0;
+  int spareSlices = 0, spareMicros = 0, peakSpareMicros = 0;
+  int? _previousFrame;
+  Timer? _spare;
+
+  // A new gesture owns the interval. A queued callback for a prior contact
+  // must not use the time reserved for input, even if it is only panning.
+  void noteInteraction() {
+    _spare?.cancel();
+    _spare = null;
+    _previousFrame = null;
+  }
+
   bool _scheduled = false;
   Sketch? _owner;
   int? _contact;
@@ -209,13 +222,39 @@ class ProcessingTrail {
     return !doc.hasPendingStamps;
   }
 
+  // The ordinary budget occupies up to half of one refresh interval.
+  static int spareBudget(int budget, int elapsed) {
+    final available = (budget * 3 ~/ 2 - elapsed).clamp(0, budget ~/ 2);
+    return available < 1000 ? 0 : available;
+  }
+
   void _schedule() {
     if (_scheduled) return;
     _scheduled = true;
     final revision = _revision;
-    SchedulerBinding.instance.ensureVisualUpdate();
-    SchedulerBinding.instance.addPostFrameCallback((_) {
+    final scheduler = SchedulerBinding.instance;
+    scheduler.ensureVisualUpdate();
+    Stopwatch? frame;
+    if (releasing &&
+        _owner?.inkMode == InkMode.viewport &&
+        budgetMicros > 0 &&
+        following.isEmpty) {
+      scheduler.scheduleFrameCallback((stamp) {
+        if (revision != _revision) return;
+        final previous = _previousFrame;
+        _previousFrame = stamp.inMicroseconds;
+        // Recover only after consecutive on-time frames. The interval starts
+        // before build and paint, not at the end of the regular raster slice.
+        if (previous != null &&
+            stamp.inMicroseconds - previous <= 2.6 * _budget) {
+          frame = Stopwatch()..start();
+        }
+      });
+    }
+    scheduler.addPostFrameCallback((_) {
       if (_revision != revision) return;
+      _spare?.cancel();
+      _spare = null;
       _scheduled = false;
       _watch.reset();
       if (_waiting.isEmpty) return;
@@ -226,18 +265,53 @@ class ProcessingTrail {
         return;
       }
       final budget = _budget;
-      do {
-        if (!_apply(doc, _waiting.first, budget)) break;
-        _waiting.removeAt(0);
-      } while (_waiting.isNotEmpty && _watch.elapsedMicroseconds < budget);
-      if (!pending) _stampGuide?.clear();
-      if (!pending && releasing) {
-        finish(keepFrame: true);
-      } else {
-        repaint();
-        _schedule();
-      }
+      _drain(doc, budget);
+      if (_revision != revision ||
+          frame == null ||
+          !pending ||
+          !releasing ||
+          following.isNotEmpty ||
+          _previousFrame == null)
+        return;
+      // One bounded extra turn after yielding to the event queue. Do not
+      // extend the first frame, active pen work or a late frame. Leave
+      // at least a quarter of the nominal refresh interval for other work.
+      if (spareBudget(budget, frame!.elapsedMicroseconds) == 0) return;
+      _spare = Timer(Duration.zero, () {
+        _spare = null;
+        if (revision != _revision ||
+            !releasing ||
+            !_current(doc) ||
+            !doc.wetStroke ||
+            !pending ||
+            following.isNotEmpty ||
+            scheduler.schedulerPhase != SchedulerPhase.idle)
+          return;
+        final start = frame!.elapsedMicroseconds;
+        final extra = spareBudget(budget, start);
+        if (extra == 0) return;
+        _drain(doc, extra);
+        final cost = frame!.elapsedMicroseconds - start;
+        spareSlices++;
+        spareMicros += cost;
+        if (cost > peakSpareMicros) peakSpareMicros = cost;
+      });
     });
+  }
+
+  void _drain(Sketch doc, int budget) {
+    _watch.reset();
+    do {
+      if (!_apply(doc, _waiting.first, budget)) break;
+      _waiting.removeAt(0);
+    } while (_waiting.isNotEmpty && _watch.elapsedMicroseconds < budget);
+    if (!pending) _stampGuide?.clear();
+    if (!pending && releasing) {
+      finish(keepFrame: true);
+    } else {
+      repaint();
+      _schedule();
+    }
   }
 
   void finish({bool keepFrame = false}) {
@@ -272,6 +346,7 @@ class ProcessingTrail {
   }
 
   void clear() {
+    noteInteraction();
     _discardPicture();
     if (_viewport case final worker?) {
       workerDabs = worker.completedDabs;

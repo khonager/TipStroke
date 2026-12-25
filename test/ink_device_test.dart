@@ -102,6 +102,17 @@ void main() {
       }
       expect(rows.any((r) => r['workerRequested'] == true), isTrue);
       expect(rows.length, data['planned']);
+      expect(rows.any((r) => r['resumeCalls'] > 0), true);
+      expect(rows.any((r) => r['textureSubmissions'] > 0), true);
+      expect(rows.any((r) => r['textureBytes'] > 0), true);
+      for (final r in rows) {
+        expect(
+          r['textureSubmissionPeakUs'],
+          lessThanOrEqualTo(r['textureSubmissionUs']),
+        );
+        expect(r['paperPaints'], greaterThan(0));
+        if (r['mode'] != 'viewport') expect(r['spareSlices'], 0);
+      }
       expect(rows.any((r) => r['actual'] == 'Row cache'), isTrue);
       expect(rows.any((r) => r['zoom'] > 1 && r['rotation'] != 0), isTrue);
       expect(rows.any((r) => r['firstVisibleUs'] != null), isTrue);

@@ -121,6 +121,7 @@ void main() {
       expect(summary['timeouts'], 0);
       final group = (summary['groups'] as List).single;
       expect(group['afterLiftUs'], 10);
+      expect(group['p95AfterLiftUs'], 70);
       expect(group['worstAfterLiftUs'], 70);
       expect(group['drainPeakGapUs'], 35);
     }

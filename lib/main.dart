@@ -5595,7 +5595,24 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _uploadLinkedColor = linkedColor;
     _uploadedImage = null;
     _waitingForUpload = null;
-    if (widget.diagnostics case final measurements?) measurements.textures++;
+    if (widget.diagnostics case final measurements?) {
+      measurements.textures++;
+      measurements.textureBytes += side * side * 4;
+      final watch = measurements.textureTime;
+      final before = watch.elapsedMicroseconds;
+      watch.start();
+      try {
+        return _submitTile(tile, level, side, linkedColor, receive);
+      } finally {
+        watch.stop();
+        measurements.texturePeakUs = math.max(measurements.texturePeakUs, watch.elapsedMicroseconds - before);
+      }
+    }
+    return _submitTile(tile, level, side, linkedColor, receive);
+  }
+
+  ui.Image? _submitTile(Uint32List tile, int level, int side, int? linkedColor,
+      void Function(ui.Image) receive) {
     final bytes = linkedColor == null ? tileBgra(tile, Sketch.tileSize, level)
         : linkedTileBgra(tile, Sketch.tileSize, level, linkedColor);
     if (syncImagesSupported) {
@@ -6235,6 +6252,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void down(PointerEvent e) {
+    if (_processing.releasing) _processing.noteInteraction();
     final mousePan = e.kind == PointerDeviceKind.mouse &&
         e.buttons & (kSecondaryMouseButton | kMiddleMouseButton) != 0;
     // A rejected palm must not fence a queued pen contact.
@@ -6581,6 +6599,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void drag(PointerMoveEvent e) {
+    if (_processing.releasing) _processing.noteInteraction();
     if (_pendingTouch?.event.pointer == e.pointer) flushReleasedInk();
     if (_hoverButtonPointer == e.pointer) {
       if (e.buttons & kStylusContact != 0) {

@@ -460,6 +460,42 @@ lookups on zero coverage. No change to pressure, order, resolution,
 spacing or serialization. [Forced resumes](../test/grain_columns_test.dart)
 compare to scalar sampling through editing, undo and redo.
 
+### Bounded time after lift
+
+Only Viewport can use one extra event-loop turn per frame after lift. It
+requires two timely frame starts, no following pen, no intervening pointer
+down or move and at least 1 ms of unused time inside the first three
+quarters of the nominal interval. Timing begins before build and paint.
+The extra budget is at most 4 ms at 60 Hz or about 2 ms at 120 Hz. The
+engine still checks deadlines between row blocks or small impressions,
+so actual work may overrun. A new contact, navigation or clearing the
+stroke cancels a pending extra turn. Standard keeps its scheduling.
+
+Quick and Stress report p95 and worst completed lift time. Each row counts
+resume calls, paper paints, extra turns with total and peak time, tile
+submissions, byte volume and elapsed time converting pixels and requesting
+decodes. Asynchronous uploads and GPU completion are outside that window.
+
+A private widget test entered Stress from Brush rendering four times in
+old, revised, revised, old order. All 184 inputs and final tile hashes
+matched across all four passes. All 32 follow-up probes passed. Mean
+post-lift times in ms over two runs per build were as follows.
+
+| Viewport selected | Earlier | Revised |
+| --- | ---: | ---: |
+| Weave proxy 512 | 133.7 | 83.7 |
+| Lightpen 512 | 167.8 | 136.3 |
+| Wet Mix 512 | 176.0 | 138.5 |
+| Paper Daisy 512 | 51.2 | 53.8 |
+| Wheatgrass 512 | 29.4 | 38.5 |
+| Oil and ridged nib 65536 | 145.6 | 169.4 |
+
+The accelerated debug test pumps often completed before the worker
+published a preview (19–21 fallbacks per 23). These measurements cover
+the selected scheduling path and exact commit. They cannot predict
+physical frame timing or the cost of sustained native preview on Android.
+Use the slowest completed cases and follow-up handlers alongside medians.
+
 ### Exact worker feasibility
 
 Run `./tipstroke test --no-pub --dart-define=TIPSTROKE_WORKER_PROBE=true test/ink_worker_probe_test.dart`.

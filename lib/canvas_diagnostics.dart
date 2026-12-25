@@ -10,6 +10,10 @@ import 'sketch.dart';
 class CanvasMeasurements {
   String? report;
   int samples = 0, paints = 0, textures = 0;
+  // CPU conversion and submission only. Asynchronous decode and GPU completion
+  // remain outside this interval.
+  final textureTime = Stopwatch();
+  int textureBytes = 0, texturePeakUs = 0;
   double pressure = 0, tilt = 0;
 
   // Engine timings can arrive in batches after the interaction ends.

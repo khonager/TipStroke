@@ -34,6 +34,7 @@ class InkTestSketch extends Sketch {
   final commits = <int>[];
   final finishTimes = <int>[];
   int? get committed => commits.lastOrNull;
+  int resumeCalls = 0;
   final slices = <int>[];
   final input = <List<num>>[];
   T _measure<T>(T Function() body) {
@@ -92,8 +93,11 @@ class InkTestSketch extends Sketch {
   void stampTap(bool Function() deadline) =>
       _measure(() => super.stampTap(deadline));
   @override
-  void resumeStamps([bool Function()? deadline]) =>
-      _measure(() => super.resumeStamps(deadline));
+  void resumeStamps([bool Function()? deadline]) {
+    resumeCalls++;
+    _measure(() => super.resumeStamps(deadline));
+  }
+
   @override
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
     final before = paintTime.elapsedMicroseconds;
@@ -263,6 +267,9 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
       'gapP95Us': gap,
       'peakGapUs': percentile(gaps, 1),
       'afterLiftUs': drain,
+      'p95AfterLiftUs': percentile(
+        group.map((r) => r['afterLiftUs']).whereType<int>(),
+      ),
       'worstAfterLiftUs': peak('afterLiftUs'),
       'drainPeakGapUs': peak('drainPeakGapUs'),
       if (follow != null) ...{
@@ -282,11 +289,11 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
   }
   if (probes.isNotEmpty) {
     text.writeln(
-      'Worst completed lift / peak drain gap / next pen down / pan / two-stroke drain (ms)',
+      'P95 and worst completed lift / peak drain gap / next pen down / pan / two-stroke drain (ms)',
     );
     for (final g in groups) {
       text.writeln(
-        '${g["mode"]}  ${inkMs(g["worstAfterLiftUs"])} / ${inkMs(g["drainPeakGapUs"])} / ${inkMs(g["nextDownUs"])} / ${inkMs(g["panDispatchUs"])} / ${inkMs(g["twoStrokeDebtUs"])}${g["interactionOK"] == false ? " · check failed" : ""}',
+        '${g["mode"]}  ${inkMs(g["p95AfterLiftUs"])}…${inkMs(g["worstAfterLiftUs"])} / ${inkMs(g["drainPeakGapUs"])} / ${inkMs(g["nextDownUs"])} / ${inkMs(g["panDispatchUs"])} / ${inkMs(g["twoStrokeDebtUs"])}${g["interactionOK"] == false ? " · check failed" : ""}',
       );
     }
   }
