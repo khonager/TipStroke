@@ -104,12 +104,22 @@ class MotionSelection {
     final image = _image;
     if (image == null) return;
     final delta = take == null ? Offset.zero : _offset(take, time);
+    final pose = doc.guides.gesture?.pose;
+    canvas.save();
+    if (pose != null) {
+      final center = pose.center + pose.offset;
+      canvas.translate(center.dx, center.dy);
+      canvas.rotate(pose.degrees * math.pi / 180);
+      canvas.scale(pose.scaleX, pose.scaleY);
+      canvas.translate(-pose.center.dx, -pose.center.dy);
+    }
     canvas.drawImageRect(
       image,
       Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
       region.bounds.shift(delta),
       Paint()..color = Color(0xffffffff).withValues(alpha: layer.strength),
     );
+    canvas.restore();
   }
 
   // Translate sparse rows directly, without resampling the previous drawing.

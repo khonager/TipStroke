@@ -893,6 +893,24 @@ extension StrokeReveal on Sketch {
     ));
   }
 
+  Sketch _revealBrush() {
+    final scratch = Sketch(width: width, height: height)
+      ..size = size
+      ..tool = tool
+      ..pixelTip = pixelTip
+      ..usePixelEraser = usePixelEraser
+      .._pixelOpacity = _pixelOpacity
+      ..nib = nib
+      ..libraryBrush = libraryBrush
+      ..eraserBrush = eraserBrush
+      ..tips = tips
+      ..smudgeStrength = smudgeStrength
+      ..color = color;
+    scratch.aids.mirrorCopies = aids.mirrorCopies;
+    scratch.aids.mirrorCenter = aids.mirrorCenter;
+    return scratch;
+  }
+
   bool recordStrokeReveal(
     List<RevealPoint> samples,
     int start,
@@ -910,20 +928,7 @@ extension StrokeReveal on Sketch {
     final layer = _layers[_active];
     final keepAlpha = layer.alphaLocked || layer.reference;
     if (keepAlpha && tool == DrawingTool.eraser) return false;
-    final scratch = Sketch(width: width, height: height)
-      ..size = diameter ?? size
-      ..tool = tool
-      ..pixelTip = pixelTip
-      ..usePixelEraser = usePixelEraser
-      .._pixelOpacity = _pixelOpacity
-      ..nib = nib
-      ..libraryBrush = libraryBrush
-      ..eraserBrush = eraserBrush
-      ..tips = tips
-      ..smudgeStrength = smudgeStrength
-      ..color = color;
-    scratch.aids.mirrorCopies = aids.mirrorCopies;
-    scratch.aids.mirrorCenter = aids.mirrorCenter;
+    final scratch = _revealBrush()..size = diameter ?? size;
     scratch.aids.paintInside = aids.paintInside && !keepAlpha;
     scratch.region = region;
     if (scratch.aids.paintInside)

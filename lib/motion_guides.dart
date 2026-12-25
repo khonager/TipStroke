@@ -256,10 +256,13 @@ class MotionGuides extends ChangeNotifier {
   List<GuideTake> get takes => _takes;
   GuideTake? draft, editing;
   MotionSelection? subject;
+  GestureTake? gesture;
   GuideTake? following;
   void _refresh() => notifyListeners();
 
   void clearSubject() {
+    gesture?._clearInk();
+    gesture = null;
     subject?.dispose();
     subject = null;
     following = null;
@@ -280,10 +283,11 @@ class MotionGuides extends ChangeNotifier {
   int? _pointer;
   int _at = 0, _color = 0;
   List<GuideSample>? _samples;
-  bool get recording => _samples != null;
+  bool get recording => _samples != null || gesture?.recording == true;
   bool get full => (_samples?.length ?? 0) >= limit;
   double speed = 1;
-  int get elapsed => (cursor ?? _at) - _at;
+  int gestureClock = 0;
+  int get elapsed => gesture != null ? gestureClock : (cursor ?? _at) - _at;
   void begin(int us, int color) {
     _at = us;
     _color = color;
@@ -479,18 +483,26 @@ extension GuideTimeline on Sketch {
         : sorted;
   }
 
-  /// Split existing holds with shared, copy-on-write artwork. Never remove a
-  /// drawing, reset the project fps, or bake the reference marks into export.
+  /// Split existing holds with shared, copy-on-write artwork. Guide spacing
+  /// preserves project FPS. A reviewed take can explicitly set it in the same edit.
   bool makeGuideFrames(GuideTake take, int rate) =>
       _makeGuideFrames(take, rate);
 
   bool _makeGuideFrames(
-    GuideTake take,
+    GuideTake? take,
     int rate, {
+    int? outputCount,
     MotionSelection? subject,
     Map<int, Map<int, Uint32List>>? motion,
   }) {
-    final range = _guideRange(take, rate);
+    final firstTick = tickAtFrame(selectedFrame);
+    final range = outputCount == null
+        ? _guideRange(take!, rate)
+        : (
+            starts: List.generate(outputCount, (i) => firstTick + i),
+            end: firstTick + outputCount,
+          );
+    var otherFps = outputCount == null ? fps : rate;
     if (range.starts.isEmpty) return false;
     final video = videoEdit;
     final media = video != null;
@@ -536,13 +548,17 @@ extension GuideTimeline on Sketch {
             for (final g in originalGuides)
               g == take ? g.edit(visible: false) : g,
           ]);
-    final moving = subject == null
+    final moving = motion == null
         ? null
-        : (_Layer(name: 'Motion · ${subject.layer.name}')
+        : (_Layer(
+              name: subject == null
+                  ? 'Stroke reveal'
+                  : 'Motion · ${subject.layer.name}',
+            )
             ..id = Sketch._unusedLayerId(_layers)
-            ..group = subject.layer.group
-            ..opacity = subject.layer.opacity
-            ..blendMode = subject.layer.blendMode);
+            ..group = priorLayer.group
+            ..opacity = priorLayer.opacity
+            ..blendMode = priorLayer.blendMode);
     final cuts = <String, _TileState>{};
     var references = 0;
     for (var i = 0; i < ordered.length; i++) {
@@ -553,7 +569,11 @@ extension GuideTimeline on Sketch {
       final existing = starts[t];
       final source = media
           ? drawingFrameAtUs(t)
-          : (t < totalTicks ? frameAtPlaybackTick(t) : -1);
+          : (t < totalTicks
+                ? frameAtPlaybackTick(t)
+                : outputCount == null
+                ? -1
+                : frameCount - 1);
       late final _Frame frame;
       if (existing != null) {
         frame = existing;
@@ -580,14 +600,20 @@ extension GuideTimeline on Sketch {
           }
         }
       }
-      if (moving != null && subject != null && t >= startTime && t < last) {
-        final time = media ? t : t * 1000000 ~/ fps;
+      if (moving != null && t >= startTime && t < last) {
+        final time = outputCount != null
+            ? t - firstTick
+            : media
+            ? t
+            : t * 1000000 ~/ fps;
         final cel = motion![time];
         if (cel == null) return false;
         if (cel.isNotEmpty) moving.cels[frame.id] = cel;
         // Only lift the original from its own cel and any pieces of its
         // hold split by this edit. Other drawings may have unrelated paint.
-        if (source >= 0 && frameId(source) == subject.frame) {
+        if (subject != null &&
+            source >= 0 &&
+            frameId(source) == subject.frame) {
           cuts[frame.id] = Map.of(subject.pixels.remaining);
         }
       }
@@ -619,6 +645,9 @@ extension GuideTimeline on Sketch {
     }
 
     void swap() {
+      final oldFps = _fps;
+      _fps = otherFps;
+      otherFps = oldFps;
       _touchDisplay();
       if (applied && moving != null) {
         cut();
@@ -651,7 +680,7 @@ extension GuideTimeline on Sketch {
         _additionalLayers.clear();
         if (!applied) {
           cut();
-          _active = _layers.indexOf(sourceLayer!) + 1;
+          _active = _layers.indexOf(priorLayer) + 1;
           _layers.insert(_active, moving);
         }
         region = null;
@@ -679,6 +708,7 @@ extension GuideTimeline on Sketch {
       applied = !applied;
     }
 
+    final selection = region;
     swap();
     _remember(
       Sketch._sharedCelHistoryWeight(copies.values) +
@@ -686,9 +716,9 @@ extension GuideTimeline on Sketch {
           (moving == null
               ? 0
               : _retainedCelWeight(moving.cels.values) +
-                    subject!.pixels.picked.length),
+                    (subject?.pixels.picked.length ?? 0)),
       swap,
-      selectedBefore: subject?.region,
+      selectedBefore: moving == null ? null : selection,
     );
     return true;
   }

@@ -60,6 +60,7 @@ part 'replace_color.dart';
 part 'sketch_timeline.dart';
 part 'motion_guides.dart';
 part 'motion_selection.dart';
+part 'gesture_take.dart';
 part 'resolution_reduction.dart';
 
 int? _readLinkedColor(Object? value) {
@@ -942,7 +943,7 @@ class Sketch {
   /// The stored pixels and export compositor continue to use straight ARGB.
   ({int index, double opacity})? get isolatedPaint {
     final preview = _layerPreview;
-    if (_fillPreview != null || guides.subject != null || _hasOnionNeighbors || _videoEdit != null || _motionLayer != null ||
+    if (_fillPreview != null || guides.subject != null || guides.gesture != null || _hasOnionNeighbors || _videoEdit != null || _motionLayer != null ||
         displayNeedsBackgroundInTiles) return null;
     final layer = preview?.layer ?? _layers[_active];
     if (_layers.length > 1 && layer.existingTiles.isEmpty) return null;
@@ -1114,7 +1115,7 @@ class Sketch {
   bool get canCacheBlendPreview =>
       tileCount > 1 && !_hasOnionNeighbors && _motionLayer == null &&
       _videoEdit == null && previewBase == null && previewMediaAbove.isEmpty &&
-      _fillPreview == null && guides.subject == null;
+      _fillPreview == null && guides.subject == null && guides.gesture == null;
 
   // Isolate one source over transparent black using the normal mask and
   // linked-colour paths. The display texture applies opacity when drawn.
@@ -1129,7 +1130,7 @@ class Sketch {
   bool get _canCacheOpacity =>
       !displayNeedsBackgroundInTiles &&
       !_hasOnionNeighbors &&
-      _motionLayer == null &&
+      _motionLayer == null && guides.gesture == null &&
       _videoEdit == null;
 
   _Layer? _opacityWarmTarget(int layerIndex) {
@@ -1790,6 +1791,11 @@ class Sketch {
       return fill._previewTile(key) ?? layer.existingTiles[key];
     }
     if (preview && identical(layer, _motionLayer)) return _motionTiles![key];
+    final take = guides.gesture;
+    if (preview && take != null && take.subject == null &&
+        layer == take.layer && layer.frameId == take.frame) {
+      return take._inkTile(key);
+    }
     final subject = guides.subject;
     if (preview && subject != null && subject._image != null &&
         layer == subject.layer && layer.frameId == subject.frame &&
