@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' show AppLifecycleState, Offset, Size;
 
 import 'package:flutter/services.dart';
@@ -193,6 +195,83 @@ void main() {
       await t.pumpAndSettle();
       expect(doc.tiles, isEmpty);
       expect(doc.undoCount, 0);
+      await view.close();
+    },
+  );
+
+  testWidgets(
+    'Latest report retains the source after a bad save and confirms the real download receipt',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 256, height: 256));
+      await t.binding.setSurfaceSize(const Size(360, 760));
+      await t.pumpAndSettle();
+      final dir = t
+          .widget<DrawingPage>(find.byType(DrawingPage))
+          .brushDirectory!;
+      final store = InkReportStore(dir);
+      final report = <String, dynamic>{
+        'version': 1,
+        'summary': 'Last completed report',
+        'rows': [],
+        'payload': 'Ω' * 281886,
+      };
+      await t.runAsync(() => store.save(report));
+      await _open(t, 'Latest report');
+      await _spin(t, find.text('Rendering report'));
+      await t.pumpAndSettle();
+      final messenger = t.binding.defaultBinaryMessenger;
+      const media = MethodChannel('dev.tipstroke/media');
+      var count = 0;
+      int? length;
+      messenger.setMockMethodCallHandler(media, (call) async {
+        final args = call.arguments as Map;
+        final file = File(args['path']);
+        expect(jsonDecode(file.readAsStringSync()), report);
+        length = file.lengthSync();
+        expect(length, greaterThan(560000));
+        expect(args['verifyBytes'], length);
+        expect(args['mime'], 'application/json');
+        count++;
+        if (count == 1) {
+          expect(call.method, 'saveFileFromPath');
+          throw PlatformException(code: 'export_file');
+        }
+        expect(call.method, 'saveDownloadFromPath');
+        return {'bytes': count == 2 ? 0 : length, 'name': 'benchmark (1).json'};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+      for (final action in [
+        'Save as…',
+        'Save JSON to Downloads',
+        'Save JSON to Downloads',
+      ]) {
+        final control = find.text(action);
+        await t.ensureVisible(control);
+        await t.pumpAndSettle();
+        final previous = count;
+        await t.tap(control);
+        await t.pump();
+        if (previous < 2) {
+          await _spin(t, find.textContaining('Save could not be verified'));
+          expect(find.textContaining('bytes verified'), findsNothing);
+          expect(find.text('Share JSON'), findsOneWidget);
+          expect(find.text('Copy summary'), findsOneWidget);
+        } else {
+          await _spin(t, find.textContaining('bytes verified'));
+          expect(
+            find.text(
+              'Downloads/TipStroke/benchmark (1).json · $length bytes verified',
+            ),
+            findsOneWidget,
+          );
+          expect(find.text('Downloaded'), findsOneWidget);
+        }
+        expect(await t.runAsync(() => store.load()), report);
+      }
+      expect(count, 3);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       await view.close();
     },
   );

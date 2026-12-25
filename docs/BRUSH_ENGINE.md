@@ -431,8 +431,14 @@ memory pressure or Cancel stops testing. The suite takes no wake lock.
 A single local JSON checkpoint is replaced after each case and on a
 controlled stop with completed trials. A sudden process kill can lose the
 current case. The export path verifies bytes locally before opening a
-provider or share sheet. The Android file provider also checks the byte
-count. Share intentionally includes brush names and rendered synthetic
+provider or share sheet. On Android **Save JSON to Downloads** stages one new private MediaStore
+entry in Downloads/TipStroke. It syncs the regular file, verifies the
+contents before publication, then reopens it twice with a delay and checks
+the indexed size. The receipt includes the actual filename and verified
+length. **Save as…** uses the system picker with the same two post-close
+checks, including reported size when available. A provider can change its
+content later. Check the destination before retrying a failed export.
+The local report remains available. Share intentionally includes brush names and rendered synthetic
 samples. It excludes original masks, project pixels and actual pen history.
 
 Read **First** and **Lift** as medians across completed trials and **Gap**

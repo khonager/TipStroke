@@ -117,12 +117,49 @@ Future<bool> deliverExport(
       await folder.delete(recursive: true);
     }
   }
+  if (defaultTargetPlatform == TargetPlatform.android &&
+      (mime == 'application/json' || mime == 'text/plain' ||
+       mime == 'application/pdf' || mime == 'application/zip')) {
+    if (bytes.isEmpty) throw const FileSystemException('Empty export');
+    final folder = await Directory.systemTemp.createTemp('tipstroke-document-');
+    try {
+      final file = await File('${folder.path}/document').writeAsBytes(bytes, flush: true);
+      if (!context.mounted) return false;
+      return await deliverExportFile(context, ExportDestination.files, file,
+          name, mime, verifyAndroidBytes: bytes.length);
+    } finally {
+      await folder.delete(recursive: true);
+    }
+  }
   return await FilePicker.saveFile(
         fileName: name,
         bytes: bytes,
         mimeType: mime,
       ) !=
       null;
+}
+
+/// Save a fresh scoped Downloads item. The native receipt is issued only
+/// after publishing, reopening and comparing the destination twice.
+Future<({String name, int bytes})> saveVerifiedDownload(
+  File source, String name, String mime, int expected,
+) async {
+  if (defaultTargetPlatform != TargetPlatform.android ||
+      expected <= 0 || await source.length() != expected) {
+    throw const FileSystemException('Invalid download');
+  }
+  final receipt = await const MethodChannel('dev.tipstroke/media')
+      .invokeMapMethod<String, dynamic>('saveDownloadFromPath', {
+        'name': name,
+        'mime': mime,
+        'path': source.path,
+        'verifyBytes': expected,
+      });
+  final saved = receipt?['name'];
+  if (saved is! String || saved.trim().isEmpty || receipt?['bytes'] != expected) {
+    throw const FileSystemException('Unverified download');
+  }
+  return (name: saved, bytes: expected);
 }
 
 /// The export is already on disk. Mobile pickers and media libraries

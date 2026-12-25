@@ -122,6 +122,20 @@ class InkReportStore {
     }
   }
 
+  Future<({String name, int bytes})> download(
+    Map<String, dynamic> report,
+  ) async {
+    final bytes = _encode(report);
+    final temp = await Directory.systemTemp.createTemp('tipstroke-report-');
+    try {
+      final file = File('${temp.path}/$_name');
+      await _write(file, bytes);
+      return await saveVerifiedDownload(file, _name, _mime, bytes.length);
+    } finally {
+      await temp.delete(recursive: true);
+    }
+  }
+
   /// Export the selected run, even if a newer run has already replaced it.
   /// False means cancellation. A provider or verification error propagates.
   Future<bool> export(

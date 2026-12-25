@@ -139,20 +139,12 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
         }
         worker.execute(() -> {
             try {
+                AndroidDocument document = new AndroidDocument(resolver, uri);
                 if (expected != null) {
-                    VerifiedDocument.copy(source, expected, new VerifiedDocument.Destination() {
-                        public OutputStream write() throws IOException {
-                            return resolver.openOutputStream(uri, "wt");
-                        }
-                        public java.io.InputStream read() throws IOException {
-                            return resolver.openInputStream(uri);
-                        }
-                    });
+                    VerifiedDocument.copy(source, expected, document);
                 } else {
-                    try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
-                        if (out == null) throw new IOException("Could not open selected file.");
-                        Files.copy(source.toPath(), out);
-                    }
+                    // Large artwork and video exports still stream only once.
+                    VerifiedDocument.write(source, source.length(), document);
                 }
             } catch (Exception e) {
                 ui.post(() -> result.error("export_file", e.getMessage(), null));
@@ -242,6 +234,29 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
                 vaultPrompt = null;
                 result.error("authentication", error.getMessage(), null);
             }
+            return;
+        }
+        if (call.method.equals("saveDownloadFromPath")) {
+            String path = call.argument("path"), name = call.argument("name"), mime = call.argument("mime");
+            Number expected = call.argument("verifyBytes");
+            if (path == null || expected == null || expected.longValue() <= 0 || mime == null) {
+                result.error("export_file", "Missing document or length.", null);
+                return;
+            }
+            worker.execute(() -> {
+                try {
+                    AndroidDocument.Download doc = AndroidDocument.download(
+                            resolver, new File(path), name, mime, expected.longValue());
+                    Map<String, Object> receipt = new HashMap<>();
+                    receipt.put("name", doc.name());
+                    long bytes = doc.size();
+                    if (bytes != expected.longValue()) throw new IOException("Unexpected download size.");
+                    receipt.put("bytes", bytes);
+                    ui.post(() -> result.success(receipt));
+                } catch (Exception e) {
+                    ui.post(() -> result.error("export_file", e.getMessage(), null));
+                }
+            });
             return;
         }
         if (call.method.equals("saveFileFromPath")) {

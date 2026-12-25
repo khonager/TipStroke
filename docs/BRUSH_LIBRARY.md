@@ -473,8 +473,10 @@ Files in the chat. Send numbered parts separately. Each PDF stays under
 4,500,000 bytes. Saving a part selects the next unsaved part.
 
 On Android, wait for the verified byte count after saving a comparison.
-TipStroke closes and reopens the chosen document and checks its contents
-against the original. If verification fails, keep the dialog open, retry
+TipStroke syncs regular files, closes them and compares two separate
+reads to the original, including the reported length where available.
+The same check covers JSON tip packs and source checklists. The rendering
+test also offers a [direct Downloads save](BRUSH_ENGINE.md#automated-device-comparison). If verification fails, keep the dialog open, retry
 in Downloads or choose Share. A provider that delays reads or refuses them
 can leave a file in the chosen folder. Check that copy before using it.
 TipStroke never deletes a document from the chosen destination.

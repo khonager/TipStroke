@@ -49,7 +49,7 @@ public class VerifiedDocumentTest {
         };
         VerifiedDocument.copy(source, report.length, provider);
         assertEquals(1, provider.writes);
-        assertEquals(2, provider.reads);
+        assertEquals(3, provider.reads);
         assertArrayEquals(report, provider.published);
     }
 
@@ -85,5 +85,109 @@ public class VerifiedDocumentTest {
         assertThrows(IOException.class, () -> VerifiedDocument.copy(source, 100, provider));
         assertThrows(IOException.class, () -> VerifiedDocument.copy(source, 0, provider));
         assertEquals(0, provider.writes);
+    }
+
+    @Test public void laterTruncationAfterACompleteFirstReadIsNotSuccess() throws Exception {
+        File source = temp.newFile();
+        byte[] report = new byte[867518];
+        new Random(456).nextBytes(report);
+        Files.write(source.toPath(), report);
+        Provider provider = new Provider() {
+            @Override public InputStream read() {
+                InputStream first = super.read();
+                if (reads == 1) published = new byte[0];
+                return first;
+            }
+        };
+        assertThrows(IOException.class,
+                () -> VerifiedDocument.copy(source, report.length, provider));
+        assertEquals(1, provider.writes);
+        assertArrayEquals(report, Files.readAllBytes(source.toPath()));
+    }
+
+    static class Download extends Provider implements VerifiedDocument.Pending {
+        boolean synced, visible, discarded;
+        @Override public void sync(OutputStream out) throws IOException {
+            assertFalse(closed);
+            synced = true;
+        }
+        @Override public void publish() throws IOException {
+            assertTrue(closed && synced);
+            assertEquals(1, reads);
+            visible = true;
+        }
+        @Override public long size() {
+            assertTrue(visible);
+            return published.length;
+        }
+        @Override public void discardPending() {
+            assertFalse(visible);
+            discarded = true;
+        }
+    }
+
+    @Test public void downloadChecksPendingBytesAndReopensAfterPublication() throws Exception {
+        File report = temp.newFile();
+        Files.write(report.toPath(), new byte[563772]);
+        Download target = new Download();
+        VerifiedDocument.savePending(report, report.length(), target);
+        assertTrue(target.visible);
+        assertFalse(target.discarded);
+        assertEquals(1, target.writes);
+        assertEquals(3, target.reads);
+    }
+
+    @Test public void staleZeroSizeNeedsTwoConsecutiveConfirmations() throws Exception {
+        File report = temp.newFile();
+        Files.write(report.toPath(), new byte[]{1, 2, 3});
+        Download target = new Download() {
+            @Override public long size() {
+                return reads == 2 ? 0 : super.size();
+            }
+        };
+        VerifiedDocument.savePending(report, report.length(), target);
+        assertEquals(4, target.reads);
+        assertEquals(1, target.writes);
+    }
+
+    @Test public void damagedPendingDownloadNeverBecomesPublic() throws Exception {
+        File report = temp.newFile();
+        Files.write(report.toPath(), new byte[]{1, 2, 3});
+        Download target = new Download();
+        target.published = new byte[0];
+        assertThrows(IOException.class, () -> VerifiedDocument.savePending(report, 3, target));
+        assertFalse(target.visible);
+        assertTrue(target.discarded);
+        assertEquals(1, target.writes);
+    }
+
+    @Test public void failureAfterPublicationNeverDeletesOrRewritesTheFile() throws Exception {
+        File report = temp.newFile();
+        Files.write(report.toPath(), new byte[]{1, 2, 3});
+        Download target = new Download() {
+            @Override public void publish() throws IOException {
+                super.publish();
+                published = new byte[0];
+            }
+        };
+        assertThrows(IOException.class, () -> VerifiedDocument.savePending(report, 3, target));
+        assertTrue(target.visible);
+        assertFalse(target.discarded);
+        assertEquals(1, target.writes);
+        assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(report.toPath()));
+    }
+
+    @Test public void syncFailureAbortsBeforePublishAndStillCloses() throws Exception {
+        File report = temp.newFile();
+        Files.write(report.toPath(), new byte[]{1, 2, 3});
+        Download target = new Download() {
+            @Override public void sync(OutputStream out) throws IOException {
+                throw new IOException("No space");
+            }
+        };
+        assertThrows(IOException.class, () -> VerifiedDocument.savePending(report, 3, target));
+        assertTrue(target.closed && target.discarded);
+        assertFalse(target.visible);
+        assertEquals(0, target.reads);
     }
 }

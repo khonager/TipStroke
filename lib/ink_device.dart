@@ -30,7 +30,9 @@ class _InkDeviceState extends State<_InkDevicePage>
   InkTestSketch? _doc;
   InkRow? _report;
   InkRow _device = {};
-  String? _stop, _error;
+  String? _stop, _error, _receipt, _exportError;
+  bool _downloaded = false;
+  bool get _android => defaultTargetPlatform == TargetPlatform.android;
   bool _busy = true, _exporting = false, _saved = false;
   bool _timing = false;
   int _total = 0;
@@ -689,14 +691,30 @@ class _InkDeviceState extends State<_InkDevicePage>
     );
   }
 
-  Future<void> _export(BuildContext source, bool share) async {
-    if (_exporting) return;
-    setState(() => _exporting = true);
+  Future<void> _export(
+    BuildContext source,
+    bool share, {
+    bool download = false,
+  }) async {
+    if (_exporting || download && _downloaded) return;
+    setState(() {
+      _exporting = true;
+      _exportError = null;
+    });
     try {
-      final saved = await widget.store.export(source, _report!, share: share);
-      if (saved && mounted && !share) _notice('Report saved');
+      if (download) {
+        final result = await widget.store.download(_report!);
+        _downloaded = true;
+        _receipt =
+            'Downloads/TipStroke/${result.name} · ${result.bytes} bytes verified';
+      } else {
+        final saved = await widget.store.export(source, _report!, share: share);
+        if (saved && !share && mounted) {
+          _notice(_android ? 'Report saved and verified' : 'Report saved');
+        }
+      }
     } catch (_) {
-      if (mounted) _notice('Could not export the report');
+      _exportError = share ? 'Could not share. Your report is still here.' : 'Save could not be verified. Check the destination before retrying. You can still share or copy the report.';
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -886,15 +904,37 @@ class _InkDeviceState extends State<_InkDevicePage>
           spacing: 8,
           children: [
             TextButton(onPressed: _copy, child: const Text('Copy summary')),
+            if (_android)
+              TextButton(
+                onPressed: _exporting || _downloaded
+                    ? null
+                    : () => _export(context, false, download: true),
+                child: Text(
+                  _downloaded ? 'Downloaded' : 'Save JSON to Downloads',
+                ),
+              ),
             for (final share in [false, true])
               Builder(
                 builder: (ctx) => TextButton(
                   onPressed: _exporting ? null : () => _export(ctx, share),
-                  child: Text(share ? 'Share JSON' : 'Save JSON'),
+                  child: Text(
+                    share
+                        ? 'Share JSON'
+                        : _android
+                        ? 'Save as…'
+                        : 'Save JSON',
+                  ),
                 ),
               ),
           ],
         ),
+        if (_exporting) const LinearProgressIndicator(),
+        if (_receipt != null) Text(_receipt!),
+        if (_exportError != null)
+          Text(
+            _exportError!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
         const Divider(),
         if (report['groups'] is List) _table(report),
         const SizedBox(height: 12),

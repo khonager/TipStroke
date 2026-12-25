@@ -104,6 +104,30 @@ class _SlowRecording extends ProgressRecording {
   }
 }
 
+void _verifiedDocument(WidgetTester t, _Files files) {
+  const media = MethodChannel('dev.tipstroke/media');
+  final messenger = t.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(media, (call) async {
+    expect(call.method, 'saveFileFromPath');
+    final file = File(call.arguments['path'] as String);
+    final bytes = file.readAsBytesSync();
+    expect(call.arguments['verifyBytes'], bytes.length);
+    expect(bytes, isNotEmpty);
+    files.saved = bytes;
+    return true;
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+}
+
+Future<void> _awaitDocument(WidgetTester t, _Files files) async {
+  for (int i=0; i<150 && files.saved == null; i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    await t.pump(const Duration(milliseconds: 16));
+  }
+  expect(files.saved, isNotNull);
+  await t.pumpAndSettle();
+}
+
 void main() {
   testWidgets(
     'private export cancellation releases the reader and deletes temporary output',
@@ -287,7 +311,9 @@ void main() {
           ),
         ),
       );
+      _verifiedDocument(tester, files);
       await libraryAction(tester,'Export Studio pack');
+      await _awaitDocument(tester, files);
       final pack = decodeBrushFile(files.saved!);
       expect(pack.group, 'Studio');
       expect(pack.brushes.map((brush) => brush.id), ids);
@@ -733,7 +759,9 @@ void main() {
       expect(tip.luminanceBlend,isFalse);
       await t.pumpWidget(MaterialApp(theme:tipStrokeTheme(),home:Scaffold(
           body:libraryMenu(library:restored,active:tip))));
+      _verifiedDocument(t, files);
       await libraryAction(t,'Source images');
+      await _awaitDocument(t, files);
       final text=String.fromCharCodes(files.saved!);
       expect(text,contains('Sources/Shapes/Sample-Glow.jpg.png'));
       expect(text,contains('Sources/Grains/Sample-Clouds.png'));

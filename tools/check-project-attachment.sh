@@ -18,6 +18,16 @@ for attempt in {1..120}; do
     test -s received-sketch.bin
     adb shell run-as "$app" cat "${path%/*}/name.txt" | grep -F 'Café'
     echo 'Renamed project opened in the Android gallery.'
+    if [[ ${CI:-} == true ]]; then
+      android/gradlew -p android :app:assembleDebugAndroidTest
+      adb install -r -t build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      # am instrument can exit zero even on test failure or a missing selector.
+      report=$(timeout 120s adb shell am instrument -w \
+        -e class 'dev.tipstroke.media.AndroidDocumentTest#sameNameDownloadsStayPublished' \
+        "$app.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r')
+      echo "$report"
+      grep -Fx 'OK (1 test)' <<< "$report"
+    fi
     exit 0
   fi
   sleep 1
