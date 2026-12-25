@@ -1,0 +1,199 @@
+import 'dart:ui' show AppLifecycleState, Offset, Size;
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/main.dart';
+import 'package:ink_lab/ink_mode.dart';
+import 'package:ink_lab/ink_report.dart';
+import 'package:ink_lab/ink_metrics.dart';
+import 'package:ink_lab/sketch.dart';
+
+import 'support/canvas_snapshot.dart';
+
+Future<void> _open(WidgetTester t, String action) async {
+  await t.tap(find.byTooltip('Canvas actions'));
+  await t.pumpAndSettle();
+  await t.ensureVisible(find.text('Brush rendering'));
+  await t.pumpAndSettle();
+  await t.tap(find.text('Brush rendering'));
+  await t.pumpAndSettle();
+  await t.ensureVisible(find.text(action));
+  await t.pumpAndSettle();
+  await t.tap(find.text(action));
+  await t.pump();
+}
+
+Future<void> _spin(WidgetTester t, Finder target, {int limit = 1000}) async {
+  for (int i = 0; i < limit; i++) {
+    if (target.evaluate().isNotEmpty) return;
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 3)),
+    );
+    await t.pump(const Duration(milliseconds: 16));
+    final e = t.takeException();
+    if (e != null) throw e;
+  }
+  expect(target, findsWidgets);
+}
+
+void main() {
+  testWidgets(
+    'Run quick test from a drawing, compare all modes and reopen results',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 256, height: 256));
+      await t.binding.setSurfaceSize(const Size(390, 844));
+      await t.pumpAndSettle();
+      final Sketch doc = view.paper.widget.doc;
+      final dir = t
+          .widget<DrawingPage>(find.byType(DrawingPage))
+          .brushDirectory!;
+      doc
+        ..inkMode = InkMode.stamps
+        ..size = 24
+        ..color = 0xff223344
+        ..start(const Offset(40, 30), 1, 0, 0)
+        ..extend(const Offset(68, 54), 1, 0, 0)
+        ..finish();
+      final token = doc.undoToken,
+          revision = doc.artworkRevision,
+          ink = doc.read(40, 30);
+      await _open(t, 'Run quick test');
+      await _spin(t, find.text('Rendering report'));
+      await t.pumpAndSettle();
+
+      final data = (await t.runAsync(() => InkReportStore(dir).load()))!;
+      print(data['summary']);
+      expect(data['status'], 'Complete');
+      expect(data['errors'], 0);
+      expect(data['timeouts'], 0);
+      expect(data['mismatches'], 0);
+      final rows = (data['rows'] as List).cast<InkRow>();
+      expect(rows.length, greaterThanOrEqualTo(48));
+      for (final r in rows.where((r) => r['mode'] == 'viewport')) {
+        print(
+          'VIEW ${r['case']} requested=${r["workerRequested"]} frames=${r["workerFrames"]} queue=${r["queuePeak"]} first=${r["firstVisibleUs"]} commit=${r["commitUs"]} post=${r["afterLiftUs"]} peak=${r["peakGapUs"]}',
+        );
+      }
+      expect(rows.any((r) => r['workerRequested'] == true), isTrue);
+      expect(rows.length, data['planned']);
+      expect(rows.any((r) => r['actual'] == 'Row cache'), isTrue);
+      expect(rows.any((r) => r['zoom'] > 1 && r['rotation'] != 0), isTrue);
+      expect(rows.any((r) => r['firstVisibleUs'] != null), isTrue);
+      expect(rows.any((r) => r['settledPng'] != null), isTrue);
+      for (final id in rows.map((r) => r['case']).toSet()) {
+        final group = rows.where((r) => r['case'] == id);
+        expect(
+          group.map((r) => r['mode']),
+          unorderedEquals(InkMode.values.map((m) => m.name)),
+        );
+        expect(
+          group.map((r) => r['tileSha256']).toSet(),
+          hasLength(1),
+          reason: id,
+        );
+        expect(group.map((r) => r['inputSha256']).toSet(), hasLength(1));
+        expect(group.map((r) => r['recipeSha256']).toSet(), hasLength(1));
+        for (final row in group) {
+          expect(row['recipeSha256'], hasLength(64));
+          expect(row['engineUs'], greaterThan(0));
+          expect(row['commitUs'], greaterThanOrEqualTo(row['engineUs']));
+          expect(row['gapP95Us'], lessThanOrEqualTo(row['peakGapUs']));
+          expect(row['afterLiftUs'], greaterThanOrEqualTo(0));
+          expect(row['actualSeed'], row['seed']);
+          expect(row['dispatched'], row['points']);
+        }
+      }
+      String? clipboard;
+      final binding = t.binding.defaultBinaryMessenger;
+      binding.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData')
+          clipboard = call.arguments['text'];
+        return null;
+      });
+      await t.ensureVisible(find.text('Copy summary'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Copy summary'));
+      await t.pump();
+      expect(clipboard, data['summary']);
+      binding.setMockMethodCallHandler(SystemChannels.platform, null);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(doc.artworkRevision, revision);
+      expect(doc.undoToken, same(token));
+      expect(doc.read(40, 30), ink);
+      expect(doc.inkMode, InkMode.stamps);
+      expect(doc.size, 24);
+      expect(doc.color, 0xff223344);
+      await _open(t, 'Latest report');
+      await _spin(t, find.text('Rendering report'));
+      await t.pumpAndSettle();
+      expect(find.text(data['headline']), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await view.close();
+    },
+    timeout: Timeout(Duration(minutes: 3)),
+  );
+
+  testWidgets('stress stops cleanly on cancel', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 384, height: 256));
+    await t.binding.setSurfaceSize(const Size(1152, 720));
+    await t.pumpAndSettle();
+    final Sketch doc = view.paper.widget.doc;
+    await _open(t, 'Stress test');
+    await _spin(t, find.textContaining('of '));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('Cancel'));
+    await _spin(t, find.text('Rendering report'));
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(doc.wetStroke, isFalse);
+    expect(doc.tiles, isEmpty);
+    expect(doc.undoCount, 0);
+    await view.close();
+  });
+
+  testWidgets(
+    'background keeps completed rows and thermal stop preserves them',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 384, height: 256));
+      await t.pumpAndSettle();
+      final Sketch doc = view.paper.widget.doc;
+      final dir = t
+          .widget<DrawingPage>(find.byType(DrawingPage))
+          .brushDirectory!;
+      await _open(t, 'Stress test');
+      await _spin(t, find.textContaining('2 of '));
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _spin(t, find.text('Rendering report'));
+      await t.pumpAndSettle();
+      final partial = (await t.runAsync(() => InkReportStore(dir).load()))!;
+      expect(partial['status'], 'Interrupted');
+      expect((partial['rows'] as List).length, 2);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      const channel = MethodChannel('dev.tipstroke/brush-test');
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'thermal');
+        return 3;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _open(t, 'Run quick test');
+      await _spin(t, find.text('Rendering report'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Device too warm'), findsOneWidget);
+      expect(await t.runAsync(() => InkReportStore(dir).load()), partial);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(doc.tiles, isEmpty);
+      expect(doc.undoCount, 0);
+      await view.close();
+    },
+  );
+}

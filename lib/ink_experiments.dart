@@ -333,11 +333,14 @@ class _Trial {
   String get result => '$name · ${size.round()} px · $moves moves\n$timing';
 }
 
+enum InkTestAction { quick, stress, latest }
+
 Future<InkMode?> chooseInkMode(
   BuildContext context,
   Sketch doc,
-  InkTrials trials,
-) => showDialog<InkMode>(
+  InkTrials trials, {
+  required ValueChanged<InkTestAction> onTest,
+}) => showDialog<InkMode>(
   context: context,
   builder: (context) => SimpleDialog(
     title: const Text('Brush rendering'),
@@ -356,6 +359,38 @@ Future<InkMode?> chooseInkMode(
           icon: const TipIcon(Icons.compare),
           label: const Text('Compare last stroke'),
         ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Wrap(
+          spacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            FilledButton.icon(
+              icon: const TipIcon(Icons.play_arrow),
+              label: const Text('Run quick test'),
+              onPressed: () {
+                onTest(InkTestAction.quick);
+                Navigator.pop(context);
+              },
+            ),
+            TextButton(
+              child: const Text('Stress test'),
+              onPressed: () {
+                onTest(InkTestAction.stress);
+                Navigator.pop(context);
+              },
+            ),
+            TextButton(
+              child: const Text('Latest report'),
+              onPressed: () {
+                onTest(InkTestAction.latest);
+                Navigator.pop(context);
+              },
+            ),
+          ],
+        ),
+      ),
+      const Divider(),
       for (final mode in InkMode.values)
         ListTile(
           title: Text(mode.label),

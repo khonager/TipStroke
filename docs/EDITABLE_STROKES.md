@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Automated mode comparison** · [Editor checks](../test/ink_device_test.dart) exercise the real menu, private stylus handlers, fixed seeds, interruption, thermal stop, local recovery and unchanged project history. The extended private host run matched all 184 final buffers. No project field changed. Do faster first samples hide a longer wait after lift on release hardware? Next inspect the 65536 px wet dual burst and one installed texture in a single [quick report](BRUSH_ENGINE.md#automated-device-comparison).
+
 **M4 · Row cache** · [Row tests](../test/shape_rows_test.dart) compare dry image paint against Sliced through cancellation, resume, editable replay, undo and redo. Weights are temporary and never enter the brush or document. Does the CPU gain carry over to release hardware? Next time one eligible 1024 px texture through lift and verify the lab reports Row cache used.
 
 **M4 · Viewport preview** · [Editor tests](../test/viewport_editor_test.dart) compare input, seed, cancellation, replay and final layer pixels at two transforms. A bounded worker owns temporary pixels only. The upload transition also covers taps released on either side of the first frame. How visible is the switch from reduced pigment to final paint? Next check a large wet or textured stroke through lift on a tablet.

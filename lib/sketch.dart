@@ -1378,6 +1378,8 @@ class Sketch {
 
   // Optional document-space scheduling hint. Never clips committed ink.
   Rect? inkViewport;
+  int _visibleContact = -1;
+  bool get usedVisibleRows => _visibleContact == _contactId;
   _DabSlice? _slice;
 
   bool _pauseRow(_DabSlice cursor, int y, bool Function()? deadline) {
@@ -3186,6 +3188,7 @@ class Sketch {
       if (first < end) {
         final lastStart = math.max(first, end - cursor.rows);
         final focus = (center.dy.floor() - cursor.rows ~/ 2).clamp(first, lastStart);
+        _visibleContact = _contactId;
         cursor.visible = _VisibleRows(top, first, focus, end);
       }
     }

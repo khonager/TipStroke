@@ -17,7 +17,11 @@ class ProcessingTrail {
   final int budgetMicros;
   StampGuide? _stampGuide;
   ViewportInk? _viewport;
-  int viewportFrames = 0;
+  int viewportFrames = 0, maskFrames = 0, traceFrames = 0, handoffFrames = 0;
+  int? workerStep, workerWidth, workerHeight;
+  int workerDabs = 0, workerUpdates = 0;
+  bool get workerRequested => workerStep != null;
+  int get queueLength => _waiting.length;
 
   void previewViewport(
     Sketch doc,
@@ -28,6 +32,10 @@ class ProcessingTrail {
     _owner = doc;
     _contact = doc.contactId;
     _viewport = ViewportInk.start(doc, visible, density, first, repaint);
+    workerStep = _viewport?.grid.step;
+    workerWidth = _viewport?.grid.width;
+    workerHeight = _viewport?.grid.height;
+    workerDabs = workerUpdates = 0;
   }
 
   final _watch = Stopwatch();
@@ -227,7 +235,11 @@ class ProcessingTrail {
 
   void clear() {
     _discardPicture();
-    _viewport?.dispose();
+    if (_viewport case final worker?) {
+      workerDabs = worker.completedDabs;
+      workerUpdates = worker.updates;
+      worker.dispose();
+    }
     _viewport = null;
     _stampGuide?.clear();
     _revision++;
@@ -295,6 +307,7 @@ class ProcessingTrail {
       canvas.save();
       canvas.clipPath(_missing!, doAntiAlias: false);
       canvas.drawPicture(_submitted!);
+      handoffFrames++;
       canvas.restore();
       return;
     }
@@ -334,9 +347,13 @@ class ProcessingTrail {
             scale,
             _waiting,
           )) {
+        maskFrames++;
         return;
       }
-      if (_paintTrace(canvas, doc, start, scale)) return;
+      if (_paintTrace(canvas, doc, start, scale)) {
+        traceFrames++;
+        return;
+      }
     }
     final path = Path()..moveTo(start.dx, start.dy);
     for (final s in _waiting) {

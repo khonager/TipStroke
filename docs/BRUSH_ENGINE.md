@@ -396,6 +396,108 @@ The 16 px fallback varied from 14.8% slower to 12.3% faster. These
 measurements exclude screen presentation. Verify sustained speed,
 energy and frame pacing in release builds before considering wider use.
 
+### Automated device comparison
+
+In a development build open **Canvas actions (…) → Brush rendering → Run quick test**.
+The comparison starts immediately. Keep the app foregrounded. **Stress test**
+adds longer sweeps and more local examples. **Latest report** reopens the
+last local result. The normal editor mode, selected tip, artwork and undo
+stack are unchanged. No gallery project or recording is created. The existing
+**Compare last stroke** still serves a different purpose. It checks the
+actual samples the editor received from a particular pen.
+
+The [suite](../lib/ink_cases.dart) runs 6–8 short or 12–23 extended cases
+through all eight modes. Each case starts with Standard as the pixel
+reference. Other modes rotate their starting order across cases. A clean
+[editor paper](../lib/ink_device.dart) receives synthetic down, move and up
+events via the same Flutter stylus handlers. Input times are fixed at
+120 Hz with two points per frame or one nine-point burst. The packet
+schedule does not model OS coalescing. The point stream includes pressure,
+tilt, orientation and changing speed. Brushes are local copies. Recognized
+installed names select examples only and never alter their rendering.
+The active stamp, custom wet and dual examples can also be selected.
+There is no source download.
+
+The normal scratch document is 384 × 256. A 65536 px wet dual burst
+on 896 × 640 at 1.6× and 0.27 radians lets the worker race final ink
+under heavier load. The angle is in radians in the report. We use smaller
+scratch papers to bound reference storage and readback. Peak memory is a
+sample of process RSS including the app and test harness. Budgets are
+1.8 s per quick trial and 45 s per quick run, or 3.6 s and 180 s for
+stress. Checks are cooperative. A synchronous Standard stamp, platform
+call or report write can overrun the budget. Moderate heat or a timeout
+adds a pause. Severe heat where reported, a window change, backgrounding,
+memory pressure or Cancel stops testing. The suite takes no wake lock.
+A single local JSON checkpoint is replaced after each case and on a
+controlled stop with completed trials. A sudden process kill can lose the
+current case. The export path verifies bytes locally before opening a
+provider or share sheet. The Android file provider also checks the byte
+count. Share intentionally includes brush names and rendered synthetic
+samples. It excludes original masks, project pixels and actual pen history.
+
+Read **First** and **Lift** as medians across completed trials and **Gap**
+as the pooled 95th percentile of sampled gaps. A fallback is a trial where
+the requested specialized path was not observed. The exact paint may have
+won the race. Inspect each brush before comparing costs. A single pass,
+cold starts, heat, frame timestamps and readback overhead can affect rank.
+
+- The [metrics](../lib/ink_metrics.dart) include handler durations, queue
+  peak, time in synchronous paint calls, lift, commit, drain, and tile
+  upload settlement. Frame gaps start at contact and continue between
+  post-frame callbacks. Flutter build and raster statistics only use
+  matching frame IDs. Late or missing reports can leave partial coverage.
+- **First** samples a change over three byte levels in any channel of a
+  96-pixel-wide test-paper readback. This can include a guide. Its time
+  is the post-frame callback for that picture. Physical scanout, touch
+  delivery latency, battery usage and GPU execution remain unmeasured.
+  At most two probes are outstanding and 18 timed probes are requested.
+  The report records misses, blank samples after ink, worker grid, updates,
+  painted frames, handoff, and selected PNG pairs. Interim differences may
+  include an incomplete input stream. They cannot establish final fidelity.
+- Compare the accepted order and dynamics hash, recipe hash, seed, painted
+  pixel count, and exact differing pixels against Standard. Tile hashes
+  cover the whole scratch layer in native byte order including empty tiles.
+  Timeouts and errors are separate. A missing reference or no mark cannot
+  establish equality. All durations ending in Us are microseconds.
+- Run `./tipstroke test --no-pub test/ink_device_test.dart test/ink_metrics_test.dart test/ink_cases_test.dart test/ink_report_test.dart`.
+  The Flutter host exercised the editor menu and 48 trials with no external
+  inputs. Private quick and stress runs with an imported shelf completed 64
+  and 184 trials respectively with matching input and final pixels.
+  Source coverage was partial. On the stress burst the first sampled
+  change took 102.4 ms in Standard and 4.5 ms in Viewport. Commit took
+  96.3 ms and 231.8 ms respectively. The worker appeared in 14 frames.
+  The test clock pumps simulated frames. These are individual debug host
+  observations useful for validating the counters. Recheck on a cool
+  release device before ranking modes or changing defaults.
+
+### Rendering research and next experiments
+
+- [Krita Instant Preview](https://docs.krita.org/en/reference_manual/instant_preview.html)
+  and [GEGL mipmaps](https://www.gegl.org/features.html) illustrate a
+  cheaper intermediate image. Viewport already reduces the visible grid
+  on a worker. If the grid misses most heavy frames, test a persistent
+  worker and scale hysteresis driven by preceding frame times. If users
+  notice a jump, check the full-input interim pairs on textured brushes
+  before trading more detail for speed.
+- [Krita performance settings](https://docs.krita.org/en/reference_manual/preferences/performance_settings.html)
+  describe vector optimizations. [MyPaint tiled surface](https://github.com/mypaint/libmypaint/blob/master/mypaint-tiled-surface.c)
+  queues tile operations and flushes before color reads. Standard, Sliced,
+  Visible first and Row cache still execute ordered final paint on the UI
+  isolate. If engine time and lift dominate, prototype independent dry
+  tile batches in a persistent native worker. Preserve stamp order per
+  tile and synchronize before any wet pickup or secondary read. Test
+  scalar and SIMD results byte for byte, including transfer costs.
+- [Android low-latency input](https://developer.android.com/develop/ui/views/touch-and-input/stylus-input/advanced-stylus-features)
+  supports a small front-buffer overlay and input prediction. Live
+  preview, Shape preview and Frame first draw temporary Flutter feedback.
+  A native overlay would need separate event reconciliation and cancellation.
+  First measure physical latency when Flutter samples look fast.
+- [Procreate's history](https://procreate.com/insight/2021/10-years)
+  confirms a Metal-native engine. It does not specify scheduling. A resident
+  GPU tile backend would require batched ordered blends, synchronization
+  with undo and export, and numerical tests on both mobile hosts. None of
+  these eight choices claims GPU brush rasterization.
+
 ## Wet paint reservoir
 
 In Tip Studio, open Advanced on a Stamp tip and enable **Wet paint reservoir**.

@@ -15,7 +15,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals, kReleaseMode;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
     show MethodChannel, Clipboard, ClipboardData, HardwareKeyboard, HapticFeedback, KeyUpEvent, KeyRepeatEvent, LogicalKeyboardKey;
@@ -57,6 +57,12 @@ import 'desk_stroke.dart';
 import 'processing_trail.dart';
 import 'ink_mode.dart';
 import 'ink_experiments.dart';
+import 'ink_report.dart';
+import 'ink_cases.dart';
+import 'ink_metrics.dart';
+import 'brush_performance_run.dart' show tipTest, tipTestHost;
+import 'dart:convert' show base64Decode;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'gesture_panel.dart';
 import 'brush_catalog.dart';
 import 'brush_preferences.dart';
@@ -100,6 +106,8 @@ import 'progress_replay.dart';
 import 'motion_export.dart';
 import 'quick_fit_pinch.dart';
 import 'layer_thumbnail.dart';
+
+part 'ink_device.dart';
 
 void main() => runApp(const InkLab());
 
@@ -2611,7 +2619,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       final paper = surface.currentState;
       if (paper == null || doc.wetStroke || doc.liveRecording) return;
       final trials = paper._inkTrials ??= InkTrials(paper._processing);
-      final selected = await chooseInkMode(context, doc, trials);
+      InkTestAction? action;
+      final selected = await chooseInkMode(context, doc, trials,
+          onTest: (choice) => action = choice);
+      if (action != null && mounted && !doc.wetStroke && !doc.liveRecording) {
+        final dir = widget.brushDirectory ?? widget.sketchFile?.parent ??
+            await getApplicationSupportDirectory();
+        if (!mounted) return;
+        final shelf = brushPrefs?.brushes ?? const <LibraryBrush>[];
+        final tip = doc.activeBrush;
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => _InkDevicePage(action!, InkReportStore(dir), shelf, tip),
+        ));
+        return;
+      }
       if (selected != null && mounted && surface.currentState == paper &&
           !doc.wetStroke && !doc.liveRecording) {
         doc.inkMode = selected;

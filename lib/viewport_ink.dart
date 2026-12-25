@@ -278,6 +278,8 @@ class ViewportInk {
       _release = false,
       _done = false;
   int _dabs = 0;
+  int get completedDabs => _dabs;
+  int updates = 0;
   static bool _sync = true;
   // A cancelled launch cannot be killed until the isolate handle arrives.
   // During that interval the next contact uses the ordinary trace.
@@ -427,6 +429,7 @@ class ViewportInk {
       _more = event.more;
       _done = event.done;
       _dabs = event.dabs;
+      updates++;
       _busy = false;
       if (_done) _results.close();
       _repaint();

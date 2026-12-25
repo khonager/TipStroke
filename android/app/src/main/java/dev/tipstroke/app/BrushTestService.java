@@ -38,6 +38,14 @@ public final class BrushTestService extends Service {
             channel = new MethodChannel(messenger, "dev.tipstroke/brush-test");
             channel.setMethodCallHandler((call, reply) -> {
                 switch (call.method) {
+                    case "thermal":
+                        if (Build.VERSION.SDK_INT < 29) {
+                            reply.success(null);
+                        } else {
+                            PowerManager power = app.getSystemService(PowerManager.class);
+                            reply.success(power == null ? null : power.getCurrentThermalStatus());
+                        }
+                        break;
                     case "start":
                         if (pending != null || service != null) {
                             reply.success(false);

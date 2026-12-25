@@ -59,6 +59,15 @@ private final class BrushTestHost {
         connection.setMethodCallHandler { [weak self] call, reply in
             guard let self else { reply(FlutterMethodNotImplemented); return }
             switch call.method {
+            case "thermal":
+                // Use the same stop threshold as Android (3 = severe).
+                switch ProcessInfo.processInfo.thermalState {
+                case .nominal: reply(0)
+                case .fair: reply(2)
+                case .serious: reply(3)
+                case .critical: reply(4)
+                @unknown default: reply(nil)
+                }
             case "start":
                 self.total = (call.arguments as? Int) ?? 0
                 self.completed = 0

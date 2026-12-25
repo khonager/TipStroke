@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Automated rendering comparison** · [Run quick test](BRUSH_ENGINE.md#automated-device-comparison) covers all eight modes on private test papers. Standard remains the default. Flutter host runs completed 48 fresh-install, 64 imported quick and 184 extended trials with matching inputs and final pixels. The [report](../lib/ink_report.dart) keeps a local checkpoint and offers copy, save and share. Next verify the signed Android and iOS frame statistics, file provider and thermal behavior. Use one device report to guide [renderer experiments](BRUSH_ENGINE.md#rendering-research-and-next-experiments).
+
 **Row cache experiment** · [Ordered dry stamp cache](BRUSH_ENGINE.md#row-cache) lowered median CPU times for eligible synthetic 96–65536 px strokes by 10.5–35.8% on the host. Use the lab's fallback indicator on device before comparing with Sliced. The photo transform fixture now drains pending time metadata before deleting its project. Recheck Android CI after the cleanup race in run 51852918663.
 
 **Viewport experiment** · [Worker preview](BRUSH_ENGINE.md#viewport-worker) showed an initial trace in frame one and reduced paint in frame two on four large host cases. All 32 matched runs finished with identical pixels. Wet dual completion after lift took longer. Check the transition and responsiveness on one device stroke with Compare last stroke. Standard stays selected by default.
