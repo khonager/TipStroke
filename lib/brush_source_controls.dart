@@ -1,13 +1,17 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+
 import 'fine_slider.dart';
 import 'tip_icon.dart';
+
 import 'package:flutter/gestures.dart';
 
 import 'brush_source.dart';
+import 'quick_crop.dart';
 
 class BrushSourceControls extends StatefulWidget {
   const BrushSourceControls({
@@ -15,8 +19,10 @@ class BrushSourceControls extends StatefulWidget {
     required this.grain,
     required this.source,
     required this.onChanged,
+    this.reference,
   });
 
+  final String? reference;
   final bool grain;
   final BrushSource? source;
   final ValueChanged<BrushSource> onChanged;
@@ -66,13 +72,116 @@ class _BrushSourceControlsState extends State<BrushSourceControls> {
     super.dispose();
   }
 
-  Future<void> edit(bool draw) async {
+  Future<BrushSource?> screenshotMask() async {
+    final bytes = await pickSourceBytes();
+    if (bytes == null || !mounted) return null;
+    final photo = await ImportPhoto.open(bytes);
+    final bounds = photo.bounds;
+    if (bounds.width > 8192 ||
+        bounds.height > 8192 ||
+        bounds.width * bounds.height > 16000000) {
+      throw const FormatException(
+        'Choose a screenshot up to 16 megapixels, at most 8192 px per side.',
+      );
+    }
+    if (!mounted) return null;
+    final area = await photo.select(context, 'Preview');
+    if (area == null || !mounted) return null;
+    final mask = await decodeBrushSource(
+      await photo.cropped(area),
+      whiteOnBlack: true,
+    );
+    final ready = Completer<ui.Image>();
+    _decodeMask(mask, ready.complete);
+    final image = await ready.future;
+    if (!mounted) {
+      image.dispose();
+      return null;
+    }
+    var invert = false;
+    final name = widget.grain ? 'grain' : 'shape';
+    final route = DialogRoute<BrushSource>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (_, change) => AlertDialog(
+          scrollable: true,
+          title: Text('Check $name'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(widget.reference!),
+              const Text(
+                'White paints. Black leaves gaps. Screenshots can lose detail compared with the original source.',
+              ),
+              ColorFiltered(
+                colorFilter: invert
+                    ? const ColorFilter.matrix([
+                        -1,
+                        0,
+                        0,
+                        0,
+                        255,
+                        0,
+                        -1,
+                        0,
+                        0,
+                        255,
+                        0,
+                        0,
+                        -1,
+                        0,
+                        255,
+                        0,
+                        0,
+                        0,
+                        1,
+                        0,
+                      ])
+                    : const ColorFilter.mode(
+                        Colors.transparent,
+                        BlendMode.srcOver,
+                      ),
+                child: RawImage(
+                  image: image,
+                  width: 180,
+                  height: 180,
+                  fit: BoxFit.contain,
+                ),
+              ),
+              CheckboxListTile(
+                title: const Text('Invert preview'),
+                value: invert,
+                onChanged: (v) => change(() => invert = v == true),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.pop(ctx, invert ? invertBrushSource(mask) : mask),
+              child: Text('Use $name'),
+            ),
+          ],
+        ),
+      ),
+    );
+    route.completed.whenComplete(image.dispose);
+    return Navigator.of(context, rootNavigator: true).push(route);
+  }
+
+  Future<void> edit(bool draw, {bool screenshot = false}) async {
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      final source = draw
+      final source = screenshot
+          ? await screenshotMask()
+          : draw
           ? await showDialog<BrushSource>(
               context: context,
               builder: (_) =>
@@ -141,6 +250,17 @@ class _BrushSourceControlsState extends State<BrushSourceControls> {
             ),
           ],
         ),
+        if (widget.reference case final ref?) ...[
+          Text(
+            'Open the $name editor in Procreate. Crop to just the image. File hint · ${ref.replaceFirst(RegExp(r"^Brush-(Artery|Preset|Pocket)-"), "").replaceFirst(RegExp(r"\.(jpg|png|jpeg)$", caseSensitive: false), "").replaceAll("-", " ")}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          TextButton.icon(
+            onPressed: busy ? null : () => edit(false, screenshot: true),
+            icon: const TipIcon(Icons.crop),
+            label: Text('Crop $name screenshot'),
+          ),
+        ],
         if (error != null)
           Text(
             error!,

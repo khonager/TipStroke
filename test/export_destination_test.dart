@@ -497,10 +497,23 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Source images'));
       await t.pumpAndSettle();
-      final picker=find.byTooltip('Import grain image');
+      final picker=button=='Done'?find.text('Crop grain screenshot'):find.byTooltip('Import grain image');
       await t.ensureVisible(picker.first);
       await t.pumpAndSettle();
       await t.tap(picker.first);
+      if(button=='Done'){
+        for(final step in ['Preview','Invert preview','Use grain']){
+          final action=find.text(step).last;
+          for(int i=0;i<150 && find.text(step).evaluate().isEmpty;i++){
+            await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:12)));
+            await t.pump(const Duration(milliseconds:20));
+          }
+          await t.pumpAndSettle();
+          await t.ensureVisible(action);
+          await t.tap(action);
+          await t.pumpAndSettle();
+        }
+      }
       final share=find.textContaining('Also apply');
       for(int i=0;i<150 && share.evaluate().isEmpty;i++){
         await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:12)));
@@ -521,6 +534,8 @@ void main() {
       expect(sourceStatus(tip,true),'Supplied or edited');
       expect(sourceStatus(tip,false),'Approximation');
       expect(tip.mask,a.mask);
+      expect(tip.mask!.first,255);
+      expect(tip.mask!,contains(lessThan(20)));
     }
   });
   testWidgets('landscape GIF export keeps Save reachable at large text sizes', (

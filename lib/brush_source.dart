@@ -58,6 +58,11 @@ BrushSource invertBrushSource(BrushSource source) => (
 );
 
 Future<BrushSource?> pickBrushSource() async {
+  final bytes = await pickSourceBytes();
+  return bytes == null ? null : await decodeBrushSource(bytes);
+}
+
+Future<Uint8List?> pickSourceBytes() async {
   final picked = await FilePicker.pickFile(type: FileType.image);
   if (picked == null) return null;
   const limit = 16 * 1024 * 1024;
@@ -71,7 +76,7 @@ Future<BrushSource?> pickBrushSource() async {
     }
     bytes.add(chunk);
   }
-  return decodeBrushSource(bytes.takeBytes());
+  return bytes.takeBytes();
 }
 
 Future<BrushSource> decodeBrushSource(

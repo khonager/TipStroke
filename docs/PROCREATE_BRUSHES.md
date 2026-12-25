@@ -211,3 +211,21 @@ and 33 Normal tips. Of three lightness requests, two use Add or Screen.
 pressure, exchange, undo and replay. No matched original luminous stroke was
 available. Neither a selected library row nor an isolated screenshot identifies
 all brush inputs.
+
+## Screenshots for referenced masks
+
+Use **Export source checklist** or the comparison report to identify a
+shared source. In Procreate open the named brush and its Shape or Grain
+editor. Capture a clear, unobscured image you have permission to use.
+In TipStroke choose **Edit tip → Source images** for that brush, then
+**Crop shape screenshot** or **Crop grain screenshot** under the matching
+reference. The file hint comes from the archive name and can differ from
+the UI label. No renaming or ZIP preparation is needed.
+
+Drag the crop edges to the source square, excluding UI and borders.
+Preview the coverage, invert if needed and accept. White paints and
+black leaves gaps. If appropriate, check **Also apply** to fill matching
+approximations and unresolved references across the library. Save with
+**Done**. Other supplied, edited and embedded masks remain untouched.
+The 256 px working mask inherits screenshot sampling and compression.
+Keep the original. An authorized original image is preferable.

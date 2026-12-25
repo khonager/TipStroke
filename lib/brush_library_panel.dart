@@ -934,6 +934,7 @@ Future<bool> tuneLibraryBrush(
                                   if(sourceReference(brush,grain) case final id?)
                                     Text(id,style:Theme.of(context).textTheme.bodySmall),
                                   BrushSourceControls(
+                                    reference:status=="Embedded"?null:sourceReference(brush,grain),
                                     grain:grain,
                                     source:brushSource(brush,grain:grain),
                                     onChanged:(mask)=>update((){
