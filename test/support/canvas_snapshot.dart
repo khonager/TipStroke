@@ -15,6 +15,7 @@ import 'package:ink_lab/sketch_store.dart';
 class CanvasSnapshot {
   CanvasSnapshot(this.tester);
   final WidgetTester tester;
+  DrawingTime? _clock;
   final boundaryKey = GlobalKey();
   final canvas = find.byKey(const ValueKey('drawing-surface'));
 
@@ -30,6 +31,7 @@ class CanvasSnapshot {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final dir = Directory.systemTemp.createTempSync('tile-raster');
     addTearDown(() => dir.deleteSync(recursive: true));
+    _clock = drawingTime ?? DrawingTime(dir);
     final file = File('${dir.path}/sketch');
     await tester.runAsync(() async {
       if (inkGroup) {
@@ -51,7 +53,7 @@ class CanvasSnapshot {
       MaterialApp(
         home: RepaintBoundary(
           key: boundaryKey,
-          child: DrawingPage(sketchFile: file, brushDirectory: dir, drawingTime: drawingTime),
+          child: DrawingPage(sketchFile: file, brushDirectory: dir, drawingTime: _clock),
         ),
       ),
     );
@@ -68,6 +70,9 @@ class CanvasSnapshot {
     await tester.pumpWidget(const SizedBox.shrink());
     var finished = false;
     final writes = Future.wait<void>([
+      // DrawingPage.dispose starts the final time checkpoint. Repeating
+      // pause on the stopped clock returns its pending write, if any.
+      if (_clock case final clock?) clock.pause(),
       if (editor.writing case final Future<void> save) save,
       editor.preferenceWrite as Future<void>,
       if (editor.recording != null) editor.recording.drained as Future<void>,
