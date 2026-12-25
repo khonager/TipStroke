@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Row cache experiment** · [Ordered dry stamp cache](BRUSH_ENGINE.md#row-cache) lowered median CPU times for eligible synthetic 96–65536 px strokes by 10.5–35.8% on the host. Use the lab's fallback indicator on device before comparing with Sliced. The photo transform fixture now drains pending time metadata before deleting its project. Recheck Android CI after the cleanup race in run 51852918663.
+
 **Viewport experiment** · [Worker preview](BRUSH_ENGINE.md#viewport-worker) showed an initial trace in frame one and reduced paint in frame two on four large host cases. All 32 matched runs finished with identical pixels. Wet dual completion after lift took longer. Check the transition and responsiveness on one device stroke with Compare last stroke. Standard stays selected by default.
 
 **One-stroke comparison** · [Brush rendering](BRUSH_ENGINE.md#development-selector) can now compare the latest eligible pen stroke with the actual committed layer locally. [Pointer regressions](../test/ink_fidelity_test.dart) cover varying pressure, overfull queues, speed during elastic fit, replay, cancellation, undo and reopening. Ask for the copied summary from one real tablet stroke. Keep Standard as default.

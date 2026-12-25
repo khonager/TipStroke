@@ -8,6 +8,10 @@ const showInkExperiments =
 enum InkMode {
   baseline('Standard', 'Draw each stamp in one pass.'),
   sliced('Sliced', 'Pause inside large stamps to keep input moving.'),
+  throughput(
+    'Row cache',
+    'Reuse exact source samples on axis-aligned dry image stamps. Other tips use Sliced.',
+  ),
   preview(
     'Live preview',
     'Show a temporary color trace while full detail catches up.',

@@ -74,6 +74,8 @@ class InkTrials {
       trial.detail = count == 0
           ? 'Worker preview frames 0 · guide or final paint only'
           : 'Worker preview frames $count';
+    } else if (trial.mode == InkMode.throughput) {
+      trial.detail = doc.usedShapeRows ? 'Row cache used' : 'Sliced fallback';
     }
     _latest[trial.mode] = trial;
     _capture?.revision = doc.artworkRevision;

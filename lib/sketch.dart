@@ -39,6 +39,7 @@ part 'text_layers.dart';
 part 'character.dart';
 part 'shadow_pull.dart';
 part 'wet_paint.dart';
+part 'shape_rows.dart';
 part 'flood_fill.dart';
 part 'fill_bridge.dart';
 part 'fill_grain.dart';
@@ -1469,6 +1470,9 @@ class Sketch {
   double _stampTravel = 0, _untilStamp = 0;
   _MaskPath? _maskPath;
   _GrainGrid? _grainGrid;
+  _ShapeRows? _shapeRows;
+  int _rowCacheContact = -1;
+  bool get usedShapeRows => _rowCacheContact == _contactId;
   double? _shapeBearing;
   int _intervalIndex = 0;
   double _peakPressure = 0;
@@ -3729,6 +3733,18 @@ class Sketch {
         ? (_grainGrid ??= _GrainGrid())
         : null;
     grid?.prepare(grain, left, right, cx);
+    if (inkMode == InkMode.throughput && wet == null && grid != null &&
+        sn == 0 && cs == 1 && image != null && right - left >= 32) {
+      var rows = _shapeRows;
+      if (rows == null || rows.capacity < right - left) {
+        _shapeRows = rows = _ShapeRows(right - left);
+      }
+      _rowCacheContact = _contactId;
+      rows.paint(this, tiles, image, width, height,
+          grain, grid, cx, cy, wide, minor, radius, reflection, left, top,
+          right, bottom, base, opacity, gradation, pigment, cursor, deadline);
+      return;
+    }
 
     final visible = cursor?.visible;
     for (int i = cursor?.row ?? top; i < bottom; i++) {

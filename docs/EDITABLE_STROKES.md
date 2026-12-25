@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Row cache** · [Row tests](../test/shape_rows_test.dart) compare dry image paint against Sliced through cancellation, resume, editable replay, undo and redo. Weights are temporary and never enter the brush or document. Does the CPU gain carry over to release hardware? Next time one eligible 1024 px texture through lift and verify the lab reports Row cache used.
+
 **M4 · Viewport preview** · [Editor tests](../test/viewport_editor_test.dart) compare input, seed, cancellation, replay and final layer pixels at two transforms. A bounded worker owns temporary pixels only. The upload transition also covers taps released on either side of the first frame. How visible is the switch from reduced pigment to final paint? Next check a large wet or textured stroke through lift on a tablet.
 
 **M4 · Render scheduling** · [Visible row tests](../test/ink_visible_test.dart), [temporary mask tests](../test/stamp_guide_test.dart) and [editor tests](../test/ink_fidelity_test.dart) cover dry additive traversal, wet and dual fallback, cancellation, a Layers action immediately after lift, replay and reopening. Six modes matched across all 108 host trial buffers. Does drawing the guide before starting raster leave a distracting tail? Next time one fast tablet pen stroke through lift and a layer change.

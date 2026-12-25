@@ -356,10 +356,45 @@ lift and frame pacing on hardware before changing any defaults.
 The existing Soft Lab fragment shader handles a single Gaussian family.
 No native raster kernel currently implements the shared brush semantics.
 Parallel wet reductions can reorder floating-point sums and tiled mask
-visits can change secondary cache eviction. Next benchmark a bounded row
-window of independent shape and grain weights, with ordered pixel commits,
-including transfer, tile upload, power and cancellation costs. Preserve
-sequential wet pickup and secondary history until equivalence is proven.
+visits can change secondary cache eviction. Keep sequential
+wet pickup and secondary history until equivalence is proven.
+
+### Row cache
+
+The [Row cache](../lib/shape_rows.dart) experiment accelerates **final**
+paint on eligible dry stamps. The selector and copied report show
+**Row cache used** if any impression took the path and **Sliced fallback**
+otherwise. Smooth, axis-aligned image shapes with separable grain can
+reuse two horizontally interpolated source rows. The sampler preserves
+the original multiply and addition order, edge clamping, reflection and
+per-pixel source-over blending. Only the existing unrestricted dry image
+path with 32–4096 clipped columns and at least 12 rows can enter it.
+A wider impression keeps the original limits and full detail via Sliced.
+Wet paint, independent masks, Add, rotation, clipping and unsupported
+grain also keep their usual ordered path. Temporary arrays grow to at
+most 160 KiB per sketch. A new impression or resumed slice invalidates
+both source rows.
+
+Run `./tipstroke test --no-pub --dart-define=TIPSTROKE_ROW_BENCH=true test/shape_rows_test.dart test/shape_speed_test.dart --concurrency=1`.
+[Checks](../test/shape_rows_test.dart) include native editor gestures,
+edge clamps, forced splits, cancellation, undo, redo, editable replay
+and fallback pixels. [Timing](../test/shape_speed_test.dart) alternates
+Sliced and Row cache over the same pressure sequence on a 640 × 432
+document, with two warmups and seven measured samples per variant.
+Three debug runs using 61 and 509 pixel wide synthetic sources gave these
+ranges for reductions in median CPU stroke time including finish.
+
+| Diameter | Reduction |
+| --- | ---: |
+| 96 | 10.5–18.7% |
+| 512 | 17.5–29.7% |
+| 1024 | 18.5–27.5% |
+| 4096 | 20.7–35.8% |
+| 65536 | 22.6–33.4% |
+
+The 16 px fallback varied from 14.8% slower to 12.3% faster. These
+measurements exclude screen presentation. Verify sustained speed,
+energy and frame pacing in release builds before considering wider use.
 
 ## Wet paint reservoir
 

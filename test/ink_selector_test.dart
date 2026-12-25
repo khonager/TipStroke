@@ -69,6 +69,7 @@ void main() {
         await open();
         expect(find.textContaining(' · Finish '), findsNWidgets(InkMode.values.length));
         expect(find.textContaining('Worker preview frames'), findsOneWidget);
+        expect(find.textContaining('Sliced fallback'), findsOneWidget);
         await t.ensureVisible(find.text('Standard'));
         await t.tap(find.text('Standard'));
         await t.pumpAndSettle();
