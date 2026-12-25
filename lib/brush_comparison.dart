@@ -144,6 +144,24 @@ ComparisonRow compareTip(ComparisonInput input) {
     'grainDepth': b.grainDepth,
     'grainScale': b.grainScale,
     'blend': b.stampBlend.storage,
+    if (b.dynamics != null) ...{
+      'transfer': b.transfer,
+      if (b.source['importDiagnostics'] != null)
+        'importDiagnostics': b.source['importDiagnostics'],
+      'grainBlend': maskModes[b.grainMode],
+      if (b.secondary case final second?)
+        'secondary': {
+          'combine': maskModes[b.combineMode],
+          if (second.source['importDiagnostics'] != null)
+            'importDiagnostics': second.source['importDiagnostics'],
+          'shape': sourceStatus(second, false),
+          'grain': sourceStatus(second, true),
+          'grainBlend': maskModes[second.grainMode],
+          'size': second.size,
+          'spacing': second.spacing,
+          'dynamics': second.dynamics!.package,
+        },
+    },
     'luminance': b.luminanceBlend,
     if (b.dynamics != null) 'dynamics': b.dynamics!.package,
     for (final g in [false, true])

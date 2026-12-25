@@ -257,7 +257,7 @@ Map<String, StudioSlider> studioSliders(LibraryBrush b) {
             ? '°'
             : e.key.endsWith('Px')
             ? ' px'
-            : e.key == 'count'
+            : e.key=='entryLength'?' ×':e.key == 'count'
             ? ''
             : '%',
       );

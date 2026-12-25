@@ -57,6 +57,10 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     r'$class',
     'blendGammaCorrect',
     'shapeFilter',
+    'dynamicsRollSize',
+    'shapeRoll',
+    'pencilTaperEndLength',
+    'taperEndLength',
     'shapeInverted',
     'textureInverted',
     'textureFilter',
@@ -157,7 +161,29 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
   final diameter = fields.containsKey('paintSize')
       ? (scale * (family == 'cloud' ? 113 : 78)).round().clamp(12, 240)
       : 32;
+  final pencilEntry = unit('pencilTaperStartLength') > 0;
+  final hasRendering =
+      fields.containsKey('renderingRecursiveMixing') ||
+      fields.containsKey('renderingMaxTransfer') ||
+      fields.containsKey('renderingModulatedTransfer');
   final dynamics = StampDynamics({
+    'speedGrowth': unit('dynamicsSpeedSize'),
+    'speedOpacity': number('dynamicsSpeedOpacity').clamp(-1, 1),
+    'leanOpacity': number('dynamicsTiltOpacity').clamp(-1, 1),
+    'leanGradation': unit('dynamicsTiltGradation'),
+    'inverseSize': (-number('dynamicsPressureSize')).clamp(0, 1),
+    'inverseOpacity': (-number('dynamicsPressureOpacity')).clamp(0, 1),
+    'entryLength':
+        4 * unit(pencilEntry ? 'pencilTaperStartLength' : 'taperStartLength'),
+    'taperWidth': unit(pencilEntry ? 'pencilTaperSize' : 'taperSize'),
+    'taperAlpha': unit(pencilEntry ? 'pencilTaperOpacity' : 'taperOpacity'),
+    'dilution': unit('dynamicsMix'),
+    'charge': unit('dynamicsLoad'),
+    'attack': unit('dynamicsPressureMix'),
+    'pull': unit('dynamicsWetAccumulation'),
+    'grade': number('dynamicsMixSoftening').clamp(-1, 1),
+    'wetEdge': unit('wetEdgesAmount'),
+    'burnEdge': unit('burntEdgesAmount'),
     if (application == 0) ...{
       'grainSlip': 1 - movement,
       'grainZoom': 1 - unit('textureZoom', 1),
@@ -234,6 +260,8 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'shadeTransition': .4,
     'stamp': <String, dynamic>{
       ...dynamics.package,
+      if (hasRendering && LibraryBrush.transfers.contains(rendering))
+        'transfer': rendering,
       if (grainCode == 34 || maskModes.containsKey(grainCode))
         'grainMode': grainCode == 34 ? 19 : grainCode.toInt(),
       if (record.dual)
@@ -291,14 +319,17 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
   final ignored = fields.keys.whereType<String>().where(
     (key) =>
         !used.contains(key) &&
-        (fields[key] == true || fields[key] is num && fields[key] != 0) &&
+        (fields[key] == true ||
+            fields[key] is num && fields[key] != 0 ||
+            fields[key] is String &&
+                fields[key] != '' &&
+                fields[key] != r'$null') &&
         !key.endsWith('TiltAngle'),
   );
   package['description'] = _label(
     [
       'Approximate Procreate conversion. Keep the original file.',
-      if (fields.containsKey('renderingRecursiveMixing'))
-        '$rendering approximated by stamp buildup.',
+      if (hasRendering) '$rendering (approximate transfer).',
       if (blend == null)
         'Unknown blend $code replaced with Normal.'
       else if (code != 0)
@@ -309,30 +340,15 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
             : 'Luminance blending omitted.',
       if (grainCode != 34 && !maskModes.containsKey(grainCode))
         'Unknown grain blend $grainCode uses Multiply.',
-      if ([
-        'dynamicsMix',
-        'dynamicsMixSoftening',
-        'dynamicsPressureMix',
-        'wetEdgesAmount',
-        'burntEdgesAmount',
-      ].any((key) => number(key) != 0))
-        'Wet mixing and edge effects omitted.',
-      if (number('wetEdgesAmount') != 0) 'wetEdgesAmount is unsupported.',
+      if (number('wetEdgesAmount') != 0) 'wetEdgesAmount uses a stamp rim.',
+      if (unit('dynamicsMix') > 0 || flag('renderingRecursiveMixing'))
+        'Approximate color pickup at stamp centers.',
       if (number('dynamicsRollSize') != 0 || flag('shapeRoll'))
         'Stylus roll omitted.',
-      if (number('dynamicsTiltOpacity') != 0 ||
-          number('dynamicsTiltGradation') != 0)
-        'Tilt opacity and gradation omitted.',
       if (record.dual)
         'Combined brush. Secondary mask on primary tip. ${maskModes.containsKey(combine) || combine == 34 ? '' : 'Unknown combine mode $combine uses Multiply.'}',
-      if (number('dynamicsSpeedOpacity') != 0 ||
-          number('dynamicsSpeedSize') > 0)
-        'Speed opacity and positive speed size omitted.',
-      if (number('pencilTaperSize') != 0 || number('taperSize') != 0)
-        'Source taper omitted.',
-      if (number('dynamicsPressureSize') < 0 ||
-          number('dynamicsPressureOpacity') < 0)
-        'Inverse pressure omitted.',
+      if (unit('pencilTaperEndLength') > 0 || unit('taperEndLength') > 0)
+        'End taper omitted.',
       if (record.suppliedShape) 'Shape from supplied PNG.',
       if (record.suppliedGrain) 'Grain from supplied PNG.',
       if (record.shape == null)
@@ -346,6 +362,26 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     ].join(' '),
     1000,
   );
+  // Keep the diagnostic bounded and portable. Never retain arbitrary archive
+  // objects, source paths, or unknown field values inside the native package.
+  final unknown = fields.keys.whereType<String>().where(
+    (k) => !used.contains(k),
+  );
+  package['importDiagnostics'] = <String, dynamic>{
+    'componentCount': record.dual ? 2 : 1,
+    'unmappedCount': unknown.length,
+    'unmappedKeys': unknown.take(64).map((k) => _label(k, 64)).toList(),
+    'unsupported': [
+      if (number('dynamicsRollSize') != 0 || flag('shapeRoll')) 'stylus roll',
+      if (unit('pencilTaperEndLength') > 0 || unit('taperEndLength') > 0)
+        'end taper',
+      if (blend == null) 'paint blend $code',
+      if (grainCode != 34 && !maskModes.containsKey(grainCode))
+        'grain blend $grainCode',
+      if (record.dual && combine != 34 && !maskModes.containsKey(combine))
+        'combine mode $combine',
+    ],
+  };
   return LibraryBrush.fromPackage(package);
 }
 
@@ -507,7 +543,7 @@ Future<BrushConversion> convertProcreate(
         '${tips.length == 1 ? tips.single.name : "$title · ${tips.length} editable tips"}\n'
         'Embedded shapes $shapes/${parts.length} · Grains $grains/${parts.length}\n\n'
         '${missing.isEmpty ? "" : "$missing "}'
-        'Stamp blending, pressure, movement and grain are approximate. Wet mixing and stylus roll are unsupported.\n\n'
+        'Stamp blending, pressure, movement and grain are approximate. Wet pickup and edges are estimates. No stylus roll or end taper.\n\n'
         'Keep the original file. Replace missing sources in Tip Studio or add matching PNGs under Sources/Shapes and Sources/Grains in the ZIP.',
   );
 }

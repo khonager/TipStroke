@@ -40,6 +40,22 @@ class StampDynamics {
     'tiltBrightness': ('Tilt brightness', -1, 1),
     'tiltAccent': ('Tilt accent', -1, 1),
     'count': ('Count', 1, 8),
+    'speedGrowth': ('Speed growth', 0, 1),
+    'speedOpacity': ('Speed opacity', -1, 1),
+    'leanOpacity': ('Tilt opacity', -1, 1),
+    'leanGradation': ('Tilt gradation', 0, 1),
+    'inverseSize': ('Inverse pressure size', 0, 1),
+    'inverseOpacity': ('Inverse pressure opacity', 0, 1),
+    'taperWidth': ('Taper width response', 0, 1),
+    'taperAlpha': ('Taper opacity response', 0, 1),
+    'entryLength': ('Entry length in diameters', 0, 10),
+    'dilution': ('Dilution', 0, 1),
+    'charge': ('Charge', 0, 1),
+    'attack': ('Attack', 0, 1),
+    'pull': ('Pigment pickup', 0, 1),
+    'grade': ('Pigment grade', -1, 1),
+    'wetEdge': ('Wet edge', 0, 1),
+    'burnEdge': ('Burnt edge', 0, 1),
     'grainSlip': ('Texture slip', 0, 1),
     'grainZoom': ('Texture size tracking', 0, 1),
     'grainTurn': ('Texture direction', -1, 1),
@@ -75,7 +91,26 @@ class StampDynamics {
     'grainVariation',
     'grainFloor',
   };
+  static const wetInputs = {
+    'dilution',
+    'charge',
+    'attack',
+    'pull',
+    'grade',
+    'wetEdge',
+    'burnEdge',
+  };
   static const optional = {
+    ...wetInputs,
+    'speedGrowth',
+    'speedOpacity',
+    'leanOpacity',
+    'leanGradation',
+    'inverseSize',
+    'inverseOpacity',
+    'taperWidth',
+    'taperAlpha',
+    'entryLength',
     ...grainInputs,
     ...colorInputs,
     'lightnessJitter',
@@ -104,6 +139,7 @@ class StampDynamics {
     double distance,
     double bearing,
     int color, {
+    double speed = 0,
     int strokeSeed = 0,
     double pressure = 0,
     double tilt = 0,
@@ -116,6 +152,13 @@ class StampDynamics {
     // Keep the gesture channels constant across all stamps, including
     // multiple impressions emitted for a single input sample.
     final p = pressure.clamp(0.0, 1.0);
+    final velocity = (speed / 2500).clamp(0.0, 1.0);
+    final entry = value('entryLength') * size;
+    final startWeight = entry == 0
+        ? 0.0
+        : 1 - (distance / entry).clamp(.02, 1.0);
+    double modulation(double v, double amount) =>
+        1 - v.abs() * (v < 0 ? amount : 1 - amount);
     final t = (tilt / (math.pi / 2)).clamp(0.0, 1.0);
     double response(String property, double amount) {
       final depth = value(property);
@@ -207,8 +250,17 @@ class StampDynamics {
       angle:
           (followDirection ? bearing : 0) +
           (noise(seed, 4) * 2 - 1) * value('rotationJitter') * math.pi / 180,
-      size: taper * (1 - value('sizeJitter') * noise(seed, 1)),
+      size:
+          taper *
+          (1 + velocity * value('speedGrowth')) *
+          (1 - startWeight * value('taperWidth')) *
+          (1 - .99 * p * value('inverseSize')) *
+          (1 - value('sizeJitter') * noise(seed, 1)),
       opacity:
+          modulation(value('speedOpacity') * .85, velocity) *
+          modulation(value('leanOpacity') * .85, t) *
+          (1 - startWeight * value('taperAlpha')) *
+          (1 - .99 * p * value('inverseOpacity')) *
           (fade > 0 ? (1 - distance / fade).clamp(0, 1) : 1) *
           (1 - value('opacityJitter') * noise(seed, 5)),
       color: color,

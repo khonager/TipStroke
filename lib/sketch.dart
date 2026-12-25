@@ -1376,6 +1376,7 @@ class Sketch {
       _pathEnd = Offset.zero;
   double _pathLength = 0, _pathTravel = 0;
   double _stampTravel = 0, _untilStamp = 0;
+  final _wetPigment=<int,int>{};
   int _stampIndex = 0;
   double _dabBearing=0,_dabTravel=0;
   int _colorSequence = 0, _colorSeed = 0;
@@ -2280,6 +2281,7 @@ class Sketch {
       return;
     }
     if (tool == DrawingTool.pen || tool == DrawingTool.pencil) _desk = desk;
+    _wetPigment.clear();
     _pathStart = _pathSegment = _pathEnd = point;
     _pathLength = _pathTravel = 0;
     _previousSolidDab = null;
@@ -2307,7 +2309,7 @@ class Sketch {
         singleCoverage && brush?.sweepsRoundTip == true && labSoftDab == null
         ? brush
         : null;
-    _strokeBase = tipOpacity < 1 || singleCoverage || brush?.stampGrain != null
+    _strokeBase = tipOpacity < 1 || singleCoverage || brush?.stampGrain != null || (brush?.dynamics?.value('dilution') ?? 0)>0
         ? _before
         : null;
     if (tool.filtersPixels || tool == DrawingTool.cloneStamp) _strokeBase = _before;
@@ -2503,6 +2505,7 @@ class Sketch {
         travel,
         bearing,
         color,
+        speed:strokeSpeed,
         strokeSeed: _colorSeed,
         pressure: pressure,
         tilt: tilt,
@@ -2723,7 +2726,7 @@ class Sketch {
         : brush.opacityAt(pressure) *
               brush.flow * pencilDensity *
               (pencil ? 1 - shade * (1 - brush.shadeOpacity) : 1);
-    final baseOpacity = libraryPencil
+    var baseOpacity = libraryPencil
         ? (pigmentOpacity * 255).round().clamp(0, 255) / 255 * areaCoverage
         : pigmentOpacity * areaCoverage;
     direction = aids.copyAngle(direction, copy);
@@ -2882,7 +2885,7 @@ class Sketch {
     final directErase = erase && unrestricted && layer.linkedColor == null;
     final mask = _photoMask;
     final ink = strokeColor ?? color;
-    final pigment = erase
+    var pigment = erase
         ? 0
         : brush == null || brush.studio.mix == 0
         ? ink
@@ -2893,10 +2896,38 @@ class Sketch {
                 pixelSize,
             ink,
           );
+    double wetEdge=0,burnEdge=0,gradation=0;
+    if(brush!=null&&brush.usesStamps&&brush.dynamics!=null&&tool==DrawingTool.pen){
+      final d=brush.dynamics!;
+      final dilution=d.value('dilution'),load=d.value('charge'),attack=d.value('attack');
+      final strength=(1-dilution*.9)*(1-attack*(1-pressure));
+      final retention=load==0?1.0:1/(1+_dabTravel/(diameter*(1+load*32)));
+      final transfer=switch(brush.transfer){
+        'Light glaze'=>.55,'Uniform glaze'=>.7+.3*pressure,'Intense glaze'=>.82,'Heavy glaze'=>1+.45*pressure,'Uniform blending'=>.8+.2*pressure,_=>1.0,
+      };
+      baseOpacity=(baseOpacity*strength*retention*transfer).clamp(0.0,1.0);
+      wetEdge=d.value('wetEdge');
+      burnEdge=d.value('burnEdge');
+      gradation=d.value('leanGradation')*(tilt/1.2).clamp(0.0,1.0);
+      final pull=d.value('pull');
+      if(pull>0&&(brush.recursiveTransfer||dilution>0)&&layer.linkedColor==null){
+        final x=center.dx.floor(),y=center.dy.floor();
+        if(x>=0&&y>=0&&x<width&&y<height&&(selection==null||selection.contains(x,y))){
+          final old=read(x,y);
+          final sampled=brush.recursiveTransfer?old:_beforePixel(x,y,old);
+          final carry=_wetPigment[copy]??pigment;
+          final pickup=Sketch.blend(carry,sampled,pull*(1-.5*d.value('grade')));
+          final mix=pull*(1-attack*pressure)*(brush.transfer=='Uniform blending' ? 0.65 : 1.0);
+          pigment=Sketch.blend(pigment,pickup,mix);
+          _wetPigment[copy]=pigment;
+        }
+      }
+    }
+    final dynamicStamp=brush?.usesStamps==true&&brush?.dynamics!=null;
     final stampMode = tool == DrawingTool.pen && brush != null &&
             brush.usesStamps && brush.studio.buildUp && layer.linkedColor == null
         ? brush.stampBlend : LayerBlendMode.normal;
-    final skipPainted =
+    final skipPainted = burnEdge==0 &&
         stampMode == LayerBlendMode.normal &&
         brush != null &&
         tool == DrawingTool.pen &&
@@ -2960,7 +2991,7 @@ class Sketch {
     // A fully opaque, binary grain fixed to the paper has an idempotent
     // interior too. The antialiased edge still uses the normal stamp math.
     final pattern =
-        skipPainted && dual==null && treatment==null &&
+        skipPainted && dual==null && treatment==null && wetEdge==0 && gradation==0 &&
             selection == null &&
             !stampGrain &&
             frame == null &&
@@ -3254,6 +3285,9 @@ class Sketch {
                 maskAlpha+=(mixMask(maskAlpha,secondaryAlpha,brush.combineMode)-maskAlpha)*dual.strength;
               }
               amount*=maskAlpha;
+              if(wetEdge>0||gradation>0){
+                amount*=(1-wetEdge*(1-lengthSquared.clamp(0.0,1.0))*.8)*(1-gradation*(v+1).clamp(0.0,2.0)*.5);
+              }
             }
             if (libraryPencil) {
               final col = (documentX * 50 + 25) ~/ 19 & 255;
@@ -3268,6 +3302,7 @@ class Sketch {
               final grain = ((documentX * 73856093) ^ grainRow) & 255;
               amount *= _pencilGrainCoverage(grain, pressure);
             }
+            final paint=burnEdge==0?pigment:Sketch.blend(pigment,0xff000000,burnEdge*lengthSquared.clamp(0.0,1.0));
             if (erase) {
               // Pencil grain and dynamics may otherwise exceed the selected cap.
               amount = brush == null ? edge * opacity : math.min(amount, opacity);
@@ -3284,9 +3319,9 @@ class Sketch {
               final alpha = math.min(old >>> 24,
                   ((src >>> 24) * (1 - amount.clamp(0, 1))).round());
               value = alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24);
-            } else if (stampMode != LayerBlendMode.normal) {
+            } else if (stampMode != LayerBlendMode.normal && coverageMask==null) {
               value = compositeStampPixel(
-                _inside ? old | 0xff000000 : old, pigment, amount,
+                _inside ? old | 0xff000000 : old, paint, amount,
                 stampMode, brush!.luminanceBlend,
               );
             } else if (skipPainted && amount >= 1) {
@@ -3298,8 +3333,10 @@ class Sketch {
               painted[offset] = coverage;
               final source = unrestricted && layer.linkedColor == null && base != null
                   ? (inkSource?[offset] ?? 0) : _beforePixel(x, y, old);
-              value = _evenPaint?.over(key, offset, inkSource, pigment, coverage, _inside)
-                  ?? _inkOver(source, pigment, coverage / 255);
+              value = stampMode!=LayerBlendMode.normal
+                  ? compositeStampPixel(_inside?source|0xff000000:source,paint,coverage/255,stampMode,brush!.luminanceBlend)
+                  : _evenPaint?.over(key, offset, inkSource, paint, coverage, _inside)
+                  ?? _inkOver(source, paint, coverage / 255);
             } else if (brush == null && opacity < 1) {
               final target = _inkOver(_beforePixel(x, y, old), color, opacity);
               value = _mixPixels(
@@ -3308,7 +3345,7 @@ class Sketch {
                 amount,
               );
             } else {
-              value = _inkOver(old, strokeColor ?? color, amount);
+              value = _inkOver(old, dynamicStamp ? paint : strokeColor ?? color, amount);
             }
           }
           if (!unrestricted) {

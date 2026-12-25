@@ -25,6 +25,7 @@ class _StampMask {
         travel,
         bearing,
         0xff000000,
+        speed:speed,
         strokeSeed: seed,
         pressure: pressure,
         tilt: tilt,

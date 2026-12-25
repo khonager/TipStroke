@@ -73,12 +73,12 @@ set embeds those images. Thumbnails cannot supply the missing masks.
 | Single and set | Binary NSKeyedArchiver root in Brush.archive, sibling Shape.png and Grain.png or exact named sibling PNGs after uniquely role-labelled PNGs ending in -Shape, _Shape, -Grain or _Grain. Skip Reset, AppleDouble and __MACOSX. A direct SubNN component is read under the same metadata, pixel and component limits | One ZIP wrapper may contain brushes or sets in folders. No deeper archives, XML plists, manifest ordering or multiple/nested secondaries |
 | Masks | White luminance times alpha, fitted to 256 px square. Edit, invert or replace in Studio | No thumbnails or bundled assets. Named missing masks use independently generated 128 px patterns where recognized. Unknown shapes use round and unknown grains use none. Resampling and polarity need comparison |
 | Size and spacing | Estimate 12–240 px from paintSize and maxSize, otherwise start at 32 px. Modern spacing uses a nonlinear slider fit. Procedural stamps have a 3.5% floor | Match diameter manually. UI percentages and size limits are uncalibrated |
-| Pressure | Positive size response sets minimum width. Positive opacity and flow responses combine into minimum opacity. Fit up to six dictionary or string points per curve in log space. Compose the overall response with size and an amplitude-weighted combination of opacity and flow exponents. Studio limits both exponents to .25–2 | No inverse response, independent flow curve, spline or Pencil calibration. Unknown curve forms use linear |
+| Pressure | Positive size response sets minimum width. Positive opacity and flow responses combine into minimum opacity. Fit up to six dictionary or string points per curve in log space. Compose the overall response with size and an amplitude-weighted combination of opacity and flow exponents. Studio limits both exponents to .25–2 | Inverse responses attenuate the full scale. No independent flow curve, spline or Pencil calibration. Unknown curve forms use linear |
 | Shape | Angle from radians, roundness as aspect, full positive rotation follows bearing. Normalized count ×16, limited to 1–8 | No partial rotation, flip, azimuth, barrel roll or count jitter |
 | Jitter and scatter | Independent seeded offsets along and across the path use the modern slider fit, shape scatter becomes angular jitter up to 180°. Size and opacity jitter use seeded dabs | Different distributions, no spacing jitter or shared random seed |
-| Motion | Larger of smoothing and moving average sets stabilization. Negative speed size maps to taper. Tilt size expands the stamp | No FFT filtering, tilt thresholds, gradation or tilt opacity |
+| Motion | Larger of smoothing and moving average sets stabilization. Speed taper or growth, speed opacity, tilt expansion, gradation and opacity, entry width and opacity ramp | No FFT filtering, activation thresholds or end taper. Pencil entry takes precedence over touch |
 | Grain | Depth and estimated repeat period of 64 × √scale px. Texturized uses canvas. Moving interpolates stamp slip along path distance. Advanced exposes grain blend, brightness, contrast, seeded phase, depth jitter, direction and size tracking. Inversion applies on import | Mask blending and height response are estimates. No independent camera rotation or material maps |
-| Paint | Normal, Multiply, Screen, Add and Lighten on active-layer pixels. Approximate lightness for Add and Screen. Seeded stamp and stroke color, secondary ink, pressure and tilt color response | No wet mixing, edge effects, barrel roll, exact dual paths or exact source rendering presets |
+| Paint | Normal, Multiply, Screen, Add and Lighten on active-layer pixels. Approximate lightness for Add and Screen. Seeded stamp and stroke color, secondary ink, pressure and tilt color response | Approximate glaze, pigment pickup and rim effects. No barrel roll, exact dual paths or exact source rendering presets |
 
 An artist-provided studio photograph gave a rough check for a cloud brush.
 Modern slider fits reproduced 21% spacing and 23% jitter on both axes.
@@ -92,9 +92,7 @@ collection, 36 generated shapes and 26 grains served 40 and 32 tips respectively
 A sparse pair of identical masks uses half depth to avoid losing both masks'
 detail in multiplication. Existing source pixels are retained.
 
-The converter creates validated version 2 stamp packages. The shared renderer defaults both directional jitter controls to zero for existing packages. Matching wet mixing, continuous grain
-motion and arbitrary curves would require new rendering and Studio controls.
-First measure a reference that isolates each difference.
+The converter creates validated version 2 stamp packages. The shared renderer defaults both directional jitter controls to zero for existing packages. A bounded importDiagnostics map in each component records unknown field counts, up to 64 field names, and known omissions. A field being read does not guarantee its rendering is identical. Unknown archive values and the original keyed object graph are never exported. Writing Procreate files requires a separate NSKeyedArchiver encoder, version and texture conventions, owned source images and tests on Procreate itself.
 
 ZIP and plist processing runs in an isolate. Read only stored or deflated
 entries in memory. Reject unsafe paths, duplicates, encryption on used entries,
@@ -205,10 +203,8 @@ The importer reads extendedBlend2, extendedBlend and blendMode in that order.
 ProCraft's native mapping and Brush Bridge agree on codes 0 through 4.
 The blendGammaCorrect flag requests lightness. A missing glow source gets a
 narrow emitter with a diffuse fringe. Supplied and embedded masks take priority.
-The six source rendering presets are identified in descriptions and currently
-share stamp buildup. Grain now blends shape coverage using a selectable operation. Color burn, linear burn,
-difference and height grain modes, source taper, random grain offsets, wet
-transport, roll and dual-tip composition need controlled comparisons.
+The [Brush Studio handbook](https://help.procreate.com/procreate/handbook/brushes/brush-studio-settings) describes six rendering modes. In Advanced → Paint transfer, Light and Uniform glaze cap each pixel at its strongest coverage within a contact. Intense and Heavy glaze accumulate, with stronger pressure response for Heavy. Uniform and Intense blending pick up current active-layer color when Pigment pickup is enabled. Diluted glazes sample the pre-stroke color. A bounded reservoir per mirror copy samples each stamp center. Charge controls falloff by distance (zero keeps the legacy unlimited supply), Attack adjusts pressure response and Grade affects uptake. Wet and burnt edges change radial coverage and darkening. These are dry raster estimates without diffusion, paper simulation or exact vendor transfer curves. Zero speed still deposits pigment, and the entry ramp uses up to four diameters. The test pad and live canvas use the same path.
+
 The private 41-tip audit found five Add, one Screen, one Multiply, one Lighten
 and 33 Normal tips. Of three lightness requests, two use Add or Screen.
 [Stamp tests](../test/stamp_blending_test.dart) check primary color buildup,

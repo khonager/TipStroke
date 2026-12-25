@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Transfer and stylus response** · [Paint tests](../test/stamp_transfer_test.dart) cover pressure modulation, startup, active-layer pickup, editable replay and undo. On the private ZIP 41 ramps survived exchange and library reopen. Which transfer curves match the reference at equal diameters? Next compare on S25 and iPad and measure dense three-mask impressions. Roll and pen-up taper remain open.
+
 **M4 · Grain** · [Mask tests](../test/procreate_import_test.dart) cover slip, height, bounds and exchange. The private pair and grain pass changed 33 of 41 ramps from the earlier renderer. Which phase matches the original? Next measure a turn with identical source pixels.
 
 **M4 · Combined stamps** · [Secondary mask tests](../test/procreate_import_test.dart) cover sibling masks, exchange and reset. The private 41-tip ramp changed only the six pairs and reopened pixel-identically. How well does the shared path match independent spacing? Next compare against registered Procreate strokes with the 67 missing mask paths supplied.

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -91,6 +92,42 @@ void main() {
     expect(stroke(decodeBrushFile(encodeBrushFile([tip]))),after);
     tip.grainMode=28;
     expect(stroke(result.pack),isNot(after));
+  });
+  test('newer keyed fields keep diagnostics and map editable stamp properties',()async{
+    // Synthetic NSKeyedArchiver plist from Python plistlib, no vendor assets.
+    final a=ZipDecoder().decodeBytes(fixture());
+    final z=Archive()..addFile(ArchiveFile.bytes('Brush.archive',base64Decode(
+      'YnBsaXN0MDDUAQIDBAUGNzpZJGFyY2hpdmVyWCRvYmplY3RzVCR0b3BYJHZlcnNpb25fEA9O'
+      'U0tleWVkQXJjaGl2ZXKjBwg0VSRudWxs3xAYCQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIj'
+      'JCUmJygpKissLS4vMDAwMTAyMy4wViRjbGFzc1xkeW5hbWljc0xvYWRbZHluYW1pY3NNaXhf'
+      'EBNkeW5hbWljc1ByZXNzdXJlTWl4XxAUZHluYW1pY3NTcGVlZE9wYWNpdHlfEBFkeW5hbWlj'
+      'c1NwZWVkU2l6ZV8QE2R5bmFtaWNzVGlsdE9wYWNpdHlfEBdkeW5hbWljc1dldEFjY3VtdWxh'
+      'dGlvbl8QFmdyYWluQmxlbmRNb2RlRXh0ZW5kZWRfEBBncmFpbkRlcHRoSml0dGVyVG5hbWVf'
+      'EBRwZW5jaWxUYXBlckVuZExlbmd0aF8QD3BlbmNpbFRhcGVyU2l6ZV8QFnBlbmNpbFRhcGVy'
+      'U3RhcnRMZW5ndGhbcGxvdFNwYWNpbmdfEBpyZW5kZXJpbmdNb2R1bGF0ZWRUcmFuc2Zlcl8Q'
+      'GHJlbmRlcmluZ1JlY3Vyc2l2ZU1peGluZ11zaGFwZUludmVydGVkXxASdGV4dHVyZUFwcGxp'
+      'Y2F0aW9uXxAPdGV4dHVyZUludmVydGVkXxAPdGV4dHVyZU1vdmVtZW50XxAPdGV4dHVyZVJv'
+      'dGF0aW9uW3RleHR1cmVab29tXxAUdW5rbm93blZlcnNpb25Td2l0Y2iAAiM/4ZmZmZmZmiM/'
+      'zXCj1wo9cSM/3Cj1wo9cKSM/6euFHrhR7CM/1HrhR64UeyO/6AAAAAAAACM/2ZmZmZmZmhAb'
+      'Iz/OuFHrhR64WE1pY2EgNzIxIz/wAAAAAAAAIz/q4UeuFHrhIz/QAAAAAAAAIz/RR64UeuFI'
+      'CRAAIz/WZmZmZmZmI7/gAAAAAAAA0TU2WiRjbGFzc25hbWVbU2lsaWNhQnJ1c2jRODlUcm9v'
+      'dIABEgABhqAACAARABsAJAApADIARABIAE4AgQCIAJUAoQC3AM4A4gD4ARIBKwE+AUMBWgFs'
+      'AYUBkQGuAckB1wHsAf4CEAIiAi4CRQJHAlACWQJiAmsCdAJ9AoYCiAKRApoCowKsArUCvgK/'
+      'AsECygLTAtYC4QLtAvAC9QL3AAAAAAAAAgEAAAAAAAAAOwAAAAAAAAAAAAAAAAAAAvw='
+    )))..addFile(a.findFile('Shape.png')!)..addFile(a.findFile('Grain.png')!);
+    final result=await convertProcreate('Random.brush',ZipEncoder().encodeBytes(z));
+    final b=decodeBrushFile(encodeBrushFile(result.pack.brushes)).brushes.single;
+    expect(b.name,'Mica 721');
+    expect(b.grainMode,27);
+    expect(b.shapePixels!.first,0);
+    expect(b.mask!.last,0);
+    expect(b.transfer,'Uniform blending');
+    for(final e in {'grainSlip':.65,'grainTurn':-.5,'grainZoom':.75,'grainVariation':.24,'dilution':.23,'attack':.44,'pull':.4,'charge':.55,'speedGrowth':.32,'speedOpacity':.81,'leanOpacity':-.75,'taperWidth':.84,'entryLength':1.0}.entries){
+      expect(b.dynamics!.value(e.key),closeTo(e.value,.00001));
+    }
+    expect(b.source['importDiagnostics']['unmappedKeys'],contains('unknownVersionSwitch'));
+    expect(b.source['importDiagnostics']['unsupported'],contains('end taper'));
+    expect(stroke(result.pack),stroke((group:null,brushes:[b])));
   });
   test('combined tips isolate sibling sources and apply string pressure points', () async {
     final result = await convertProcreate(

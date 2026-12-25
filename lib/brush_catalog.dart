@@ -66,6 +66,10 @@ class LibraryBrush {
   late Map<String, dynamic> _options;
 
   LibraryBrush? secondary;
+  static const transfers=['Standard','Light glaze','Uniform glaze','Intense glaze','Heavy glaze','Uniform blending','Intense blending'];
+  String transfer='Standard';
+  bool get maxTransfer=>usesStamps&&(transfer=='Light glaze'||transfer=='Uniform glaze');
+  bool get recursiveTransfer=>usesStamps&&(transfer=='Uniform blending'||transfer=='Intense blending');
   int combineMode=1,grainMode=1;
   GlassFinish? finish;
   Plume? plume;
@@ -106,6 +110,8 @@ class LibraryBrush {
       shapeWidth = shape['width'] as int;
       shapeHeight = shape['height'] as int;
     }
+    if(stamp['transfer']!=null&&!transfers.contains(stamp['transfer']))throw const FormatException('Unknown stamp transfer.');
+    transfer=stamp['transfer']??'Standard';
     final child=stamp['secondary'];
     if(child!=null && (child is! Map<String,dynamic> || child['stamp'] is! Map || child['stamp']['secondary']!=null)){
       throw const FormatException('Expected a single secondary stamp.');
@@ -375,6 +381,7 @@ class LibraryBrush {
           ..remove('secondary')
           ..remove('combineMode')
           ..remove('grainMode')
+          ..remove('transfer')
           ..remove('grainTexture')
           ..removeWhere((key, _) => StampDynamics.optional.contains(key))
           ..remove('paintBlend')
@@ -382,6 +389,7 @@ class LibraryBrush {
           ..remove('smoothShape')
           ..remove('smoothGrain')
           ..remove('shapeTexture')),
+        if(transfer!='Standard')'transfer':transfer,
         if(grainMode!=1)'grainMode':grainMode,
         if(secondary!=null)...{'secondary':secondary!.package(),'combineMode':combineMode},
         if (stampBlend != LayerBlendMode.normal) 'paintBlend': stampBlend.storage,
@@ -477,6 +485,7 @@ class LibraryBrush {
       style == TipStyle.glass;
   bool get evenPaint => supportsTexture && !studio.buildUp;
   bool get singleCoveragePaint =>
+      maxTransfer ||
       evenPaint ||
       glassStroke ||
       singleCoverageTip ||
