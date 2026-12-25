@@ -417,6 +417,49 @@ each took 0.078–0.097 ms. The last commit to settled callback took
 12.8–18.3 ms. Yielding reduced blocking at the cost of longer total drain.
 Host test pumps, readbacks and debug code do not predict display latency.
 
+### Exact stamp throughput
+
+In the Android 220403425 stress report the 23 Viewport runs had a median
+31.7 ms lift to commit. The slowest installed 512 px case took 1827.4 ms.
+The same case took 1978.7 ms overall with 1082.7 ms inside synchronous
+engine calls. Standard took 513.1 ms overall with 401.1 ms in the engine.
+The quick report's 0.8 ms median hid a 596.2 ms wet dual burst.
+
+The earlier scheduler allowed one 8 ms turn per 60 Hz frame after lift.
+That accounts for considerable waiting. It does not explain all the extra
+time spent inside the engine. The stopwatch includes OS preemption and GC,
+and excludes waiting between calls. Nested resumes only count once. A
+preview drawn on many frames can reuse the same worker result.
+
+To separate resumption from frame pacing, a private host probe replayed
+the stress path on 384 × 256 papers at 512 px and immediately resumed
+suspended work. Values are ms, averaging two medians of five timed passes
+after warmup with rotating order. The weave proxy uses native Manga
+hatching and Manga dots 50% with an independent Darken mask. The device
+recipe and source matches were not verified.
+
+| Brush | Old unsliced | Old 1 ms | Old 8 ms | Revised 8 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Weave proxy | 143.1 | 144.3 | 143.8 | 120.5 |
+| Lightpen | 221.3 | 210.7 | 213.6 | 185.7 |
+| Paper Daisy | 83.7 | 85.0 | 84.9 | 70.9 |
+| Wet Mix | 150.1 | 157.1 | 157.7 | 148.5 |
+| Wheatgrass | 74.4 | 76.4 | 73.6 | 79.7 |
+| Oil and ridged nib | 55.9 | 56.1 | 56.5 | 58.7 |
+
+Immediate resumption alone did not reproduce a 2.7× increase. Two cases
+were slower. Oil has no primary image grain. The mobile scheduler, cache
+pressure, texture work and concurrent worker remain open questions.
+
+The general blend loop now reuses the existing bounded 4096-column grain
+index and fraction arrays (64 KiB) for eligible unrotated or canvas
+grain. A scalar key avoids rebuilding identical columns on resume. Wider
+spans, rotated local grain and selections retain the scalar path. Full
+strength Darken can advance an independent mask first and avoid primary
+lookups on zero coverage. No change to pressure, order, resolution,
+spacing or serialization. [Forced resumes](../test/grain_columns_test.dart)
+compare to scalar sampling through editing, undo and redo.
+
 ### Exact worker feasibility
 
 Run `./tipstroke test --no-pub --dart-define=TIPSTROKE_WORKER_PROBE=true test/ink_worker_probe_test.dart`.

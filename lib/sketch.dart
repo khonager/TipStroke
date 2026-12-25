@@ -3208,9 +3208,10 @@ class Sketch {
       );
       return;
     }
-    // A fully applied Multiply mask with zero coverage cannot deposit ink.
+    // A fully applied Multiply or Darken mask with zero coverage cannot deposit ink.
     // Always advance its journal first, even for a transparent primary texel.
-    final maskFirst = path != null && brush?.combineMode == 1 &&
+    final maskFirst = path != null && (brush?.combineMode == 1 ||
+            (brush?.combineMode == 19 && selection == null)) &&
         path.tip.flow == 1 && unrestricted && tool == DrawingTool.pen &&
         stampMode == LayerBlendMode.normal && layer.linkedColor == null &&
         _inkCoverage == null && !_inside;
@@ -3383,10 +3384,21 @@ class Sketch {
     }
     final outerEdge = 1 + .5 / radius;
     final visible = cursor?.visible;
+    // Add, coverage, wet edges and dual masks still use the general blend
+    // loop. Reuse exact one-axis grain coordinates there as well. Selection
+    // retains the scalar sampler for sparse or discontinuous spans.
+    final grainGrid = selection == null && treatment != null &&
+            (treatment.canvas || treatment.s == 0) &&
+            pixelSize == 1 && _dabDocumentOrigin == Offset.zero &&
+            right - left <= _GrainGrid.limit && bottom - top >= 12
+        ? (_grainGrid ??= _GrainGrid())
+        : null;
+    grainGrid?.prepare(treatment!, left, right, center.dx);
     for (int i = cursor?.row ?? top; i < bottom; i++) {
       if (cursor != null && _pauseRow(cursor, i, deadline)) return;
       final y = visible?.row(i) ?? i;
       final Y = y + .5 - center.dy;
+      grainGrid?.row(treatment!, y, Y);
       var rowLeft = left, rowRight = right;
       if (clipEllipse) {
         final remaining = outerEdge * outerEdge - Y * Y / yVariance;
@@ -3567,7 +3579,15 @@ class Sketch {
                   ? 0.0
                   : 1.0;
               if (skipEmptyShape && shapeCoverage == 0) continue;
-              var maskAlpha = treatment!=null?treatment.apply(shapeCoverage,X*pixelSize,Y*pixelSize,documentX.toDouble(),documentY.toDouble()):grain == null
+              var maskAlpha = grainGrid != null
+                  ? shapeCoverage == 0
+                      ? 0.0
+                      : treatment!.combine(shapeCoverage, grainGrid.sample(
+                          x - left, treatment.tile.samples, treatment.tile.smooth))
+                  : treatment != null
+                  ? treatment.apply(shapeCoverage, X * pixelSize, Y * pixelSize,
+                      documentX.toDouble(), documentY.toDouble())
+                  : grain == null
                   ? shapeCoverage
                   : shapeCoverage *
                         (frame == null

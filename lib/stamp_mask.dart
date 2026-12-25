@@ -229,8 +229,16 @@ class _GrainGrid {
   int _top = 0, _bottom = 0;
   double _t = 0;
 
+  // A suspended impression can be entered many times. Retain only the
+  // scalar inputs that determine horizontal coordinates, never source bytes.
+  (int, int, int, double, bool, bool, double, double, double)? _columns;
+
   void prepare(_GrainTreatment grain, int left, int right, double cx) {
     final tile = grain.tile, w = tile.width;
+    final columns = (left, right, w, tile.period, tile.smooth, grain.canvas,
+        grain.ox, grain.canvas ? 0.0 : grain.c, grain.canvas ? 0.0 : cx);
+    if (_columns == columns) return;
+    _columns = columns;
 
     for (int x = left; x < right; x++) {
       final px = grain.canvas
