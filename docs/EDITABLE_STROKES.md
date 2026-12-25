@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Secondary sampling** · [Mask tests](../test/mask_path_test.dart) cover smooth interior and border samples. The full private 41-tip ramp stayed pixel-identical. The scattered pair dropped from 92 to 63 ms on the Flutter test host. Does this hold under sustained stylus input? Next check tablet timings on the release build.
+
 **M4 · Stamp intervals and release** · [Seeded path tests](../test/mask_path_test.dart) and [archive controls](../test/procreate_import_test.dart) cover path jitter, speed, pressure, release and editable replay. Pressure drop is opt-in. How much pressure fall do mobile hosts report before lift? Next measure physical releases before considering automatic end taper on wet strokes.
 
 **M4 · Independent mask spacing** · [Path tests](../test/mask_path_test.dart) verify separate intervals, blend, segmentation, legacy pairs and replay. In the private 41-tip comparison, 35 singles stayed pixel-identical and six pairs used independent spacing. Does the bounded history suffice for sparse, scattered impressions? Next profile dense mask sampling on tablet and compare loops using supplied originals.

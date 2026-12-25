@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/brush_exchange.dart';
@@ -43,6 +45,47 @@ Sketch line(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('smooth secondary taps match the reference sampler at interior and clamped borders', () async {
+    final mask = await roundStamp(12, 1)
+      ..shape = 'IMAGE'
+      ..shapeWidth = 4
+      ..shapeHeight = 3
+      ..shapePixels = Uint8List.fromList([
+        0,
+        0,
+        31,
+        80,
+        0,
+        0,
+        0,
+        249,
+        200,
+        16,
+        128,
+        255,
+      ])
+      ..smoothShape = true
+      ..angle = 0;
+    final b = await roundStamp(20, 1)
+      ..secondary = mask
+      ..independentMask = true
+      ..combineMode = 1;
+    final s = Sketch(width: 64, height: 64)
+      ..tool = DrawingTool.pen
+      ..libraryBrush = b
+      ..size = 20;
+    s.start(const Offset(32, 32), 1, 0, 0);
+    s.finish();
+    for (int y = 26; y < 38; y++)
+      for (int x = 26; x < 38; x++) {
+        final alpha = mask.shapeAt((x - 31.5) / 6, (y - 31.5) / 6);
+        expect(
+          s.read(x, y) >>> 24,
+          closeTo((alpha * 255).round(), 1),
+          reason: '$x,$y',
+        );
+      }
+  });
   test(
     'seeded spacing responds to pressure and speed on either path',
     () async {
