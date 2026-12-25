@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Light-emitting stamps** · [Linear light](PROCREATE_BRUSHES.md#stamp-blending-and-luminous-brushes) is opt-in for saved tips. Two of 41 private imports select it. Check same-layer overlaps on mobile. Only Lightpen has a photographic color reference.
+
 **Textured input** · [Host comparison](BRUSH_ENGINE.md#host-comparison-against-d2b872e) covers two alternating runs at four sizes with unchanged tile payloads. The 96 px sweeps still exceed 750 ms. Next trace batches and presentation separately on mobile and evaluate a bounded worker before adopting a new backend.
 
 **Replay** · The bottom controls share a sampling plan with full-range export. [Background GIF test](../test/export_destination_test.dart) decodes the result after seeking, changing speed and drawing again. Check mobile destinations and MP4 timing on both hosts.

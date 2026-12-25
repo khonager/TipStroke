@@ -164,6 +164,7 @@ ComparisonRow compareTip(ComparisonInput input) {
         },
     },
     'luminance': b.luminanceBlend,
+    if (b.linearEmission) 'linearEmission': true,
     if (b.dynamics != null) 'dynamics': b.dynamics!.package,
     for (final g in [false, true])
       if (sourceReference(b, g) != null)

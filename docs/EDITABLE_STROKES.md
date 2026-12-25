@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Linear light** · [Stamp tests](../test/stamp_blending_test.dart) cover legacy and opt-in exchange, saturated and pale colors, undo, cancel and replay. A private stylus test with both supplied masks crossed green over red and produced #FFEA00. How closely do the fringe and pressure response match on device? Next check matching canvas exports on clear and painted layers. The available photographs establish hue behavior only.
+
 **M4 · Grain coordinates and secondary blocks** · [Editor and sampling tests](../test/image_stamp_test.dart) compare placement, grain filtering and replay. [Tile reuse](../test/mask_path_test.dart) checks gaps after FIFO eviction. Private 41 ramps and 96 large-canvas checkpoints matched the prior renderer. How much time is still spent between input, CPU painting and presentation on mobile? Next follow the [release tracing plan](BRUSH_ENGINE.md#next-performance-gate).
 
 **M4 · Local source libraries** · [Batch import](PROCREATE_BRUSHES.md#resolve-multiple-source-images) matches a second ZIP against both components. In 41 private ramps, 65 candidate files supplied 80 slots, two embedded images took priority and one grain still used an approximation. All 41 matched their own exchange round trips. Are the faint glaze results caused by pressure response or the masks? Next compare a fixed-pressure tap and line at a known diameter in both apps. Verify the large picker flow on Android and iOS. No external masks ship with the app.

@@ -1289,6 +1289,7 @@ class Sketch {
   Map<int, Uint16List>? _glassDepth;
   List<Offset>? _bubbleOutline;
   Map<int, Uint8List>? _inkCoverage;
+  Map<int, Uint32List>? _emission;
   _EvenPaint? _evenPaint;
   Uint32List? _filterSums;
   final _filteredPatches = <int>{};
@@ -2317,12 +2318,16 @@ class Sketch {
             layer.alphaLocked || layer.reference,
           )
         : null;
+    _emission = tool == DrawingTool.pen && brush?.emitsLinearLight == true &&
+            layer.linkedColor == null
+        ? {}
+        : null;
     _inkCoverage = tool == DrawingTool.pen && singleCoverage ? {} : null;
     _sweptTip =
         singleCoverage && brush?.sweepsRoundTip == true && labSoftDab == null
         ? brush
         : null;
-    _strokeBase = tipOpacity < 1 || singleCoverage || brush?.stampGrain != null || (brush?.dynamics?.value('dilution') ?? 0)>0
+    _strokeBase = _emission != null || tipOpacity < 1 || singleCoverage || brush?.stampGrain != null || (brush?.dynamics?.value('dilution') ?? 0)>0
         ? _before
         : null;
     if (tool.filtersPixels || tool == DrawingTool.cloneStamp) _strokeBase = _before;
@@ -2940,7 +2945,10 @@ class Sketch {
         final x=center.dx.floor(),y=center.dy.floor();
         if(x>=0&&y>=0&&x<width&&y<height&&(selection==null||selection.contains(x,y))){
           final old=read(x,y);
-          final sampled=brush.recursiveTransfer?old:_beforePixel(x,y,old);
+          // Re-emitting the illuminated result as pigment feeds an amplified
+          // color back into the next impression, even on a clear layer.
+          final sampled = brush.recursiveTransfer && _emission == null
+              ? old : _beforePixel(x, y, old);
           final carry=_wetPigment[copy]??pigment;
           final pickup=Sketch.blend(carry,sampled,pull*(1-.5*d.value('grade')));
           final mix=pull*(1-attack*pressure)*(brush.transfer=='Uniform blending' ? 0.65 : 1.0);
@@ -3259,7 +3267,9 @@ class Sketch {
         final coverageMask = _inkCoverage;
         var painted = coverageMask?[key];
         final base = _strokeBase;
-        final inkSource = coverageMask != null && base != null && base.containsKey(key)
+        final emission = _emission;
+        var light = emission?[key];
+        final inkSource = (coverageMask != null || emission != null) && base != null && base.containsKey(key)
             ? base[key] : tile;
         var changed = false;
         for (int x = span; x < stop; x++) {
@@ -3378,6 +3388,20 @@ class Sketch {
               final alpha = math.min(old >>> 24,
                   ((src >>> 24) * (1 - amount.clamp(0, 1))).round());
               value = alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24);
+            } else if (emission != null && coverageMask == null) {
+              if (amount <= 0) continue;
+              // On untouched pixels the layer itself holds the contact.
+              // Keep a separate accumulator only over existing pigment.
+              final prior = inkSource?[offset] ?? 0;
+              if (prior >>> 24 == 0 && unrestricted) {
+                value = compositeLinearLight(old, paint, amount, add: false);
+              } else {
+                light ??= emission[key] = Uint32List(tilePixels);
+                final stroke = light[offset] = compositeLinearLight(
+                    light[offset], paint, amount, add: false);
+                value = compositeLinearLight(_inside ? prior | 0xff000000 : prior,
+                    stroke, 1, add: stampMode == LayerBlendMode.add);
+              }
             } else if (stampMode != LayerBlendMode.normal && coverageMask==null) {
               value = compositeStampPixel(
                 _inside ? old | 0xff000000 : old, paint, amount,
@@ -3392,7 +3416,10 @@ class Sketch {
               painted[offset] = coverage;
               final source = unrestricted && layer.linkedColor == null && base != null
                   ? (inkSource?[offset] ?? 0) : _beforePixel(x, y, old);
-              value = stampMode!=LayerBlendMode.normal
+              value = emission != null
+                  ? compositeLinearLight(_inside ? source | 0xff000000 : source,
+                      paint, coverage/255, add: stampMode == LayerBlendMode.add)
+                  : stampMode!=LayerBlendMode.normal
                   ? compositeStampPixel(_inside?source|0xff000000:source,paint,coverage/255,stampMode,brush!.luminanceBlend)
                   : _evenPaint?.over(key, offset, inkSource, paint, coverage, _inside)
                   ?? _inkOver(source, paint, coverage / 255);
@@ -4103,6 +4130,7 @@ class Sketch {
     _smudgeFootprint = null;
     _smudgeWeightsReady = false;
     _inkCoverage = null;
+    _emission = null;
     _evenPaint = null;
     _graphiteBlends = null;
     _graphiteStrength = null;
@@ -4318,6 +4346,7 @@ class Sketch {
     _smudgeFootprint = null;
     _smudgeWeightsReady = false;
     _inkCoverage = null;
+    _emission = null;
     _evenPaint = null;
     _graphiteBlends = null;
     _graphiteStrength = null;

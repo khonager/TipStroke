@@ -542,8 +542,12 @@ Future<bool> tuneLibraryBrush(
                 choices('paintBlend', 'Stamp blend', brush.stampBlend,
                     original.stampBlend, stampBlends, (v) => brush.stampBlend = v);
                 if (const ['ADD', 'SCREEN'].contains(brush.stampBlend.storage)) {
-                  toggle('luminanceBlend', 'Blend lightness', brush.luminanceBlend,
-                      original.luminanceBlend, (v) => brush.luminanceBlend = v);
+                  toggle('linearEmission', 'Linear light', brush.linearEmission,
+                      original.linearEmission, (v) => brush.linearEmission = v);
+                  if (!brush.linearEmission) {
+                    toggle('luminanceBlend', 'Blend lightness', brush.luminanceBlend,
+                        original.luminanceBlend, (v) => brush.luminanceBlend = v);
+                  }
                 }
               }
               toggle('smoothShape', 'Smooth shape sampling', brush.smoothShape,

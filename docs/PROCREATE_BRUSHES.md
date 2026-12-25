@@ -103,7 +103,7 @@ set embeds those images. Thumbnails cannot supply the missing masks.
 | Jitter and scatter | Independent seeded offsets along and across the path use the modern slider fit, shape scatter becomes angular jitter up to 180°. Size and opacity jitter use seeded dabs | Spacing jitter and signed speed spacing divide plotSpacingJitter and plotSpacingSpeed by ten as in ProCraft. Distributions and random seed differ |
 | Motion | Larger of smoothing and moving average sets stabilization. Speed taper or growth, speed opacity, tilt expansion, gradation and opacity, entry width and opacity ramp | No FFT filtering, activation thresholds or automatic pen-up taper. Studio can taper with falling pressure. Pencil entry takes precedence over touch |
 | Grain | Depth and estimated repeat period of 64 × √scale px. Texturized uses canvas. Moving interpolates stamp slip along path distance. Advanced exposes grain blend, brightness, contrast, seeded phase, depth jitter, direction and size tracking. Inversion applies on import | Mask blending and height response are estimates. No independent camera rotation or material maps |
-| Paint | Normal, Multiply, Screen, Add and Lighten on active-layer pixels. Approximate lightness for Add and Screen. Seeded stamp and stroke color, secondary ink, pressure and tilt color response | Approximate glaze, pigment pickup and rim effects. No barrel roll, exact dual paths or exact source rendering presets |
+| Paint | Normal, Multiply, Screen, Add and Lighten on active-layer pixels. Opt-in linear-light buildup for Add and Screen. Seeded stamp and stroke color, secondary ink, pressure and tilt color response | Approximate glaze, pigment pickup and rim effects. No barrel roll, exact dual paths or exact source rendering presets |
 
 An artist-provided studio photograph gave a rough check for a cloud brush.
 Modern slider fits reproduced 21% spacing and 23% jitter on both axes.
@@ -215,19 +215,28 @@ uses the original synthetic fixture and writes no files.
 
 In Tip Studio, open Advanced with Placement set to Stamps and Build up
 across strokes enabled. Stamp blend selects the active-layer operation.
-Add and Screen expose **Blend lightness**. A lone dab on transparency keeps
-its RGB. Repeated light-emitting dabs combine alpha-weighted lightness,
-then constrain the result to displayable RGB. A saturated color can build a
-white core with a colored halo. This approximates the
-[Procreate handbook's luminance option](https://help.procreate.com/procreate/handbook/brushes/brush-studio-settings).
-It cannot illuminate separate layers or brighten opaque white. Use a clear
-painting layer over dark paper to check the halo. Erasing, linked colors,
-continuous placement and even paint keep their existing compositing paths.
+Add and Screen expose **Linear light**. Enable it on an existing tip and
+choose Done. No reimport is needed. When switched off, the previous
+**Blend lightness** setting is available again. Old packages and retained
+gestures keep their original behavior. The new optional stamp flag
+`linearEmission` takes precedence over `luminanceBlend` without deleting it.
 
-The importer reads extendedBlend2, extendedBlend and blendMode in that order.
-ProCraft's native mapping and Brush Bridge agree on codes 0 through 4.
-The blendGammaCorrect flag requests lightness. A missing glow source gets a
-narrow emitter with a diffuse fringe. Supplied and embedded masks take priority.
+New imports read extendedBlend2, extendedBlend and blendMode in that order.
+Codes 3 and 2 with blendGammaCorrect enable linear light. Supplied and
+embedded masks keep priority. This is a visual approximation informed by
+the [handbook](https://help.procreate.com/procreate/handbook/brushes/brush-studio-settings)
+and photographs, not a measured transfer curve. Within one contact, Screen
+accumulates premultiplied linear RGB per channel. The contact then mixes
+with the original active-layer pigment using Add or Screen. Maximum-transfer
+glazes use their strongest coverage. Color pickup samples pre-contact pigment
+so emitted brightness does not feed back into the next stamp. Generic native
+Add, layer blending, linked inks, erasing and even paint remain unchanged.
+
+Use a clear layer over white paper for saturated red, green and black.
+Cross red with green on that same layer for yellow. Pale colors can build
+toward white. Add cannot brighten opaque white paint. An already white
+filled layer and white paper behind a blank layer are different inputs.
+
 The [Brush Studio handbook](https://help.procreate.com/procreate/handbook/brushes/brush-studio-settings) describes six rendering modes. In Advanced → Paint transfer, Light and Uniform glaze cap each pixel at its strongest coverage within a contact. Intense and Heavy glaze accumulate, with stronger pressure response for Heavy. Uniform and Intense blending pick up current active-layer color when Pigment pickup is enabled. Diluted glazes sample the pre-stroke color. A bounded reservoir per mirror copy samples each stamp center. Charge controls falloff by distance (zero keeps the legacy unlimited supply), Attack adjusts pressure response and Grade affects uptake. Wet and burnt edges change radial coverage and darkening. These are dry raster estimates without diffusion, paper simulation or exact vendor transfer curves. Zero speed still deposits pigment, and the entry ramp uses up to four diameters. The test pad and live canvas use the same path.
 
 For new Light and Uniform glaze imports the archived flow controls the coverage ceiling, even with generated replacement shapes. The reduction for overlapping procedural marks applies only to other rendering modes. In a secondary mask flow controls blend influence, so stronger flow can reduce coverage. [Flow tests](../test/glaze_flow_test.dart) isolate opacity, pressure and flow in single and overlapping impressions. Saved flows and edited tips are unchanged. Reimport the original to use the corrected mapping.
@@ -235,9 +244,9 @@ For new Light and Uniform glaze imports the archived flow controls the coverage 
 The private 41-tip audit found five Add, one Screen, one Multiply, one Lighten
 and 33 Normal tips. Of three lightness requests, two use Add or Screen.
 [Stamp tests](../test/stamp_blending_test.dart) check primary color buildup,
-pressure, exchange, undo and replay. No matched original luminous stroke was
-available. Neither a selected library row nor an isolated screenshot identifies
-all brush inputs.
+pressure, exchange, undo and replay. The two affected imports are Lightpen and Bokeh Lights.
+Only Lightpen has a photographic reference. A calibrated comparison still
+requires matching color, pressure and canvas layer contents.
 
 ## Screenshots for referenced masks
 

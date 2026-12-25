@@ -279,7 +279,7 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
             ? combine.toInt()
             : 1,
       if (blend != null && blend != 'NORMAL') 'paintBlend': blend,
-      if (light && emitting) 'luminanceBlend': true,
+      if (light && emitting) 'linearEmission': true,
       if (fields['shapeFilter'] == true || fields['shapeFilter'] == 1)
         'smoothShape': true,
       if (fields['textureFilter'] == true || fields['textureFilter'] == 1)
@@ -344,7 +344,7 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
         'Custom blend: $blend on the active layer.',
       if (light)
         emitting
-            ? 'Approximate luminance blending.'
+            ? 'Approximate linear-light emission.'
             : 'Luminance blending omitted.',
       if (grainCode != 34 && !maskModes.containsKey(grainCode))
         'Unknown grain blend $grainCode uses Multiply.',

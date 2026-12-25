@@ -129,6 +129,7 @@ class LibraryBrush {
     combineMode=stamp['combineMode']??1;
     if(!maskModes.containsKey(combineMode))throw const FormatException('Invalid combine mode.');
     stampBlend = LayerBlendMode.fromStorage(stamp['paintBlend'] as String? ?? 'NORMAL');
+    linearEmission = stamp['linearEmission'] == true;
     luminanceBlend = stamp['luminanceBlend'] == true;
     smoothShape = stamp['smoothShape'] == true;
     smoothGrain = stamp['smoothGrain'] == true;
@@ -315,7 +316,7 @@ class LibraryBrush {
             !stampBlends.keys.any((mode) => mode.storage == tip['paintBlend'])) {
           throw const FormatException('Unknown stamp blend.');
         }
-        for (final key in ['smoothShape', 'smoothGrain', 'luminanceBlend']) {
+        for (final key in ['smoothShape', 'smoothGrain', 'luminanceBlend', 'linearEmission']) {
           if (tip.containsKey(key) && tip[key] is! bool) {
             throw const FormatException('Invalid mask filtering.');
           }
@@ -389,6 +390,7 @@ class LibraryBrush {
           ..remove('grainTexture')
           ..removeWhere((key, _) => StampDynamics.optional.contains(key))
           ..remove('paintBlend')
+          ..remove('linearEmission')
           ..remove('luminanceBlend')
           ..remove('smoothShape')
           ..remove('smoothGrain')
@@ -398,6 +400,7 @@ class LibraryBrush {
         if(secondary!=null&&independentMask)'independentMask':true,
         if(secondary!=null)...{'secondary':secondary!.package(),'combineMode':combineMode},
         if (stampBlend != LayerBlendMode.normal) 'paintBlend': stampBlend.storage,
+        if (linearEmission) 'linearEmission': true,
         if (luminanceBlend) 'luminanceBlend': true,
         if (smoothShape) 'smoothShape': true,
         if (smoothGrain) 'smoothGrain': true,
@@ -532,7 +535,9 @@ class LibraryBrush {
   int shapeWidth = 0, shapeHeight = 0;
   late String shape, grainType;
   StampDynamics? dynamics;
-  late bool smoothShape, smoothGrain, luminanceBlend;
+  late bool smoothShape, smoothGrain, luminanceBlend, linearEmission;
+  bool get emitsLinearLight => linearEmission && usesStamps && studio.buildUp &&
+      (stampBlend == LayerBlendMode.add || stampBlend == LayerBlendMode.screen);
   late LayerBlendMode stampBlend;
   late double grainScale, grainDepth;
   TexturePosition texturePosition = TexturePosition.canvas;

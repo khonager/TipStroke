@@ -24,6 +24,91 @@ Sketch draw(LibraryBrush b, double p, {double size = 84}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('linear emission respects coverage, pigment and the selected blend', () {
+    int emit(int dst, int src, double a, {bool add = true}) =>
+        compositeLinearLight(dst, src, a, add: add);
+    expect(emit(0, 0xff00ba33, .5), 0x8000ba33);
+    expect(emit(0x80112233, 0xff00ff00, 0), 0x80112233);
+    expect(emit(0xffff0000, 0xff00ff00, 1), 0xffffff00);
+    expect(emit(0xffffffff, 0xff000000, 1), 0xffffffff);
+    expect(emit(0, 0xff000000, 1), 0xff000000);
+    expect(emit(0x80ff0000, 0xff00ff00, .5) >>> 24, 255);
+    expect(emit(0x80ff0000, 0xff00ff00, .5, add: false) >>> 24, 192);
+    expect(emit(0xff008000, 0xff008000, 1), 0xff00b000);
+    expect(emit(0xff008000, 0xff008000, 1, add: false), isNot(0xff00b000));
+  });
+
+  test('gamma-correct stamps preserve saturated ink, brighten pastels and add across lifts', () async {
+    final result = await convertProcreate(
+      'arbitrary.brush',
+      File('test/fixtures/procreate/Emitter.brush').readAsBytesSync(),
+    );
+    final b = result.pack.brushes.single;
+    expect(b.linearEmission, isTrue);
+    expect(b.luminanceBlend, isFalse);
+    final copy = decodeBrushFile(encodeBrushFile([b])).brushes.single;
+    expect(copy.linearEmission, isTrue);
+    final plain = draw(copy, 1);
+    final previous = decodeBrushFile(encodeBrushFile([copy])).brushes.single
+      ..linearEmission = false
+      ..luminanceBlend = true;
+    expect(draw(previous, 1).read(200, 64) & 255, greaterThan(200));
+    previous.linearEmission = true;
+    final optedIn = decodeBrushFile(encodeBrushFile([previous])).brushes.single;
+    expect(draw(optedIn, 1).read(200, 64), plain.read(200, 64));
+    expect(optedIn.luminanceBlend, isTrue);
+    expect(plain.read(200, 64) & 0xffffff, 0xff0000);
+    expect(
+      plain.compositePixel(200, 64, baseColor: 0xffffffff) & 255,
+      lessThan(10),
+    );
+    final doc = Sketch(width: 400, height: 128)
+      ..tool = DrawingTool.pen
+      ..libraryBrush = copy
+      ..size = 84
+      ..retainLastStroke = true;
+    void line(int c, Offset from, Offset to, {bool cancel = false}) {
+      doc.color = c;
+      doc.start(from, 1, 0, 0, colorSeed: 9);
+      doc.extend(to, 1, 0, 0);
+      if (cancel) {
+        doc.cancel();
+      } else {
+        doc.finish();
+      }
+    }
+
+    for (final (i, c) in [
+      0xffff0000,
+      0xff000000,
+      0xffd3e5d3,
+      0xff004000,
+    ].indexed) {
+      final x = 60.0 + i * 90;
+      line(c, Offset(x, 5), Offset(x, 123));
+    }
+    expect(doc.read(150, 64) & 0xffffff, 0);
+    expect(doc.read(240, 64) & 255, greaterThan(220));
+    final dark = doc.read(330, 64);
+    expect(dark & 0xff00ff, 0);
+    line(0xff00ff00, const Offset(4, 64), const Offset(396, 64), cancel: true);
+    expect(doc.read(330, 64), dark);
+    line(0xff00ff00, const Offset(4, 64), const Offset(396, 64));
+    final crossing = doc.read(60, 64);
+    expect(crossing >> 16 & 255, 255);
+    expect(crossing >> 8 & 255, greaterThan(180));
+    expect(crossing & 255, 0);
+    expect(doc.read(330, 64) >> 8 & 255, greaterThan(dark >> 8 & 255));
+    final edit = doc.editLastStroke()!;
+    expect(await edit.preview(), true);
+    expect(doc.read(60, 64), crossing);
+    edit.cancel();
+    doc.undo();
+    expect(doc.read(330, 64), dark);
+    doc.redo();
+    expect(doc.read(60, 64), crossing);
+  });
+
   test(
     'stamp lightness retains a saturated halo while the core approaches white',
     () async {
@@ -33,7 +118,10 @@ void main() {
       );
       final b = result.pack.brushes.single;
       expect(b.stampBlend, LayerBlendMode.add);
-      expect(b.luminanceBlend, isTrue);
+      // Simulate a package saved by the original converter.
+      b.linearEmission = false;
+      b.luminanceBlend = true;
+      expect(b.package()['stamp'], isNot(contains('linearEmission')));
       final copy = decodeBrushFile(encodeBrushFile([b])).brushes.single;
       int prior = 0, lastLight = -1;
       for (final p in [.25, .6, 1.0]) {

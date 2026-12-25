@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 /// Serialized names match the Kotlin document model. RGB inputs and outputs are
 /// straight (unpremultiplied) sRGB; the blend stage operates before source-over.
@@ -175,4 +176,57 @@ int compositeStampPixel(
       byte(result.$1) << 16 |
       byte(result.$2) << 8 |
       byte(result.$3);
+}
+
+// Decode once per byte value. A 16-bit inverse table keeps powers out of the
+// dab loop, including the linear toe of the sRGB transfer function.
+double _decodeSrgb(double c) =>
+    c <= .04045 ? c / 12.92 : math.pow((c + .055) / 1.055, 2.4).toDouble();
+
+final _linear = Float64List.fromList(
+  List.generate(256, (i) => _decodeSrgb(i / 255)),
+);
+final _encoded = _inverseSrgb();
+
+Uint8List _inverseSrgb() {
+  // Fill runs between byte rounding thresholds, avoiding 65536 powers
+  // and a temporary list on first pen contact.
+  final table = Uint8List(65536);
+  int start = 0;
+  for (int i = 0; i < 255; i++) {
+    final end = (_decodeSrgb((i + .5) / 255) * 65535).ceil();
+    table.fillRange(start, end, i);
+    start = end;
+  }
+  table.fillRange(start, table.length, 255);
+  return table;
+}
+
+/// Screen accumulates bounded light within a contact. Add combines that
+/// contact with pre-existing pigment. Neither operation samples paper.
+int compositeLinearLight(
+  int dest,
+  int src,
+  double coverage, {
+  required bool add,
+}) {
+  final sa = (src >>> 24) / 255 * coverage.clamp(0.0, 1.0);
+  if (sa <= 0) return dest;
+  final da = (dest >>> 24) / 255;
+  if (da == 0) {
+    final alpha = (sa * 255).round();
+    return alpha == 0 ? 0 : alpha << 24 | (src & 0xffffff);
+  }
+  final alpha = add ? math.min(1.0, sa + da) : sa + da * (1 - sa);
+  int channel(int shift) {
+    final b = _linear[(dest >> shift) & 255] * da;
+    final s = _linear[(src >> shift) & 255] * sa;
+    final energy = add ? b + s : b + s - b * s;
+    return _encoded[(energy / alpha * 65535).round().clamp(0, 65535)];
+  }
+
+  return (alpha * 255).round() << 24 |
+      channel(16) << 16 |
+      channel(8) << 8 |
+      channel(0);
 }

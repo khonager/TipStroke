@@ -686,7 +686,8 @@ void main() {
       final restored = (await t.runAsync(() => BrushPreferences.load(dir)))!;
       final tip=restored.brushes.singleWhere((b)=>b.name=='Emitter');
       expect(tip.stampBlend,LayerBlendMode.add);
-      expect(tip.luminanceBlend,isTrue);
+      expect(tip.linearEmission,isTrue);
+      expect(tip.luminanceBlend,isFalse);
       await t.pumpWidget(MaterialApp(theme:tipStrokeTheme(),home:Scaffold(
           body:libraryMenu(library:restored,active:tip))));
       await libraryAction(t,'Source images');
@@ -696,6 +697,7 @@ void main() {
       await libraryAction(t,'Edit tip');
       await t.pumpAndSettle();
       await tapStudio(t,'studio-advanced');
+      await tapStudio(t,'switch-linearEmission');
       await tapStudio(t,'switch-luminanceBlend');
       await tapStudio(t,'paintBlend-Screen');
       await t.tap(find.text('Done'));
@@ -704,7 +706,8 @@ void main() {
       final edited = (await t.runAsync(() => BrushPreferences.load(dir)))!;
       final copy = edited.brushes.singleWhere((b) => b.id == tip.id);
       expect(copy.stampBlend,LayerBlendMode.screen);
-      expect(copy.luminanceBlend,isFalse);
+      expect(copy.linearEmission,isFalse);
+      expect(copy.luminanceBlend,isTrue);
       expect(source.readAsBytesSync(),original);
     });
   }
