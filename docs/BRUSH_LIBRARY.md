@@ -96,6 +96,8 @@ An upgrade adds missing groups once and keeps existing groups in their original 
 
 Tap a dock preview to equip its tip. Tap the active preview again to open its group. While the picker is open, tapping another preview switches groups immediately. The group shows six slots per page. Swipe left or right to browse. Each group starts on page one when the drawing opens and remembers its page until you leave the editor. Tap a tip to make it the group’s default and dock preview. The picker stays open.
 
+Choosing a drawing tip in the full library brings its dock preview fully into view. The strip moves only as far as needed. An unpinned group uses the current-tip slot. Swiping the strip takes over without changing the selection or pin order. **Aa** remembers whether to label the previews in both the full library and the six-tip popup.
+
 Tap a named group’s chevron to expand the picker. Each visible group keeps its own row in dock order. Swipe vertically between groups and horizontally within a group. **Aa** shows names. A long selected name scrolls, and the footer shows its full name. Tap the selected tip again in the expanded view to adjust it. Tap a group title to rename it.
 
 Hold a tip and drag it to its new position. Within a group it takes the destination slot. Drop it on a tip in another group to insert it before that tip, or on the group heading or empty space to append it. Moving the selected tip makes it the destination group’s default. Unpinned groups stay in the library. Tips outside all groups appear under Ungrouped.

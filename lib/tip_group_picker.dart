@@ -581,7 +581,22 @@ class _CompactTipPagesState extends State<_CompactTipPages> {
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 5),
-                child: picker.preview(brush, 28),
+                child: picker.groupData.names
+                    ? Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Flexible(child: picker.preview(brush, 23)),
+                          Flexible(
+                            child: ExcludeSemantics(
+                              child: SizedBox(
+                                height: 18,
+                                child: _RunningLabel(brush.name, selected),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : picker.preview(brush, 28),
               ),
             ),
           ),

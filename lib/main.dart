@@ -419,9 +419,42 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _canvasHeader = GlobalKey();
   final _groupPages = <String, int>{};
   final _shortcutScroll = ScrollController();
+  static const _stripInset = 3.0;
+  String? _libraryTip;
+  (ScrollPosition, int, double, double, double)? _revealedSlot;
+
+  // The dock is lazy. A distant group's button may have no context yet.
+  // Resolve its index from the rendered list, then use only this viewport.
+  void _revealLibraryTip(int index, double extent) {
+    final id = _libraryTip;
+    if (id == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _libraryTip != id || _drawingTipId != id ||
+          !_drawingTipSelected || _shortcutScroll.positions.length != 1) return;
+      final p = _shortcutScroll.position;
+      if (!p.hasContentDimensions || !p.hasViewportDimension) return;
+      final slot = (p, index, extent, p.viewportDimension, p.maxScrollExtent);
+      if (_revealedSlot == slot) return;
+      _revealedSlot = slot;
+      final start = _stripInset + index * extent;
+      final end = start + extent;
+      final target = math.min(start, math.max(p.pixels, end - p.viewportDimension))
+          .clamp(p.minScrollExtent, p.maxScrollExtent);
+      if (target == p.pixels) {
+        // A second selection can already be visible during the first animation.
+        if (p.isScrollingNotifier.value) p.jumpTo(target);
+      } else if (MediaQuery.disableAnimationsOf(context)) {
+        p.jumpTo(target);
+      } else {
+        p.animateTo(target, duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic);
+      }
+    });
+  }
+
   String? _openGroup, _activeCategory, _eraserCategory;
   final _eraserPages = <String, int>{};
-  bool _expandedTips = false, _showTipNames = false;
+  bool _expandedTips = false;
   int _tipNavigation = 0;
   void _dismissGroup() => setState(() {
     _openGroup = null;
@@ -1006,12 +1039,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _equipBrush(LibraryBrush brush, {required bool erasing, String? category}) async {
+  Future<void> _equipBrush(LibraryBrush brush, {
+    required bool erasing,
+    String? category,
+    bool fromLibrary = false,
+  }) async {
     if (_photoSession != null && !await _finishPhotoTransform()) return;
     if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
     if (!mounted) return;
     final prefs = brushPrefs;
     if (prefs == null) return;
+    _libraryTip = fromLibrary && !erasing ? brush.id : null;
+    _revealedSlot = null;
     if (!erasing) {
       _activeCategory = null;
       if (category != null && (prefs.categories[category]?.contains(brush.id) == true ||
@@ -2664,10 +2703,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final landscapeRails = !tablet && screen.width > screen.height;
     final horizontalTabletDock = tablet && !tabletRails;
     final gestures = brushPrefs?.gestures ?? initialGestures;
+    final verticalStrip = landscapeRails || tabletRails;
     Widget dropSource(Widget child, _TipDrop tip) => _photoSession != null ? child : Draggable<_TipDrop>(
+      // Draggable chooses its axis recognizer at mount. Recreate it when
+      // the strip turns so a swipe along the new axis still scrolls.
+      key: ValueKey((verticalStrip, child.key)),
       data: tip,
       dragAnchorStrategy: pointerDragAnchorStrategy,
-      affinity: tip.erase ? null : landscapeRails || tabletRails ? Axis.horizontal : Axis.vertical,
+      affinity: tip.erase ? null : verticalStrip ? Axis.horizontal : Axis.vertical,
       maxSimultaneousDrags: 1,
       feedback: FractionalTranslation(
         translation: const Offset(-.5, -.5),
@@ -2728,7 +2771,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }
       void chooseTip(String name, LibraryBrush tip) {
         setState(() => selectGroup(name));
-        _equipBrush(tip, erasing: erasing, category: name.isEmpty ? null : name);
+        _equipBrush(tip, erasing: erasing, category: name.isEmpty ? null : name,
+            fromLibrary: expanded);
       }
       picker = TipGroupPicker(
         key: ValueKey(expanded ? 'expanded-tip-library' : 'compact-tip-picker'),
@@ -2740,9 +2784,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         groupData: TipGroupData(
           library: prefs, erasing: erasing,
           rows: rows, activeRow: activeRow,
-          visible: previews, names: _showTipNames,
+          visible: previews, names: prefs.showTipNames,
           pages: pages,
-          toggleNames: () => setState(() => _showTipNames = !_showTipNames),
+          toggleNames: () {
+            setState(() => prefs.showTipNames = !prefs.showTipNames);
+            _saveBrushPreferences();
+          },
           select: chooseTip,
           adjust: () => _adjustTip(fromRail: true, studio: true),
           rename: (name, next) {
@@ -2848,7 +2895,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             _saveBrushPreferences();
           },
           toggle: () {
-            if (expanded && anchor.currentContext != null) {
+            if (expanded && _libraryTip == null && anchor.currentContext != null) {
               Scrollable.ensureVisible(anchor.currentContext!);
             }
             setState(() => _expandedTips = !expanded);
@@ -2868,6 +2915,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       buildPicker(id: (doc.usePixelEraser ? doc.pixelTip?.id : null) ??
           doc.eraserBrush?.id ?? 'jetpack-round-v1', anchor: _eraserButton, erasing: true);
     }
+    final buttonWidth = tablet ? 40.0 : 42.0;
+    const buttonHeight = 40.0;
+    const buttonMargin = 2.0;
+    final slotExtent = (verticalStrip ? buttonHeight : buttonWidth) + 2 * buttonMargin;
     Widget groupButton(LibraryBrush? brush, {String? category}) {
       final id = brush?.id ?? _drawingTipId ?? 'current-tip';
       final slot = category == null ? 'current' : BrushPreferences.categorySection(category);
@@ -2938,9 +2989,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onLongPressCancel: _tipDrag.finish,
             child: Container(
               // Keep the outline inside the clipped dock, including the first slot.
-              width: tablet ? 40 : 42,
-              height: 40,
-              margin: const EdgeInsets.all(2),
+              width: buttonWidth,
+              height: buttonHeight,
+              margin: const EdgeInsets.all(buttonMargin),
               padding: const EdgeInsets.all(3),
               foregroundDecoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
@@ -2991,20 +3042,39 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       if (activeCategory == null) groupButton(currentBrush),
       for (final e in groups.entries) groupButton(e.value, category: e.key),
     ];
+    void revealSlot() {
+      if (_libraryTip == null) return;
+      final index = activeCategory == null ? 0 : groups.keys.toList().indexOf(activeCategory);
+      if (index >= 0) _revealLibraryTip(index, slotExtent);
+    }
+    revealSlot();
     final brushShortcuts = KeyedSubtree(
       key: _folderAnchor,
-      child: ListView(
-        key: const ValueKey('brush-shortcuts'),
-        controller: _shortcutScroll,
-        padding: landscapeRails || tabletRails
-            ? const EdgeInsets.symmetric(vertical: 3)
-            : const EdgeInsets.symmetric(horizontal: 3),
-        primary: false,
-        shrinkWrap: tabletRails,
-        scrollDirection: landscapeRails || tabletRails
-            ? Axis.vertical
-            : Axis.horizontal,
-        children: shortcuts,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (_) {
+          revealSlot();
+          return false;
+        },
+        child: NotificationListener<UserScrollNotification>(
+          onNotification: (_) {
+            // Manual browsing takes precedence until the next library pick.
+            _libraryTip = null;
+            _revealedSlot = null;
+            return false;
+          },
+          child: ListView(
+            key: const ValueKey('brush-shortcuts'),
+            controller: _shortcutScroll,
+            itemExtent: slotExtent,
+            padding: verticalStrip
+                ? const EdgeInsets.symmetric(vertical: _stripInset)
+                : const EdgeInsets.symmetric(horizontal: _stripInset),
+            primary: false,
+            shrinkWrap: tabletRails,
+            scrollDirection: verticalStrip ? Axis.vertical : Axis.horizontal,
+            children: shortcuts,
+          ),
+        ),
       ),
     );
     final shortcut = _lastTrayTool ?? _activeTrayTool;

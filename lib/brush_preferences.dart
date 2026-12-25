@@ -167,6 +167,7 @@ class BrushPreferences {
     '\u0000custom': 'Custom',
     '\u0000experimental': 'Experimental',
   };
+  bool showTipNames = false;
   final pinnedAutomatic = <String>{};
   String groupLabel(String id) {
     final label = automatic[id];
@@ -770,6 +771,7 @@ class BrushPreferences {
         result._hiddenTips.remove('draw:brush:$id');
         result._nibSlots.remove(id);
       }
+      result.showTipNames = prefs['showTipNames'] == true;
       result.pinnedAutomatic.addAll(
         (prefs['pinnedAutomatic'] as List? ?? []).whereType<String>().where(
           automatic.containsKey,
@@ -955,6 +957,7 @@ class BrushPreferences {
       'hiddenTips': _hiddenTips.toList(),
       'nibSlots': Map.of(_nibSlots),
       'starterTipGroupsAdded': true,
+      'showTipNames': showTipNames,
       'pinnedAutomatic': pinnedAutomatic.toList(),
       'categoryDefaults': {
         for (final e in categoryDefaults.entries)
