@@ -448,6 +448,128 @@ class BrushPreferences {
   List<LibraryBrush> importFile(Uint8List bytes) =>
       installPack(decodeBrushFile(bytes));
 
+  /// File picker imports are independent. Internal callers can still explicitly
+  /// merge an existing category with installPack.
+  String installCollection(BrushPack incoming) {
+    final base =
+        incoming.group?.trim() ??
+        (incoming.brushes.length == 1
+            ? incoming.brushes.first.name
+            : 'Imported tips');
+    final reserved = <String>{
+      ...categories.keys.map((n) => n.toLowerCase()),
+      ...automatic.values.map((n) => n.toLowerCase()),
+      'ungrouped',
+    };
+    String unique(String title) {
+      final stem = title.replaceAll(RegExp(r'[\x00-\x1f]'), ' ').trim();
+      final safe = stem.isEmpty ? 'Imported tips' : stem;
+      for (int i = 1; ; i++) {
+        final suffix = i == 1 ? '' : ' $i';
+        final part = String.fromCharCodes(safe.runes.take(80 - suffix.length));
+        final name =
+            part
+                .substring(0, min(part.length, 80 - suffix.length))
+                .replaceFirst(RegExp(r'[\ud800-\udbff]$'), '')
+                .trimRight() +
+            suffix;
+        if (reserved.add(name.toLowerCase())) return name;
+      }
+    }
+
+    final groups = <String, List<int>>{};
+    for (final (index, b) in incoming.brushes.indexed) {
+      final nested = b.source['importedSet'];
+      final key = nested is String && nested.length <= 60 ? nested.trim() : '';
+      (groups[key] ??= []).add(index);
+    }
+    if (groups.isEmpty || categories.length + groups.length > 64) {
+      throw const FormatException(
+        'The library holds 64 groups. Remove a group first.',
+      );
+    }
+    final members = installPack((brushes: incoming.brushes, group: null));
+    final names = <String>[];
+    for (final entry in groups.entries) {
+      final name = unique(
+        entry.key.isEmpty || groups.length == 1 ? base : '${entry.key} · $base',
+      );
+      categories[name] = {for (final i in entry.value) members[i].id};
+      names.add(name);
+    }
+    return names.first;
+  }
+
+  /// One short-lived undo snapshot. Brush objects and masks are shared, not
+  /// cloned. Reject a stale undo after another library edit.
+  bool Function() removeTips(Set<String> selected, {String? group}) {
+    final ids = custom.intersection(selected);
+    if (group != null && !categories.containsKey(group))
+      throw const FormatException('Group no longer exists.');
+    if (ids.isNotEmpty &&
+        !brushes.any((b) => !ids.contains(b.id) && !isHidden(b))) {
+      throw const FormatException('Keep at least one visible tip.');
+    }
+    final previous = List.of(brushes);
+    final rows = {for (final e in categories.entries) e.key: Set.of(e.value)};
+    final defaults = Map.of(categoryDefaults);
+    final order = List.of(_libraryOrder);
+    final sets = [
+      custom,
+      _ownedDefaults,
+      _hiddenTips,
+      hiddenDockCategories,
+      favorites,
+    ];
+    final before = [for (final set in sets) Set.of(set)];
+    final erasers = {
+      for (final id in ids)
+        if (_eraserTips[id] != null) id: _eraserTips[id]!,
+    };
+    final pen = penId, eraser = eraserId;
+    for (final id in ids) {
+      deleteCustom(id);
+    }
+    if (group != null) {
+      categories.remove(group);
+      categoryDefaults.remove(group);
+      hiddenDockCategories.remove(group);
+    }
+    String signature() => jsonEncode([
+      for (final set in sets) set.toList(),
+      _libraryOrder,
+      categoryDefaults,
+      {for (final e in categories.entries) e.key: e.value.toList()},
+    ]);
+    final after = signature();
+    bool used = false;
+    return () {
+      if (used || signature() != after) return false;
+      used = true;
+      brushes
+        ..clear()
+        ..addAll(previous);
+      categories
+        ..clear()
+        ..addAll(rows);
+      categoryDefaults
+        ..clear()
+        ..addAll(defaults);
+      _libraryOrder
+        ..clear()
+        ..addAll(order);
+      for (final (i, set) in sets.indexed) {
+        set
+          ..clear()
+          ..addAll(before[i]);
+      }
+      _eraserTips.addAll(erasers);
+      penId ??= pen;
+      eraserId ??= eraser;
+      return true;
+    };
+  }
+
   List<LibraryBrush> installPack(BrushPack incoming) {
     final existing = {for (final brush in brushes) brush.id: brush};
     final installed = <LibraryBrush>[];

@@ -2,6 +2,20 @@
 
 **Procreate** · Choose **Manage library → Import tip or pack** for a .brush, .brushset or ZIP collection. Review embedded sources before importing. [Compatibility and reference checks](PROCREATE_BRUSHES.md) explain which settings need adjustment.
 
+## Imported groups and cleanup
+
+Each file import creates a separate group. Repeated names get a number.
+ZIPs with several sets use separate rows for the sets. Import the source or
+its converted pack once to avoid duplicate copies.
+
+In **Manage tip groups**, tap the trash icon. Keep all tips with **Remove
+group only**, or confirm deletion of the group and its exclusive custom tips.
+Built-ins and tips shared with other groups stay in the library. To delete
+specific custom tips across groups and favorites, choose **Delete multiple tips**,
+tap individual tips or select a whole row, then review the count and confirm.
+Use **Undo** immediately before making other library changes. Existing painted
+strokes retain their brush data.
+
 ## Fur and Fire
 
 Find **Fur** and **Fire** in Experimental, or choose **Advanced → Effects** in Create tip. [Compare the tablet strokes](fur-fire-tablet.webp) on light and dark paper. The final row shows the older Fire stamp.
@@ -53,7 +67,7 @@ Round replaces Direct round and Stabilized round as the default. Use Tip Studio 
 
 In the expanded Tip library, open the folder and choose **Manage tip groups** to create, rename and arrange groups or choose their tips. Use the pin icon to pin rows, unpin them or drag their handles. Preview strokes remain visible until you apply or cancel. The starting collection includes Pens & Pencils, Light & Fire, Airbrushes, Digital, Manga, Textures & Stamps, Nature & Weather, and Glass & Bubbles. Each uses the same controls as a group you create.
 
-An upgrade adds missing groups once and keeps existing groups in their original order. Removing a group leaves its tips in the library. **Add a default group** restores a fresh copy without replacing your edits.
+An upgrade adds missing groups once and keeps existing groups in their original order. **Remove group only** leaves its tips in the library. **Add a default group** restores a fresh copy without replacing your edits.
 
 ### Sort and hide tips on this device
 
@@ -349,7 +363,7 @@ Library cards show edit, category, export, share and (for custom tips) duplicate
 
 Open **Tips → Groups** to search the directory. Tap a name to browse its members, or
 **Edit** to rename the group, add or remove tips, and change their order. Done saves the
-draft. Deleting a group keeps its tips, favorites, and pins. The tip menu's **Edit groups**
+draft. Removing only the group keeps its tips and favorites. The tip menu's **Edit groups**
 changes one tip's membership across multiple groups.
 
 ## Manga tips

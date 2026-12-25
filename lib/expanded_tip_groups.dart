@@ -187,7 +187,8 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
   }
 
   Widget tile(String name, LibraryBrush brush) {
-    final picking = edit.choosingTips;
+    final deleting=edit.mode==TipLibraryEdit.deleteTips;
+    final picking = edit.choosingTips||deleting;
     final selected = picking
         ? edit.chosen.contains(brush.id)
         : data.activeRow == name && widget.picker.active == brush.id;
@@ -240,6 +241,9 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
       button: true,
       child: Padding(padding: const EdgeInsets.all(3), child: content),
     );
+    if(deleting && !data.library.custom.contains(brush.id)){
+      return IgnorePointer(child:Opacity(opacity:.36,child:child));
+    }
     if (edit.mode != null ||
         searching ||
         !data.library.categories.containsKey(name))

@@ -32,6 +32,11 @@ Public references include the
 and [white-on-black source convention](https://sandyseacastle.github.io/brush-converters/tools/krita-to-procreate/).
 These community observations do not specify Procreate's renderer.
 
+Both [official legacy Elements sets](https://help.procreate.com/articles/Rg2k6V-older-procreate-brushes-and-palettes)
+for versions 2 and 5 contain eight brush archives and eight previews.
+Clouds uses the same shape and grain filenames as the newer export. Neither
+set embeds those images. Thumbnails cannot supply the missing masks.
+
 | Feature | Translation | Fidelity boundary |
 | --- | --- | --- |
 | Single and set | Binary NSKeyedArchiver root in Brush.archive, sibling Shape.png and Grain.png or uniquely role-labelled PNGs ending in -Shape, _Shape, -Grain or _Grain. Skip Reset, AppleDouble and __MACOSX. Sub01 and similar secondary tips are reported and omitted | One ZIP wrapper may contain brushes or sets in folders. No deeper archives, XML plists, manifest ordering or combined brush composition |
@@ -56,8 +61,7 @@ collection, 36 generated shapes and 26 grains served 40 and 32 tips respectively
 A sparse pair of identical masks uses half depth to avoid losing both masks'
 detail in multiplication. Existing source pixels are retained.
 
-The converter creates validated version 2 stamp packages. The shared renderer
-and existing packages are unchanged. Matching wet mixing, continuous grain
+The converter creates validated version 2 stamp packages. The shared renderer defaults both directional jitter controls to zero for existing packages. Matching wet mixing, continuous grain
 motion and arbitrary curves would require new rendering and Studio controls.
 First measure a reference that isolates each difference.
 

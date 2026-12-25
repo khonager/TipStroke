@@ -12,6 +12,7 @@ typedef BrushRecord = ({
   Uint8List? shape,
   Uint8List? grain,
   bool dual,
+  String? collection,
 });
 
 Never _invalid(String reason) => throw FormatException('Procreate: $reason');
@@ -54,7 +55,11 @@ class _Collection {
       references = 0,
       entries = 0;
 
-  List<BrushRecord> records(Uint8List bytes, {bool nested = false}) {
+  List<BrushRecord> records(
+    Uint8List bytes, {
+    bool nested = false,
+    String? collection,
+  }) {
     if (bytes.length > maxBrushFileBytes) _invalid('File exceeds 32 MiB.');
     final b = ByteData.sublistView(bytes);
     int short(int p) => b.getUint16(p, Endian.little);
@@ -76,6 +81,7 @@ class _Collection {
     if (entries > 4096 || directory + word(end + 12) != end)
       _invalid('Invalid or oversized ZIP directory.');
     final files = <String, Uint8List>{};
+    final setNames = <String, String>{};
     final seen = <String>{};
     var pos = directory;
     for (int i = 0; i < count; i++) {
@@ -84,9 +90,12 @@ class _Collection {
       final n = short(p + 28);
       pos += 46 + n + short(p + 30) + short(p + 32);
       if (pos > end || n > 512 || n == 0) _invalid('Invalid ZIP name.');
-      final name = utf8.decoder
-          .convert(bytes, p + 46, p + 46 + n)
-          .toLowerCase();
+      final original = utf8.decoder.convert(bytes, p + 46, p + 46 + n);
+      final name = original.toLowerCase();
+      if (name.endsWith('.brushset')) {
+        final leaf = original.split('/').last;
+        setNames[name] = leaf.substring(0, leaf.length - 9);
+      }
       final parts = name.split('/');
       if (RegExp(r'[\\:\x00-\x1f]').hasMatch(name) ||
           name.startsWith('/') ||
@@ -182,7 +191,9 @@ class _Collection {
 
     for (final entry in files.entries) {
       if (entry.key.endsWith('.brush') || entry.key.endsWith('.brushset')) {
-        result.addAll(records(entry.value, nested: true));
+        result.addAll(
+          records(entry.value, nested: true, collection: setNames[entry.key]),
+        );
         continue;
       }
       if (!entry.key.endsWith('brush.archive')) continue;
@@ -206,6 +217,7 @@ class _Collection {
       }
 
       result.add((
+        collection: collection,
         dual: seen.any(
           (key) =>
               key.startsWith(prefix) &&

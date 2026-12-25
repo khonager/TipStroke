@@ -2782,6 +2782,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             color: erasing ? 0xffffffff : doc.color,
             artistColors: colors,
             onInkSelected: erasing ? null : _tipInkSelection,
+            onImported: (name) {
+              final first=prefs.categories[name]!.first;
+              final imported=prefs.brushes.firstWhere((b)=>b.id==first);
+              chooseTip(name,erasing?prefs.eraserPreview(imported):imported);
+              setState(()=>_tipNavigation++);
+            },
             onSaved: (edited) {
               finger = prefs.finger;
               _libraryPreviewRevision = ++_brushPreviewRevision;
@@ -2824,6 +2830,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             },
           ),
           changed: () {
+            if (!mounted) return;
+            final removedPen=doc.libraryBrush!=null && !prefs.brushes.any((b)=>b.id==doc.libraryBrush!.id);
+            final removedEraser=doc.eraserBrush!=null && !prefs.brushes.any((b)=>b.id==doc.eraserBrush!.id);
+            if(removedPen)doc.libraryBrush=prefs.editorPen;
+            if(removedEraser)doc.eraserBrush=prefs.eraserForPen(doc.libraryBrush);
+            if(removedPen || removedEraser)doc.size=doc.preferredSize;
             // Keep the expanded picker mounted even if its old slot disappears.
             setState(() {
               if (erasing) return;

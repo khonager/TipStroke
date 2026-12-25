@@ -151,6 +151,7 @@ class TipLibraryMenu extends StatefulWidget {
     required this.artistColors,
     required this.onInkSelected,
     required this.onSaved,
+    this.onImported,
   });
 
   final BrushPreferences library;
@@ -159,6 +160,7 @@ class TipLibraryMenu extends StatefulWidget {
   final ArtistColors artistColors;
   final ValueChanged<int>? onInkSelected;
   final ValueChanged<LibraryBrush> onSaved;
+  final ValueChanged<String>? onImported;
   final String row;
   final VoidCallback changed;
   final ValueChanged<TipLibraryEdit> organize;
@@ -246,6 +248,8 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           await showBrushPerformance(context, [
             for (final b in shelf.brushesIn(null)) BrushProbe.library(b),
           ], scope: 'Visible tips');
+        case 'bulk':
+          widget.organize(TipLibraryEdit.deleteTips);
         case 'groups':
           widget.organize(TipLibraryEdit.groups);
         case 'membership':
@@ -265,15 +269,20 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
         case 'import':
           final pack = await pickPack();
           if (pack == null || !mounted) return;
+          String? installedGroup;
           await action(() async {
-            shelf.installPack(pack);
+            installedGroup=shelf.installCollection(pack);
           });
           refresh = true;
           if (mounted && error == null) {
+            if(installedGroup!=null && widget.onImported!=null){
+              widget.onImported!(installedGroup!);
+              refresh=false;
+            }
             ScaffoldMessenger.maybeOf(context)?.showSnackBar(
               SnackBar(
                 content: Text(
-                  'Imported ${pack.group ?? pack.brushes.first.name}',
+                  'Imported into $installedGroup',
                 ),
               ),
             );
@@ -340,6 +349,8 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             ],
           ),
         ),
+        if(shelf.custom.isNotEmpty)
+          const PopupMenuItem(value:'bulk',child:Text('Delete multiple tips')),
         if (row.isNotEmpty)
           PopupMenuItem(value: 'pack', child: Text('Export $row pack')),
         if (shelf.hasHidden)

@@ -133,6 +133,7 @@ LibraryBrush _convert(BrushRecord record, String id, String fallback) {
     'name': name.isEmpty ? fallback : name,
     'author': _label(fields['author'], 80),
     'size': diameter,
+    if (record.collection != null) 'importedSet': _label(record.collection, 60),
     if (shapeId.isNotEmpty) 'shapeRef': shapeId,
     if (grainId.isNotEmpty) 'grainRef': grainId,
     'opacity': math
