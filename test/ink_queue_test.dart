@@ -1,0 +1,245 @@
+import 'dart:ui' show AppLifecycleState;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/main.dart' show DrawingPage;
+import 'package:ink_lab/ink_mode.dart';
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
+
+import 'mask_path_test.dart' show roundStamp;
+import 'studio_texture_test.dart' show pixels;
+import 'support/canvas_snapshot.dart';
+import 'wet_paint_test.dart' show paintTip;
+
+Future<Sketch> _open(WidgetTester t, CanvasSnapshot view, InkMode mode) async {
+  await view.open(Sketch(width: 384, height: 240));
+  await t.pumpAndSettle();
+  final Sketch doc = view.paper.widget.doc;
+  final tip = (await t.runAsync(paintTip))!
+    ..stabilization = .20
+    ..spacing = .15
+    ..secondary = (await t.runAsync(() => roundStamp(48, .19)))!
+    ..independentMask = true;
+  tip.dynamics!.values.addAll({
+    'wetVariation': .19,
+    'speedSpacing': .42,
+    'speedOpacity': .46,
+    'spacingJitter': .18,
+  });
+  doc
+    ..inkMode = mode
+    ..tool = DrawingTool.pen
+    ..libraryBrush = tip
+    ..size = 88
+    ..color = 0xffda5020;
+  await t.pump();
+  return doc;
+}
+
+Future<void> _stroke(
+  WidgetTester t,
+  CanvasSnapshot view,
+  int id, {
+  bool cancel = false,
+  bool hold = false,
+  int count = 6,
+  int pauseAt = 0,
+}) async {
+  const kind = PointerDeviceKind.stylus;
+  var p = view.screen(75, 55.0 + id * 26);
+  var at = Duration(milliseconds: 1000 + id * 200);
+  await t.sendEventToBinding(
+    PointerDownEvent(
+      pointer: id,
+      kind: kind,
+      position: p,
+      pressure: .74,
+      tilt: .18,
+      orientation: .12,
+      timeStamp: at,
+      buttons: kStylusContact,
+    ),
+  );
+  for (int i = 1; i <= count; i++) {
+    if (i == pauseAt) await t.pumpAndSettle();
+    final next = view.screen(
+      75 + 205 * i / count,
+      55.0 + id * 26 + (i.isOdd ? 12 : 0),
+    );
+    at += Duration(milliseconds: 3 + i % 5);
+    await t.sendEventToBinding(
+      PointerMoveEvent(
+        pointer: id,
+        kind: kind,
+        position: next,
+        delta: next - p,
+        pressure: .25 + i / count * .7,
+        tilt: .38,
+        orientation: .2 + i / count * .3,
+        timeStamp: at,
+        buttons: kStylusContact,
+      ),
+    );
+    p = next;
+  }
+  if (hold) return;
+  at += const Duration(milliseconds: 4);
+  await t.sendEventToBinding(
+    cancel
+        ? PointerCancelEvent(
+            pointer: id,
+            kind: kind,
+            position: p,
+            timeStamp: at,
+          )
+        : PointerUpEvent(pointer: id, kind: kind, position: p, timeStamp: at),
+  );
+}
+
+void main() {
+  testWidgets(
+    'Viewport accepts rapid consecutive wet dual strokes before the first commit, with separate undo, replay and reopen',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      final reference = await _open(t, view, InkMode.baseline);
+      final stages = <List<int>>[];
+      for (int id = 1; id <= 3; id++) {
+        await _stroke(t, view, id);
+        await t.pumpAndSettle();
+        stages.add(pixels(reference));
+      }
+      await view.close();
+      final doc = await _open(t, view, InkMode.viewport);
+      final file = t.widget<DrawingPage>(find.byType(DrawingPage)).sketchFile!;
+      for (int id = 1; id <= 3; id++) {
+        await _stroke(t, view, id);
+        expect(
+          doc.undoCount,
+          0,
+          reason: 'stroke $id unexpectedly drained prior ink',
+        );
+        expect(view.paper.queuedPenSamples, 7 * (id - 1));
+        expect(doc.wetStroke, true);
+      }
+      await t.pumpAndSettle();
+      expect(doc.undoCount, 3);
+      expect(doc.editableStrokeCount, 3);
+      expect(view.paper.queuedPenSamples, 0);
+      expect(pixels(doc), stages.last);
+      final edit = doc.editLastStroke()!;
+      final replay = edit.preview();
+      await t.pumpAndSettle();
+      expect(await replay, isTrue);
+      expect(pixels(doc), stages.last);
+      edit.cancel();
+      for (final expected in stages.reversed) {
+        expect(pixels(doc), expected);
+        doc.undo();
+      }
+      expect(doc.tiles, isEmpty);
+      for (final expected in stages) {
+        doc.redo();
+        expect(pixels(doc), expected);
+      }
+      await view.close();
+      final reloaded = Sketch();
+      expect(await t.runAsync(() => SketchStore(file).open(reloaded)), true);
+      expect(pixels(reloaded), stages.last);
+    },
+  );
+
+  testWidgets(
+    'cancelling a queued contact preserves the predecessor, commands fence remaining ink',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      final doc = await _open(t, view, InkMode.viewport);
+      await _stroke(t, view, 1);
+      await _stroke(t, view, 2, cancel: true);
+      expect(doc.undoCount, 0);
+      expect(view.paper.queuedPenSamples, 0);
+      await _stroke(t, view, 3);
+      expect(view.paper.queuedPenSamples, 7);
+      await t.tap(find.byTooltip('Layers'));
+      expect(doc.undoCount, 2);
+      expect(doc.wetStroke, isFalse);
+      expect(view.paper.queuedPenSamples, 0);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Close layers'));
+      await t.pumpAndSettle();
+      await view.close();
+    },
+  );
+
+  testWidgets(
+    'palm while a follower is down does not drain, cancellation and close remain safe',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      final doc = await _open(t, view, InkMode.viewport);
+      await _stroke(t, view, 1);
+      await _stroke(t, view, 2, hold: true);
+      final palm = await t.startGesture(view.screen(80, 115), pointer: 30);
+      await palm.up();
+      expect(doc.undoCount, 0);
+      expect(view.paper.queuedPenSamples, 7);
+      await t.sendEventToBinding(
+        PointerCancelEvent(
+          pointer: 2,
+          kind: PointerDeviceKind.stylus,
+          position: view.screen(280, 107),
+        ),
+      );
+      await _stroke(t, view, 3);
+      final file = t.widget<DrawingPage>(find.byType(DrawingPage)).sketchFile!;
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      expect(doc.wetStroke, false);
+      expect(doc.undoCount, 2);
+      expect(view.paper.queuedPenSamples, 0);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      await view.close();
+      final reloaded = Sketch();
+      expect(await t.runAsync(() => SketchStore(file).open(reloaded)), true);
+      expect(pixels(reloaded), pixels(doc));
+    },
+  );
+
+  testWidgets(
+    'a full contact queue promotes one stroke without skipping the rest',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      final doc = await _open(t, view, InkMode.viewport);
+      for (int i = 1; i <= 6; i++) {
+        await _stroke(t, view, i, count: 1);
+        expect(doc.undoCount, i == 6 ? 1 : 0);
+      }
+      expect(view.paper.queuedPenSamples, 8);
+      await t.pumpAndSettle();
+      expect(doc.undoCount, 6);
+      expect(view.paper.queuedPenSamples, 0);
+      await view.close();
+    },
+  );
+
+  for (final count in [0, 6, 132]) {
+    testWidgets(
+      'queued gesture keeps exact samples through tap, takeover or capacity $count',
+      (t) async {
+        final view = CanvasSnapshot(t);
+        List<int>? expected;
+        for (final mode in [InkMode.baseline, InkMode.viewport]) {
+          final doc = await _open(t, view, mode);
+          await _stroke(t, view, 1);
+          await _stroke(t, view, 2, count: count, pauseAt: count == 6 ? 4 : 0);
+          if (mode == InkMode.viewport && count == 0) expect(doc.undoCount, 0);
+          await t.pumpAndSettle();
+          expect(doc.undoCount, 2);
+          expect(view.paper.queuedPenSamples, 0);
+          expected ??= pixels(doc);
+          expect(pixels(doc), expected);
+          await view.close();
+        }
+      },
+    );
+  }
+}

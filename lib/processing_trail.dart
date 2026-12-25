@@ -9,6 +9,17 @@ import 'sketch.dart';
 import 'stamp_guide.dart';
 import 'viewport_ink.dart';
 
+/// Subsequent pen contacts can be sampled while earlier lifted ink is draining.
+/// Retain document coordinates, never project pixels or history.
+class FollowingStroke {
+  FollowingStroke(this.scale, RevealPoint first) : samples = [first];
+
+  final double scale;
+  final List<RevealPoint> samples;
+  bool lifted = false;
+  RevealPoint? endpoint;
+}
+
 /// Let the compositor present the last completed ink and a thin guide to the
 /// remaining input before spending another frame's budget on rasterization.
 class ProcessingTrail {
@@ -21,7 +32,33 @@ class ProcessingTrail {
   int? workerStep, workerWidth, workerHeight;
   int workerDabs = 0, workerUpdates = 0;
   bool get workerRequested => workerStep != null;
-  int get queueLength => _waiting.length;
+  int followingFrames = 0;
+  final following = <FollowingStroke>[];
+  int get followingSamples =>
+      following.fold<int>(0, (n, s) => n + s.samples.length);
+  int get queueLength => _waiting.length + followingSamples;
+  FollowingStroke? get capturing =>
+      following.isEmpty || following.last.lifted ? null : following.last;
+  // Leave space below the 128-sample raster bound for the lift endpoint.
+  static const followingLimit = 120;
+  bool get canQueueContact =>
+      following.length < 4 && followingSamples < followingLimit;
+
+  void paintFollowing(Canvas canvas, Sketch doc, double scale) {
+    if (following.isEmpty || !doc.canTraceInk) return;
+    bool painted = false;
+    for (final stroke in following) {
+      painted |= _paintTrace(
+        canvas,
+        doc,
+        stroke.samples.first.point,
+        scale,
+        stroke.samples,
+        doc.diameterAtScale(stroke.scale),
+      );
+    }
+    if (painted) followingFrames++;
+  }
 
   void previewViewport(
     Sketch doc,
@@ -184,6 +221,7 @@ class ProcessingTrail {
       if (_waiting.isEmpty) return;
       final doc = _owner!;
       if (!_current(doc) || !doc.wetStroke) {
+        following.clear();
         clear();
         return;
       }
@@ -350,7 +388,14 @@ class ProcessingTrail {
         maskFrames++;
         return;
       }
-      if (_paintTrace(canvas, doc, start, scale)) {
+      if (_paintTrace(
+        canvas,
+        doc,
+        start,
+        scale,
+        _waiting,
+        doc.contactDiameter,
+      )) {
         traceFrames++;
         return;
       }
@@ -377,22 +422,29 @@ class ProcessingTrail {
 
   // One translucent path per paint, bounded by the pending input queue.
   // No mask decoding, tile writes, saveLayer or persistent preview surface.
-  bool _paintTrace(Canvas canvas, Sketch doc, Offset start, double scale) {
+  bool _paintTrace(
+    Canvas canvas,
+    Sketch doc,
+    Offset start,
+    double scale,
+    List<RevealPoint> samples,
+    double diameter,
+  ) {
     final brush = doc.activeBrush!;
     final ink = Color(doc.color);
-    final alpha = ink.a * brush.opacityAt(_waiting.last.pressure) * brush.flow;
+    final alpha = ink.a * brush.opacityAt(samples.last.pressure) * brush.flow;
     if (alpha <= 0 || !scale.isFinite || scale <= 0) return false;
     // Compress very large widths on screen so the proxy never obscures
     // the entire drawing. Final paint always uses the actual diameter.
     double radius(double pressure) {
-      final width = doc.contactDiameter * brush.widthAt(pressure) * scale;
+      final width = diameter * brush.widthAt(pressure) * scale;
       return (width / (1 + width / 96)) / (2 * scale);
     }
 
     final path = Path();
-    var previous = start, r = radius(_waiting.first.pressure);
+    var previous = start, r = radius(samples.first.pressure);
     path.addOval(Rect.fromCircle(center: start, radius: r));
-    for (final sample in _waiting) {
+    for (final sample in samples) {
       final point = sample.point;
       final next = radius(sample.pressure);
       final delta = point - previous;

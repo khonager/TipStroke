@@ -326,17 +326,21 @@ void main() {
         await _burst(t, view);
 
         // No pump between lift and the next command. A pointer down on
-        // editor chrome must fence any remaining work before mutation.
+        // editor chrome fences remaining work before mutation. Viewport
+        // can open the passive menu immediately, then fence on selection.
         final next = InkMode.values[(mode.index + 1) % InkMode.values.length];
         if (doc.wetStroke) {
           doc.inkMode = next;
           expect(doc.inkMode, mode);
         }
+        final stillDrawing = mode == InkMode.viewport && doc.wetStroke;
         await t.tap(find.byTooltip('Canvas actions'));
+        expect(doc.wetStroke, stillDrawing);
+        expect(doc.undoCount, stillDrawing ? 0 : 1);
+        await t.pumpAndSettle();
         expect(doc.wetStroke, isFalse);
         expect(doc.hasPendingStamps, isFalse);
         expect(doc.undoCount, 1);
-        await t.pumpAndSettle();
         await t.ensureVisible(find.text('Brush rendering'));
         await t.pumpAndSettle();
         await t.tap(find.text('Brush rendering'));
