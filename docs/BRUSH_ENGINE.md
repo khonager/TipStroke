@@ -449,6 +449,92 @@ each took 0.078–0.097 ms. The last commit to settled callback took
 12.8–18.3 ms. Yielding reduced blocking at the cost of longer total drain.
 Host test pumps, readbacks and debug code do not predict display latency.
 
+### Ordered Viewport ink
+
+A fast second gesture can arrive before the first impression has run.
+The [exact worker](../lib/ordered_ink.dart) can take that complete contact
+or a lifted follower. It processes one contact at a time, in order. The
+existing Viewport preview is separate. Neither the preview nor queued
+traces enter the document. Standard stays the default.
+
+- The original UI transaction remains open, with its seed, initial
+  input, editable stroke, undo state and untouched FIFO. Only a pristine
+  contact on ordinary unrestricted top-layer paint qualifies. The worker
+  runs a geometry pass with the actual stamp code. Clipped bounds include
+  scatter, pressure, rotation and tilt. It asks only for those sparse tile
+  keys and treats any unplanned read or write as a failed job.
+- Send changed preimages four tiles per message, yielding to the event
+  queue between groups. A matching tile identity allows reuse from the
+  immediately preceding result. Transfer mixed-paint coverage explicitly.
+  The worker runs the real full-resolution brush in its original order.
+  For a full-strength independent Multiply or Darken mask, an area outside
+  every secondary impression can be excluded when all possible mask
+  blocks fit without eviction. Larger sets keep the original traversal.
+- Stage the returned deltas off the live layer. Check the layer, frame,
+  revision, undo token, brush, contact and original tile identities.
+  Publish the complete delta synchronously, using the original tile
+  objects for undo. Record the original pressure, speed, tilt and bearing
+  and run normal finish, history, recording and save. A no-op still
+  completes without adding an undo step. Cancel and teardown invalidate
+  the port and discard staged work.
+- Eligibility starts at 96 document pixels and requires a multi-sample
+  gesture with at most 1024 pending points and 2 MiB of mask samples.
+  A 96-tile lease limits each ARGB set to 6 MiB. Preimages, replacements,
+  queued messages, coverage data and the two isolate heaps cost additional
+  memory. Large jobs, pressed memory, cold encoded cels, unsupported edits,
+  missing leases, timeout or worker errors use the original cooperative
+  renderer. A partially rendered stroke continues at its current cursor.
+  On-time spare slices can also run with queued lifted followers. Active
+  input still cancels the extra turn. These are scheduling limits only.
+- The old warning also covered desk contacts, additional pen buttons
+  and incompatible tools. A full queue and a conflicting action now have
+  separate counters and messages. Crossing from the desk retains the
+  exterior approach. Pending feedback and the last submitted picture
+  respect the page and selection. The separate desk guide is suppressed
+  during pending Viewport work. A queued color trace uses one translucent
+  fill across contacts, narrowing broad feedback while the queue drains.
+
+Run `./tipstroke test --no-pub test/ordered_ink_test.dart test/ink_admission_test.dart test/ink_sustained_test.dart test/ink_device_test.dart`.
+One widget test deliberately sends 129 taps before pumping. The 130th
+contact alone reports full. Pan still works. The device comparison uses
+an eight-contact wet dual probe at 96 px on Standard and Viewport, plus
+the original two-stroke comparison. The nested `sustained` entry records
+accepted contacts, queue peaks, actual capacity refusals, commit count,
+undo steps, pan, input and pixel differences. `orderedWorker` separates
+planning, worker raster, tile counts, UI application and turnaround
+including dispatch and transfer. Turnaround excludes normal finish and
+display. `engineUs` continues to time synchronous UI Sketch calls only.
+
+Two private host debug runs per version used five successive stylus
+gestures at 512 px, except the 65536 px oil pair. A 384 × 240 rotated
+editor included replay recording, undo, autosave scheduling and tile
+submission. Pumps targeted 16.67 ms. Values below are means in ms.
+Drain runs from the final lift through the first dry pump. Total runs
+from first down through the subsequent settled tile pump. It excludes
+waiting for disk writes. Every intermediate undo and redo pixel hash
+agreed with 06c7302. The weave proxy is the native hatching and dots
+pair used below. No device preset identity is inferred.
+
+| Case | Previous drain | Ordered drain | Previous total | Ordered total |
+| --- | ---: | ---: | ---: | ---: |
+| Weave proxy | 1572 | 1619 | 1758 | 1839 |
+| Oil pair | 714 | 367 | 896 | 538 |
+| Lightpen | 1893 | 1539 | 2066 | 1693 |
+| Wheatgrass | 854 | 947 | 1029 | 1098 |
+| Paper Daisy | 848 | 656 | 1011 | 802 |
+| Wet Mix | 1545 | 1067 | 1768 | 1208 |
+
+The six total times summed to 8.53 s before and 7.18 s after.
+The weave proxy and Wheatgrass regressed. Worker raster alone took
+1432 ms of Lightpen's 1494 ms worker turnaround. The UI tile swap and
+gesture capture cost 0.6 ms in total there. Peak sampled process RSS
+was 403 and 408 MiB. Debug pump gaps remain noisy and often worse.
+Mean per-run p95 fell from 74 to 52 ms on Lightpen but rose from 37
+to 78 ms on Paper Daisy. Isolate startup, JIT and recorder work are
+included. These results do not establish Android frame pacing, display
+latency or the cause of any ANR. Profile worker raster and input under
+sustained device load before choosing any new default.
+
 ### Android input watchdog
 
 Android CI runs [the watchdog](../android/app/src/androidTest/java/dev/tipstroke/app/StrokeWatchdogTest.java)

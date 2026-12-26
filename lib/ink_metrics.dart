@@ -248,6 +248,10 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
   final missing = runs.where((r) => r['differentPixels'] == null).length;
   final blank = runs.where((r) => r['paintedPixels'] == 0).length;
   final probes = rows.map((r) => r['interaction']).whereType<InkRow>();
+  final bursts = rows.map((r) => r['sustained']).whereType<InkRow>();
+  final attempts = [...rows, ...probes, ...bursts];
+  int sum(String key) => attempts.fold(0, (n, r) => n + (r[key] as int? ?? 0));
+  final full = sum('queueFullTriggers'), blocked = sum('incompatibleDowns');
   final issues = probes.where((p) => !inkInteractionOK(p)).length;
   final groups = <InkRow>[];
   final text = StringBuffer(
@@ -258,6 +262,24 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
       '${probes.length} follow-up checks · $issues unverified or failed',
     );
   final headline = text.toString().trimRight();
+  if (bursts.isNotEmpty) {
+    for (final b in bursts) {
+      final checked =
+          b['status'] == 'ok' &&
+          b['contactsAccepted'] == 8 &&
+          b['commitCount'] == 8 &&
+          b['undoSteps'] == 8 &&
+          b['panMoved'] == true &&
+          b['sameInput'] == true &&
+          b['differentPixels'] == 0;
+      text.writeln(
+        "${b['mode']} · ${b['contactsAccepted'] ?? 0}/8 accepted · "
+        "${b['commitCount'] ?? 0} commits · "
+        "${inkMs(b['afterLiftUs'])} ms from first lift${checked ? '' : ' · check failed'}",
+      );
+    }
+  }
+  text.writeln('$full queue-full events · $blocked incompatible contacts');
   text.writeln(
     'Median first visible sample / p95 frame gap / median lift to commit (ms)',
   );
@@ -318,6 +340,8 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
     'headline': headline,
     'groups': groups,
     'mismatches': mismatches,
+    'queueFullTriggers': full,
+    'incompatibleDowns': blocked,
     'interactionChecks': probes.length,
     'interactionIssues': issues,
     'timeouts': failed,

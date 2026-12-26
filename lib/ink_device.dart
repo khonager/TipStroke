@@ -66,7 +66,7 @@ class _InkDeviceState extends State<_InkDevicePage>
   }
 
   void _drop() {
-    _key.currentState?._processing.following.clear();
+    _key.currentState?._processing.discardFollowing();
     _key.currentState?._processing.clear();
     if (_doc?.wetStroke == true) _doc!.cancel();
   }
@@ -125,7 +125,7 @@ class _InkDeviceState extends State<_InkDevicePage>
       'suiteBudgetSeconds': _suiteLimit,
       'thermalAtStop': _thermal,
       'interactionVersion': 1,
-      'method': 'Flutter editor stylus handlers. Input time fixed at 120 Hz. Two events per frame or one 9-event burst. Time in microseconds. Engine time is elapsed wall time inside synchronous Sketch calls, including interruptions. Texture submission covers tile conversion and decode request only, excluding asynchronous completion and display. First visible records the first post-frame sample with an RGBA change over 3. FrameTiming covers matched IDs only. Neither measures physical presentation. Readbacks add overhead. Tile hash uses 128 px tiles in row order, native ARGB32 bytes including zeros. Drain gaps start at lift and include the first callback following commit. A separate burst repeats with immediate lift, reverse pen down/move/up and a 7 by 5 logical pixel middle-button pan in one packet. Follow-up dispatch measures synchronous editor handlers.',
+      'method': 'Flutter editor stylus handlers. Input time fixed at 120 Hz. Two events per frame or one 9-event burst. Time in microseconds. Engine time is elapsed wall time inside synchronous Sketch calls, including interruptions. Texture submission covers tile conversion and decode request only, excluding asynchronous completion and display. First visible records the first post-frame sample with an RGBA change over 3. FrameTiming covers matched IDs only. Neither measures physical presentation. Readbacks add overhead. Tile hash uses 128 px tiles in row order, native ARGB32 bytes including zeros. Drain gaps start at lift and include the first callback following commit. A separate burst repeats with immediate lift, reverse pen down/move/up and a 7 by 5 logical pixel middle-button pan in one packet. Follow-up dispatch measures synchronous editor handlers. A separate 96 px wet dual check queues eight contacts before the next frame. Its lift interval starts with the first lift. Queue-full counters count rejected downs even if the banner is already visible. engineUs excludes off-thread raster, reported separately with geometry, transfer and apply under orderedWorker. Worker turnaround ends before the ordinary finish and upload.',
       ...summary,
       'summary':
           '${_device["device"]} · ${_device["buildMode"]} · ${_long ? "Stress" : "Quick"}\n${summary["summary"]}',
@@ -136,6 +136,8 @@ class _InkDeviceState extends State<_InkDevicePage>
             ..._frames.metrics(row),
             if (row['interaction'] case final InkRow probe)
               'interaction': {...probe, ..._frames.metrics(probe)},
+            if (row['sustained'] case final InkRow burst)
+              'sustained': {...burst, ..._frames.metrics(burst)},
           },
       ],
     };
@@ -230,17 +232,26 @@ class _InkDeviceState extends State<_InkDevicePage>
 
           try {
             await _measure(job, mode, reference, row);
+            final burst =
+                job.id == 'dual-96' &&
+                (mode == InkMode.viewport || mode == InkMode.baseline);
             if (_running &&
-                job.id == 'burst-65536' &&
+                (job.id == 'burst-65536' || burst) &&
                 row['status'] == 'ok' &&
                 _overall.elapsed.inSeconds < _suiteLimit) {
               _drop();
               _thermal = await _heat();
               if (_running && (_thermal ?? 0) < 3) {
                 final probe = <String, dynamic>{'mode': mode.name};
-                row['interaction'] = probe;
+                row[burst ? 'sustained' : 'interaction'] = probe;
                 try {
-                  await _measure(job, mode, consecutive, probe, interact: true);
+                  await _measure(
+                    job,
+                    mode,
+                    consecutive,
+                    probe,
+                    contacts: burst ? 8 : 2,
+                  );
                 } catch (error) {
                   probe['status'] = 'error';
                   probe['error'] = error.runtimeType.toString();
@@ -257,7 +268,8 @@ class _InkDeviceState extends State<_InkDevicePage>
           _rows.add(row);
           if ((_thermal ?? 0) >= 2 ||
               row['status'] == 'timeout' ||
-              row['interaction']?['status'] == 'timeout') {
+              row['interaction']?['status'] == 'timeout' ||
+              row['sustained']?['status'] == 'timeout') {
             await Future<void>.delayed(const Duration(milliseconds: 500));
           }
         }
@@ -331,6 +343,7 @@ class _InkDeviceState extends State<_InkDevicePage>
     List<RevealPoint> list,
     Offset Function(RevealPoint) pos,
     Duration Function(int) at,
+    int contacts,
   ) {
     final clock = doc.elapsed;
     final start = clock.elapsedMicroseconds;
@@ -374,7 +387,59 @@ class _InkDeviceState extends State<_InkDevicePage>
         timeStamp: at(t + 16666),
       ),
     );
+    int accepted = row['nextAccepted'] == true ? 2 : 1;
+    int attempted = 2;
+    int peak = clock.elapsedMicroseconds - start;
+    for (int id = 3; id <= contacts; id++) {
+      if (clock.elapsedMilliseconds >= _limit) break;
+      final offset = Offset(0, (id - 2) * 2.0);
+      final from = (id.isOdd ? b : a) + offset;
+      final to = (id.isOdd ? a : b) + offset;
+      final stamp = t + (id - 2) * 25000;
+      final begin = clock.elapsedMicroseconds;
+      attempted++;
+      paper.down(
+        PointerDownEvent(
+          pointer: id,
+          kind: PointerDeviceKind.stylus,
+          buttons: kStylusContact,
+          position: from,
+          pressure: first.pressure,
+          tilt: first.tilt,
+          orientation: first.direction,
+          timeStamp: at(stamp),
+        ),
+      );
+      if (paper.active == id) accepted++;
+      paper.drag(
+        PointerMoveEvent(
+          pointer: id,
+          kind: PointerDeviceKind.stylus,
+          buttons: kStylusContact,
+          position: to,
+          delta: to - from,
+          pressure: next.pressure,
+          tilt: next.tilt,
+          orientation: next.direction,
+          timeStamp: at(stamp + 8333),
+        ),
+      );
+      paper.end(
+        PointerUpEvent(
+          pointer: id,
+          kind: PointerDeviceKind.stylus,
+          position: to,
+          timeStamp: at(stamp + 16666),
+        ),
+      );
+      peak = math.max(peak, clock.elapsedMicroseconds - begin);
+    }
+    row['contactsPlanned'] = contacts;
+    row['contactsAttempted'] = attempted;
+    row['contactsAccepted'] = accepted;
+    row['peakFollowPacketUs'] = peak;
     row['followPacketUs'] = clock.elapsedMicroseconds - start;
+    final after = t + (attempted - 2) * 25000;
     row['queuedAfterLift'] = paper._processing.queueLength;
     row['pendingAtPan'] = doc.wetStroke;
     final before = paper.pan;
@@ -382,29 +447,29 @@ class _InkDeviceState extends State<_InkDevicePage>
     const d = Offset(7, 5);
     paper.down(
       PointerDownEvent(
-        pointer: 3,
+        pointer: contacts + 1,
         kind: PointerDeviceKind.mouse,
         position: b,
         buttons: kMiddleMouseButton,
-        timeStamp: at(t + 25000),
+        timeStamp: at(after + 25000),
       ),
     );
     paper.drag(
       PointerMoveEvent(
-        pointer: 3,
+        pointer: contacts + 1,
         kind: PointerDeviceKind.mouse,
         position: b + d,
         delta: d,
         buttons: kMiddleMouseButton,
-        timeStamp: at(t + 33333),
+        timeStamp: at(after + 33333),
       ),
     );
     paper.end(
       PointerUpEvent(
-        pointer: 3,
+        pointer: contacts + 1,
         kind: PointerDeviceKind.mouse,
         position: b + d,
-        timeStamp: at(t + 41666),
+        timeStamp: at(after + 41666),
       ),
     );
     row['panDispatchUs'] = clock.elapsedMicroseconds - begin;
@@ -417,8 +482,9 @@ class _InkDeviceState extends State<_InkDevicePage>
     InkMode mode,
     InkReference ref,
     InkRow row, {
-    bool interact = false,
+    int contacts = 1,
   }) async {
+    final interact = contacts > 1;
     final doc = InkTestSketch(job, mode);
     setState(() {
       _case = job;
@@ -505,7 +571,7 @@ class _InkDeviceState extends State<_InkDevicePage>
       gaps.add(now - last);
       final up = lift;
       if (up != null &&
-          (doc.commits.length < (interact ? 2 : 1) || last < doc.committed!)) {
+          (doc.commits.length < contacts || last < doc.committed!)) {
         drainGaps.add(now - math.max(last, up));
       }
       last = now;
@@ -608,7 +674,7 @@ class _InkDeviceState extends State<_InkDevicePage>
         );
         handlers.add(clock.elapsedMicroseconds - lift);
         if (interact && clock.elapsedMilliseconds < _limit) {
-          _interact(paper, doc, row, list, pos, at);
+          _interact(paper, doc, row, list, pos, at, contacts);
           backlog = math.max(backlog, trail.queueLength);
         }
       }
@@ -676,6 +742,21 @@ class _InkDeviceState extends State<_InkDevicePage>
       'dispatched': point,
       'queuePeak': backlog,
       'schedulerQueuePeak': trail.queuePeak,
+      'queuedContactsPeak': trail.followingPeak,
+      'queueFullTriggers': trail.capacityHits,
+      'incompatibleDowns': trail.incompatibleHits,
+      'orderedWorker': {
+        'completed': trail.ordered.completed,
+        'fallbacks': trail.ordered.fallbacks,
+        'rasterUs': trail.ordered.rasterUs,
+        'planUs': trail.ordered.planUs,
+        'turnaroundUs': trail.ordered.turnaroundUs,
+        'applyUs': trail.ordered.applyUs,
+        'sourceTilesSent': trail.ordered.sent,
+        'sourceTilesReused': trail.ordered.reused,
+        'changedTilesReceived': trail.ordered.received,
+        'peakLeasedTiles': trail.ordered.peakTiles,
+      },
       'rasterTurns': trail.rasterTurns,
       'rasterTurnPeakUs': trail.peakTurnUs,
       'spareSlices': trail.spareSlices,

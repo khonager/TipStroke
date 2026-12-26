@@ -83,6 +83,22 @@ void main() {
       }
       expect(data['interactionChecks'], InkMode.values.length);
       expect(data['interactionIssues'], 0);
+      expect(data['queueFullTriggers'], 0);
+      expect(data['incompatibleDowns'], 0);
+      final bursts = rows.map((r) => r['sustained']).whereType<InkRow>();
+      expect(bursts, hasLength(2));
+      for (final burst in bursts) {
+        expect(burst['contactsAccepted'], 8);
+        expect(burst['commitCount'], 8);
+        expect(burst['undoSteps'], 8);
+        expect(burst['differentPixels'], 0);
+        expect(burst['sameInput'], true);
+        if (burst['mode'] == 'viewport') {
+          expect(burst['queuedContactsPeak'], 7);
+          expect(burst['orderedWorker']['completed'], 7);
+          expect(burst['orderedWorker']['fallbacks'], 0);
+        }
+      }
       expect(probes.map((p) => p['tileSha256']).toSet(), hasLength(1));
       expect(probes.map((p) => p['inputSha256']).toSet(), hasLength(1));
       for (final p in probes) {
