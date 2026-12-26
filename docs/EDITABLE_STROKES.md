@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Grain import** · The [grain regression](../test/procreate_grain_mode_test.dart) checks native exports from e515fa1 against the original full ARGB pixels through last-stroke replay, undo and redo. No renderer or saved stroke changes. Only fresh imports with explicit Texturized mode omit Moving depth jitter and minimum. Next compare a controlled fixed-depth reference with the same stripe in Moving mode before considering pressure-to-depth behavior.
+
 **M4 · Display resolution transitions** · The [zoom test](../test/ink_navigation_test.dart) checks that one pending release can span a camera change without changing the committed layer. Unchanged tiles can keep their existing display image until their new resolution is ready. The stroke cursor, undo and recorded input continue at document resolution. Compare the next Android zoom trace with the [31 replacements](BRUSH_ENGINE.md#viewport-zoom-during-a-backlog) observed before batching.
 
 **M4 · Inspecting pending work** · The [picker](BRUSH_ENGINE.md#inspecting-the-renderer-while-ink-settles) can be opened and dismissed during a Viewport release. It exposes the last committed comparison only when the queue has drained. [Pen admission tests](../test/ink_admission_test.dart) cover a subsequent contact, mode switching and undo/redo. No sample, pixel or history format changed. Next compare camera callback times and synchronous commit cost with the Android main Looper intervals.

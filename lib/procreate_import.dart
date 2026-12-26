@@ -190,8 +190,12 @@ LibraryBrush _convert(
     },
     'grainContrast': number('textureContrast').clamp(-1, 1),
     'grainBrightness': number('textureBrightness').clamp(-1, 1),
-    'grainVariation': unit('grainDepthJitter'),
-    'grainFloor': unit('grainDepthMinimum'),
+    // Only an explicit Texturized mode rules out Moving depth controls.
+    // Missing or unknown modes keep the earlier import behavior.
+    if (fields['textureApplication'] != 1) ...{
+      'grainVariation': unit('grainDepthJitter'),
+      'grainFloor': unit('grainDepthMinimum'),
+    },
     'rotationJitter': unit('shapeScatter') * 180,
     'lateralJitter': jitter('plotJitter'),
     'linearJitter': jitter('plotJitterLongitudinal'),

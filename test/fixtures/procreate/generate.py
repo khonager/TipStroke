@@ -99,3 +99,22 @@ with ZipFile(root / 'Emitter.brush', 'w') as archive:
 
 with ZipFile(root / 'Spectrum.brush', 'w') as archive:
     add('Brush.archive', settings('Spectrum'))
+
+# One round stamp and a two-column stripe, repeated every eight pixels.
+with ZipFile(root / 'DepthModes.brushset', 'w') as archive:
+    def depth_tip(folder, name, mode):
+        fields = dict(name=name, plotSpacing=1., textureScale=1 / 64,
+                      textureMovement=1., grainDepth=.8,
+                      grainDepthJitter=1., grainDepthMinimum=.2)
+        if mode is not None:
+            fields['textureApplication'] = mode
+        add(folder + '/Brush.archive', plistlib.dumps({
+            '$archiver': 'NSKeyedArchiver', '$version': 100000,
+            '$top': {'root': uid(1)}, '$objects': ['$null', fields],
+        }, fmt=plistlib.FMT_BINARY))
+        add(folder + '/Grain.png', png([[0, 255], [0, 255]]))
+
+    for name, mode in [('Texturized', 1), ('Moving', 0), ('Absent', None),
+                       ('Unknown', 7), ('Invalid', '1'), ('Pair', 0)]:
+        depth_tip(name, name, mode)
+    depth_tip('Pair/Sub01', 'Secondary', 1.)

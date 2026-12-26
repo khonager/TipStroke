@@ -184,6 +184,16 @@ set embeds those images. Thumbnails cannot supply the missing masks.
 describes random start, scatter, count jitter, axis flips and rolling versus dragging.
 Studio exposes the translations in Advanced. Old packages with no new options
 retain the former bearing and texture behavior. Reimport a copy to compare.
+
+New imports with explicit Texturized grain (`textureApplication = 1`) use
+fixed depth on both components. The importer marks depth jitter and its
+minimum inactive. Moving grain keeps both controls. Missing, malformed or
+unknown modes retain their earlier fallback. Saved tips and strokes keep
+their settings, and Studio can still add jitter to canvas grain.
+[Grain import tests](../test/procreate_grain_mode_test.dart) use a synthetic
+stripe at matching positions across five stamps. This tests mode selection.
+The vendor's depth response curve is still unverified.
+
 [Shape tests](../test/shape_import_test.dart) check both parts of a synthetic
 combined brush, angle wraparound, deterministic flips and a vertical stripe mask.
 Across 41 same-seed ramps, 36 new imports with supplied masks and 35 without

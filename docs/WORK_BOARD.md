@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Texturized grain** · e515fa1 passed Android CI with 1329 tests, signed Core 220437905 and internal TestFlight 352. The [synthetic grain check](../test/procreate_grain_mode_test.dart) measured five different alpha values at one texture phase before import correction and five values of 51 afterward. All six saved tips kept their pixels and native export bytes. Verify the isolated CI run before promoting the importer. Physical-device startup timing remains open.
+
 **Viewport zoom** · 65f3764 passed 1328 tests, Android Core 220436978 and internal TestFlight 351. The watcher saw the panel 5.1 s before reading the result. A 330 ms tile pass replaced 31 already-current images. [Zoom refinement](BRUSH_ENGINE.md#viewport-zoom-during-a-backlog) reuses quick-fit scheduling for those replacements during released Viewport ink. Compare peak tile time, callback delay and main Looper gaps on the same 248 injected events. Physical device cost remains unknown.
 
 **Zoom and menu response** · 046e4cad passed Android CI with 1327 tests, signed Core 220435626 and internal TestFlight 350. One 478 ms main-thread interval crossed the pinch and menu boundary. The developer picker also waited behind queued paint. [Separate probes](BRUSH_ENGINE.md#inspecting-the-renderer-while-ink-settles) track picker availability, paint completion and zoom texture replacement. Verify these on the 1536-square watchdog before changing any camera or rendering policy. Physical display timing remains open.

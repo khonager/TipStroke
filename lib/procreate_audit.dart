@@ -565,6 +565,9 @@ Map<String, FieldRule> auditBrush(
       });
     } else if (key == 'dynamicsWetnessJitter') {
       mark('inactive', 'No water signal');
+    } else if (fields['textureApplication'] == 1 &&
+        (key == 'grainDepthJitter' || key == 'grainDepthMinimum')) {
+      mark('inactive', 'Texturized grain uses a fixed depth');
     } else if ((family == 'Dual' && !record.dual) ||
         (family == 'Roll' && !motion) ||
         (family == 'Entry' &&
