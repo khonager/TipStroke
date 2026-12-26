@@ -16,6 +16,7 @@ import 'tip_adjustments.dart';
 import 'editor_log.dart';
 import 'export_destination.dart';
 import 'photo_import.dart';
+import 'drawing_refresh.dart';
 
 String _fillSpeedLabel(double speed) {
   final hundredths = (speed * 100).round();
@@ -171,6 +172,14 @@ Future<void> showGestureSettings(
               value: g.smudge,
               onChanged: (v) => setState(() => g.smudge = v),
             ),
+            if (defaultTargetPlatform == TargetPlatform.android)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const TipIcon(Icons.display_settings),
+                title: const Text('Drawing refresh rate'),
+                subtitle: const Text('Android display preference during input'),
+                onTap: () => showDrawingRefresh(context),
+              ),
           ],
           if (section == SettingsSection.gestures) ...[
             DropdownButtonFormField<FingerDrag>(

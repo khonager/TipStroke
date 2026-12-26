@@ -7,7 +7,14 @@ checks below to measure visible updates.
 
 ## Shared editor frame pacing
 
-The embedded Android editor requests the fastest advertised refresh rate at
+**Settings → Drawing → Drawing refresh rate** shows Android's current refresh
+rate at open and the choices for the current display resolution. System default
+leaves the window preference alone. A selected rate is a temporary hint during
+input and for 400 ms after release. It persists locally across launches and
+falls back to system behavior on displays without that rate. Android can
+override it. This setting controls neither rendering quality nor frame count.
+
+In Automatic (the existing default), the embedded Android editor requests the fastest advertised refresh rate at
 the current display resolution during finger or pen contact. It restores the
 previous window preference after the release animation, when the editor closes
 or when focus leaves the window. Battery Saver and a preselected display mode

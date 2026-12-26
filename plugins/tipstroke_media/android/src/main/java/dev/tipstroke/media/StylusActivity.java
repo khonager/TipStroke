@@ -80,9 +80,13 @@ public class StylusActivity extends FlutterActivity {
             }
             @Override public void onCancel(Object arguments) { stopOrientationListener(); }
         });
+        drawingHz = getSharedPreferences("drawing_display", MODE_PRIVATE).getFloat("hz", -1f);
         stylus = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.tipstroke/stylus");
         stylus.setMethodCallHandler((call, result) -> {
             switch (call.method) {
+                case "drawingRefresh":
+                    displayOptions(call.arguments, result);
+                    break;
                 case "setPreviewHandle":
                     List<Integer> bounds = call.arguments();
                     List<Rect> handles = new ArrayList<>();
@@ -240,30 +244,68 @@ public class StylusActivity extends FlutterActivity {
         drawingBarsApplied = drawing;
     }
 
+    // -1 preserves the original interactive boost. Zero leaves the window alone.
+    private float drawingHz = -1f;
+
+    private List<Float> drawingRates(Display display) {
+        Display.Mode current = display.getMode();
+        List<Float> rates = new ArrayList<>();
+        for (Display.Mode mode : display.getSupportedModes()) {
+            float hz = mode.getRefreshRate();
+            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                    && mode.getPhysicalHeight() == current.getPhysicalHeight()
+                    && Float.isFinite(hz) && hz > 0 && !rates.contains(hz)) {
+                rates.add(hz);
+            }
+        }
+        Collections.sort(rates);
+        return rates;
+    }
+
+    private void displayOptions(Object choice, MethodChannel.Result result) {
+        Display display = getWindowManager().getDefaultDisplay();
+        List<Float> rates = drawingRates(display);
+        if (choice != null) {
+            float hz = choice instanceof Number ? ((Number) choice).floatValue() : Float.NaN;
+            if (hz != -1f && hz != 0f && !rates.contains(hz)) {
+                result.error("unavailable", "Display modes changed", null);
+                return;
+            }
+            restoreRefreshRate();
+            drawingHz = hz;
+            getSharedPreferences("drawing_display", MODE_PRIVATE).edit().putFloat("hz", hz).apply();
+        }
+        Map<String, Object> data = new HashMap<>();
+        data.put("rates", rates);
+        data.put("selected", drawingHz == -1f || rates.contains(drawingHz) ? drawingHz : 0f);
+        data.put("observed", display.getRefreshRate());
+        result.success(data);
+    }
+
     private float requestedRefreshRate;
     private float previousRefreshRate;
     private final Runnable releaseRefreshRate = this::restoreRefreshRate;
 
     private void requestInteractiveRefreshRate() {
         getWindow().getDecorView().removeCallbacks(releaseRefreshRate);
-        if (requestedRefreshRate != 0) return;
+        if (requestedRefreshRate != 0 || drawingHz == 0f) return;
         PowerManager power = getSystemService(PowerManager.class);
         if (power != null && power.isPowerSaveMode()) return;
         WindowManager.LayoutParams attrs = getWindow().getAttributes();
         if (attrs.preferredDisplayModeId != 0) return;
         Display display = getWindowManager().getDefaultDisplay();
-        Display.Mode current = display.getMode();
-        float highest = 0;
-        for (Display.Mode mode : display.getSupportedModes()) {
-            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
-                    && mode.getPhysicalHeight() == current.getPhysicalHeight()) {
-                highest = Math.max(highest, mode.getRefreshRate());
-            }
+        List<Float> rates = drawingRates(display);
+        if (rates.isEmpty()) return;
+        float target = drawingHz;
+        if (target == -1f) {
+            target = rates.get(rates.size() - 1);
+            if (target <= 60.5f || target <= attrs.preferredRefreshRate) return;
+        } else if (!rates.contains(target) || target == attrs.preferredRefreshRate) {
+            return;
         }
-        if (highest <= 60.5f || highest <= attrs.preferredRefreshRate) return;
         previousRefreshRate = attrs.preferredRefreshRate;
-        requestedRefreshRate = highest;
-        attrs.preferredRefreshRate = highest;
+        requestedRefreshRate = target;
+        attrs.preferredRefreshRate = target;
         getWindow().setAttributes(attrs);
     }
 
