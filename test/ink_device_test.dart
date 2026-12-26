@@ -25,9 +25,23 @@ Future<void> _open(WidgetTester t, String action) async {
   await t.pump();
 }
 
-Future<void> _spin(WidgetTester t, Finder target, {int limit = 1000}) async {
-  for (int i = 0; i < limit; i++) {
-    if (target.evaluate().isNotEmpty) return;
+Future<void> _spin(
+  WidgetTester t,
+  Finder target, {
+  Duration? realTimeout,
+}) async {
+  final watch = Stopwatch()..start();
+  int frames = 0;
+  while (realTimeout == null ? frames < 1000 : watch.elapsed < realTimeout) {
+    if (target.evaluate().isNotEmpty) {
+      if (realTimeout != null) {
+        print(
+          'Report opened after $frames pumps in ${watch.elapsedMilliseconds} ms',
+        );
+      }
+      return;
+    }
+    frames++;
     await t.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 3)),
     );
@@ -35,7 +49,11 @@ Future<void> _spin(WidgetTester t, Finder target, {int limit = 1000}) async {
     final e = t.takeException();
     if (e != null) throw e;
   }
-  expect(target, findsWidgets);
+  expect(
+    target,
+    findsWidgets,
+    reason: 'After $frames pumps in ${watch.elapsedMilliseconds} ms',
+  );
 }
 
 void main() {
@@ -61,7 +79,14 @@ void main() {
           revision = doc.artworkRevision,
           ink = doc.read(40, 30);
       await _open(t, 'Run quick test');
-      await _spin(t, find.text('Rendering report'));
+      // The worker ports, texture readbacks and report writes use real time.
+      // Pump until the completed page appears, bounded by the 45 s quick
+      // suite plus publication. Keep every trial budget and assertion below.
+      await _spin(
+        t,
+        find.text('Rendering report'),
+        realTimeout: const Duration(seconds: 60),
+      );
       await t.pumpAndSettle();
 
       final data = (await t.runAsync(() => InkReportStore(dir).load()))!;

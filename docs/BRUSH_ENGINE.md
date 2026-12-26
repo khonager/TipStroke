@@ -535,6 +535,30 @@ included. These results do not establish Android frame pacing, display
 latency or the cause of any ANR. Profile worker raster and input under
 sustained device load before choosing any new default.
 
+The larger follow-up used a 1536 × 1536 editor, the same five gestures
+translated near the center, and all tips at 512 px. We ran the previous
+version, the worker twice, and the previous version again. We checked
+every tile at every history position, including redo. All hashes matched.
+All 60 eligible contacts completed on the worker. Across both worker
+runs, 1248 tile versions were reused, 10 sent to the worker and 1314
+changed tiles returned. The app still renders and uploads every result.
+
+| Case | Previous drain | Ordered drain | Previous total | Ordered total |
+| --- | ---: | ---: | ---: | ---: |
+| Weave proxy | 4246 | 2731 | 4485 | 2910 |
+| Flat Bristle | 1032 | 618 | 1217 | 790 |
+| Lightpen | 2090 | 1838 | 2257 | 1982 |
+| Wheatgrass | 1671 | 1334 | 1845 | 1477 |
+| Paper Daisy | 2199 | 1410 | 2376 | 1561 |
+| Wet Mix | 2957 | 1800 | 3118 | 1939 |
+
+The mean sum fell from 15.30 to 10.66 s. Peak sampled RSS increased
+from 471 to 487 MiB. Mean p95 pump gaps increased for five cases, for
+example from 33 to 51 ms on Paper Daisy, and fell on Lightpen from
+72 to 66 ms. Raster time still accounts for 1756 of the 1768 ms
+worker turnaround on Wet Mix. Frame pacing and time spent waiting for
+the final result are separate constraints.
+
 ### Android input watchdog
 
 Android CI runs [the watchdog](../android/app/src/androidTest/java/dev/tipstroke/app/StrokeWatchdogTest.java)
