@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Eight-contact diagnostics** · The [phase test](BRUSH_ENGINE.md#eight-stroke-phase-report) records all eight lifts and commits on a disposable paper, comparing Standard and Viewport with the same seed and input. No edit or replay format change. How much of each long gap overlaps image replacement and how much is outside the paint phase? Next compare time-stamped Flutter samples with the separate Android Looper phases.
+
 **M4 · Ordered wet interiors** · [Uniform runs](BRUSH_ENGINE.md#wet-hard-mix-interiors-on-the-ordered-worker) keep point order, one pigment read per pixel and the same pre-stroke tiles in undo. [Crossing tests](../test/ordered_ink_test.dart) replace a saturated texture with a one-hole texture and compare history with serial paint. Next separate worker allocation peaks from recording and UI uploads under pressure. No stroke format change.
 
 **M4 · Hard Mix coverage** · [Deferred visits](BRUSH_ENGINE.md#opaque-hard-mix-visits) use temporary mask state during sliced and ordered painting. Standard remains the eager replay reference. [Tests](../test/mask_path_test.dart) cover brush exchange, hidden coverage, interrupted dabs and history. All 49 host fixtures matched. The 17-contact worker still had 3.87 s of outstanding work after lift. Profile simultaneous recording and worker costs, including slow frame gaps and closure, before changing persistence or considering native sampling. No stored data or default changed.

@@ -38,10 +38,24 @@ class _InkDeviceState extends State<_InkDevicePage>
   bool _timing = false;
   int _total = 0;
   int? _thermal;
+  bool get _phased => widget.action == InkTestAction.phases;
+  String get _suite => _phased
+      ? 'Eight strokes'
+      : _long
+      ? 'Stress'
+      : 'Quick';
   bool get _long => widget.action == InkTestAction.stress;
   bool get _running => mounted && _stop == null;
-  int get _limit => _long ? 3600 : 1800;
-  int get _suiteLimit => _long ? 180 : 45;
+  int get _limit => _phased
+      ? 6000
+      : _long
+      ? 3600
+      : 1800;
+  int get _suiteLimit => _phased
+      ? 120
+      : _long
+      ? 180
+      : 45;
   WidgetsBinding get _binding => WidgetsBinding.instance;
 
   @override
@@ -115,7 +129,11 @@ class _InkDeviceState extends State<_InkDevicePage>
     final summary = inkSummary(_rows, status, _total);
     return {
       'version': 1,
-      'suite': _long ? 'stress' : 'quick',
+      'suite': _phased
+          ? 'phases'
+          : _long
+          ? 'stress'
+          : 'quick',
       'startedUtc': _started,
       'device': _device,
       'status': status,
@@ -126,10 +144,13 @@ class _InkDeviceState extends State<_InkDevicePage>
       'suiteBudgetSeconds': _suiteLimit,
       'thermalAtStop': _thermal,
       'interactionVersion': 1,
-      'method': 'Flutter editor stylus handlers. Input time fixed at 120 Hz. Two events per frame or one 9-event burst. Time in microseconds. Engine time is elapsed wall time inside synchronous Sketch calls, including interruptions. Texture submission covers tile conversion and decode request only, excluding asynchronous completion and display. First visible records the first post-frame sample with an RGBA change over 3. FrameTiming covers matched IDs only. Neither measures physical presentation. Readbacks add overhead. Tile hash uses 128 px tiles in row order, native ARGB32 bytes including zeros. Drain gaps start at lift and include the first callback following commit. A separate burst repeats with immediate lift, reverse pen down/move/up and a 7 by 5 logical pixel middle-button pan in one packet. Follow-up dispatch measures synchronous editor handlers. A separate 96 px wet dual check queues eight contacts before the next frame. Its lift interval starts with the first lift. For this check only, each commit renews the trial timeout up to the sustained budget. Queue-full counters count rejected downs even if the banner is already visible. engineUs excludes off-thread raster, reported separately with geometry, transfer and apply under orderedWorker. Worker turnaround ends before the ordinary finish and upload.',
+      if (_phased) 'projectIO': 'Inactive. Scratch paper has no autosave, recording or project export. Report I/O runs outside trials.',
+      'method': _phased
+          ? 'Eight stylus contacts at 1x fit. Each has one down, 29 moves and a lift, 16 ms between synthetic events. Five samples per Flutter frame, lift at packet end. All row times in microseconds from first down except idle from warmup start. Lift is the last lift. Frame counters are cumulative. Peak gap is between sampled callbacks. Image ready means an image handle is available. Worker timing ends before finish. Packet times cover Dart send or receipt only. Nested and asynchronous intervals overlap. No physical display timing or Android event delivery is inferred.'
+          : 'Flutter editor stylus handlers. Input time fixed at 120 Hz. Two events per frame or one 9-event burst. Time in microseconds. Engine time is elapsed wall time inside synchronous Sketch calls, including interruptions. Texture submission covers tile conversion and decode request only, excluding asynchronous completion and display. First visible records the first post-frame sample with an RGBA change over 3. FrameTiming covers matched IDs only. Neither measures physical presentation. Readbacks add overhead. Tile hash uses 128 px tiles in row order, native ARGB32 bytes including zeros. Drain gaps start at lift and include the first callback following commit. A separate burst repeats with immediate lift, reverse pen down/move/up and a 7 by 5 logical pixel middle-button pan in one packet. Follow-up dispatch measures synchronous editor handlers. A separate 96 px wet dual check queues eight contacts before the next frame. Its lift interval starts with the first lift. For this check only, each commit renews the trial timeout up to the sustained budget. Queue-full counters count rejected downs even if the banner is already visible. engineUs excludes off-thread raster, reported separately with geometry, transfer and apply under orderedWorker. Worker turnaround ends before the ordinary finish and upload.',
       ...summary,
       'summary':
-          '${_device["device"]} · ${_device["buildMode"]} · ${_long ? "Stress" : "Quick"}\n${summary["summary"]}',
+          '${_device["device"]} · ${_device["buildMode"]} · $_suite\n${summary["summary"]}',
       'rows': [
         for (final row in _rows)
           {
@@ -145,6 +166,9 @@ class _InkDeviceState extends State<_InkDevicePage>
   }
 
   Future<void> _publish(String status) async {
+    final io = _phased
+        ? (dev.TimelineTask()..start('TipStroke/reportSave'))
+        : null;
     final data = _snapshot(status);
     _report = data;
     try {
@@ -152,6 +176,8 @@ class _InkDeviceState extends State<_InkDevicePage>
       _saved = true;
     } catch (_) {
       _saved = false;
+    } finally {
+      io?.finish();
     }
   }
 
@@ -173,8 +199,10 @@ class _InkDeviceState extends State<_InkDevicePage>
       if (!_running) return;
       _device = await inkDevice(context);
       if (!_running) return;
-      final jobs = inkCases(widget.shelf, stress: _long, active: widget.active);
-      _total = jobs.length * InkMode.values.length;
+      final jobs = _phased
+          ? inkPhaseCases(widget.shelf)
+          : inkCases(widget.shelf, stress: _long, active: widget.active);
+      _total = jobs.length * (_phased ? 2 : InkMode.values.length);
       _binding.addTimingsCallback(_frames.receive);
       _timing = true;
       _overall.start();
@@ -187,8 +215,11 @@ class _InkDeviceState extends State<_InkDevicePage>
         final others = InkMode.values.skip(1).toList();
         for (final mode in [
           InkMode.baseline,
-          for (int i = 0; i < others.length; i++)
-            others[(index + i) % others.length],
+          if (_phased)
+            InkMode.viewport
+          else
+            for (int i = 0; i < others.length; i++)
+              others[(index + i) % others.length],
         ]) {
           if (!_running) break;
           if (_overall.elapsed.inSeconds >= _suiteLimit) {
@@ -204,7 +235,7 @@ class _InkDeviceState extends State<_InkDevicePage>
           final row = <String, dynamic>{
             'case': job.id,
             'canvas': [job.width, job.height],
-            'brush': job.brush.name,
+            'brush': _phased ? phaseLabel(job.id) : job.brush.name,
             'recipeSha256': recipe,
             'size': job.size,
             'seed': job.seed,
@@ -217,7 +248,7 @@ class _InkDeviceState extends State<_InkDevicePage>
             'dual': job.brush.secondary != null,
             'points': job.points.length,
             'eventsPerFrame': job.packet,
-            if (mode == InkMode.baseline)
+            if (!_phased && mode == InkMode.baseline)
               'path': [
                 for (final p in job.points)
                   [
@@ -232,7 +263,13 @@ class _InkDeviceState extends State<_InkDevicePage>
           };
 
           try {
-            await _measure(job, mode, reference, row);
+            await _measure(
+              job,
+              mode,
+              reference,
+              row,
+              contacts: _phased ? 8 : 1,
+            );
             final burst =
                 job.id == 'dual-96' &&
                 (mode == InkMode.viewport || mode == InkMode.baseline);
@@ -393,7 +430,8 @@ class _InkDeviceState extends State<_InkDevicePage>
     int attempted = 2;
     int peak = clock.elapsedMicroseconds - start;
     for (int id = 3; id <= contacts; id++) {
-      if (budget.expired(clock.elapsedMicroseconds, doc.commits, 0) != null) break;
+      if (budget.expired(clock.elapsedMicroseconds, doc.commits, 0) != null)
+        break;
       final offset = Offset(0, (id - 2) * 2.0);
       final from = (id.isOdd ? b : a) + offset;
       final to = (id.isOdd ? a : b) + offset;
@@ -488,6 +526,8 @@ class _InkDeviceState extends State<_InkDevicePage>
   }) async {
     final interact = contacts > 1;
     final doc = InkTestSketch(job, mode);
+    final phases = _phased ? InkPhases(doc.elapsed) : null;
+    doc.phases = phases;
     setState(() {
       _case = job;
       _doc = doc;
@@ -499,6 +539,18 @@ class _InkDeviceState extends State<_InkDevicePage>
     final paper = _key.currentState!;
     final trail = paper._processing;
     final clock = doc.elapsed;
+    if (phases != null) {
+      final idle = Stopwatch()..start();
+      for (int i = 0; i < 4; i++) {
+        await _binding.endOfFrame;
+        if (!_running) return;
+        phases.idleFrame(idle.elapsedMicroseconds);
+        idle.reset();
+      }
+      trail.ordered.onContactTiming = phases.worker;
+      trail.ordered.onPacketTiming = phases.cost;
+      _measurements.phases = phases;
+    }
     final blank = await _capture().timeout(
       const Duration(seconds: 1),
       onTimeout: () => null,
@@ -589,14 +641,36 @@ class _InkDeviceState extends State<_InkDevicePage>
       final bridge = trail.handoffFrames > bridged;
       bridged = trail.handoffFrames;
       if (worker) firstWorker ??= now;
+      phases?.frame(
+        at: now,
+        committed: doc.commits.length,
+        lastCommit: doc.committed,
+        pending: trail.queueLength,
+        waiting: paper.pending.length,
+        painted: _measurements.paints,
+        engine: doc.paintTime.elapsedMicroseconds,
+        workerRaster: trail.ordered.rasterUs,
+        handoffs: trail.handoffFrames,
+      );
       peak = math.max(peak, _rss());
       if (frame <= 7 ||
           point == job.points.length &&
               !snapshots.any((s) => s.sent == point) ||
           bridge ||
           worker && !snapshots.any((s) => s.worker) ||
-          doc.committed != null) {
-        probe(frame, now, worker, bridge, point, doc.committed != null);
+          (phases == null
+              ? doc.committed != null
+              : doc.commits.length == contacts)) {
+        probe(
+          frame,
+          now,
+          worker,
+          bridge,
+          point,
+          phases == null
+              ? doc.committed != null
+              : doc.commits.length == contacts,
+        );
       }
     }
 
@@ -615,70 +689,134 @@ class _InkDeviceState extends State<_InkDevicePage>
     while (_running) {
       _binding.addPostFrameCallback(callback);
       final hadAll = point == list.length;
-      if (!hadAll) {
-        final end = math.min(list.length, point + job.packet);
-        while (point < end) {
-          final s = list[point++];
-          final p = pos(s);
-          final start = clock.elapsedMicroseconds;
-          if (previous == null) {
-            paper.down(
-              PointerDownEvent(
-                pointer: 1,
-                kind: kind,
-                position: p,
-                buttons: kStylusContact,
-                pressureMin: 0,
-                pressureMax: 1,
-                pressure: s.pressure,
-                tilt: s.tilt,
-                orientation: s.direction,
-                timeStamp: at(s.micros),
-              ),
-            );
-          } else {
-            paper.drag(
-              PointerMoveEvent(
-                pointer: 1,
-                kind: kind,
-                position: p,
-                buttons: kStylusContact,
-                delta: p - previous,
-                pressureMin: 0,
-                pressureMax: 1,
-                pressure: s.pressure,
-                tilt: s.tilt,
-                orientation: s.direction,
-                timeStamp: at(s.micros),
-              ),
-            );
+      if (phases != null) {
+        if (!hadAll) {
+          final stop = math.min(point + job.packet, list.length);
+          while (point < stop) {
+            final id = 1 + point ~/ 30;
+            final down = point % 30 == 0;
+            final s = list[point++];
+            final p = pos(s);
+            final start = phases.begin('input');
+            if (down) {
+              phases.starts.add(start);
+              phases.attempts++;
+              paper.down(
+                PointerDownEvent(
+                  pointer: id,
+                  kind: kind,
+                  buttons: kStylusContact,
+                  pressure: s.pressure,
+                  position: p,
+                  timeStamp: at(s.micros),
+                ),
+              );
+              if (paper.active == id) phases.accepted++;
+            } else {
+              paper.drag(
+                PointerMoveEvent(
+                  pointer: id,
+                  kind: kind,
+                  buttons: kStylusContact,
+                  pressure: s.pressure,
+                  position: p,
+                  delta: p - previous!,
+                  timeStamp: at(s.micros),
+                ),
+              );
+            }
+            phases.end('input', start);
+            phases.events++;
+            handlers.add(clock.elapsedMicroseconds - start);
+            previous = p;
+            if (point % 30 == 0) {
+              final up = phases.begin('lift');
+              phases.lifts.add(up);
+              if (point == list.length) lift = up;
+              paper.end(
+                PointerUpEvent(
+                  pointer: id,
+                  kind: kind,
+                  position: p,
+                  timeStamp: at(s.micros + 16000),
+                ),
+              );
+              phases.end('lift', up);
+              phases.events++;
+              handlers.add(clock.elapsedMicroseconds - up);
+            }
+            backlog = math.max(backlog, trail.queueLength);
+            if (budget.expired(clock.elapsedMicroseconds, doc.commits, frame) !=
+                null)
+              break;
           }
-          handlers.add(clock.elapsedMicroseconds - start);
-          previous = p;
-          backlog = math.max(backlog, trail.queueLength);
-          if (clock.elapsedMilliseconds >= _limit) break;
         }
-      }
-      // The follow-up check sends both strokes before the next frame.
-      // The original trial still lifts on the frame after the last move.
-      if (lift == null &&
-          (hadAll ||
-              (interact &&
-                  point == list.length &&
-                  clock.elapsedMilliseconds < _limit))) {
-        lift = clock.elapsedMicroseconds;
-        paper.end(
-          PointerUpEvent(
-            pointer: 1,
-            kind: kind,
-            position: previous!,
-            timeStamp: at(list.last.micros + 8333),
-          ),
-        );
-        handlers.add(clock.elapsedMicroseconds - lift);
-        if (interact && clock.elapsedMilliseconds < _limit) {
-          _interact(paper, doc, row, list, pos, at, budget);
-          backlog = math.max(backlog, trail.queueLength);
+      } else {
+        if (!hadAll) {
+          final end = math.min(list.length, point + job.packet);
+          while (point < end) {
+            final s = list[point++];
+            final p = pos(s);
+            final start = clock.elapsedMicroseconds;
+            if (previous == null) {
+              paper.down(
+                PointerDownEvent(
+                  pointer: 1,
+                  kind: kind,
+                  position: p,
+                  buttons: kStylusContact,
+                  pressureMin: 0,
+                  pressureMax: 1,
+                  pressure: s.pressure,
+                  tilt: s.tilt,
+                  orientation: s.direction,
+                  timeStamp: at(s.micros),
+                ),
+              );
+            } else {
+              paper.drag(
+                PointerMoveEvent(
+                  pointer: 1,
+                  kind: kind,
+                  position: p,
+                  buttons: kStylusContact,
+                  delta: p - previous,
+                  pressureMin: 0,
+                  pressureMax: 1,
+                  pressure: s.pressure,
+                  tilt: s.tilt,
+                  orientation: s.direction,
+                  timeStamp: at(s.micros),
+                ),
+              );
+            }
+            handlers.add(clock.elapsedMicroseconds - start);
+            previous = p;
+            backlog = math.max(backlog, trail.queueLength);
+            if (clock.elapsedMilliseconds >= _limit) break;
+          }
+        }
+        // The follow-up check sends both strokes before the next frame.
+        // The original trial still lifts on the frame after the last move.
+        if (lift == null &&
+            (hadAll ||
+                (interact &&
+                    point == list.length &&
+                    clock.elapsedMilliseconds < _limit))) {
+          lift = clock.elapsedMicroseconds;
+          paper.end(
+            PointerUpEvent(
+              pointer: 1,
+              kind: kind,
+              position: previous!,
+              timeStamp: at(list.last.micros + 8333),
+            ),
+          );
+          handlers.add(clock.elapsedMicroseconds - lift);
+          if (interact && clock.elapsedMilliseconds < _limit) {
+            _interact(paper, doc, row, list, pos, at, budget);
+            backlog = math.max(backlog, trail.queueLength);
+          }
         }
       }
       await _binding.endOfFrame;
@@ -699,10 +837,16 @@ class _InkDeviceState extends State<_InkDevicePage>
         _binding.addPostFrameCallback(callback);
         await _binding.endOfFrame;
         if (!_running) return;
-        if (paper.pending.isEmpty) break;
+        if (paper.pending.isEmpty &&
+            (phases == null ||
+                (phases.lastPaint ?? -1) >= (phases.lastReady ?? 0)))
+          break;
       }
     }
-    final settled = !timedOut && paper.pending.isEmpty;
+    final settled =
+        !timedOut &&
+        paper.pending.isEmpty &&
+        (phases == null || (phases.lastPaint ?? -1) >= (phases.lastReady ?? 0));
     clock.stop();
     if (!settled) _drop();
     await Future.wait(captures)
@@ -738,6 +882,20 @@ class _InkDeviceState extends State<_InkDevicePage>
     };
     row.addAll({
       'status': timedOut ? 'timeout' : 'ok',
+      if (phases != null) ...{
+        'phases': phases.report(doc.commits),
+        'phaseComplete':
+            !timedOut &&
+            settled &&
+            phases.accepted == 8 &&
+            phases.events == 248 &&
+            doc.commits.length == 8 &&
+            doc.undoCount == 8,
+        'contactsPlanned': 8,
+        'contactsAttempted': phases.attempts,
+        'contactsAccepted': phases.accepted,
+        'stylusEvents': phases.events,
+      },
       if (timedOut) 'timeoutReason': timeout ?? 'missing commit',
       'actual': actual,
       'fallback': actual != mode.label,
@@ -930,7 +1088,7 @@ class _InkDeviceState extends State<_InkDevicePage>
               Text(
                 job == null
                     ? 'Keep this screen open'
-                    : '${job.brush.name} · ${job.size} px',
+                    : '${_phased ? phaseLabel(job.id) : job.brush.name} · ${job.size} px',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -951,6 +1109,9 @@ class _InkDeviceState extends State<_InkDevicePage>
       _exporting = true;
       _exportError = null;
     });
+    final io = _report?['suite'] == 'phases'
+        ? (dev.TimelineTask()..start('TipStroke/reportExport'))
+        : null;
     try {
       if (download) {
         final result = await widget.store.download(_report!);
@@ -966,6 +1127,7 @@ class _InkDeviceState extends State<_InkDevicePage>
     } catch (_) {
       _exportError = share ? 'Could not share. Your report is still here.' : 'Save could not be verified. Check the destination before retrying. You can still share or copy the report.';
     } finally {
+      io?.finish();
       if (mounted) setState(() => _exporting = false);
     }
   }
@@ -995,6 +1157,8 @@ class _InkDeviceState extends State<_InkDevicePage>
     final diff = row['differentPixels'];
     final status = row['status'] != 'ok'
         ? row['status']
+        : row['phaseComplete'] == false
+        ? 'Incomplete'
         : row['sameInput'] == false
         ? 'Input differs'
         : diff == null
@@ -1026,6 +1190,12 @@ class _InkDeviceState extends State<_InkDevicePage>
           if (row['drainPeakGapUs'] != null)
             Text(
               'After lift · frame gap p95 ${time("drainGapP95Us")} ms · peak ${time("drainPeakGapUs")} ms',
+            ),
+          if (row['phases'] case final Map trace)
+            Text(
+              '${row["contactsAccepted"]}/8 accepted · ${row["commitCount"]} commits · worst wait ${inkMs(trace["peakDebtUs"])} ms\n'
+              'Worker raster ${inkMs(row["orderedWorker"]["rasterUs"])} ms · apply ${inkMs(row["orderedWorker"]["applyUs"])} ms\n'
+              'Images ${trace["imagesReady"]}/${trace["imageRequests"]} ready · settled ${time("lastCommitToSettledUs")} ms after commit',
             ),
           if (row['interaction'] case final InkRow p)
             Text(
@@ -1200,8 +1370,10 @@ class _InkDeviceState extends State<_InkDevicePage>
           'Times in ms. First is the median time to a sampled change, Gap the 95th percentile between frames and Lift the median from release to commit. Fallback counts runs where the requested path was not seen. A dash means no sample.',
         ),
         const SizedBox(height: 8),
-        const Text(
-          'Sampling adds overhead. Display latency is unmeasured. JSON includes tip names and test strokes.',
+        Text(
+          report['suite'] == 'phases'
+              ? 'Eight strokes per row. Lift starts at the last release. Open a brush for peak wait and image readiness. Display latency is unmeasured.'
+              : 'Sampling adds overhead. Display latency is unmeasured. JSON includes tip names and test strokes.',
         ),
         const SizedBox(height: 12),
         for (final id in groups)
@@ -1232,7 +1404,13 @@ class _InkDeviceState extends State<_InkDevicePage>
     child: Scaffold(
       appBar: AppBar(
         title: Text(
-          _busy ? (_long ? 'Stress test' : 'Brush test') : 'Rendering report',
+          _busy
+              ? (_phased
+                    ? 'Eight-stroke test'
+                    : _long
+                    ? 'Stress test'
+                    : 'Brush test')
+              : 'Rendering report',
         ),
         automaticallyImplyLeading: !_busy,
         actions: [

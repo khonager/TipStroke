@@ -8,6 +8,7 @@ import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.Trace;
 import android.util.Log;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -20,9 +21,9 @@ import org.junit.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.Assert.*;
 
@@ -134,10 +135,7 @@ public class StrokeWatchdogTest {
             waitFor("Brush rendering", true);
             waitFor("Viewport", true);
             waitFor("Canvas actions", false);
-            SystemClock.sleep(700);
-            Rect bounds = new Rect();
-            ui.getRootInActiveWindow().getBoundsInScreen(bounds);
-            measure(bounds);
+            measure();
         } finally {
             if (oldBrushes == null) Files.deleteIfExists(brushes); else Files.write(brushes, oldBrushes);
             if (oldPresets == null) Files.deleteIfExists(presets); else Files.write(presets, oldPresets);
@@ -170,22 +168,95 @@ public class StrokeWatchdogTest {
         }
     }
 
-    private void measure(Rect bounds) throws InterruptedException {
-        // A single outstanding heartbeat sees main-Looper stalls even when Android
-        // suppresses ANR dialogs during instrumentation. No blocking input injection.
-        Handler main = new Handler(Looper.getMainLooper());
-        AtomicLong gap = new AtomicLong();
-        AtomicLong last = new AtomicLong(SystemClock.uptimeMillis());
-        Runnable pulse = new Runnable() {
-            @Override public void run() {
-                long now = SystemClock.uptimeMillis();
-                gap.accumulateAndGet(now - last.getAndSet(now), Math::max);
-                main.postDelayed(this, 50);
+    // Trace sections are on the injector thread. Only the heartbeat runs on the
+    // app main Looper. Its timestamps describe execution, not event delivery.
+    private enum Phase { idle, flatBristle512, panPinch, menu, resultWait, closePicker }
+
+    private static final class Heartbeat implements Runnable {
+        final Handler main = new Handler(Looper.getMainLooper());
+        private final long[] starts = new long[Phase.values().length];
+        // 204 s at 50 ms per pulse, beyond the 120 s CI timeout.
+        private final long[] ticks = new long[4096];
+        private int count;
+        private long last, maxGap;
+        private boolean stopped;
+        private Phase phase;
+
+        Heartbeat() {
+            begin(Phase.idle);
+            last = starts[0];
+            main.post(this);
+        }
+
+        void begin(Phase next) {
+            if (phase != null) Trace.endSection();
+            phase = next;
+            starts[next.ordinal()] = SystemClock.uptimeMillis();
+            Trace.beginSection("StrokeWatchdog/" + next);
+        }
+
+        @Override public synchronized void run() {
+            if (stopped) return;
+            long now = SystemClock.uptimeMillis();
+            long gap = now - last;
+            last = now;
+            maxGap = Math.max(maxGap, gap);
+            if (count < ticks.length) ticks[count++] = now;
+            Trace.setCounter("StrokeWatchdog/looperGapMs", gap);
+            main.postDelayed(this, 50);
+        }
+
+        long finish(int injected) {
+            Trace.endSection();
+            long end;
+            synchronized (this) {
+                stopped = true;
+                main.removeCallbacks(this);
+                end = SystemClock.uptimeMillis();
+                // Retain the original watchdog's trailing wait on failure.
+                maxGap = Math.max(maxGap, end - last);
             }
-        };
-        main.post(pulse);
-        long start = SystemClock.uptimeMillis();
+            // Report only observed intervals. A long stall counts in full in
+            // every phase it overlaps, so a transition cannot hide its peak.
+            long[] gaps = new long[count];
+            for (Phase p : Phase.values()) {
+                int i = p.ordinal();
+                long from = starts[i], to = p == phase ? end : starts[i + 1];
+                int n = 0;
+                long peak = -1, peakAt = -1;
+                for (int j = 1; j < count; j++) {
+                    if (ticks[j] <= from || ticks[j - 1] >= to) continue;
+                    long gap = ticks[j] - ticks[j - 1];
+                    gaps[n++] = gap;
+                    if (gap > peak) {
+                        peak = gap;
+                        peakAt = ticks[j - 1];
+                    }
+                }
+                Arrays.sort(gaps, 0, n);
+                Log.i(TAG, "phase=" + p + " startUptimeMs=" + from + " elapsedMs=" + (to - from)
+                    + " observedGaps=" + n + " p95Ms=" + (n == 0 ? -1 : gaps[(95 * n - 1) / 100])
+                    + " maxMs=" + peak + " maxStartUptimeMs=" + peakAt);
+                if (p == phase) break;
+            }
+            long start = starts[Phase.flatBristle512.ordinal()];
+            Log.i(TAG, "Viewport 512px Flat Bristle 8x31 stylus target, elapsedMs=" +
+                (end - (start == 0 ? starts[0] : start)) + " maxMainPulseGapMs=" + maxGap +
+                " injectedStylusEvents=" + injected + " tailMs=" + (end - last) +
+                (count == ticks.length ? " phaseSamplesCapped" : ""));
+            return maxGap;
+        }
+    }
+
+    private void measure() throws InterruptedException {
+        Heartbeat heartbeat = new Heartbeat();
+        int injected = 0;
+        long gap;
         try {
+            SystemClock.sleep(700);
+            Rect bounds = new Rect();
+            ui.getRootInActiveWindow().getBoundsInScreen(bounds);
+            heartbeat.begin(Phase.flatBristle512);
             for (int stroke = 0; stroke < 8; stroke++) {
                 long down = SystemClock.uptimeMillis();
                 for (int i = 0; i <= 30; i++) {
@@ -203,14 +274,18 @@ public class StrokeWatchdogTest {
                         new MotionEvent.PointerProperties[]{pen}, new MotionEvent.PointerCoords[]{p},
                         0, 0, 1, 1, 0, 0, InputDevice.SOURCE_STYLUS, 0);
                     try { assertTrue(ui.injectInputEvent(e, false)); } finally { e.recycle(); }
+                    injected++; // Android accepted injection. Flutter may coalesce moves.
                     SystemClock.sleep(16);
                 }
             }
             // Navigation must keep working while lifted stylus ink drains.
+            heartbeat.begin(Phase.panPinch);
             pinch(bounds);
+            heartbeat.begin(Phase.menu);
             waitFor("Undo", false);
             waitFor("Canvas actions", true);
             waitFor("Brush rendering", true);
+            heartbeat.begin(Phase.resultWait);
             // Verify actual committed work from the selected mode's result.
             // The horizontal tip strip may be clipped on compact screens.
             waitFor("Flat Bristle", false);
@@ -220,17 +295,15 @@ public class StrokeWatchdogTest {
             Log.i(TAG, "Last mode result " + summary);
             assertTrue("Not the seeded 512 px Viewport trial: " + summary,
                 summary.contains("Viewport") && summary.contains("512 px") && summary.contains("moves"));
+            heartbeat.begin(Phase.closePicker);
             ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
             SystemClock.sleep(1000);
             CountDownLatch end = new CountDownLatch(1);
-            main.post(end::countDown);
+            heartbeat.main.post(end::countDown);
             assertTrue("Main Looper did not respond after drawing", end.await(5, TimeUnit.SECONDS));
         } finally {
-            main.removeCallbacks(pulse);
-            gap.accumulateAndGet(SystemClock.uptimeMillis() - last.get(), Math::max);
-            Log.i(TAG, "Viewport 512px Flat Bristle 8x31 stylus target, elapsedMs=" +
-                (SystemClock.uptimeMillis() - start) + " maxMainPulseGapMs=" + gap.get());
+            gap = heartbeat.finish(injected);
         }
-        assertTrue("Main heartbeat missing or blocked for >=5s", gap.get() > 0 && gap.get() < 5000);
+        assertTrue("Main heartbeat missing or blocked for >=5s", gap > 0 && gap < 5000);
     }
 }

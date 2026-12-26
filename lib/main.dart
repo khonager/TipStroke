@@ -11,6 +11,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'studio_activity.dart';
 import 'export_destination.dart';
 import 'dart:async';
+import 'dart:developer' as dev;
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -60,6 +61,7 @@ import 'ink_experiments.dart';
 import 'ink_report.dart';
 import 'ink_cases.dart';
 import 'ink_metrics.dart';
+import 'ink_phases.dart';
 import 'brush_performance_run.dart' show tipTest, tipTestHost;
 import 'dart:convert' show base64Decode;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
@@ -5787,6 +5789,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       _fitTileRefinements++;
     }
+    final trace = widget.diagnostics?.phases;
+    final composite = trace?.begin('composite');
     final tile = isolated ? widget.doc.rawPaintTile(index, isolatedLayer) : widget.doc.compositeTile(
       index,
       includeBackground: includeBackground,
@@ -5794,6 +5798,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       showPhotoPreview: true,
       showAppearancePreview: true,
     );
+    if (composite != null) trace!.end('composite', composite);
     void markReady() {
       if (isolated) {
         rawVersions[index] = (isolatedLayer, contentRevision);
@@ -5807,6 +5812,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       final requestedGeneration = generation, pressureEpoch = texturePressureEpoch;
       final requestedFrame = widget.doc.frameId(widget.doc.selectedFrame);
       final covered = widget.doc.mediaDrawingActive;
+      final requested = trace?.request(index);
       image = _uploadTile(tile, level, (result) {
         if (!mounted || requestedGeneration != generation) {
           result.dispose();
@@ -5826,6 +5832,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         }
         images.remove(index)?.dispose();
         images[index] = result;
+        if (requested != null) trace!.imageReady(requested, synchronous: false);
         markReady();
         _schedule();
       }, linkedColor: isolated ? widget.doc.layerLinkedColor(isolatedLayer) : null);
@@ -5833,6 +5840,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         pending.add(index);
         return cached;
       }
+      if (requested != null) trace!.imageReady(requested, synchronous: true);
     }
     images.remove(index)?.dispose();
     if (image != null) images[index] = image;
@@ -7623,6 +7631,17 @@ class _CanvasPainter extends CustomPainter {
   final CanvasMeasurements? diagnostics;
   @override
   void paint(Canvas canvas, Size size) {
+    final trace = diagnostics?.phases;
+    if (trace == null) return _paintPaper(canvas, size);
+    final start = trace.begin('paperPaint');
+    try {
+      _paintPaper(canvas, size);
+    } finally {
+      trace.end('paperPaint', start);
+    }
+  }
+
+  void _paintPaper(Canvas canvas, Size size) {
     if (diagnostics case final measurements?) measurements.paints++;
     _applyPaperCamera(canvas, size, origin, rotation, scale);
     final paper = Offset.zero & doc.documentSize;

@@ -333,7 +333,7 @@ class _Trial {
   String get result => '$name · ${size.round()} px · $moves moves\n$timing';
 }
 
-enum InkTestAction { quick, stress, latest }
+enum InkTestAction { quick, stress, phases, latest }
 
 Future<InkMode?> chooseInkMode(
   BuildContext context,
@@ -377,6 +377,13 @@ Future<InkMode?> chooseInkMode(
               child: const Text('Stress test'),
               onPressed: () {
                 onTest(InkTestAction.stress);
+                Navigator.pop(context);
+              },
+            ),
+            TextButton(
+              child: const Text('Eight-stroke test'),
+              onPressed: () {
+                onTest(InkTestAction.phases);
                 Navigator.pop(context);
               },
             ),

@@ -23,6 +23,8 @@ Future<Map<String, dynamic>> inkDevice(BuildContext context) async {
     'cpuCount': Platform.numberOfProcessors,
     'refreshHz': view.display.refreshRate,
     'pixelRatio': view.devicePixelRatio,
+    'displayWidthPx': view.display.size.width.round(),
+    'displayHeightPx': view.display.size.height.round(),
     'widthPx': view.physicalSize.width.round(),
     'heightPx': view.physicalSize.height.round(),
   };

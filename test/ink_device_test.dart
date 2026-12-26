@@ -217,6 +217,77 @@ void main() {
     timeout: Timeout(Duration(minutes: 3)),
   );
 
+  testWidgets(
+    'Eight-stroke test goes through Brush rendering and saves phase details',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 256, height: 256));
+      final Sketch doc = view.paper.widget.doc;
+      final dir = t
+          .widget<DrawingPage>(find.byType(DrawingPage))
+          .brushDirectory!;
+      final old = doc.artworkRevision,
+          mode = doc.inkMode,
+          token = doc.undoToken;
+      await _open(t, 'Eight-stroke test');
+      await _spin(
+        t,
+        find.text('Rendering report'),
+        realTimeout: const Duration(seconds: 135),
+      );
+      await t.pumpAndSettle();
+      final data = (await t.runAsync(() => InkReportStore(dir).load()))!;
+      print(data['summary']);
+      expect(data['suite'], 'phases');
+      expect(data['status'], 'Complete');
+      final rows = (data['rows'] as List).cast<InkRow>();
+      expect(rows, hasLength(6));
+      expect(data['device']['displayWidthPx'], isNotNull);
+      for (final row in rows) {
+        final p = row['phases'] as Map;
+        print(
+          'PHASE ${row["case"]} ${row["mode"]} events=${row["stylusEvents"]} commits=${row["commitCount"]} gap=${row["peakGapUs"]} wait=${p["peakDebtUs"]} images=${p["imagesReady"]}/${p["imageRequests"]} worker=${row["orderedWorker"]["completed"]}',
+        );
+        expect(row.containsKey('path'), isFalse);
+        expect(row['status'], 'ok', reason: data['summary']);
+        expect(row['stylusEvents'], 248);
+        expect(row['contactsAccepted'], 8);
+        expect(row['commitCount'], 8);
+        expect(row['undoSteps'], 8);
+        expect(row['phaseComplete'], true);
+        expect(row['differentPixels'], 0);
+        expect(row['sameInput'], true);
+        expect(row['queueFullTriggers'], 0);
+        expect(p['debtsUs'], hasLength(8));
+        expect(p['idleFrameGapsUs'], hasLength(4));
+        expect(
+          p['workerContacts'],
+          hasLength(row['orderedWorker']['completed']),
+        );
+        expect(p['slowestFrame'][2], row['peakGapUs']);
+        expect(p['costs']['input']['count'], 240);
+        expect(p['costs']['lift']['count'], 8);
+        expect(p['costs']['finish']['count'], 8);
+        expect(p['imagesReady'], greaterThan(0));
+        expect(p['lastPaperPaintUs'], greaterThanOrEqualTo(p['lastReadyUs']));
+        expect(p['frames'].length + p['omittedFrames'], row['frames']);
+      }
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(doc.artworkRevision, old);
+      expect(doc.undoToken, same(token));
+      expect(doc.inkMode, mode);
+      await _open(t, 'Latest report');
+      await _spin(t, find.text('Rendering report'));
+      await t.pumpAndSettle();
+      expect(find.text(data['headline']), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await view.close();
+    },
+    timeout: Timeout(Duration(minutes: 3)),
+  );
+
   testWidgets('stress stops cleanly on cancel', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 384, height: 256));

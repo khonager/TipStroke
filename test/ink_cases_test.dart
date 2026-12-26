@@ -35,6 +35,28 @@ Sketch _paint(InkCase c, InkMode mode) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'phase cases use a fixed native fallback and anonymous installed Wet Mix',
+    () {
+      final local = _custom('Private Wet Mix name', 17);
+      final builtin = inkPhaseCases([]);
+      final jobs = inkPhaseCases([local]);
+      expect(builtin[1].id, 'native-oil');
+      expect(jobs[1].id, 'installed-wet');
+      expect(phaseLabel(jobs[1].id), 'Installed Wet Mix');
+      expect(identical(jobs[1].brush, local), isFalse);
+      expect(jobs.map((c) => c.size), [512, 512, 2048]);
+      for (final job in jobs) {
+        expect(job.zoom, 1);
+        expect(job.points, builtin.first.points);
+        expect(job.points.length, 8 * 30);
+        for (int i = 0; i < 8; i++) {
+          expect(job.points[i * 30].micros, i * 31 * 16000);
+          expect(job.points[i * 30 + 29].micros, (i * 31 + 29) * 16000);
+        }
+      }
+    },
+  );
   test('empty installs exercise wet, dual and cached dry rendering', () {
     final cases = inkCases([], stress: false);
     expect(cases.length, inInclusiveRange(6, 8));

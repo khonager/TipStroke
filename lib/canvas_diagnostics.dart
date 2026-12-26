@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart' show FrameTiming, SchedulerBinding;
 
+import 'ink_phases.dart';
 import 'sketch.dart';
 
 class CanvasMeasurements {
+  InkPhases? phases;
   String? report;
   int samples = 0, paints = 0, textures = 0;
   // CPU conversion and submission only. Asynchronous decode and GPU completion

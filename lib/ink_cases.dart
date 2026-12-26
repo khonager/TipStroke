@@ -212,3 +212,61 @@ List<InkCase> inkCases(
   }
   return List.unmodifiable(cases);
 }
+
+/// The phase trial uses the same 30 stylus samples plus one lift on all
+/// schedulers. The path lies inside the paper even on a narrow viewport.
+List<InkCase> inkPhaseCases(List<LibraryBrush> shelf) {
+  final paint = paintPresets();
+  final wet = shelf
+      .where(
+        (b) =>
+            b.usesStamps &&
+            b.dynamics?.wetPaint == true &&
+            b.name
+                .toLowerCase()
+                .replaceAll(RegExp('[^a-z]'), '')
+                .contains('wetmix'),
+      )
+      .firstOrNull;
+  const width = 768, height = 512;
+  final path = List<RevealPoint>.unmodifiable([
+    for (int stroke = 0; stroke < 8; stroke++)
+      for (int i = 0; i < 30; i++)
+        (
+          point: Offset(
+            width / 2 + height * (i / 50 - .30),
+            height / 2 +
+                height * ((stroke - 3.5) / 18 + .08 * math.sin(i * .55)),
+          ),
+          pressure: .85,
+          tilt: 0.0,
+          direction: 0.0,
+          speed: 0.0,
+          micros: (stroke * 31 + i) * 16000,
+        ),
+  ]);
+  InkCase job(String id, LibraryBrush tip, int size) => InkCase(
+    id: id,
+    brush: LibraryBrush.fromPackage(tip.package()),
+    size: size,
+    width: width,
+    height: height,
+    points: path,
+    packet: 5,
+  );
+  return [
+    job('flat-bristle', paint[1], 512),
+    if (wet != null)
+      job('installed-wet', wet, 512)
+    else
+      job('native-oil', paint.first, 512),
+    job('large-texture', _texture(paint.first), 2048),
+  ];
+}
+
+String phaseLabel(String id) => switch (id) {
+  'flat-bristle' => 'Flat Bristle',
+  'installed-wet' => 'Installed Wet Mix',
+  'native-oil' => 'Loaded Round (Wet Mix fallback)',
+  _ => 'Ridged nib',
+};

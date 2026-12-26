@@ -191,6 +191,9 @@ class OrderedInk {
   _InkWork get _work => _request!;
   int completed = 0, fallbacks = 0, rasterUs = 0, planUs = 0, turnaroundUs = 0;
   int sent = 0, reused = 0, received = 0, peakTiles = 0, applyUs = 0;
+  // Attached only to the disposable eight-contact benchmark.
+  void Function(int, int, int, int)? onContactTiming;
+  void Function(String, int)? onPacketTiming;
   final _elapsed = Stopwatch();
 
   bool submit(Sketch doc, List<RevealPoint> points, void Function(bool) done) {
@@ -310,6 +313,8 @@ class OrderedInk {
     } else if (msg is Set<int>) {
       _lease(msg);
     } else if (msg is _InkPacket) {
+      final timer = onPacketTiming;
+      final begin = timer == null ? 0 : _elapsed.elapsedMicroseconds;
       for (final e in msg.entries) {
         if (!_base.containsKey(e.key)) {
           _failure();
@@ -319,6 +324,7 @@ class OrderedInk {
         e.value.$2?.attach(e.value.$1);
         received++;
       }
+      timer?.call('receivePacket', _elapsed.elapsedMicroseconds - begin);
     } else if (msg is _InkDone) {
       for (final k in msg.removed) {
         if (!_base.containsKey(k)) {
@@ -355,6 +361,8 @@ class OrderedInk {
       _elapsed.stop();
       turnaroundUs += _elapsed.elapsedMicroseconds;
       applyUs += _elapsed.elapsedMicroseconds - start;
+      onContactTiming?.call(msg.plannedUs, msg.rasterUs,
+          _elapsed.elapsedMicroseconds - start, _elapsed.elapsedMicroseconds);
       final fn = _complete!;
       _reset();
       fn(true);
@@ -368,6 +376,12 @@ class OrderedInk {
     final empty = <int>[];
     final tiles = _paper._layers[_paper._active].tiles;
     if (keys.length > peakTiles) peakTiles = keys.length;
+    void send(Map<int, _InkTile> tiles) {
+      final timer = onPacketTiming;
+      final begin = timer == null ? 0 : _elapsed.elapsedMicroseconds;
+      _requests!.send(tiles);
+      timer?.call('sendPacket', _elapsed.elapsedMicroseconds - begin);
+    }
     var packet = <int, _InkTile>{};
     try {
       for (final k in keys) {
@@ -380,7 +394,7 @@ class OrderedInk {
           packet[k] = (tile, PaintCoverage.lookup(tile));
           sent++;
           if (packet.length == 4) {
-            _requests!.send(packet);
+            send(packet);
             packet = {};
             await Future<void>.delayed(Duration.zero);
             if (!identical(_replies, reply) || !busy) return;
@@ -391,7 +405,7 @@ class OrderedInk {
           }
         }
       }
-      if (packet.isNotEmpty) _requests!.send(packet);
+      if (packet.isNotEmpty) send(packet);
       _requests!.send(empty);
     } catch (_) {
       if (identical(_replies, reply)) _failure();

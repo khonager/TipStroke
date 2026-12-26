@@ -865,6 +865,70 @@ the saved drawing. Run locally only with a fresh disposable emulator
 and the CI attachment fixture via
 `CI=true TIPSTROKE_INPUT_WATCHDOG=1 bash tools/check-project-attachment.sh`.
 
+### Eight-stroke phase report
+
+Development builds offer **Canvas actions → Brush rendering → Eight-stroke
+test**. Keep the app in the foreground. Each run compares Standard and
+Viewport in order, without changing the drawing, chosen mode or gallery.
+Open Latest report to copy the summary or save/share the same version 1
+JSON through the verified report writer. The new suite key is `phases`.
+Quick and Stress keep their earlier paths.
+
+Each scratch paper is 768 × 512 at 1× fit. The test uses Flat Bristle
+512 px, a local wet-paint preset containing “Wet Mix” at 512 px or the
+native Loaded Round fallback, and Ridged nib at 2048 px. These are test
+selections only. Eight strokes send 248 stylus events with 16 ms source
+timestamps, five position samples per Flutter frame and a lift after
+every 30th position. Physical injection is separate. Compare the recipe
+digest, actual seed, input hash, pressure, window and scale within an
+experiment. Check the final tile digest, pixel differences, undo count,
+rejected contacts and completion before attributing performance.
+The report uses a public test label for the installed preset. No private
+pixels, sample coordinates, source paths or gallery identifiers are saved
+by this suite.
+
+The four idle intervals use a separate pre-input clock. Trial microseconds
+start at the first dispatch. The outer lift field refers to the last lift.
+Pair each `phases.liftsUs` with the corresponding `commitsUs` for
+individual waits. Per-phase gaps are assigned by the activity at the
+start of an interval. The frame containing final lift counts as input.
+Use the slowest frame's cumulative counts alongside the previous row to
+locate work. The first 512 frames and the worst frame survive in detail.
+Each cost retains the first 2048 durations for p95 plus a full-run count,
+sum, maximum and time of maximum. Totals overlap. Paint includes composite
+and image requests. An async image-ready interval includes scheduling.
+Image readiness and the first following paint both precede actual display.
+Worker turnaround includes isolate startup and waits. Packet timings only
+measure the synchronous Dart send and receipt. Never subtract them to
+claim a pure memory-copy duration. Project saves, recording and artwork
+export are inactive on the scratch surface. Separate timeline spans cover
+report saving and export, including any time in a destination picker.
+
+The Android watchdog separately reports idle, stylus injection, pinch,
+menu navigation, wait for the picker result and picker closure. A 50 ms
+Looper interval overlapping two phases is shown in both, in full. A -1
+peak means no measured interval. The trailing incomplete interval is
+reported separately. Android may coalesce the 248 requested events.
+The last completed gesture's move count is not a total. Do not compare
+the 1536-square debug watchdog directly with the in-app release fixture.
+
+For an optional local Perfetto capture, use an otherwise empty disposable
+API 35 emulator with just the debug test APK and target installed. In a
+second terminal while the instrumentation starts, run the following
+short app trace. It needs neither root nor a screen recorder.
+
+```sh
+adb shell perfetto -t 40s -b 8192 -o /data/local/tmp/tipstroke.pftrace -a dev.tipstroke.app.debug view
+adb pull /data/local/tmp/tipstroke.pftrace
+```
+
+Keep the trace local. Inspect the `StrokeWatchdog/` sections on the
+injector and the `looperGapMs` counter on the main thread. The separate
+in-app run exposes `TipStroke/` labels for input, lift, engine, finish,
+composite, paperPaint, reportSave and reportExport in a Dart timeline
+when tracing is available. Use a trace-enabled debug or profile build.
+Neither run turns on recording for the user. No automatic trace upload.
+
 ### Exact stamp throughput
 
 In the Android 220403425 stress report the 23 Viewport runs had a median

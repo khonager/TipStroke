@@ -8,6 +8,7 @@ import 'package:image/image.dart' as image;
 import 'desk_stroke.dart';
 import 'ink_mode.dart';
 import 'ink_cases.dart';
+import 'ink_phases.dart';
 import 'selection_geometry.dart';
 import 'sketch.dart';
 
@@ -29,6 +30,7 @@ class InkTestSketch extends Sketch {
     retainLastStroke = true;
   }
   final int seed;
+  InkPhases? phases;
   final paintTime = Stopwatch();
   final elapsed = Stopwatch();
   final commits = <int>[];
@@ -39,12 +41,15 @@ class InkTestSketch extends Sketch {
   final input = <List<num>>[];
   T _measure<T>(T Function() body) {
     if (paintTime.isRunning) return body();
+    final trace = phases;
+    final start = trace?.begin('engine');
     final prior = paintTime.elapsedMicroseconds;
     paintTime.start();
     try {
       return body();
     } finally {
       paintTime.stop();
+      if (start != null) trace!.end('engine', start);
       slices.add(paintTime.elapsedMicroseconds - prior);
     }
   }
@@ -113,6 +118,7 @@ class InkTestSketch extends Sketch {
 
   @override
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    final start = phases?.begin('finish');
     final before = paintTime.elapsedMicroseconds;
     final changed = _measure(
       () => super.finish(
@@ -120,6 +126,7 @@ class InkTestSketch extends Sketch {
         selectedAfter: selectedAfter,
       ),
     );
+    if (start != null) phases!.end('finish', start);
     commits.add(elapsed.elapsedMicroseconds);
     finishTimes.add(paintTime.elapsedMicroseconds - before);
     return changed;
@@ -265,7 +272,9 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
   final mismatches = runs
       .where(
         (r) =>
-            r['sameInput'] == false || (r['differentPixels'] as int? ?? 0) > 0,
+            r['phaseComplete'] == false ||
+            r['sameInput'] == false ||
+            (r['differentPixels'] as int? ?? 0) > 0,
       )
       .length;
   final missing = runs.where((r) => r['differentPixels'] == null).length;
@@ -361,6 +370,13 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
       );
     }
   }
+  for (final row in rows.where((r) => r.containsKey('phases'))) {
+    final p = row['phases'] as Map;
+    final slow = p['slowestFrame'] as List?;
+    text.writeln(
+      '${row["brush"]} ${row["size"]} · ${row["mode"]} · ${row["contactsAccepted"]}/8 accepted · ${row["commitCount"]} commits · worst debt ${inkMs(p["peakDebtUs"])} ms · peak gap ${inkMs(row["peakGapUs"])} ms at ${inkMs(slow?[1])} ms · ${row["phaseComplete"] == true ? "complete" : "incomplete"}',
+    );
+  }
   text.write(
     'Sampled Flutter frames on a test canvas. Display latency is unmeasured.',
   );
@@ -407,6 +423,19 @@ class InkFrameLog {
     final rasters = data.values.map((t) => t.rasterDuration.inMicroseconds);
     return {
       'timedFrames': data.length,
+      if (row['phases'] != null) ...{
+        'buildPeakFrame': data.entries
+            .reduce(
+              (a, b) => a.value.buildDuration >= b.value.buildDuration ? a : b,
+            )
+            .key,
+        'rasterPeakFrame': data.entries
+            .reduce(
+              (a, b) =>
+                  a.value.rasterDuration >= b.value.rasterDuration ? a : b,
+            )
+            .key,
+      },
       'buildP95Us': percentile(builds),
       'buildPeakUs': percentile(builds, 1),
       'rasterP95Us': percentile(rasters),

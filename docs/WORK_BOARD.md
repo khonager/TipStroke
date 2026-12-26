@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Input pauses** · 98b886d passed Android CI (1324 tests), shared Apple checks, signed Core 220433570 and internal TestFlight 349. The debug emulator's 492 ms peak covered navigation too. Two earlier runs with 25 reported moves differed by 161 ms. [Eight strokes](BRUSH_ENGINE.md#eight-stroke-phase-report) separates scratch paint, queued work, image availability and handoff. Check the phase-labelled emulator result and matched private test inputs before changing the renderer.
+
 **Wet interior runs** · 795bc55 passed Android CI, Apple checks, signed Core 220428242 and internal TestFlight 348. [Paired ordered-worker tests](BRUSH_ENGINE.md#wet-hard-mix-interiors-on-the-ordered-worker) cut 17-contact median total from 1421 to 343 ms. Warm peak RSS reached 155 MiB, up from 138 MiB. Verify the full DrawingPage and release-device peaks separately. Keep Standard and the existing admission limit.
 
 **Hard Mix throughput** · Baseline c9ab5ee passed Android CI, shared Apple checks, signed Core 220414820 and internal TestFlight 347.2. [Sliced and ordered mask work](BRUSH_ENGINE.md#opaque-hard-mix-visits) kept all 49 host fixtures exact. The eight-contact wet burst fell from 2.39 to 0.89 s in the narrow host and 1.99 to 0.87 s in the wide host. Queue saturation, some frame gaps and recorder drain remain concerns. Verify the new signed builds and profile recording beside long worker bursts. No physical device result yet for this change.
