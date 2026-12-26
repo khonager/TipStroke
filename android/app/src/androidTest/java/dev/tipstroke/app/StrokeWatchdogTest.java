@@ -35,7 +35,8 @@ public class StrokeWatchdogTest {
         if (node == null) return null;
         String text = node.getText() + "\n" + node.getContentDescription() + "\n" + node.getTooltipText();
         if (node.isVisibleToUser() &&
-                (label == null ? node.isScrollable() : text.contains(label))) return node;
+                (label == null ? node.isScrollable() : text.contains(label)) &&
+                (!"Flat Bristle".equals(label) || text.contains("moves"))) return node;
         for (int i = 0; i < node.getChildCount(); ++i) {
             AccessibilityNodeInfo found = find(node.getChild(i), label);
             if (found != null) return found;
@@ -47,9 +48,18 @@ public class StrokeWatchdogTest {
         Log.i(TAG, "Waiting for " + label);
         for (int i = 0; i < (label.equals("Flat Bristle") ? 200 : 80); i++) {
             SystemClock.sleep(250);
-            AccessibilityNodeInfo node = find(ui.getRootInActiveWindow(), label);
+            AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+            if (root != null && i % 12 == 0) {
+                Log.i(TAG, "Window " + root.getPackageName() + " class " + root.getClassName());
+            }
+            AccessibilityNodeInfo node = find(root, label);
             if (node != null && (!label.equals("Undo") || node.isEnabled())) {
                 if (!click) return;
+                if ((label.equals("Viewport") || label.equals("Brush rendering")) && node.isClickable()
+                        && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    SystemClock.sleep(450);
+                    return;
+                }
                 // A Flutter tooltip can be on an inner semantics node.
                 // Use a real tap at the visible target after route transitions.
                 Rect area = new Rect();
@@ -100,11 +110,19 @@ public class StrokeWatchdogTest {
         byte[] oldBrushes = Files.exists(brushes) ? Files.readAllBytes(brushes) : null;
         byte[] oldPresets = Files.exists(presets) ? Files.readAllBytes(presets) : null;
         try {
-            Files.write(brushes, ("{\"penId\":\"paint-flat-bristle-v1\",\"presets\":" +
+            // Match the supported setting that keeps system navigation visible.
+            // Fresh emulators can otherwise show Android's immersive tutorial
+            // above the editor, taking over its accessibility window.
+            Files.write(brushes, ("{\"gestures\":{\"focusedDrawing\":false}," +
+                "\"penId\":\"paint-flat-bristle-v1\",\"presets\":" +
                 "{\"paint-flat-bristle-v1\":{\"size\":512}},\"tipAdjustments\":{\"screenSize\":false}}").getBytes());
             Files.write(presets, ("{\"default\":\"Watchdog\",\"custom\":" +
                 "[{\"name\":\"Watchdog\",\"width\":1536,\"height\":1536}]}").getBytes());
             ui = test.getUiAutomation();
+            android.accessibilityservice.AccessibilityServiceInfo info = ui.getServiceInfo();
+            info.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS |
+                    android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+            ui.setServiceInfo(info);
             test.startActivitySync(new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             waitFor("New drawing", true);
             waitFor("1536 × 1536", false);
