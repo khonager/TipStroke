@@ -112,7 +112,11 @@ void main() {
       expect(data['incompatibleDowns'], 0);
       final bursts = rows.map((r) => r['sustained']).whereType<InkRow>();
       expect(bursts, hasLength(2));
+      expect(data['trialBudgetMs'], 1800);
+      expect(data['sustainedBudgetMs'], 7200);
+      expect(data['sustainedTimeouts'], 0, reason: data['summary']);
       for (final burst in bursts) {
+        expect(burst['status'], 'ok', reason: data['summary']);
         expect(burst['contactsAccepted'], 8);
         expect(burst['commitCount'], 8);
         expect(burst['undoSteps'], 8);

@@ -544,9 +544,13 @@ versus 1.83 and 8.00 s previously. The close wait is real and noisy.
 These are single saturation runs and do not establish release latency,
 battery use or the cause of any Android ANR.
 
-The next CPU target is the independent secondary on long wet contacts
-whose journal repeatedly exceeds its working set. Profile those misses
-separately before trying a native span kernel. Pass only a bounded row of
+A separate eight-contact Wet Mix profile counted 6,562,771 mask lookups,
+35,753,493 candidate checks, 9,161,853 samples within the outer bounds
+and no same-generation hits. A prototype culling candidates per 64 px
+row segment matched the final hash. Median time to commit eight strokes
+over four warmed trials per version changed from 1332 to 1325 ms, inside
+the observed variation. It remains outside the app. The next CPU target
+is a native span kernel for the independent secondary. Pass a bounded row of
 typed data, retain the existing ordered accumulator, preserve division
 and disable contraction. Require matching intermediate coverage as well
 as final ARGB, and include both copies and synchronization in timing.
@@ -889,7 +893,13 @@ under heavier load. The angle is in radians in the report. We use smaller
 scratch papers to bound reference storage and readback. Peak memory is a
 sample of process RSS including the app and test harness. Budgets are
 1.8 s per quick trial and 45 s per quick run, or 3.6 s and 180 s for
-stress. Checks are cooperative. A synchronous Standard stamp, platform
+stress. The eight-contact check alone can use four pair intervals (7.2
+or 14.4 s total). The first commit and every subsequent commit still
+have to arrive within a trial interval. Further frames, preview updates
+and queued samples do not extend this deadline. The report separates
+`sustainedTimeouts` from single-trial timeouts. Interrupted probes keep
+their individual commit times and omit a completed lift duration.
+Checks are cooperative. A synchronous Standard stamp, platform
 call or report write can overrun the budget. Moderate heat or a timeout
 adds a pause. Severe heat where reported, a window change, backgrounding,
 memory pressure or Cancel stops testing. The suite takes no wake lock.

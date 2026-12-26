@@ -224,6 +224,29 @@ class InkReadback {
   );
 }
 
+/// The sustained check sends four pairs before the next frame. Only an
+/// actual commit buys another interval. Samples or UI pumps never do.
+class InkTrialBudget {
+  const InkTrialBudget(this.trialMs, this.contacts);
+  final int trialMs, contacts;
+  int get _pairs => contacts == 8 ? 4 : 1;
+  int get maxMs => trialMs * _pairs;
+
+  String? expired(int elapsedUs, List<int> commits, int frame) {
+    if (elapsedUs >= maxMs * 1000) return 'trial';
+    if (_pairs > 1) {
+      var last = 0;
+      for (final at in commits) {
+        if (at - last >= trialMs * 1000) return 'no progress';
+        last = at;
+      }
+      if (elapsedUs - last >= trialMs * 1000) return 'no progress';
+    }
+    if (frame > 500 * _pairs) return 'frame limit';
+    return null;
+  }
+}
+
 typedef InkRow = Map<String, dynamic>;
 bool inkInteractionOK(InkRow p) =>
     p['status'] == 'ok' &&
@@ -261,6 +284,10 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
     text.writeln(
       '${probes.length} follow-up checks · $issues unverified or failed',
     );
+  final burstTimeouts = bursts.where((b) => b['status'] == 'timeout').length;
+  if (burstTimeouts > 0) {
+    text.writeln('Eight-stroke checks timed out · $burstTimeouts');
+  }
   final headline = text.toString().trimRight();
   if (bursts.isNotEmpty) {
     for (final b in bursts) {
@@ -272,10 +299,12 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
           b['panMoved'] == true &&
           b['sameInput'] == true &&
           b['differentPixels'] == 0;
+      final result = b['status'] == 'timeout'
+          ? "timed out (${b['timeoutReason'] ?? 'budget'})"
+          : "${inkMs(b['afterLiftUs'])} ms from first lift${checked ? '' : ' · check failed'}";
       text.writeln(
         "${b['mode']} · ${b['contactsAccepted'] ?? 0}/8 accepted · "
-        "${b['commitCount'] ?? 0} commits · "
-        "${inkMs(b['afterLiftUs'])} ms from first lift${checked ? '' : ' · check failed'}",
+        "${b['commitCount'] ?? 0} commits · $result",
       );
     }
   }
@@ -345,6 +374,7 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
     'interactionChecks': probes.length,
     'interactionIssues': issues,
     'timeouts': failed,
+    'sustainedTimeouts': burstTimeouts,
     'noMark': blank,
     'errors': errors,
     'unmatched': missing,

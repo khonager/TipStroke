@@ -77,6 +77,53 @@ void main() {
     },
   );
 
+  test('only completed strokes extend the bounded eight-contact check', () {
+    const budget = InkTrialBudget(1800, 8);
+    const seven = [235000, 580000, 860000, 1120000, 1420000, 1560000, 1730000];
+    expect(budget.expired(1800000, seven, 250), isNull);
+    expect(budget.expired(2060000, [...seven, 2040000], 520), isNull);
+    expect(budget.expired(1800000, [], 90), 'no progress');
+    expect(budget.expired(3530000, seven, 310), 'no progress');
+    expect(budget.expired(3531000, [...seven, 3530000], 310), 'no progress');
+    expect(
+      budget.expired(7200000, [1700000, 3300000, 4900000, 6500000], 900),
+      'trial',
+    );
+    expect(budget.expired(1200000, [], 2001), 'frame limit');
+    for (final n in [1, 2]) {
+      expect(InkTrialBudget(1800, n).expired(1800000, [1500000], 100), 'trial');
+      expect(InkTrialBudget(3600, n).expired(3600000, [3500000], 100), 'trial');
+    }
+  });
+
+  test('a partial burst is a timeout, never a fast completed lift', () {
+    final data = inkSummary(
+      [
+        {
+          'status': 'ok',
+          'mode': 'baseline',
+          'differentPixels': 0,
+          'gapsUs': [5],
+          'sustained': <String, dynamic>{
+            'mode': 'viewport',
+            'status': 'timeout',
+            'contactsAccepted': 8,
+            'commitCount': 7,
+            'afterLiftUs': 1621400,
+            'timeoutReason': 'no progress',
+          },
+        },
+      ],
+      'Complete',
+      1,
+    );
+    expect(data['timeouts'], 0);
+    expect(data['sustainedTimeouts'], 1);
+    expect(data['headline'], contains('Eight-stroke checks timed out'));
+    expect(data['summary'], contains('7 commits · timed out (no progress)'));
+    expect(data['summary'], isNot(contains('1621.4')));
+  });
+
   test('follow-up failures stay distinct from completed single strokes', () {
     InkRow trial(InkRow interaction, int delay) => {
       'mode': 'viewport',

@@ -122,10 +122,11 @@ class _InkDeviceState extends State<_InkDevicePage>
       'planned': _total,
       'elapsedMs': _overall.elapsedMilliseconds,
       'trialBudgetMs': _limit,
+      'sustainedBudgetMs': InkTrialBudget(_limit, 8).maxMs,
       'suiteBudgetSeconds': _suiteLimit,
       'thermalAtStop': _thermal,
       'interactionVersion': 1,
-      'method': 'Flutter editor stylus handlers. Input time fixed at 120 Hz. Two events per frame or one 9-event burst. Time in microseconds. Engine time is elapsed wall time inside synchronous Sketch calls, including interruptions. Texture submission covers tile conversion and decode request only, excluding asynchronous completion and display. First visible records the first post-frame sample with an RGBA change over 3. FrameTiming covers matched IDs only. Neither measures physical presentation. Readbacks add overhead. Tile hash uses 128 px tiles in row order, native ARGB32 bytes including zeros. Drain gaps start at lift and include the first callback following commit. A separate burst repeats with immediate lift, reverse pen down/move/up and a 7 by 5 logical pixel middle-button pan in one packet. Follow-up dispatch measures synchronous editor handlers. A separate 96 px wet dual check queues eight contacts before the next frame. Its lift interval starts with the first lift. Queue-full counters count rejected downs even if the banner is already visible. engineUs excludes off-thread raster, reported separately with geometry, transfer and apply under orderedWorker. Worker turnaround ends before the ordinary finish and upload.',
+      'method': 'Flutter editor stylus handlers. Input time fixed at 120 Hz. Two events per frame or one 9-event burst. Time in microseconds. Engine time is elapsed wall time inside synchronous Sketch calls, including interruptions. Texture submission covers tile conversion and decode request only, excluding asynchronous completion and display. First visible records the first post-frame sample with an RGBA change over 3. FrameTiming covers matched IDs only. Neither measures physical presentation. Readbacks add overhead. Tile hash uses 128 px tiles in row order, native ARGB32 bytes including zeros. Drain gaps start at lift and include the first callback following commit. A separate burst repeats with immediate lift, reverse pen down/move/up and a 7 by 5 logical pixel middle-button pan in one packet. Follow-up dispatch measures synchronous editor handlers. A separate 96 px wet dual check queues eight contacts before the next frame. Its lift interval starts with the first lift. For this check only, each commit renews the trial timeout up to the sustained budget. Queue-full counters count rejected downs even if the banner is already visible. engineUs excludes off-thread raster, reported separately with geometry, transfer and apply under orderedWorker. Worker turnaround ends before the ordinary finish and upload.',
       ...summary,
       'summary':
           '${_device["device"]} · ${_device["buildMode"]} · ${_long ? "Stress" : "Quick"}\n${summary["summary"]}',
@@ -343,8 +344,9 @@ class _InkDeviceState extends State<_InkDevicePage>
     List<RevealPoint> list,
     Offset Function(RevealPoint) pos,
     Duration Function(int) at,
-    int contacts,
+    InkTrialBudget budget,
   ) {
+    final contacts = budget.contacts;
     final clock = doc.elapsed;
     final start = clock.elapsedMicroseconds;
     final first = list.last, next = list.first;
@@ -391,7 +393,7 @@ class _InkDeviceState extends State<_InkDevicePage>
     int attempted = 2;
     int peak = clock.elapsedMicroseconds - start;
     for (int id = 3; id <= contacts; id++) {
-      if (clock.elapsedMilliseconds >= _limit) break;
+      if (budget.expired(clock.elapsedMicroseconds, doc.commits, 0) != null) break;
       final offset = Offset(0, (id - 2) * 2.0);
       final from = (id.isOdd ? b : a) + offset;
       final to = (id.isOdd ? a : b) + offset;
@@ -523,7 +525,8 @@ class _InkDeviceState extends State<_InkDevicePage>
     final rss = _rss();
     var peak = rss;
     int? lift;
-    bool over = false;
+    final budget = InkTrialBudget(_limit, contacts);
+    String? timeout;
     int displayed = 0, bridged = 0;
     bool closed = false;
     int? firstWorker;
@@ -674,23 +677,21 @@ class _InkDeviceState extends State<_InkDevicePage>
         );
         handlers.add(clock.elapsedMicroseconds - lift);
         if (interact && clock.elapsedMilliseconds < _limit) {
-          _interact(paper, doc, row, list, pos, at, contacts);
+          _interact(paper, doc, row, list, pos, at, budget);
           backlog = math.max(backlog, trail.queueLength);
         }
       }
       await _binding.endOfFrame;
       if (!_running) return;
-      if (clock.elapsedMilliseconds >= _limit || frame > 500) {
-        over = true;
-        break;
-      }
+      timeout = budget.expired(clock.elapsedMicroseconds, doc.commits, frame);
+      if (timeout != null) break;
       if (lift != null && !doc.wetStroke && !trail.pending) break;
     }
 
     if (!_running) return;
     final drained = clock.elapsedMicroseconds;
     final commit = doc.committed;
-    final timedOut = over || commit == null;
+    final timedOut = timeout != null || commit == null;
     // Post-frame work can commit after the submitted picture. Wait until
     // the next paper paint and pending texture uploads have settled.
     if (!timedOut) {
@@ -737,6 +738,7 @@ class _InkDeviceState extends State<_InkDevicePage>
     };
     row.addAll({
       'status': timedOut ? 'timeout' : 'ok',
+      if (timedOut) 'timeoutReason': timeout ?? 'missing commit',
       'actual': actual,
       'fallback': actual != mode.label,
       'dispatched': point,
@@ -792,7 +794,9 @@ class _InkDeviceState extends State<_InkDevicePage>
       'engineSliceP95Us': percentile(doc.slices),
       'liftUs': lift,
       'commitUs': commit,
-      'afterLiftUs': commit == null || lift == null ? null : commit - lift,
+      'afterLiftUs': timedOut || doc.commits.length != contacts || lift == null
+          ? null
+          : commit - lift,
       'drainUs': drained,
       'settledUs': settled ? now : null,
       'rssBefore': rss,
