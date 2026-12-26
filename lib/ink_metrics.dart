@@ -76,6 +76,19 @@ class InkTestSketch extends Sketch {
   }
 
   @override
+  void recordRenderedPoint(RevealPoint sample) {
+    input.add([
+      sample.point.dx,
+      sample.point.dy,
+      sample.pressure,
+      sample.tilt,
+      sample.direction,
+      sample.speed,
+    ]);
+    super.recordRenderedPoint(sample);
+  }
+
+  @override
   void extend(
     Offset point,
     double pressure,

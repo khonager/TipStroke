@@ -4606,21 +4606,37 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _dry = null;
   }
 
+  int get processingCapacityHits => _processing.capacityHits;
+  int get processingIncompatibleHits => _processing.incompatibleHits;
+
   bool _capacityWarning = false;
-  void _notifyCapacity() {
-    if (_capacityWarning) return;
+  void _notifyCapacity({String? incompatible}) {
+    if (incompatible == null) {
+      _processing.capacityHits++;
+    } else {
+      _processing.incompatibleHits++;
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (_capacityWarning || messenger == null) return;
     _capacityWarning = true;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
-      content: Text('Finishing queued ink. Wait for the current strokes before drawing again.'),
+    messenger.showSnackBar(SnackBar(
+      content: Text(incompatible ?? 'Ink queue full. Wait for a stroke to finish, then try again.'),
       duration: Duration(seconds: 2),
     )).closed.then((_) => _capacityWarning = false);
   }
 
   bool _bufferPenDown(PointerEvent e) {
     final doc = widget.doc;
-    return viewportDraining &&
-        e.kind == PointerDeviceKind.stylus && e.buttons == kStylusContact &&
-        pointers.isEmpty &&
+    // Barrel shortcuts have already had first refusal. A held or unassigned
+    // button does not make an ordinary tip contact a different paint tool.
+    final drawing = switch (e.kind) {
+      PointerDeviceKind.stylus => e.buttons == 0 || e.buttons & kStylusContact != 0,
+      PointerDeviceKind.mouse => e.buttons & kPrimaryMouseButton != 0,
+      PointerDeviceKind.touch => widget.gestures.drag == FingerDrag.draw,
+      _ => false,
+    };
+    final supported = drawing && viewportDraining &&
+        (pointers.isEmpty || (pointers.length == 1 && pointers.containsKey(e.pointer))) &&
         !navigating && !widget.navigationOnly && widget.drawingAction == null &&
         widget.vector == null && widget.onColorPoint == null &&
         temporaryOriginal == null && _pendingTouch == null &&
@@ -4628,11 +4644,22 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         doc.tool == DrawingTool.pen && doc.activeBrush?.usesStamps == true &&
         doc.activeBrush?.dynamics != null && !doc.aids.hasRuler &&
         !doc.aids.elasticLine && doc.aids.placing == null &&
-        !doc.hasFloatingMove && shadow == null && fitStart == null &&
-        canvasBounds.contains(logical(e.localPosition));
+        !doc.hasFloatingMove && shadow == null && fitStart == null;
+    if (_dry != null || !supported) {
+      _notifyCapacity(incompatible: _dry != null
+          ? 'An action is waiting for the ink to finish. Try again after it completes.'
+          : 'Wait for the current strokes to finish before using this tool.');
+      return false;
+    }
+    if (!_processing.canQueueContact) {
+      _notifyCapacity();
+      return false;
+    }
+    return true;
   }
 
   int get queuedPenSamples => _processing.followingSamples;
+  OrderedInk get orderedInk => _processing.ordered;
 
   // Commit a complete transaction before starting the next. The new wet
   // brush must sample final pigment, never temporary feedback.
@@ -6401,14 +6428,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     // A rejected palm must not fence a queued pen contact.
     if (_processing.capturing != null && e.kind == PointerDeviceKind.touch) return;
     final camera = viewportDraining && (mousePan || _cameraTouch(e));
-    final buffered = !camera && _bufferPenDown(e);
-    // Report backpressure before admitting a new contact. An admitted
-    // contact always keeps its complete stream through lift or cancel.
-    if (!camera && viewportPending && (!buffered || _dry != null || !_processing.canQueueContact)) {
-      if (e.kind != PointerDeviceKind.touch || !stylus) _notifyCapacity();
-      return;
-    }
-    if (!camera && !buffered) flushReleasedInk();
+    if (!viewportPending) flushReleasedInk();
     if (_finishingErase) return;
     if (defaultTargetPlatform == TargetPlatform.linux && pen(e) && e.buttons & kStylusContact == 0) {
       _hoverButtonPointer = e.pointer;
@@ -6450,6 +6470,20 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     _clearStylusHover();
     if (!widget.navigationOnly && barrelAction(e)) return;
+    var buffered = false;
+    if (viewportPending && !camera && !widget.navigationOnly && !_hand && !_pointing) {
+      // Desk-only taps have no paint transaction. Decide admission on the
+      // first drag, just as for an ordinary unqueued desk contact.
+      if (canvasBounds.contains(logical(e.localPosition))) {
+        if (!_bufferPenDown(e)) return;
+        buffered = true;
+      } else if (e.kind == PointerDeviceKind.touch ||
+          e.kind == PointerDeviceKind.invertedStylus || widget.drawingAction != null ||
+          widget.onColorPoint != null || widget.vector != null ||
+          widget.doc.aids.placing != null || widget.doc.hasFloatingMove) {
+        return;
+      }
+    }
     if (e.kind == PointerDeviceKind.touch) {
       chord.down(e.pointer, e.position, e.timeStamp);
       holdTimer?.cancel();
@@ -6603,6 +6637,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _lastDirection = angles.direction - rotation;
     if (buffer) {
       _processing.following.add(FollowingStroke(base * zoom, _shapeSample(p, e)));
+      _processing.noteQueued();
       if (widget.edgeAxis != null) {
         final box = context.findRenderObject() as RenderBox;
         _contactViewport = box.localToGlobal(Offset.zero) & box.size;
@@ -6746,12 +6781,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final touch = _pendingTouch;
     if (touch == null) return;
     _pendingTouch = null;
-    if (viewportPending) {
-      if (_dry != null || !canvasBounds.contains(touch.point) || !_processing.canQueueContact) {
-        _notifyCapacity();
-        return;
+    if (viewportPending && canvasBounds.contains(touch.point)) {
+      if (_bufferPenDown(touch.event)) {
+        _startContact(touch.event, touch.point, buffer: true);
       }
-      _startContact(touch.event, touch.point, buffer: true);
     } else {
       _beginPaperContact(touch.event, touch.point);
     }
@@ -6851,7 +6884,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final start = _deskDown;
     if (start != null && start.pointer == e.pointer) {
       final at = logical(e.localPosition);
-      if (!_deskStroke.started &&
+      final started = viewportPending ? start is PointerMoveEvent : _deskStroke.started;
+      if (!started &&
           (e.position - start.position).distance <= _DrawingPageState._deskTapSlop &&
           !canvasBounds.contains(at)) return;
       final doc = widget.doc;
@@ -6865,6 +6899,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           final angles = penAngles(e);
           final fromTilt = _lastTilt;
           _lastTilt = _contactTilt(angles.tilt);
+          // The released contact still owns the raster cursor and desk
+          // footprints. Preserve the incoming segment without touching them.
+          if (viewportPending) {
+            _deskDown = e;
+            return;
+          }
           doc.previewDeskSegment(_deskStroke, from, at,
             scale: base * zoom,
             speed: dt > 0 ? (at - from).distance * 1000000 / dt : 0,
@@ -6878,7 +6918,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         }
       }
       _deskDown = null;
-      _startContact(start, logical(start.localPosition), fromDesk: true);
+      if (viewportPending && !_bufferPenDown(start)) return;
+      _startContact(start, logical(start.localPosition), fromDesk: true, buffer: viewportPending);
       if (!doc.wetStroke) {
         _deskStroke.clear();
         _schedule();
@@ -6922,6 +6963,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final p = filter.sample(raw, e.timeStamp, milliseconds: smoothMs);
     if (_processing.capturing case final queued?) {
       queued.samples.add(_shapeSample(p, e));
+      _processing.noteQueued();
       _schedule();
       return;
     }
@@ -7027,7 +7069,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     if (_deskDown?.pointer == e.pointer) {
       _deskDown = null;
-      _deskStroke.clear();
+      if (!viewportPending) _deskStroke.clear();
       _schedule();
     }
     widget.vector?.end(e.pointer, logical(e.localPosition), cancel: cancel);
@@ -7767,7 +7809,12 @@ class _CanvasPainter extends CustomPainter {
       );
     }
     canvas.restore();
-    deskStroke.paint(canvas, paper, Color(doc.color), doc.tipOpacity);
+    // The desk guide belongs to the physical contact, not to delayed
+    // raster work. Never leave full-size footprints outside the artwork.
+    if (doc.inkMode != InkMode.viewport || !processing.releasing &&
+        !processing.pending && doc.region == null) {
+      deskStroke.paint(canvas, paper, Color(doc.color), doc.tipOpacity);
+    }
     doc.aids.drawGuides(canvas, paper.size, scale);
     canvas.restore();
   }

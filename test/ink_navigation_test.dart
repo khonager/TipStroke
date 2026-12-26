@@ -144,7 +144,15 @@ void main() {
         await finger.up();
       }
       await t.pumpAndSettle();
-      expect(doc.wetStroke, isFalse);
+      // A queued stroke can be waiting on the ordered worker even when
+      // Flutter has no frame scheduled. Only yield after checking input.
+      for (int i = 0; i < 500 && view.paper.viewportPending; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 2)),
+        );
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      expect(doc.wetStroke, isFalse, reason: action);
       expect(doc.undoCount, action == 'cancel' ? 1 : 2, reason: action);
       if (action != 'cancel') {
         expect(doc.read(100, 199), isNot(0));

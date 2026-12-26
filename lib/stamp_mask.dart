@@ -286,7 +286,7 @@ class _GrainGrid {
 // segmentation. A primary impression only samples mask marks already laid down.
 // Retain a bounded moving window. Never allocate a second document or layer.
 class _MaskPath {
-  _MaskPath(LibraryBrush primary, this.diameter, this.pixelSize, this.seed)
+  _MaskPath(LibraryBrush primary, this.diameter, this.pixelSize, this.seed, this.trackBounds)
     : tip = primary.secondary!,
       base = primary.size;
   final LibraryBrush tip;
@@ -356,7 +356,12 @@ class _MaskPath {
 
   // 64 x 64 alpha tiles, limited to 1 MiB. Rasterize on demand only where
   // the primary samples. A short stamp journal handles first visits to a tile.
+  static const blockLimit = 48;
+  final bool trackBounds;
   final _tiles = <int, _MaskBlock>{};
+  // Union over the whole contact, including marks that have fallen out of
+  // the 16-entry journal. A previously covered pixel must remain reachable.
+  int left = 1 << 30, top = 1 << 30, right = -(1 << 30), bottom = -(1 << 30);
   final _history = <({Offset center, _StampMask dab})>[];
   void _emit(
     Offset p,
@@ -382,6 +387,13 @@ class _MaskPath {
       displacement: (p - _origin) * pixelSize,
       release: (peakPressure - pressure).clamp(0.0, 1.0),
     );
+    if (trackBounds) {
+      // Same conservative radius test as sample(), with a one-pixel margin.
+      left = math.min(left, (p.dx - m.radiusX / pixelSize - 1).floor());
+      top = math.min(top, (p.dy - m.radiusY / pixelSize - 1).floor());
+      right = math.max(right, (p.dx + m.radiusX / pixelSize + 1).ceil());
+      bottom = math.max(bottom, (p.dy + m.radiusY / pixelSize + 1).ceil());
+    }
     if (_history.length == 16) _history.removeAt(0);
     _history.add((center: p, dab: m));
   }
@@ -410,7 +422,7 @@ class _MaskPath {
       _key = key;
       var tile = _tiles[key];
       if (tile == null) {
-        if (_tiles.length >= 48) {
+        if (_tiles.length >= blockLimit) {
           // Preserve FIFO eviction and clear both fields before the new
           // coordinates can observe coverage from the old block.
           tile = _tiles.remove(_tiles.keys.first)!;

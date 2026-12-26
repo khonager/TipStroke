@@ -186,12 +186,20 @@ void main() {
           await t.pump(const Duration(milliseconds: 16));
         }
         final drain = elapsed.elapsedMicroseconds;
+        final OrderedInk worker = view.paper.orderedInk;
+        expect(worker.completed, _contacts);
+        expect(worker.reused, greaterThan(0));
+        expect(worker.fallbacks, 0);
+        expect(view.paper.processingCapacityHits, 0);
         expect(gaps, isNotEmpty, reason: 'all ink drained synchronously');
         gaps.sort();
         dispatch.sort();
         print(
           'INK_SUSTAINED host contacts=$_contacts events=${dispatch.length} '
           'forced_at=$forcedAt committed_before_pump=$afterPan '
+          'worker=${worker.completed} reused=${worker.reused} '
+          'worker_us=${worker.turnaroundUs} raster_us=${worker.rasterUs} '
+          'apply_us=${worker.applyUs} plan_us=${worker.planUs} '
           'dispatch_p95_us=${dispatch[dispatch.length * 95 ~/ 100]} '
           'dispatch_peak_us=${dispatch.last} callbacks=${gaps.length} '
           'gap_p95_us=${gaps[gaps.length * 95 ~/ 100]} gap_peak_us=${gaps.last} drain_us=$drain',

@@ -4,6 +4,8 @@ export 'paper_surface.dart';
 import 'lettering.dart';
 import 'tip_studio_settings.dart';
 
+import 'dart:async' show Timer;
+import 'dart:isolate';
 import 'dart:collection' show MapBase;
 import 'dart:convert';
 import 'dart:io' show File, Directory;
@@ -57,6 +59,7 @@ part 'stroke_texture.dart';
 part 'stamp_mask.dart';
 part 'last_stroke.dart';
 part 'ink_replay.dart';
+part 'ordered_ink.dart';
 part 'undo_branches.dart';
 part 'multi_layer_erase.dart';
 part 'lasso_fill.dart';
@@ -1381,6 +1384,8 @@ class Sketch {
   int _visibleContact = -1;
   bool get usedVisibleRows => _visibleContact == _contactId;
   _DabSlice? _slice;
+  _InkFootprint? _inkFootprint;
+  bool _maskFits = false;
 
   bool _pauseRow(_DabSlice cursor, int y, bool Function()? deadline) {
     if (deadline == null || y - cursor.row < cursor.rows) return false;
@@ -2470,7 +2475,7 @@ class Sketch {
         brush?.stampGrain != null;
     if (_spacedStroke) {
       if(brush?.independentMask==true&&brush?.secondary!=null){
-        _maskPath=_MaskPath(brush!,_strokeDiameter,_dabPixelSize,_colorSeed);
+        _maskPath=_MaskPath(brush!, _strokeDiameter, _dabPixelSize, _colorSeed, _maskFits);
       }
       _stampTravel = 0;
       _stampIndex = 0;
@@ -2492,6 +2497,15 @@ class Sketch {
       _dab(point, point, pressure, tilt, direction);
       if (tool == DrawingTool.cloneStamp) cloneStamp.refresh();
     }
+  }
+
+  // Attach a worker-rendered move to the open gesture without rasterizing
+  // it twice. Keep the same input acceptance threshold as extend().
+  void recordRenderedPoint(RevealPoint sample) {
+    strokeSpeed = sample.speed;
+    if ((sample.point - _last!).distance * _dabPixelSize < .05) return;
+    _captureInput(sample.point, sample.pressure, sample.tilt, sample.direction);
+    _last = sample.point;
   }
 
   void extend(Offset point, double pressure, double tilt, double direction, {
@@ -2978,6 +2992,10 @@ class Sketch {
       (center.dy + extentY + 1).ceil(),
     );
     if (right <= left || bottom <= top) return;
+    if (_inkFootprint case final probe?) {
+      probe.include(left, top, right, bottom);
+      return;
+    }
     final layer = _paintingLayer;
     final unrestricted =
         !_inside &&
@@ -3215,6 +3233,16 @@ class Sketch {
         path.tip.flow == 1 && unrestricted && tool == DrawingTool.pen &&
         stampMode == LayerBlendMode.normal && layer.linkedColor == null &&
         _inkCoverage == null && !_inside;
+    // Only the exact worker knows the footprint of the entire contact.
+    // If it fits the mask journal cache, skipping known transparent pixels
+    // cannot change FIFO eviction. Preserve all pickup and stamp state above.
+    if (_maskFits && maskFirst) {
+      left = math.max(left, path.left);
+      top = math.max(top, path.top);
+      right = math.min(right, path.right);
+      bottom = math.min(bottom, path.bottom);
+      if (left >= right || top >= bottom) return;
+    }
     final wetReference = wet == null || unrestricted || _inside
         ? null : _layers.where((l) => l.reference && l != layer).firstOrNull;
     final skipPainted = wet == null && burnEdge==0 &&
