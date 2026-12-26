@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flutter/scheduler.dart';
 
 import 'ink_mode.dart';
+import 'ink_sample_queue.dart';
 import 'sketch.dart';
 import 'stamp_guide.dart';
 import 'viewport_ink.dart';
@@ -13,10 +14,12 @@ import 'viewport_ink.dart';
 /// Subsequent pen contacts can be sampled while earlier lifted ink is draining.
 /// Retain document coordinates, never project pixels or history.
 class FollowingStroke {
-  FollowingStroke(this.scale, RevealPoint first) : samples = [first];
+  FollowingStroke(this.scale, RevealPoint first) {
+    samples.add(first);
+  }
 
   final double scale;
-  final List<RevealPoint> samples;
+  final samples = InkSampleQueue(spill: true);
   bool lifted = false;
   RevealPoint? endpoint;
 }
@@ -24,7 +27,14 @@ class FollowingStroke {
 /// Let the compositor present the last completed ink and a thin guide to the
 /// remaining input before spending another frame's budget on rasterization.
 class ProcessingTrail {
-  ProcessingTrail(this.repaint, {this.budgetMicros = 8000});
+  ProcessingTrail(
+    this.repaint, {
+    this.budgetMicros = 8000,
+    this.onPageError,
+    this.onStall,
+  });
+  final VoidCallback? onPageError;
+  final void Function(String, int)? onStall;
   final VoidCallback repaint;
   final int budgetMicros;
   StampGuide? _stampGuide;
@@ -40,21 +50,33 @@ class ProcessingTrail {
   int get queueLength => _waiting.length + followingSamples;
   FollowingStroke? get capturing =>
       following.isEmpty || following.last.lifted ? null : following.last;
-  // Leave space below the 128-sample raster bound for the lift endpoint.
-  static const followingLimit = 120;
+  // Admission is bounded separately from an already accepted contact. A
+  // long contact can spill old blocks without ever running the brush on down.
+  static const maxFollowers = 128, maxQueuedPoints = 8192;
   bool get canQueueContact =>
-      following.length < 4 && followingSamples < followingLimit;
+      following.length < maxFollowers && followingSamples < maxQueuedPoints;
+  void discardFollowing() {
+    for (final stroke in following) {
+      stroke.samples.clear();
+    }
+    following.clear();
+  }
 
   void paintFollowing(Canvas canvas, Sketch doc, double scale) {
     if (following.isEmpty || !doc.canTraceInk) return;
     bool painted = false;
-    for (final stroke in following) {
+    // Bound temporary guide geometry, independently of full-resolution work.
+    for (final stroke in following.skip(
+      following.length > 16 ? following.length - 16 : 0,
+    )) {
+      final samples = stroke.samples.preview(128);
+      if (samples.isEmpty) continue;
       painted |= _paintTrace(
         canvas,
         doc,
-        stroke.samples.first.point,
+        samples.first.point,
         scale,
-        stroke.samples,
+        samples,
         doc.diameterAtScale(stroke.scale),
       );
     }
@@ -69,6 +91,7 @@ class ProcessingTrail {
   ) {
     _owner = doc;
     _contact = doc.contactId;
+    if (_paused) return;
     _viewport = ViewportInk.start(doc, visible, density, first, repaint);
     workerStep = _viewport?.grid.step;
     workerWidth = _viewport?.grid.width;
@@ -77,7 +100,45 @@ class ProcessingTrail {
   }
 
   final _watch = Stopwatch();
-  final _waiting = <RevealPoint>[];
+  InkSampleQueue _waiting = InkSampleQueue();
+  Timer? _background;
+  bool _paused = false;
+  int queuePeak = 0, rasterTurns = 0, peakTurnUs = 0;
+
+  void suspend(bool paused) {
+    if (_paused == paused) return;
+    _paused = paused;
+    noteInteraction();
+    _background?.cancel();
+    _background = null;
+    _revision++;
+    _scheduled = false;
+    if (pending) _schedule();
+  }
+
+  // Swap a whole gesture into the scheduler. Never feed thousands of
+  // points back through an input handler or allocate a second large list.
+  void adopt(Sketch doc, FollowingStroke stroke) {
+    final samples = stroke.samples;
+    if (samples.length <= 128) {
+      for (final p in samples.resident.skip(1)) {
+        _viewport?.add(p);
+      }
+    } else {
+      _viewport?.dispose();
+      _viewport = null;
+    }
+    if (!doc.hasPendingStamps) samples.removeFirst();
+    _waiting.clear();
+    _waiting = samples;
+    _owner = doc;
+    _contact = doc.contactId;
+    if (pending) {
+      _yielded = true;
+      _schedule();
+    }
+  }
+
   int _revision = 0;
   int spareSlices = 0, spareMicros = 0, peakSpareMicros = 0;
   int? _previousFrame;
@@ -170,12 +231,18 @@ class ProcessingTrail {
     _owner = doc;
     _contact = doc.contactId;
     _yielded = true;
+    _waiting = InkSampleQueue(spill: doc.inkMode == InkMode.viewport);
     _waiting.add(sample);
     _schedule();
   }
 
   void add(Sketch doc, RevealPoint sample) {
     if (!_current(doc)) clear();
+    if (_waiting.isEmpty &&
+        doc.inkMode == InkMode.viewport &&
+        doc.activeBrush?.usesStamps == true) {
+      _waiting = InkSampleQueue(spill: true);
+    }
     _viewport?.add(sample);
     _contact = doc.contactId;
     _owner = doc;
@@ -183,16 +250,18 @@ class ProcessingTrail {
     if (_waiting.isEmpty && _watch.elapsedMicroseconds < budget) {
       if (!_apply(doc, sample, budget)) _waiting.add(sample);
     } else {
-      // Short input bursts can arrive in a single platform packet. Preserve
-      // every point, with backpressure at a fixed upper bound.
-      // Frame first accepts a longer packet before forcing work on input.
-      // The extra queue is bounded, temporary and contains no pixel data.
+      // Viewport can page older input without executing raster work here.
+      // Other schedulers retain their original input policy.
       final limit = doc.activeBrush?.usesStamps != true
           ? 4
           : doc.inkMode == InkMode.frame || doc.inkMode == InkMode.viewport
           ? 128
           : 32;
-      if (_waiting.length >= limit) _apply(doc, _waiting.removeAt(0), null);
+      if ((doc.inkMode != InkMode.viewport ||
+              doc.activeBrush?.usesStamps != true) &&
+          _waiting.length >= limit) {
+        _apply(doc, _waiting.removeFirst(), null);
+      }
       _waiting.add(sample);
       if (doc.sliceLargeStamps && doc.activeBrush?.usesStamps == true) {
         _yielded = true;
@@ -229,9 +298,28 @@ class ProcessingTrail {
   }
 
   void _schedule() {
+    if (queueLength > queuePeak) queuePeak = queueLength;
     if (_scheduled) return;
     _scheduled = true;
     final revision = _revision;
+    if (_paused) {
+      // Vsync may be stopped. Finish lifted work cooperatively while the OS
+      // still grants execution. Invalidate any stale frame on mode changes.
+      if (releasing) {
+        _background = Timer(const Duration(milliseconds: 2), () {
+          if (revision != _revision) return;
+          _background = null;
+          _scheduled = false;
+          final doc = _owner;
+          if (doc == null || !_current(doc) || !doc.wetStroke || !pending)
+            return;
+          _drain(doc, 4000);
+        });
+      } else {
+        _scheduled = false;
+      }
+      return;
+    }
     final scheduler = SchedulerBinding.instance;
     scheduler.ensureVisualUpdate();
     Stopwatch? frame;
@@ -251,8 +339,12 @@ class ProcessingTrail {
         }
       });
     }
+    final waited = onStall == null ? null : (Stopwatch()..start());
     scheduler.addPostFrameCallback((_) {
       if (_revision != revision) return;
+      if (waited != null && waited.elapsedMilliseconds >= 250) {
+        onStall!('frame wait', waited.elapsedMilliseconds);
+      }
       _spare?.cancel();
       _spare = null;
       _scheduled = false;
@@ -260,7 +352,7 @@ class ProcessingTrail {
       if (_waiting.isEmpty) return;
       final doc = _owner!;
       if (!_current(doc) || !doc.wetStroke) {
-        following.clear();
+        discardFollowing();
         clear();
         return;
       }
@@ -301,10 +393,26 @@ class ProcessingTrail {
 
   void _drain(Sketch doc, int budget) {
     _watch.reset();
+    rasterTurns++;
     do {
+      if (!_waiting.ready) {
+        if (_waiting.failed) {
+          // Never publish a truncated stroke or apply later paint to it.
+          discardFollowing();
+          clear();
+          doc.cancel();
+          onPageError?.call();
+          repaint();
+          return;
+        }
+        break;
+      }
       if (!_apply(doc, _waiting.first, budget)) break;
-      _waiting.removeAt(0);
+      _waiting.removeFirst();
     } while (_waiting.isNotEmpty && _watch.elapsedMicroseconds < budget);
+    final elapsed = _watch.elapsedMicroseconds;
+    if (elapsed > peakTurnUs) peakTurnUs = elapsed;
+    if (elapsed >= 250000) onStall?.call('raster', elapsed ~/ 1000);
     if (!pending) _stampGuide?.clear();
     if (!pending && releasing) {
       finish(keepFrame: true);
@@ -317,7 +425,7 @@ class ProcessingTrail {
   void finish({bool keepFrame = false}) {
     final doc = _owner;
     if (doc != null && _current(doc) && doc.wetStroke) {
-      for (final sample in _waiting) {
+      for (final sample in _waiting.resident) {
         _apply(doc, sample, null);
       }
     }
@@ -328,7 +436,13 @@ class ProcessingTrail {
     if (frame != null) _submitted = null;
     final revision = doc?.artworkRevision;
     clear();
-    commit?.call();
+    if (commit != null) {
+      final timer = onStall == null ? null : (Stopwatch()..start());
+      commit();
+      if (timer != null && timer.elapsedMilliseconds >= 250) {
+        onStall!('commit and handoff', timer.elapsedMilliseconds);
+      }
+    }
     if (frame != null &&
         doc != null &&
         !doc.wetStroke &&
@@ -346,6 +460,8 @@ class ProcessingTrail {
   }
 
   void clear() {
+    _background?.cancel();
+    _background = null;
     noteInteraction();
     _discardPicture();
     if (_viewport case final worker?) {
@@ -447,6 +563,8 @@ class ProcessingTrail {
       return;
     final start = doc.wetEndpoint;
     if (start == null) return;
+    final samples = _waiting.preview(128);
+    if (samples.isEmpty) return;
     if (doc.canTraceInk) {
       if (_viewport?.paint(canvas, doc) == true) {
         viewportFrames++;
@@ -458,7 +576,7 @@ class ProcessingTrail {
             doc,
             start,
             scale,
-            _waiting,
+            samples,
           )) {
         maskFrames++;
         return;
@@ -468,7 +586,7 @@ class ProcessingTrail {
         doc,
         start,
         scale,
-        _waiting,
+        samples,
         doc.contactDiameter,
       )) {
         traceFrames++;
@@ -476,7 +594,7 @@ class ProcessingTrail {
       }
     }
     final path = Path()..moveTo(start.dx, start.dy);
-    for (final s in _waiting) {
+    for (final s in samples) {
       path.lineTo(s.point.dx, s.point.dy);
     }
     final pen = Paint()
@@ -490,7 +608,7 @@ class ProcessingTrail {
       ..strokeWidth = 1.4 / scale
       ..color = AppAccents.processingTrail;
     canvas.drawPath(path, pen);
-    if (_waiting.length == 1 && start == _waiting.first.point) {
+    if (samples.length == 1 && start == samples.first.point) {
       canvas.drawCircle(start, 3 / scale, pen);
     }
   }

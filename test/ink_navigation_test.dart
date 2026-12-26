@@ -176,8 +176,9 @@ void main() {
     await a.up();
     expect(doc.wetStroke, isTrue);
     await b.up();
-    expect(doc.wetStroke, isFalse);
+    expect(doc.wetStroke, isTrue);
     await t.pumpAndSettle();
+    expect(doc.wetStroke, isFalse);
     expect(doc.tiles, isEmpty);
     doc.redo();
     expect(doc.read(80, 90), isNot(0));

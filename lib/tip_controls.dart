@@ -63,7 +63,16 @@ class TipDockReadout extends StatelessWidget {
 
 /// Routes a continuous press-and-slide from the dock to the mounted sliders.
 class TipPanelDrag {
-  TipPanelDrag({this.onAdjust, this.beforeResize, this.onPenHover});
+  TipPanelDrag({this.onAdjust, this.beforeResize, this.onPenHover, this.adjustAfterInk});
+  final void Function(bool size, VoidCallback change)? adjustAfterInk;
+  void _adjust(bool size, VoidCallback change) {
+    final defer = adjustAfterInk;
+    if (defer == null) {
+      change();
+    } else {
+      defer(size, change);
+    }
+  }
   final VoidCallback? onPenHover;
   final ValueChanged<BuildContext>? onAdjust;
   final VoidCallback? beforeResize;
@@ -323,10 +332,17 @@ class _PrecisionControls extends StatelessWidget {
               sizeRange -
           position,
       change: (v) {
-        drag?.beforeResize?.call();
-        doc.changeTipSize(sizeAt(v));
-        onPreview(sizeValue());
-        onChanged();
+        void change() {
+          drag?.beforeResize?.call();
+          doc.changeTipSize(sizeAt(v));
+          onPreview(sizeValue());
+          onChanged();
+        }
+        if (drag == null) {
+          change();
+        } else {
+          drag!._adjust(true, change);
+        }
       },
       onFinished: onFinished,
     );
@@ -347,9 +363,16 @@ class _PrecisionControls extends StatelessWidget {
       format: (v) => '${(minimum + range * v).round()} percent',
       fineDelta: (_, units) => units / range,
       change: (v) {
-        doc.tipOpacity = (minimum + range * v).round() / 100;
-        onPreview(opacityValue());
-        onChanged();
+        void change() {
+          doc.tipOpacity = (minimum + range * v).round() / 100;
+          onPreview(opacityValue());
+          onChanged();
+        }
+        if (drag == null) {
+          change();
+        } else {
+          drag!._adjust(false, change);
+        }
       },
       onFinished: onFinished,
     );

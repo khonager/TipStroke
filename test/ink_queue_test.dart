@@ -99,6 +99,37 @@ Future<void> _stroke(
 
 void main() {
   testWidgets(
+    'long contacts cross the in-memory queue window without forcing paint',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      List<int>? expected;
+      for (final mode in [InkMode.baseline, InkMode.viewport]) {
+        final doc = await _open(t, view, mode);
+        doc.size = 16;
+        for (int i = 1; i <= 2; i++) {
+          await _stroke(t, view, i, count: 2103);
+          if (mode == InkMode.viewport) expect(doc.undoCount, 0);
+        }
+        for (int frame = 0; frame < 400 && doc.wetStroke; frame++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 2)),
+          );
+          await t.pump(const Duration(milliseconds: 16));
+        }
+        expect(doc.wetStroke, isFalse);
+        expect(doc.undoCount, 2);
+        await t.pumpAndSettle();
+        expected ??= pixels(doc);
+        expect(pixels(doc), expected);
+        doc.undo();
+        doc.redo();
+        expect(pixels(doc), expected);
+        await view.close();
+      }
+    },
+  );
+
+  testWidgets(
     'Viewport accepts rapid consecutive wet dual strokes before the first commit, with separate undo, replay and reopen',
     (t) async {
       final view = CanvasSnapshot(t);
@@ -161,6 +192,9 @@ void main() {
       await _stroke(t, view, 3);
       expect(view.paper.queuedPenSamples, 7);
       await t.tap(find.byTooltip('Layers'));
+      expect(doc.undoCount, 0);
+      expect(doc.wetStroke, true);
+      await t.pumpAndSettle();
       expect(doc.undoCount, 2);
       expect(doc.wetStroke, isFalse);
       expect(view.paper.queuedPenSamples, 0);
@@ -192,9 +226,16 @@ void main() {
       await _stroke(t, view, 3);
       final file = t.widget<DrawingPage>(find.byType(DrawingPage)).sketchFile!;
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      expect(doc.undoCount, 0);
+      // Exercise the timer without relying on any further frame callbacks.
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await t.pump(const Duration(seconds: 1));
       expect(doc.wetStroke, false);
       expect(doc.undoCount, 2);
       expect(view.paper.queuedPenSamples, 0);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.pumpAndSettle();
       await view.close();
@@ -204,22 +245,19 @@ void main() {
     },
   );
 
-  testWidgets(
-    'a full contact queue promotes one stroke without skipping the rest',
-    (t) async {
-      final view = CanvasSnapshot(t);
-      final doc = await _open(t, view, InkMode.viewport);
-      for (int i = 1; i <= 6; i++) {
-        await _stroke(t, view, i, count: 1);
-        expect(doc.undoCount, i == 6 ? 1 : 0);
-      }
-      expect(view.paper.queuedPenSamples, 8);
-      await t.pumpAndSettle();
-      expect(doc.undoCount, 6);
-      expect(view.paper.queuedPenSamples, 0);
-      await view.close();
-    },
-  );
+  testWidgets('six contacts never force unbounded work on input', (t) async {
+    final view = CanvasSnapshot(t);
+    final doc = await _open(t, view, InkMode.viewport);
+    for (int i = 1; i <= 6; i++) {
+      await _stroke(t, view, i, count: 1);
+      expect(doc.undoCount, 0);
+    }
+    expect(view.paper.queuedPenSamples, 10);
+    await t.pumpAndSettle();
+    expect(doc.undoCount, 6);
+    expect(view.paper.queuedPenSamples, 0);
+    await view.close();
+  });
 
   for (final count in [0, 6, 132]) {
     testWidgets(
@@ -231,7 +269,7 @@ void main() {
           final doc = await _open(t, view, mode);
           await _stroke(t, view, 1);
           await _stroke(t, view, 2, count: count, pauseAt: count == 6 ? 4 : 0);
-          if (mode == InkMode.viewport && count == 0) expect(doc.undoCount, 0);
+          if (mode == InkMode.viewport && count != 6) expect(doc.undoCount, 0);
           await t.pumpAndSettle();
           expect(doc.undoCount, 2);
           expect(view.paper.queuedPenSamples, 0);

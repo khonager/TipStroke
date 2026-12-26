@@ -301,6 +301,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _adjustTip(fromRail: true, anchor: anchor);
     },
     beforeResize: () => surface.currentState?.prepareResize(),
+    adjustAfterInk: _adjustAfterInk,
     onPenHover: () {
       if (defaultTargetPlatform != TargetPlatform.android) return;
       _penOverRail = true;
@@ -580,6 +581,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _usePreviousTool({_ToolChoice? returning}) async {
+    if (_awaitingInk && !await _afterInk()) return;
     final previous = returning ?? previousTool;
     if (previous == null) return;
     if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
@@ -615,7 +617,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (!current) surface.currentState?._clearStylusHover();
   }
 
-  void _hostShortcut(String shortcut, int? timeMs) {
+  void _hostShortcut(String shortcut, int? timeMs) async {
+    if (_awaitingInk && !await _afterInk()) return;
     if (!mounted ||
         !ready ||
         _replacing ||
@@ -851,8 +854,23 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   SelectionShape selectionShape = SelectionShape.rectangle;
   SelectionOperation selectionOperation = SelectionOperation.replace;
   final initialGestures = GestureOptions();
+  bool get _awaitingInk => surface.currentState?.viewportPending == true;
+  Future<bool> _afterInk() async {
+    final paper = surface.currentState;
+    if (paper == null || !paper.viewportPending) return mounted;
+    return await paper.whenDry() && mounted && identical(surface.currentState, paper);
+  }
+
   VoidCallback _startUndoHold() {
     void step() => _shortcut(PenShortcut.undo, Offset.zero);
+    if (_awaitingInk) {
+      bool requested = false;
+      return () {
+        if (requested && _awaitingInk) return;
+        requested = true;
+        step();
+      };
+    }
     if (_photoSession != null) return _photoSession!.cancel;
     if (MediaQuery.disableAnimationsOf(context) || filling) return step;
     final trails = doc.undoTrails();
@@ -874,7 +892,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     };
   }
 
-  void _shortcut(PenShortcut action, Offset point) {
+  void _shortcut(PenShortcut action, Offset point) async {
+    if (action == PenShortcut.none) return;
+    if (_awaitingInk && !await _afterInk()) return;
     surface.currentState?.flushReleasedInk();
     if (action != PenShortcut.none) _interaction();
     if (_replacing) {
@@ -1064,6 +1084,30 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     setState(() {});
   }
 
+  final _delayedAdjustments = <bool, VoidCallback>{};
+  void _adjustAfterInk(bool size, VoidCallback change) {
+    final paper = surface.currentState;
+    if (paper != null && doc.inkMode == InkMode.viewport &&
+        paper.active != null && paper._processing.pending) {
+      paper.finishPenContact();
+    }
+    if (!_awaitingInk) {
+      change();
+      return;
+    }
+    final scheduled = _delayedAdjustments.containsKey(size);
+    _delayedAdjustments[size] = change;
+    if (scheduled) return;
+    final tip = doc.activeBrush;
+    _afterInk().then((valid) {
+      final apply = _delayedAdjustments.remove(size);
+      if (valid && identical(tip, doc.activeBrush)) {
+        apply?.call();
+        _finishTipAdjustment();
+      }
+    });
+  }
+
   void _finishTipAdjustment() {
     _previewTipValue(null);
     if (doc.tool == DrawingTool.pen) brushPrefs?.sharePixelControls(doc.activeBrush);
@@ -1083,6 +1127,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     String? category,
     bool fromLibrary = false,
   }) async {
+    if (_awaitingInk && !await _afterInk()) return;
     if (_photoSession != null && !await _finishPhotoTransform()) return;
     if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
     if (!mounted) return;
@@ -1121,6 +1166,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       doc.layerLinkedColor(doc.activeLayer) == null ? _selectInk : null;
 
   Future<void> _tuneBrush() async {
+    if (_awaitingInk && !await _afterInk()) return;
     final brush = doc.activeBrush;
     if (brush == null || brushPrefs == null) return;
     surface.currentState?.abort();
@@ -1167,6 +1213,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         return;
       }
       surface.currentState?.finishPenContact();
+      if (_awaitingInk && !await _afterInk()) return;
       if (!await confirmEditableExport(context) || !mounted) return;
       final saved = await exportEditableProject(context, doc, '${widget.title} copy');
       if (saved && mounted) {
@@ -1402,7 +1449,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     });
   }
 
-  void _selectInk(int color) {
+  void _selectInk(int color) async {
+    if (_awaitingInk && !await _afterInk()) return;
     if (doc.layerLinkedColor(doc.activeLayer) == null) {
       setState(() => doc.color = color);
     } else if (doc.isLayerLocked(doc.activeLayer)) {
@@ -1431,6 +1479,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openColors() async {
+    if (_awaitingInk && !await _afterInk()) return;
     if (_photoSession != null && !await _finishPhotoTransform()) return;
     _paletteRequest++;
     _paletteTimer?.cancel();
@@ -1603,6 +1652,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _dropTip(DragTargetDetails<_TipDrop> drop) async {
+    if (_awaitingInk && !await _afterInk()) return;
     final point = _dropPoint(drop.offset);
     if (point == null || doc.hasFloatingMove || _transform != null ||
         doc.guides.subject != null || doc.vectorFrames != null) return;
@@ -1644,7 +1694,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
-  void _dropColor(DragTargetDetails<int> drop) {
+  void _dropColor(DragTargetDetails<int> drop) async {
+    if (_awaitingInk && !await _afterInk()) return;
     final point = _dropPoint(drop.offset);
     final prepared = _hoverFill;
     if (point != null &&
@@ -1916,9 +1967,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   void _warmLayerThumbnails() {
     _thumbnailWarmup?.cancel();
-    if (_canvasContacts.isNotEmpty) return;
+    if (_canvasContacts.isNotEmpty || _awaitingInk) return;
     _thumbnailWarmup = Timer(const Duration(milliseconds: 240), () {
-      if (!mounted) return;
+      if (!mounted || _awaitingInk) return;
       layerThumbnails.pauseBackground(false);
       final ratio = View.of(context).devicePixelRatio;
       final active = doc.activeLayer;
@@ -2032,6 +2083,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _adjustTip({bool fromRail = false, BuildContext? anchor, bool studio = false}) async {
+    if (_awaitingInk && !await _afterInk()) return;
+    if (anchor != null && !anchor.mounted) return;
     _finishTransform();
     final active = _activeTrayTool;
     // Only non-library tools use the inline fallback controls.
@@ -2081,6 +2134,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _chooseDrawingTool(String choice) async {
+    if (_awaitingInk && !await _afterInk()) return;
     surface.currentState?.abort();
     _finishTransform();
     if (choice == 'draw') {
@@ -2236,6 +2290,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openBrushAids() async {
+    if (_awaitingInk && !await _afterInk()) return;
     surface.currentState?.abort();
     doc.aids.placing = null;
     await showBrushAids(surface.currentContext ?? context, doc.aids);
@@ -2255,6 +2310,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<bool> _select(DrawingTool value, {DrawingAction? action}) async {
+    if (_awaitingInk && !await _afterInk()) return false;
     if (_photoSession != null && !await _finishPhotoTransform()) return false;
     if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true)
       return false;
@@ -2278,6 +2334,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _saveBeforeExit() async {
+    if (_awaitingInk && !await _afterInk()) return;
     surface.currentState?.flushReleasedInk();
     await _time?.pause();
     if (_timelineKey.currentState?.hasRecording == true) {
@@ -2485,6 +2542,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _canvasAction(String v, {BuildContext? anchor}) async {
+    if (_awaitingInk && !await _afterInk()) return;
+    if (anchor != null && !anchor.mounted) return;
     surface.currentState?.flushReleasedInk();
     if (v != 'actual-pixels' && _photoSession != null && !await _finishPhotoTransform()) return;
     _finishTransform();
@@ -4443,6 +4502,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) _clearStylusHover();
+    if (widget.doc.inkMode == InkMode.viewport || state == AppLifecycleState.resumed) {
+      _processing.suspend(state != AppLifecycleState.resumed);
+    }
   }
 
   void _clearStylusHover() {
@@ -4521,7 +4583,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   PointerEvent? lastPenEvent;
 
   void prepareResize() {
-    if (!widget.doc.wetStroke) return;
+    if (!widget.doc.wetStroke || widget.doc.inkMode == InkMode.viewport) return;
     // Finish old samples before changing the diameter. Do not lift the pen.
     _processing.finish();
     clearShape();
@@ -4529,6 +4591,30 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   bool get viewportDraining => _processing.releasing && active == null &&
       widget.doc.inkMode == InkMode.viewport;
+
+  // Save and commands which need committed pixels can wait without running
+  // the pending brush inside the event callback. Invalidate on doc changes.
+  Completer<bool>? _dry;
+  bool get viewportPending =>
+      _processing.releasing && widget.doc.inkMode == InkMode.viewport;
+  Future<bool> whenDry() {
+    if (!viewportPending) return Future.value(true);
+    return (_dry ??= Completer<bool>()).future;
+  }
+  void _notifyDry(bool valid) {
+    _dry?.complete(valid);
+    _dry = null;
+  }
+
+  bool _capacityWarning = false;
+  void _notifyCapacity() {
+    if (_capacityWarning) return;
+    _capacityWarning = true;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+      content: Text('Finishing queued ink. Wait for the current strokes before drawing again.'),
+      duration: Duration(seconds: 2),
+    )).closed.then((_) => _capacityWarning = false);
+  }
 
   bool _bufferPenDown(PointerEvent e) {
     final doc = widget.doc;
@@ -4539,7 +4625,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         widget.vector == null && widget.onColorPoint == null &&
         temporaryOriginal == null && _pendingTouch == null &&
         !doc.liveRecording && doc.videoEdit == null && !doc.revealArmed &&
-        doc.canTraceInk && doc.region == null && !doc.aids.hasRuler &&
+        doc.tool == DrawingTool.pen && doc.activeBrush?.usesStamps == true &&
+        doc.activeBrush?.dynamics != null && !doc.aids.hasRuler &&
         !doc.aids.elasticLine && doc.aids.placing == null &&
         !doc.hasFloatingMove && shadow == null && fitStart == null &&
         canvasBounds.contains(logical(e.localPosition));
@@ -4560,8 +4647,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (_processing.following.isNotEmpty) {
       _startFollowing(_processing.following.removeAt(0));
     } else if (_pendingTouch case final touch?) {
+      _notifyDry(true);
       _pendingTouch = null;
       _beginPaperContact(touch.event, touch.point);
+    } else {
+      _notifyDry(true);
     }
   }
 
@@ -4576,12 +4666,21 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       first.point, first.pressure, first.tilt, first.direction,
       canvasScale: stroke.scale, desk: _deskStroke, deadline: deadline,
     ));
-    _processing.previewViewport(doc, visible,
-        base * zoom * View.of(context).devicePixelRatio, first);
-    for (final sample in stroke.samples.skip(1)) {
-      _inkTrials?.moved(sample);
-      _processing.add(doc, sample);
+    // Don't spawn a succession of stale preview workers for a backlog.
+    if (_processing.following.isEmpty && stroke.samples.length <= 128) {
+      _processing.previewViewport(doc, visible,
+          base * zoom * View.of(context).devicePixelRatio, first);
     }
+    if (_inkTrials != null) {
+      if (stroke.samples.length <= 1024) {
+        for (final sample in stroke.samples.resident.skip(1)) {
+          _inkTrials!.moved(sample);
+        }
+      } else {
+        _inkTrials!.cancel();
+      }
+    }
+    _processing.adopt(doc, stroke);
     if (!stroke.lifted) return;
     final endpoint = stroke.endpoint;
     _inkTrials?.lift(endpoint);
@@ -4589,26 +4688,27 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         (endpoint == null || endpoint.point == doc.wetEndpoint)) {
       _processing.contact(doc, first, doc.stampTap);
     }
-    if (_processing.pending) {
+    if (!_processing.pending && endpoint != null) {
+      _processing.add(doc, endpoint);
+      _processing.release(_committedInk);
+    } else if (_processing.pending) {
       _processing.release(_committedInk, endpoint: endpoint);
     } else {
-      if (endpoint != null) {
-        doc.extend(endpoint.point, endpoint.pressure, endpoint.tilt, endpoint.direction);
-      }
       _processing.finish();
       _committedInk();
     }
   }
 
   void flushReleasedInk() {
-    // A conflicting command is the barrier for every lifted transaction.
+    if (viewportPending) return;
+    // Other lab schedulers retain their existing command behavior.
     while (_processing.releasing) _processing.finish();
   }
 
   void finishPenContact() {
     flushReleasedInk();
     final e = lastPenEvent;
-    if (e != null && stylus && e.pointer == active) end(e);
+    if (e != null && stylus && e.pointer == active) end(e, implicitLift: true);
   }
 
   bool performButton({
@@ -5328,7 +5428,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (old.doc != widget.doc || generation != widget.doc.generation) {
       if (old.doc != widget.doc) _inkTrials = null;
       _inkTrials?.cancel();
-      _processing.following.clear();
+      _notifyDry(false);
+      _processing.discardFollowing();
       _processing.clear();
       _deskStroke.clear();
       _deskDown = null;
@@ -5813,6 +5914,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     clearSmudgeFrame();
     cancelOpacityWarmup();
     hoverPoint.dispose();
+    _notifyDry(false);
+    _processing.discardFollowing();
     _processing.clear();
     _laser.dispose();
     fingerSample.dispose();
@@ -5954,7 +6057,35 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   final _deskStroke = DeskStroke();
   InkTrials? _inkTrials;
-  late final _processing = ProcessingTrail(_schedule);
+  late final _processing = ProcessingTrail(_schedule,
+      onPageError: _inkPageError, onStall: _inkStall);
+  final _stallCooldown = Stopwatch();
+  void _inkStall(String phase, int ms) {
+    if (!mounted || widget.doc.inkMode != InkMode.viewport ||
+        (_stallCooldown.isRunning && _stallCooldown.elapsed.inSeconds < 10)) return;
+    _stallCooldown..reset()..start();
+    final q = _processing;
+    // Local diagnostic only. No gesture coordinates, image data or brush names.
+    unawaited(recordEditorError('Viewport delay', '$phase ${ms}ms, '
+      'pending ${q.queueLength}, following ${q.following.length}, '
+      'peak raster ${q.peakTurnUs}us, released ${q.releasing}', StackTrace.empty));
+  }
+
+  void _inkPageError() {
+    if (!mounted) return;
+    _notifyDry(false);
+    _inkTrials?.cancel();
+    _deskStroke.clear();
+    _pendingTouch = null;
+    active = null;
+    anchor = null;
+    stylus = false;
+    clearShape();
+    _finishStrokeEdge();
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+      content: Text('Could not read temporary pen input. Unfinished strokes were cancelled.'),
+    ));
+  }
   int get processingViewportFrames => _processing.viewportFrames;
   PointerEvent? _deskDown;
 
@@ -5984,6 +6115,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   void abort({bool preservePolygon = false}) {
     _pendingTouch = null;
+    if (viewportPending) {
+      if (_processing.capturing != null) {
+        _processing.following.removeLast().samples.clear();
+        active = null;
+        stylus = false;
+        anchor = null;
+        clearShape();
+        _finishStrokeEdge();
+        _schedule();
+      }
+      return;
+    }
     flushReleasedInk();
     _inkTrials?.cancel();
     _cancelStrokeErase();
@@ -6258,11 +6401,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     // A rejected palm must not fence a queued pen contact.
     if (_processing.capturing != null && e.kind == PointerDeviceKind.touch) return;
     final camera = viewportDraining && (mousePan || _cameraTouch(e));
-    var buffered = !camera && _bufferPenDown(e);
-    if (buffered && !_processing.canQueueContact) {
-      // Free one slot, without draining the other queued contacts.
-      _processing.finish();
-      buffered = _bufferPenDown(e);
+    final buffered = !camera && _bufferPenDown(e);
+    // Report backpressure before admitting a new contact. An admitted
+    // contact always keeps its complete stream through lift or cancel.
+    if (!camera && viewportPending && (!buffered || _dry != null || !_processing.canQueueContact)) {
+      if (e.kind != PointerDeviceKind.touch || !stylus) _notifyCapacity();
+      return;
     }
     if (!camera && !buffered) flushReleasedInk();
     if (_finishingErase) return;
@@ -6598,9 +6742,24 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     setState(() {});
   }
 
+  void _startPendingTouch() {
+    final touch = _pendingTouch;
+    if (touch == null) return;
+    _pendingTouch = null;
+    if (viewportPending) {
+      if (_dry != null || !canvasBounds.contains(touch.point) || !_processing.canQueueContact) {
+        _notifyCapacity();
+        return;
+      }
+      _startContact(touch.event, touch.point, buffer: true);
+    } else {
+      _beginPaperContact(touch.event, touch.point);
+    }
+  }
+
   void drag(PointerMoveEvent e) {
     if (_processing.releasing) _processing.noteInteraction();
-    if (_pendingTouch?.event.pointer == e.pointer) flushReleasedInk();
+    if (_pendingTouch?.event.pointer == e.pointer) _startPendingTouch();
     if (_hoverButtonPointer == e.pointer) {
       if (e.buttons & kStylusContact != 0) {
         _hoverButtonPointer = null;
@@ -6761,16 +6920,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _lastTilt = _contactTilt(angles.tilt);
     _lastDirection = angles.direction - rotation;
     final p = filter.sample(raw, e.timeStamp, milliseconds: smoothMs);
-    if (_processing.capturing != null) {
-      if (_processing.followingSamples >= ProcessingTrail.followingLimit) {
-        // Promote just the oldest gesture before crossing the sample bound.
-        _processing.finish();
-      }
-      if (_processing.capturing != null) {
-        _processing.capturing!.samples.add(_shapeSample(p, e));
-        _schedule();
-        return;
-      }
+    if (_processing.capturing case final queued?) {
+      queued.samples.add(_shapeSample(p, e));
+      _schedule();
+      return;
     }
     widget.doc.strokeSpeed = filter.speed;
     if (widget.doc.tool.retouches) {
@@ -6806,12 +6959,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
   }
 
-  void end(PointerEvent e, {bool cancel = false}) {
+  void end(PointerEvent e, {bool cancel = false, bool implicitLift = false}) {
     if (_pendingTouch?.event.pointer == e.pointer) {
       if (cancel) {
         _pendingTouch = null;
       } else {
-        flushReleasedInk();
+        _startPendingTouch();
       }
     }
     if (_hoverButtonPointer == e.pointer) {
@@ -6927,7 +7080,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       if (_processing.capturing case final queued?) {
         if (cancel) {
-          _processing.following.removeLast();
+          _processing.following.removeLast().samples.clear();
         } else {
           queued.endpoint = smoothMs > 0 ? _shapeSample(logical(e.localPosition), e) : null;
           queued.lifted = true;
@@ -6945,7 +7098,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       _finishStrokeEdge();
       // Only ordinary, captured stamp gestures may outlive their pointer.
       // Conflicting edits fence the transaction. Viewport can queue ordinary pens.
-      final canDefer = !cancel && e is PointerUpEvent &&
+      final canDefer = !cancel && (e is PointerUpEvent ||
+          implicitLift && widget.doc.inkMode == InkMode.viewport) &&
           pointers.isEmpty && tapCount < 2 && !navigating &&
           temporaryOriginal == null && shapeHold.fitted == null &&
           widget.doc.tool == DrawingTool.pen &&
@@ -6957,6 +7111,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         _processing.contact(widget.doc, _shapeSample(widget.doc.wetEndpoint!, e),
             widget.doc.stampTap);
       }
+      final queuedEndpoint = canDefer && widget.doc.inkMode == InkMode.viewport &&
+          widget.doc.activeBrush?.dynamics != null && !_processing.pending && smoothMs > 0;
+      if (queuedEndpoint) {
+        _processing.add(widget.doc, _shapeSample(logical(e.localPosition), e));
+      }
       final deferInk = canDefer && _processing.sliced;
       final handOff = canDefer && _processing.awaitingUpload;
       if (!cancel && !deferInk && !handOff) _processing.finish();
@@ -6965,7 +7124,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       } else {
         bool changed = false, eraseStroke = false;
         if (deferInk) {
-          final endpoint = smoothMs > 0 ? _shapeSample(logical(e.localPosition), e) : null;
+          final endpoint = !queuedEndpoint && smoothMs > 0 ? _shapeSample(logical(e.localPosition), e) : null;
           clearShape();
           _processing.release(_committedInk, endpoint: endpoint);
         } else if (_strokeErase case final erase?) {
@@ -7054,6 +7213,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         if (eraseStroke) widget.onEraseEnd(changed: changed);
         _schedule();
       }
+      if (!viewportPending) _notifyDry(true);
       setState(() {});
     }
     if (pointers.isEmpty) {

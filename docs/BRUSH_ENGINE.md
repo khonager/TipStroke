@@ -366,22 +366,54 @@ editor's outer pointer listener could each force all remaining work to
 finish in that event handler. This included a navigation gesture. A
 short median lift time did not reveal the cost paid by the next contact.
 
-During release, pinch, rotation, pan and opening Canvas actions can now
-proceed. The first potential finger tap waits for a second finger, movement,
-lift or completion. A two-finger undo still waits for committed pixels.
-A [bounded buffer](../lib/processing_trail.dart) accepts ordinary subsequent
-stylus strokes on a visible, unrestricted top paint layer. It holds up to
-four gestures and 120 filtered movement or down samples in total, plus
-their stabilized endpoints. It retains pressure, speed, angle, time,
-document coordinates and the original scale. The first full queue advances
-the oldest gesture synchronously. No samples are discarded. A pressure
-trace shows each queued gesture until its turn to run the existing engine
-and Viewport preview. Only one exact stroke can own the live layer.
-The next wet brush picks up the previous committed pigment. Cancellation
-drops the provisional contact. Undo, layer and tool changes, export, exit,
-app suspension, unsupported contacts and backpressure can still block.
-A guide can differ from a textured brush and the preview worker can be busy
-when a queued pen takes over. Standard and the other modes are unchanged.
+The 220404396 Android stress probe then reported 17 µs each for next
+down and pan and a 27.36 ms peak callback gap during the two-stroke
+probe. Both strokes still took 1193 ms to finish. A subsequent Android
+not-responding report prompted a longer continuous test. The two-stroke
+probe never reached the synchronous overflow at contact six.
+
+### Sustained Viewport input
+
+A [12-contact widget regression](../test/ink_sustained_test.dart) sends
+169 stylus events including a cancelled contact and then pans before
+the next frame. On 880a8e8 this forced eight complete transactions during
+dispatch. The worst host handler took 406 ms. With the queue change no
+stroke completed inside dispatch, and observed peak times were 7–11 ms.
+Every intermediate layer matched serial Standard through undo and redo.
+In a concurrent debug suite some gaps during completion still exceeded
+100 ms. Neither this timing nor Android's two-stroke report can identify
+the cause of a particular system ANR without a device trace.
+
+Viewport captures each admitted ordinary pen contact in document space,
+including its scale, pressure, speed, tilt, bearing, time and stabilized
+endpoint. A follower hands its [queue](../lib/ink_sample_queue.dart)
+directly to the scheduler. One exact stroke owns the live layer at a time.
+The next wet brush samples the previous committed pigment. After 2048
+outstanding points, sealed 512-point blocks can move asynchronously to a
+private scratch handle unlinked before the first write. Each sample uses
+six doubles and an integer time. A failed write keeps the source in RAM.
+A lost page is retried before cancelling unfinished transactions with a
+visible error. Cancellation and disposal close the scratch handle. This
+is transient storage, never part of the document, replay or crash recovery.
+
+A new contact can wait behind up to 128 followers or 8192 queued follower
+samples. At saturation or during a conflicting command, the editor
+warns before admitting another pen instead of draining all work. These
+bounds apply to admission only. An admitted gesture keeps every point.
+The temporary trace shows at most 128 recent samples on each of the
+latest 16 followers. Earlier queued paint can temporarily disappear.
+The worker may yield to a trace under load. Full-resolution paint retains
+every impression. Pan, pinch, rotation and opening Canvas actions remain
+available. Incompatible gestures such as a change to an inverted stylus
+can require waiting. There is no general guarantee for every editor tool.
+
+Undo, layer commands, ordinary brush and color changes, export and save
+before exit wait for ordered completion. When vsync stops, bounded timer
+turns can finish released work while the OS permits execution. Killing the
+process can still lose pending work. The local editor log rate-limits
+diagnostics for waits, raster turns or commits over 250 ms, without
+recording content. Device reports include scheduler queue and raster-turn
+peaks. Standard and the other modes keep their scheduling.
 
 Run `./tipstroke test --no-pub test/ink_queue_test.dart test/ink_navigation_test.dart test/ink_fidelity_test.dart`.
 Editor checks include three back-to-back wet dual gestures, palm rejection,
