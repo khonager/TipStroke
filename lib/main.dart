@@ -5264,6 +5264,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final physicalScale = base * View.of(context).devicePixelRatio;
     setState(() {
       zoom = (zoom * factor).clamp(.08 / physicalScale, 256 / physicalScale);
+      // During Viewport release a resolution crossing can synchronously
+      // replace every visible texture before the camera moves. Share fit's
+      // four-per-paint refinement of *current* cached tiles. imageFor still
+      // uses the live scale and paints changed or missing tiles immediately.
+      if (factor != 1 && viewportPending && fitStart == null) {
+        _fitTileStep = overviewStep(physicalScale * zoom, Sketch.tileSize);
+      }
       if (!widget.gestures.rotationLocked) {
         rotation += angle;
         rotation = math.atan2(math.sin(rotation), math.cos(rotation));
@@ -5981,7 +5988,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void _endTilePaint() {
     if (kDebugMode && _zoomSample != null) {
       _zoomSample!.painted(_processing.queueLength, pending.length);
-      _zoomSample = null;
+      _zoomSample = _fitTilesDeferred ? _ZoomSample() : null;
     }
     _processing.afterTilePaint(widget.doc, pending);
     widget.preview?.currentState?.paperPainted(_paintPreviewStroke);

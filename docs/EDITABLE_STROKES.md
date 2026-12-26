@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Display resolution transitions** · The [zoom test](../test/ink_navigation_test.dart) checks that one pending release can span a camera change without changing the committed layer. Unchanged tiles can keep their existing display image until their new resolution is ready. The stroke cursor, undo and recorded input continue at document resolution. Compare the next Android zoom trace with the [31 replacements](BRUSH_ENGINE.md#viewport-zoom-during-a-backlog) observed before batching.
+
 **M4 · Inspecting pending work** · The [picker](BRUSH_ENGINE.md#inspecting-the-renderer-while-ink-settles) can be opened and dismissed during a Viewport release. It exposes the last committed comparison only when the queue has drained. [Pen admission tests](../test/ink_admission_test.dart) cover a subsequent contact, mode switching and undo/redo. No sample, pixel or history format changed. Next compare camera callback times and synchronous commit cost with the Android main Looper intervals.
 
 **M4 · Eight-contact diagnostics** · The [phase test](BRUSH_ENGINE.md#eight-stroke-phase-report) records all eight lifts and commits on a disposable paper, comparing Standard and Viewport with the same seed and input. No edit or replay format change. How much of each long gap overlaps image replacement and how much is outside the paint phase? Next compare time-stamped Flutter samples with the separate Android Looper phases.

@@ -941,6 +941,29 @@ asynchronous disk and GPU completion, input delivery before the camera
 update and physical presentation are outside those intervals. Read the
 logs alongside the watchdog timestamps before attributing any pause.
 
+#### Viewport zoom during a backlog
+
+The [debug run on 65f3764](https://github.com/khonager/TipStroke/actions/runs/51921842575)
+sampled the panel while strokes were pending, 5123 ms before it sampled
+the completed result. One camera paint replaced 31 current textures, all
+due to a scale change. The tile pass took 330 ms out of 698 ms from the
+first Flutter camera change to the frame callback. Another 319 ms elapsed
+before the tile pass. The longest of eight synchronous finish calls took
+8.5 ms and the longest editor notification took 26.9 ms. The 555 ms
+Looper gap began just before the pinch. Android coalesced the last
+contact differently from the previous run. Neither peak is a release
+device measurement.
+
+While Viewport finishes ink, a scale change now uses the existing quick-fit
+budget for replacing current cached textures. It updates up to four of those
+textures per paper paint. The camera transform still takes effect on the
+first paint. Until each replacement is ready, the canvas shows the same
+content at its previous display resolution. Missing and edited tiles bypass
+that budget. Each paint targets the latest scale, even if the gesture
+reverses. The [navigation test](../test/ink_navigation_test.dart) checks
+the first batch, all final display sizes, the underlying pixels and undo.
+No change to the stamp raster, selection, export or Standard mode.
+
 For an optional local Perfetto capture, use an otherwise empty disposable
 API 35 emulator with just the debug test APK and target installed. In a
 second terminal while the instrumentation starts, run the following

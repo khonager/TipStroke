@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Viewport zoom** · 65f3764 passed 1328 tests, Android Core 220436978 and internal TestFlight 351. The watcher saw the panel 5.1 s before reading the result. A 330 ms tile pass replaced 31 already-current images. [Zoom refinement](BRUSH_ENGINE.md#viewport-zoom-during-a-backlog) reuses quick-fit scheduling for those replacements during released Viewport ink. Compare peak tile time, callback delay and main Looper gaps on the same 248 injected events. Physical device cost remains unknown.
+
 **Zoom and menu response** · 046e4cad passed Android CI with 1327 tests, signed Core 220435626 and internal TestFlight 350. One 478 ms main-thread interval crossed the pinch and menu boundary. The developer picker also waited behind queued paint. [Separate probes](BRUSH_ENGINE.md#inspecting-the-renderer-while-ink-settles) track picker availability, paint completion and zoom texture replacement. Verify these on the 1536-square watchdog before changing any camera or rendering policy. Physical display timing remains open.
 
 **Input pauses** · 98b886d passed Android CI (1324 tests), shared Apple checks, signed Core 220433570 and internal TestFlight 349. The debug emulator's 492 ms peak covered navigation too. Two earlier runs with 25 reported moves differed by 161 ms. [Eight strokes](BRUSH_ENGINE.md#eight-stroke-phase-report) separates scratch paint, queued work, image availability and handoff. Check the phase-labelled emulator result and matched private test inputs before changing the renderer.
