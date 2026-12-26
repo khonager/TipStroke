@@ -2490,7 +2490,11 @@ class Sketch {
         final fits = _maskFits || (_dabPixelSize == 1 &&
             _dabDocumentOrigin == Offset.zero && aids.mirrorCopies == 1 &&
             ((width + 63) ~/ 64) * ((height + 63) ~/ 64) <= _MaskPath.blockLimit);
-        _maskPath = _MaskPath(brush!, _strokeDiameter, _dabPixelSize, _colorSeed, fits);
+        final store = layer.existingTiles;
+        _maskPath = _MaskPath(
+          brush!, _strokeDiameter, _dabPixelSize, _colorSeed, fits,
+          store is _LeasedInk ? store.masks : null,
+        );
       }
       _stampTravel = 0;
       _stampIndex = 0;
@@ -3447,6 +3451,15 @@ class Sketch {
     }
     final outerEdge = 1 + .5 / radius;
     final visible = cursor?.visible;
+    // The ordered worker owns a private brush and immutable grain for
+    // this contact. Only the conservative full interior can be uniform.
+    final wetCore = deferSolid && tiles is _LeasedInk && wet != null &&
+        path.sequence > 0 && path.sequence <= 32 && clipEllipse &&
+        unrestricted && !oval && !customShape && !softInk && !graphite &&
+        hardness == 1 && wetEdge == 0 && burnEdge == 0 && gradation == 0 &&
+        stampMode == LayerBlendMode.normal && _inkCoverage == null &&
+        _emission == null && coverage > 0 && pixelSize == 1 &&
+        (grain == null || treatment != null && path.neutralGrain(treatment));
     // Add, coverage, wet edges and dual masks still use the general blend
     // loop. Reuse exact one-axis grain coordinates there as well. Selection
     // retains the scalar sampler for sparse or discontinuous spans.
@@ -3473,7 +3486,7 @@ class Sketch {
       }
       if (rowLeft >= rowRight) continue;
       var solidStart = rowRight, solidEnd = rowRight;
-      if (pencilMask != null || graphiteSpan) {
+      if (pencilMask != null || graphiteSpan || wetCore) {
         // Leave a pixel on either side for the antialiased rim.
         final inside = fullEdgeSquared - Y * Y / yVariance;
         if (inside > 0) {
@@ -3506,6 +3519,12 @@ class Sketch {
       final pickupRow = (y - top) * pickupWidth - left;
       for (int span = rowLeft; span < rowRight;) {
         if (span == solidStart && span < solidEnd) {
+          if (wetCore) {
+            path.opaqueRun(span, solidEnd, y, _dabDocumentOrigin);
+            _wetCoreSpan(tiles, y, span, solidEnd, wet, pigment, coverage);
+            span = solidEnd;
+            continue;
+          }
           if (pencilMask != null) {
             // The stroke uses maximum coverage. A stronger, fully covered
             // interior already owns the same paper grain in the overlap.
@@ -4277,6 +4296,37 @@ class Sketch {
     }
     if (reusable) {
       _previousSolidDab = (center: center, inner: inner, pigment: value, chisel: chisel, pattern: null);
+    }
+  }
+
+  // Identical source-over math and ordered pickup. Reuse a blend only
+  // for adjacent equal destinations. Pickup still reads each base pixel.
+  void _wetCoreSpan(Map<int, Uint32List> tiles, int y, int x, int end,
+      _PaintReservoir wet, int pigment, double amount) {
+    final base = _strokeBase!;
+    var previous = -1, color = 0;
+    while (x < end) {
+      final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
+      final stop = math.min(end, x + tileSize - x % tileSize);
+      var tile = tiles[key];
+      final source = base.containsKey(key) ? base[key] : tile;
+      var i = (y % tileSize) * tileSize + x % tileSize;
+      var changed = false;
+      for (; x < stop; x++, i++) {
+        wet.sample(source?[i] ?? 0, amount);
+        final old = tile?[i] ?? 0;
+        if (old != previous) {
+          previous = old;
+          color = blend(old, pigment, amount);
+        }
+        if (color == old) continue;
+        if (!changed) {
+          tile = _writableStrokeTile(tiles, key, tile);
+          changed = true;
+        }
+        tile![i] = color;
+      }
+      if (changed) _touch(key);
     }
   }
 

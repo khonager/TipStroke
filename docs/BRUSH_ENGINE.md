@@ -557,6 +557,71 @@ as final ARGB, and include both copies and synchronization in timing.
 The separate [FFI microbenchmark](#brush-stress-tests) does not measure
 a complete brush. No new native code ships.
 
+### Wet Hard Mix interiors on the ordered worker
+
+For a fully covered wet dab, Hard Mix leaves the primary at one. The
+ordered worker can process an interior run with a constant source-over
+amount when all of these hold.
+
+- Full hardness, ordinary unrestricted paint, no wet edge, gradation,
+  burn, active coverage buffer, mirror, selection or special shape.
+- A conservative ellipse interior with one extra pixel left on each
+  side for the ordinary scalar sampler. No shape or grain resampling.
+- Either no grain, or every nearest-neighbor Multiply texel clamps to
+  one under this contact's actual contrast and bias. Check at most
+  65,536 **texture bytes** once on the private brush. Larger or filtered
+  sources use the regular sampler at their original precision.
+- The secondary is within the existing 32-generation deferred prefix.
+
+The worker visits the same 64 px mask blocks in FIFO order. It still
+updates materialized coverage, samples each pre-stroke pigment in scan
+order and deposits the original amount. Only equal consecutive destination
+colors share a blend. Edges, later generations, partial grain and other
+modes retain the general loop. A burst reuses at most 48 cleared mask
+blocks, including alpha, generation and deferred bits. Their storage is
+part of the existing 984 KiB allowance. No history or pigment passes to
+the next contact through this scratch pool. Stopping the worker releases
+it. Standard, Sliced and the document format are unchanged.
+
+**Paired host measurements against 795bc55.** The Flutter Linux debug
+engine replayed the private imported Wet Mix at 512 px on a 1536-square
+document. Identical document-space points, pressure, direction, speed,
+tilt, alternating paths and fixed contact order. Two processes per version,
+each with a cold eight-contact burst followed by three timed bursts at
+each length. The harness submits completed contacts directly to OrderedInk,
+including geometry planning, tile transfer and UI-side document commit.
+A 4 ms timer samples event-loop gaps and process RSS during the burst,
+before allocating readback buffers. No synthetic delay between contacts.
+All final, undo and redo hashes match serial paint and the prior build.
+
+| Workload | Median total ms | Worker raster ms | Longest warm timer gap ms | Median sampled peak MiB | Worst sampled peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8 × 12 points | 483 → 111 | 466 → 97 | 35 → 8 | 142 → 139 | 146 → 147 |
+| 17 × 512 points | 1421 → 343 | 1383 → 291 | 44 → 22 | 134 → 132 | 138 → 155 |
+
+For 17 contacts median tile application took 2.9 → 2.1 ms. The slowest
+warm burst took 1606 → 431 ms. The worst cold 8-contact process high-water
+mark rose from 302 to 334 MiB under JIT. Do not infer lower peak memory.
+Isolating the run optimization from the block reuse showed the run
+optimization accounts for most of the time saved. Reuse bounds allocation
+churn. It does not guarantee a smaller resident set.
+
+The separate importer and renderer regression used the private 41-tip
+pack, seven independently imported tips and one native pair. All 49
+two-color hashes matched 795bc55. Three additional 65,536 px cases
+matched Standard as well. The 52 cases ran in Standard, forced row
+interruptions and the ordered Viewport worker. All 104 ordered contacts
+completed without fallback. Verify history after both colors whenever
+both actions leave an undo record. No private inputs are shipped.
+
+These timings exclude event dispatch, painting the widget tree, texture
+uploads, project storage and replay encoding. They cannot be compared
+directly to the earlier 3.87 s artificial saturation debt. The earlier RSS
+sample also includes multiple full-document hash readbacks. Physical
+display stalls, mobile release peak memory and battery remain open.
+Keep the distinction between worker cost and end-to-end latency in
+[the ordered regression suite](../test/ordered_ink_test.dart).
+
 ### Opaque Hard Mix visits
 
 Independent Hard Mix returns one for a primary mask of exactly one, whatever

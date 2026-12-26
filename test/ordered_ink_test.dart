@@ -177,6 +177,76 @@ void main() {
     );
   }
 
+  test('wet Hard Mix spans retain rims, grain holes and old pigment', () async {
+    final worker = OrderedInk();
+    addTearDown(worker.stop);
+    final tip = paintPresets().first
+      ..hardness = 1
+      ..minWidth = .93
+      ..aspect = .72
+      ..angle = .31
+      ..secondary = await roundStamp(9, .11)
+      ..independentMask = true
+      ..combineMode = 20
+      ..grainDepth = .9
+      ..grainScale = 41
+      ..grainOnCanvas = false
+      ..smoothGrain = false;
+    tip.dynamics!.values.addAll({
+      'grainBrightness': .75,
+      'grainContrast': -.1,
+      'grainOffset': .5,
+      'grainTurn': .26,
+      'sizeJitter': .13,
+    });
+    tip.secondary!.dynamics!.values.addAll({
+      'opacityJitter': .15,
+      'scatter': .08,
+    });
+    final doc = _paper(tip), ref = _paper(tip);
+    for (final paper in [doc, ref]) {
+      paper.addImportedTiles(0, {
+        0: Uint32List(Sketch.tilePixels)..fillRange(0, 8192, 0x831439c1),
+        1: Uint32List(Sketch.tilePixels)..fillRange(4096, 14336, 0xffd16952),
+      });
+    }
+    final stages = [pixels(ref)];
+    // First a neutral Multiply texture. A single dark texel in the
+    // replacement then makes the unabridged sampler necessary. The long
+    // third path crosses the 32-generation prefix on untextured paint.
+    for (final (low, size) in [(90, 311.0), (0, 233.0), (90, 107.0)]) {
+      setBrushSource(tip, (
+        width: 2,
+        height: 2,
+        coverage: Uint8List.fromList([low, 113, 204, 252]),
+      ), grain: true);
+      if (size == 107) tip.grainType = 'NONE';
+      for (final paper in [doc, ref]) {
+        paper
+          ..libraryBrush = LibraryBrush.fromPackage(tip.package())
+          ..size = size
+          ..color = low == 0 ? 0xff2bb927 : 0xffb32548;
+      }
+      _begin(ref);
+      _serial(ref, _points);
+      stages.add(pixels(ref));
+      _begin(doc);
+      expect(await _submit(worker, doc, _points), isTrue);
+      expect(doc.finish(), isTrue);
+      expect(pixels(doc), stages.last);
+    }
+    expect(worker.completed, 3);
+    expect(worker.fallbacks, 0);
+    for (var i = 2; i >= 0; i--) {
+      doc.undo();
+      expect(pixels(doc), stages[i]);
+    }
+    for (final stage in stages.skip(1)) {
+      doc.redo();
+      expect(pixels(doc), stage);
+    }
+  });
+
   for (final mode in [1, 19, 20]) {
     test(
       'fixed grains preserve secondary history across eviction in mode $mode',

@@ -314,7 +314,8 @@ typedef _MaskMark = ({Offset center, _StampMask dab});
 // segmentation. A primary impression only samples mask marks already laid down.
 // Retain a bounded moving window. Never allocate a second document or layer.
 class _MaskPath {
-  _MaskPath(LibraryBrush primary, this.diameter, this.pixelSize, this.seed, this.trackBounds)
+  _MaskPath(LibraryBrush primary, this.diameter, this.pixelSize, this.seed,
+      this.trackBounds, this._spares)
     : _prefix = primary.combineMode == 20 ? [] : null,
       tip = primary.secondary!,
       base = primary.size;
@@ -388,6 +389,7 @@ class _MaskPath {
   // the primary samples. A short stamp journal handles first visits to a tile.
   static const blockLimit = 48;
   final bool trackBounds;
+  final List<_MaskBlock>? _spares;
   final _tiles = <int, _MaskBlock>{};
   // Union over the whole contact, including marks that have fallen out of
   // the 16-entry journal. A previously covered pixel must remain reachable.
@@ -399,6 +401,41 @@ class _MaskPath {
   // Later visits may hit a thin rim. They need the exact byte produced
   // after EACH earlier visit, including gaps and the 16-mark cutoff.
   final List<_MaskMark>? _prefix;
+
+  // The worker owns its input copy for the entire contact. A nearest
+  // Multiply grain is neutral if even its darkest texel clamps to one.
+  // Test the actual bytes once, without retaining another texture.
+  bool? _neutral;
+  bool neutralGrain(_GrainTreatment t) =>
+      t.mode == 1 && !t.tile.smooth && t.bias > 0 &&
+      t.tile.samples.length <= 65536 &&
+      (_neutral ??= t.tile.samples.every(
+        (v) => v / 255 * t.contrast + t.bias >= 1,
+      ));
+
+  // A fully opaque run still visits exactly the same blocks, including
+  // FIFO eviction and the occasional previously materialized pixel.
+  void opaqueRun(int x, int end, int y, Offset origin) {
+    final visit = 1 << (sequence - 1);
+    while (x < end) {
+      final block = blockAt(x, y);
+      final tags = block.deferred ??= Uint32List(128);
+      final generations = block.generations;
+      final limit = math.min(end, x + 64 - (x & 63));
+      var i = (y & 63) * 64 + (x & 63);
+      for (; x < limit; x++, i++) {
+        final previous = generations[i], word = i >> 5, bit = 1 << (i & 31);
+        if (previous == 0) {
+          tags[word] |= bit;
+          generations[i] = visit;
+        } else if ((tags[word] & bit) != 0) {
+          generations[i] = previous | visit;
+        } else if (previous != sequence && block.alpha[i] != 255) {
+          _update(block, i, x, y, origin);
+        }
+      }
+    }
+  }
 
   @pragma('vm:prefer-inline')
   bool deferOpaque(int x, int y) {
@@ -501,9 +538,9 @@ class _MaskPath {
         // Preserve FIFO eviction and clear both fields before the new
         // coordinates can observe coverage from the old block.
         tile = _tiles.remove(_tiles.keys.first)!;
-        tile.generations.fillRange(0, 4096, 0);
-        tile.alpha.fillRange(0, 4096, 0);
-        tile.deferred?.fillRange(0, 128, 0);
+        tile.reset();
+      } else if (_spares case final spare? when spare.isNotEmpty) {
+        tile = spare.removeLast()..reset();
       } else {
         tile = _MaskBlock();
       }
@@ -560,6 +597,12 @@ class _MaskPath {
 }
 
 class _MaskBlock {
+  void reset() {
+    generations.fillRange(0, 4096, 0);
+    alpha.fillRange(0, 4096, 0);
+    deferred?.fillRange(0, 128, 0);
+  }
+
   Uint32List? deferred;
   final alpha = Uint8List(4096);
   final generations = Uint32List(4096);

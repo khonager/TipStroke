@@ -37,7 +37,8 @@ class _InkFootprint {
 }
 
 class _LeasedInk extends MapBase<int, Uint32List> {
-  _LeasedInk(this.keysGranted, this.data);
+  _LeasedInk(this.keysGranted, this.data, this.masks);
+  final List<_MaskBlock> masks;
   final Set<int> keysGranted;
   final Map<int, Uint32List> data;
   void check(Object? key) {
@@ -109,6 +110,9 @@ void _orderedMain(SendPort output) async {
   final inbox = ReceivePort();
   output.send(inbox.sendPort);
   final cache = <int, Uint32List>{};
+  // Scratch belongs to this burst only. Never share a journal, points
+  // or pigment between contacts. Stopping the worker releases the pool.
+  final masks = <_MaskBlock>[];
   late _InkWork work;
   late _InkFootprint probe;
   late int planned;
@@ -132,9 +136,14 @@ void _orderedMain(SendPort output) async {
           cache.remove(key);
         }
         final elapsed = Stopwatch()..start();
-        final paper = _orderedDraw(work, base: _LeasedInk(probe.keys, cache));
+        final paper = _orderedDraw(
+          work, base: _LeasedInk(probe.keys, cache, masks),
+        );
+        final blocks = paper._maskPath?._tiles.values;
         final changed = paper._before!.keys.toList();
         paper.finish();
+        if (blocks != null) masks.addAll(blocks);
+        assert(masks.length <= _MaskPath.blockLimit);
         final raster = elapsed.elapsedMicroseconds;
         final removed = <int>[];
         var packet = <int, _InkTile>{};
