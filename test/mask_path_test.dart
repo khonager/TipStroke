@@ -45,6 +45,73 @@ Sketch line(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('Hard Mix reveals the byte from each earlier opaque visit', () async {
+    // The opaque half advances the secondary. The grey half then reads it.
+    // Standard resolves every visit. Interrupt the other path inside dabs.
+    final mask = await roundStamp(84, .02)
+      ..opacity = .059
+      ..dynamics = StampDynamics({'opacityJitter': .16, 'scatter': .07});
+    final primary = await roundStamp(74, .02)
+      ..shape = 'IMAGE'
+      ..angle = 0
+      ..shapeWidth = 4
+      ..shapeHeight = 1
+      ..shapePixels = Uint8List.fromList([71, 135, 255, 255])
+      ..smoothShape = false
+      ..opacity = .056
+      ..secondary = mask
+      ..independentMask = true
+      ..combineMode = 20;
+    Sketch render(LibraryBrush tip, {bool eager = false, bool large = false}) {
+      final s = Sketch(width: large ? 640 : 256, height: large ? 512 : 112)
+        ..sliceLargeStamps = !eager
+        ..tool = DrawingTool.pen
+        ..libraryBrush = tip
+        ..size = large ? 462 : 74;
+      final deadline = eager ? null : () => true;
+      final origin = large ? const Offset(200, 200) : Offset.zero;
+      void drain() {
+        while (s.hasPendingStamps) {
+          s.resumeStamps(deadline);
+        }
+      }
+
+      s.start(origin + const Offset(57, 56), 1, .17, 0,
+          colorSeed: 2121, deadline: deadline);
+      drain();
+      // Pass bit 31, leave the journal, then return to the original blocks.
+      s.extend(origin + const Offset(195, 59), .91, .22, .06, deadline: deadline);
+      drain();
+      s.extend(origin + const Offset(47, 49), .8, .16, .22, deadline: deadline);
+      drain();
+      s.finish();
+      return s;
+    }
+
+    for (final build in [true, false]) {
+      mask.studio.buildUp = build;
+      mask.opacity = build ? .059 : .55;
+      for (final interval in [.02, .16, .6]) {
+        primary.spacing = interval;
+        final expected = pixels(render(primary, eager: true));
+        final copy = decodeBrushFile(encodeBrushFile([primary])).brushes.single;
+        final result = render(copy);
+        final actual = pixels(result);
+        expect(actual, expected, reason: 'build $build, spacing $interval');
+        result.undo();
+        expect(pixels(result).every((v) => v == 0), isTrue);
+        result.redo();
+        expect(pixels(result), expected);
+        copy.secondary!.opacity = 1;
+        expect(pixels(render(copy)), isNot(actual));
+      }
+    }
+    // More than 48 blocks forces FIFO reuse while visit bits are live.
+    primary.spacing = .15;
+    expect(pixels(render(primary, large: true)),
+        pixels(render(primary, large: true, eager: true)));
+  });
+
   test('recycling secondary tiles clears coverage and generations', () async {
     final tip = await roundStamp(64, .1)
       ..secondary = await roundStamp(30, 2)

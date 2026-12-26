@@ -3198,9 +3198,18 @@ class Sketch {
       bottom = math.min(bottom, bounds.bottom.ceil());
       if (right <= left || bottom <= top) return;
     }
+    // Revealing earlier coverage may need multiple generations per pixel.
+    // Only defer on the ordered worker or where a row deadline can yield.
+    // Standard stays eager. Keep reflected and selected spans eager too.
+    final deferSolid = path != null && brush?.combineMode == 20 &&
+        (deadline != null || tiles is _LeasedInk) &&
+        selection == null && aids.mirrorCopies == 1;
+    final rowWork = deferSolid && deadline != null
+        ? (right - left) * path.sequence.clamp(1, 32)
+        : right - left;
     final cursor = resume ?? (deadline != null &&
-        (right - left) * (bottom - top) >= 32768 && !libraryPencil
-        ? _DabSlice(copy, top, right - left, pigment, baseOpacity, wet,
+        rowWork * (bottom - top) >= 32768 && !libraryPencil
+        ? _DabSlice(copy, top, rowWork, pigment, baseOpacity, wet,
             wetEdge, burnEdge, gradation)
         : null);
     final dynamicStamp=brush?.usesStamps==true&&brush?.dynamics!=null;
@@ -3665,11 +3674,13 @@ class Sketch {
                                 documentY.toDouble(),
                               ));
               if(path!=null){
-                final coverage = maskFirst
-                    ? masked
-                    : path.sample(x, y, copy, aids, maskSize, _dabDocumentOrigin);
-                // Flow controls blend influence, including for nonlinear height modes.
-                maskAlpha+=(mixMask(maskAlpha,coverage,brush.combineMode)-maskAlpha)*path.tip.flow;
+                if (!deferSolid || maskAlpha != 1 || !path.deferOpaque(x, y)) {
+                  final coverage = maskFirst
+                      ? masked
+                      : path.sample(x, y, copy, aids, maskSize, _dabDocumentOrigin);
+                  // Flow controls blend influence, including for nonlinear height modes.
+                  maskAlpha+=(mixMask(maskAlpha,coverage,brush.combineMode)-maskAlpha)*path.tip.flow;
+                }
               }else if(dual!=null){
                 final secondaryAlpha=dual.sample((reflected?-1:1)*X*pixelSize,Y*pixelSize,documentX.toDouble(),documentY.toDouble());
                 maskAlpha+=(mixMask(maskAlpha,secondaryAlpha,brush.combineMode)-maskAlpha)*dual.strength;

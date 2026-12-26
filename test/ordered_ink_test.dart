@@ -72,12 +72,12 @@ Future<bool> _submit(OrderedInk worker, Sketch doc, List<RevealPoint> input) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  for (final variant in ['wet', 'dual', 'darken', 'multiply', 'additive']) {
+  for (final variant in ['wet', 'dual', 'darken', 'multiply', 'hard mix', 'additive']) {
     test(
       'ordered $variant contacts preserve pixels, history and replay',
       () async {
         final tip = paintPresets().first;
-        if (variant == 'dual' || variant == 'darken' || variant == 'multiply') {
+        if (const {'dual', 'darken', 'multiply', 'hard mix'}.contains(variant)) {
           final dual = inkCases(
             [],
             stress: false,
@@ -86,7 +86,11 @@ void main() {
             ..secondary = dual.secondary!
             ..independentMask = true;
           if (variant != 'dual') {
-            tip.combineMode = variant == 'darken' ? 19 : 1;
+            tip.combineMode = switch (variant) {
+              'darken' => 19,
+              'hard mix' => 20,
+              _ => 1,
+            };
             tip.secondary!
               ..flow = 1
               ..size = 13;

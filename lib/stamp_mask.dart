@@ -308,12 +308,15 @@ class _GrainGrid {
   }
 }
 
+typedef _MaskMark = ({Offset center, _StampMask dab});
+
 // Advance in arc length, independently of primary scatter, repeats and input
 // segmentation. A primary impression only samples mask marks already laid down.
 // Retain a bounded moving window. Never allocate a second document or layer.
 class _MaskPath {
   _MaskPath(LibraryBrush primary, this.diameter, this.pixelSize, this.seed, this.trackBounds)
-    : tip = primary.secondary!,
+    : _prefix = primary.combineMode == 20 ? [] : null,
+      tip = primary.secondary!,
       base = primary.size;
   final LibraryBrush tip;
   final double base, pixelSize;
@@ -380,7 +383,8 @@ class _MaskPath {
     next -= distance;
   }
 
-  // 64 x 64 alpha tiles, limited to 1 MiB. Rasterize on demand only where
+  // 64 x 64 alpha tiles, including at most 24 KiB of deferred bits.
+  // Total pixel storage stays below 1 MiB. Rasterize only where
   // the primary samples. A short stamp journal handles first visits to a tile.
   static const blockLimit = 48;
   final bool trackBounds;
@@ -388,7 +392,31 @@ class _MaskPath {
   // Union over the whole contact, including marks that have fallen out of
   // the 16-entry journal. A previously covered pixel must remain reachable.
   int left = 1 << 30, top = 1 << 30, right = -(1 << 30), bottom = -(1 << 30);
-  final _history = <({Offset center, _StampMask dab})>[];
+  final _history = <_MaskMark>[];
+
+  // Hard Mix maps a fully covered primary to one for any secondary.
+  // Keep a bounded set of visit times instead of sampling invisible ink.
+  // Later visits may hit a thin rim. They need the exact byte produced
+  // after EACH earlier visit, including gaps and the 16-mark cutoff.
+  final List<_MaskMark>? _prefix;
+
+  @pragma('vm:prefer-inline')
+  bool deferOpaque(int x, int y) {
+    if (_prefix == null || sequence > 32 || sequence == 0) return false;
+    // Visit the same blocks in the same order, even across FIFO eviction.
+    final block = blockAt(x, y);
+    final i = (y & 63) * 64 + (x & 63);
+    final tags = block.deferred ??= Uint32List(128);
+    final word = i >> 5, bit = 1 << (i & 31);
+    if ((tags[word] & bit) == 0) {
+      if (block.generations[i] != 0) return false;
+      tags[word] |= bit;
+    }
+    // Until the first real read, reuse the otherwise empty generation.
+    block.generations[i] |= 1 << (sequence - 1);
+    return true;
+  }
+
   void _emit(
     Offset p,
     double pressure,
@@ -422,6 +450,7 @@ class _MaskPath {
     }
     if (_history.length == 16) _history.removeAt(0);
     _history.add((center: p, dab: m));
+    if (sequence <= 32) _prefix?.add(_history.last);
   }
 
   _MaskBlock? _last;
@@ -447,6 +476,10 @@ class _MaskPath {
     final offset = (y & 63) * 64 + (x & 63);
     // Saturated alpha is invariant under both maximum and accumulation.
     if (block.alpha[offset] == 255) return 1;
+    final tags = block.deferred;
+    if (tags != null && (tags[offset >> 5] & (1 << (offset & 31))) != 0) {
+      _resolve(block, offset, x, y, origin);
+    }
     if (block.generations[offset] != sequence) {
       _update(block, offset, x, y, origin);
     }
@@ -470,6 +503,7 @@ class _MaskPath {
         tile = _tiles.remove(_tiles.keys.first)!;
         tile.generations.fillRange(0, 4096, 0);
         tile.alpha.fillRange(0, 4096, 0);
+        tile.deferred?.fillRange(0, 128, 0);
       } else {
         tile = _MaskBlock();
       }
@@ -478,14 +512,35 @@ class _MaskPath {
     _last = tile;
   }
 
+  void _resolve(_MaskBlock block, int i, int x, int y, Offset origin) {
+    var previous = 0, coverage = 0, pending = block.generations[i];
+    while (pending != 0 && coverage != 255) {
+      final end = (pending & -pending).bitLength;
+      coverage = _accumulate(
+        _prefix!, math.max(previous, end - 16), end, coverage, x, y, origin,
+      );
+      previous = end;
+      pending &= pending - 1;
+    }
+    block.deferred![i >> 5] &= ~(1 << (i & 31));
+    block.generations[i] = previous;
+    block.alpha[i] = coverage;
+  }
+
   void _update(_MaskBlock block, int offset, int x, int y, Offset origin) {
-    double alpha = block.alpha[offset] / 255;
-    final start = math.max(
-      0,
-      block.generations[offset] + _history.length - sequence,
+    final start = math.max(0, block.generations[offset] + _history.length - sequence);
+    block.alpha[offset] = _accumulate(
+      _history, start, _history.length, block.alpha[offset], x, y, origin,
     );
-    for (int i = start; alpha < 1 && i < _history.length; i++) {
-      final mark = _history[i];
+    block.generations[offset] = sequence;
+  }
+
+  @pragma('vm:prefer-inline')
+  int _accumulate(List<_MaskMark> history,
+      int start, int end, int coverage, int x, int y, Offset origin) {
+    double alpha = coverage / 255;
+    for (int i = start; alpha < 1 && i < end; i++) {
+      final mark = history[i];
       final dx = (x + .5 - mark.center.dx) * pixelSize;
       final dy = (y + .5 - mark.center.dy) * pixelSize;
       if (dx.abs() > mark.dab.radiusX || dy.abs() > mark.dab.radiusY)
@@ -500,12 +555,12 @@ class _MaskPath {
           mark.dab.strength;
       alpha = maximum ? math.max(alpha, a) : alpha + (1 - alpha) * a;
     }
-    block.generations[offset] = sequence;
-    block.alpha[offset] = (alpha * 255).round().clamp(0, 255);
+    return (alpha * 255).round().clamp(0, 255);
   }
 }
 
 class _MaskBlock {
+  Uint32List? deferred;
   final alpha = Uint8List(4096);
   final generations = Uint32List(4096);
 }

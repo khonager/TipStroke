@@ -549,13 +549,110 @@ A separate eight-contact Wet Mix profile counted 6,562,771 mask lookups,
 and no same-generation hits. A prototype culling candidates per 64 px
 row segment matched the final hash. Median time to commit eight strokes
 over four warmed trials per version changed from 1332 to 1325 ms, inside
-the observed variation. It remains outside the app. The next CPU target
-is a native span kernel for the independent secondary. Pass a bounded row of
+the observed variation. It remains outside the app. A possible follow-up
+is a native span kernel for visible secondary samples. Pass a bounded row of
 typed data, retain the existing ordered accumulator, preserve division
 and disable contraction. Require matching intermediate coverage as well
 as final ARGB, and include both copies and synchronization in timing.
 The separate [FFI microbenchmark](#brush-stress-tests) does not measure
 a complete brush. No new native code ships.
+
+### Opaque Hard Mix visits
+
+Independent Hard Mix returns one for a primary mask of exactly one, whatever
+the secondary byte. The flow adjustment then adds zero. Pressure, edges, pickup and
+deposition still run once in their usual order. Transparent and partially
+covered primary pixels still need secondary coverage.
+
+On the ordered worker and in interruptible pen work, keep the original
+FIFO access for each pixel. Until the first read, its generation word can
+instead hold a bit for each visited secondary generation from 1 to 32.
+One tag bit per pixel distinguishes a visit set from a generation number.
+Repeated visits at one generation share a bit. The prefix retains up to
+32 mark references per contact. Tags cost at most 24 KiB across 48 blocks,
+leaving total mask pixel storage at 984 KiB. Eviction clears the tags too.
+
+An exposed rim, partial texture or visit past the prefix reads the bits from
+oldest to newest. Each step uses the original 16-mark window, the original
+maximum or accumulation rule, and **rounds to a byte before the next step**.
+A materialized pixel returns to the normal journal. Marks and seeds advance
+regardless of visibility. Neither the document nor the brush format changes.
+
+An unrestricted prototype concentrated 22 ms of mask work on the 33rd
+pass over a synthetic stationary 160 × 160 area on Linux x64. Standard
+therefore keeps eager reads. Sliced work weights the deadline check by up
+to 32 generations and can yield inside a smaller dab. A worker can resolve
+a dense prefix without occupying the UI isolate. Reflected and selected
+spans retain normal reads. A forced synchronous completion can still wait
+for outstanding work. A row itself is indivisible.
+
+[Regression coverage](../test/mask_path_test.dart) compares full ARGB with
+Standard for sparse and dense crossings, seeded scattering, both accumulation
+laws, multiple journal windows, FIFO reuse, exchange, undo and redo. The
+[ordered tests](../test/ordered_ink_test.dart) also compare the worker
+against serial paint. Run `./tipstroke test test/mask_path_test.dart test/ordered_ink_test.dart test/large_stamp_test.dart`.
+
+**Measurements against c9ab5ee.** A trace from a 512 px imported wet
+dual recorded 841,965 visits, with only 82 below full primary coverage.
+An isolated Dart AOT replay of the captured mask geometry took 40.3 → 6.0 ms
+median and 49.7 → 10.7 ms p95 in alternating order, 30 timed passes per
+version. The same replay for the 65,536 px Multiply control took 38.4 →
+35.9 ms median. Separately, 3,120,000 generated Hard Mix outputs across
+100 seeds matched byte for byte, including delayed reads beyond the prefix.
+These measure the mask only. The host had no working release Flutter display.
+
+The full Flutter debug runs used the existing device-comparison inputs
+in Sliced with a non-expiring deadline, so the clock included all drawing
+and no scheduled pauses. Each process performed a Standard reference,
+seven warmups and 13 timed passes. Two processes per version ran in
+old/new/new/old order. Wet Mix 512 wall median fell from 127 to 54 ms,
+p95 from 193 to 105 ms and peak from 208 to 174 ms. Median Linux thread
+CPU time fell from 127 to 52 ms. All 11 ARGB hashes matched. The separate
+two-color comparison with forced row interruptions also matched across
+the 41 private imports, seven independent imports and a native screen pair.
+
+This is specific to eligible Hard Mix coverage. Control wall medians
+in ms varied in both directions on the shared host. The native screen
+pair changed from 17.8 to 17.2, Wheatgrass 109 to 102, Paper Daisy 32.8 to
+33.0, Lightpen 96.7 to 102.8 and a 65,536 px dual from 89 to 94. The
+latter's p95 changed from 122 to 126 ms and its worst from 122 to 207.
+These controls do not enter the new path. No general speedup is inferred.
+
+Eight overlapping Wet Mix contacts at 512 px went through DrawingPage
+with 104 stylus events, changing pressure and tilt, a rotated 768 × 512
+document, a serial reference, a warmup and three timed Viewport bursts per
+layout. Each burst verifies the final pixels and all eight undo and redo
+states. The split layout ran old then new and the full layout ran new
+then old. Entries are medians in ms. The last two columns give the median
+of each trial's p95 pump gap and the worst single gap, respectively.
+
+| Logical surface | Worker raster | First down to commit | Last lift to commit | Gap p95 | Max gap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 713.5 × 900 | 2134 → 780 | 2389 → 888 | 2331 → 873 | 87 → 53 | 182 → 115 |
+| 1440 × 900 | 1734 → 663 | 1987 → 865 | 1949 → 857 | 61 → 68 | 183 → 104 |
+
+All 96 timed contacts finished on the worker without fallback or a
+capacity hit. All 20 serial, warmup and measured sequences agreed on the
+complete history digest. No worker was busy after disposal. Median tile
+application stayed below 1 ms. Peak sampled process RSS
+changed from 494 to 476 MiB and 470 to 487 MiB. Closing **after** those
+history operations waited on concurrent saves and recording. Median close
+grew from 1399 to 1843 ms and from 1462 to 2142 ms. A shorter render can
+leave more recording pending. These runs do not isolate the cause.
+
+In one 1536 × 1536 saturation run per version, 17 contacts of 512 points
+each reached the ordered worker with zero fallbacks. The unchanged queue
+held 8192 pending points. A deliberate 18th contact hit the guard exactly
+once. Finishing, undoing, redoing and retrying matched Standard and the
+previous build. Worker paint took 5.98 → 2.94 s. Time from last lift to
+commit took 7.00 → 3.87 s, and the entire simulated input and drain took
+26.13 → 25.07 s. The p95 pump gap fell from 72 to 64 ms, but the worst
+rose from 286 to 328 ms, process RSS at the sample rose from 302 to 455 MiB,
+and recorder drain on exit took 2.49 → 4.01 s. This is one shared-host
+debug run per build. Treat it as evidence of remaining backlog and
+variability. Physical display latency, battery and Xiaomi release behavior
+remain unmeasured. Next separate recorder compression, durable file writes
+and worker contention in a sustained profile before changing storage.
 
 ### Exact image stamps and blending
 
