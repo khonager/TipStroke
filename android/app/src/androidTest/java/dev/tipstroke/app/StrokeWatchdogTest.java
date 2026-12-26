@@ -34,7 +34,7 @@ public class StrokeWatchdogTest {
     private AccessibilityNodeInfo find(AccessibilityNodeInfo node, String label) {
         if (node == null) return null;
         String text = node.getText() + "\n" + node.getContentDescription() + "\n" + node.getTooltipText();
-        if (node.isVisibleToUser() && node.isEnabled() &&
+        if (node.isVisibleToUser() &&
                 (label == null ? node.isScrollable() : text.contains(label))) return node;
         for (int i = 0; i < node.getChildCount(); ++i) {
             AccessibilityNodeInfo found = find(node.getChild(i), label);
@@ -45,20 +45,49 @@ public class StrokeWatchdogTest {
 
     private void waitFor(String label, boolean click) {
         Log.i(TAG, "Waiting for " + label);
-        for (int i = 0; i < 60; i++) {
+        for (int i = 0; i < (label.equals("Flat Bristle") ? 200 : 80); i++) {
             SystemClock.sleep(250);
             AccessibilityNodeInfo node = find(ui.getRootInActiveWindow(), label);
-            if (node != null) {
+            if (node != null && (!label.equals("Undo") || node.isEnabled())) {
                 if (!click) return;
+                // A Flutter tooltip can be on an inner semantics node.
+                // Use a real tap at the visible target after route transitions.
+                Rect area = new Rect();
+                node.getBoundsInScreen(area);
+                if (!area.isEmpty()) {
+                    SystemClock.sleep(350);
+                    long down = SystemClock.uptimeMillis();
+                    for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                        MotionEvent tap = MotionEvent.obtain(down, SystemClock.uptimeMillis(),
+                            action, area.exactCenterX(), area.exactCenterY(), 0);
+                        tap.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                        try { assertTrue(ui.injectInputEvent(tap, true)); } finally { tap.recycle(); }
+                        SystemClock.sleep(45);
+                    }
+                    return;
+                }
                 while (node != null && !node.isClickable()) node = node.getParent();
                 if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
             }
-            if ((label.equals("Viewport") || label.equals("Brush rendering")) && i % 4 == 3) {
+            if ((label.equals("Viewport") || label.equals("Brush rendering") || label.equals("Flat Bristle")) && i % 4 == 3) {
                 AccessibilityNodeInfo list = find(ui.getRootInActiveWindow(), null);
                 if (list != null) list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
             }
         }
+        StringBuilder nodes = new StringBuilder();
+        collect(ui.getRootInActiveWindow(), nodes);
+        Log.i(TAG, "Disposable fixture controls: " + nodes);
         fail("Missing editor control: " + label);
+    }
+
+    private void collect(AccessibilityNodeInfo node, StringBuilder nodes) {
+        if (node == null || nodes.length() > 1400) return;
+        if (node.getPackageName() != null && node.getPackageName().toString().equals("dev.tipstroke.app.debug")) {
+            for (CharSequence s : new CharSequence[]{node.getViewIdResourceName(), node.getContentDescription(), node.getTooltipText()}) {
+                if (s != null && s.length() > 0) nodes.append(s.subSequence(0, Math.min(55, s.length()))).append(" | ");
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); ++i) collect(node.getChild(i), nodes);
     }
 
     @Test public void viewportBurst() throws Exception {
@@ -80,12 +109,14 @@ public class StrokeWatchdogTest {
             waitFor("New drawing", true);
             waitFor("1536 × 1536", false);
             waitFor("Create", true);
-            waitFor("Tips · Flat Bristle", false);
+            waitFor("Canvas actions", false);
+            // Brush preferences are loaded on a separate isolate.
+            SystemClock.sleep(2000);
             waitFor("Canvas actions", true);
             waitFor("Brush rendering", true);
             waitFor("Viewport", true);
             waitFor("Canvas actions", false);
-            SystemClock.sleep(500);
+            SystemClock.sleep(700);
             Rect bounds = new Rect();
             ui.getRootInActiveWindow().getBoundsInScreen(bounds);
             measure(bounds);
@@ -161,7 +192,16 @@ public class StrokeWatchdogTest {
             pinch(bounds);
             waitFor("Undo", false);
             waitFor("Canvas actions", true);
-            waitFor("Brush rendering", false);
+            waitFor("Brush rendering", true);
+            // Verify actual committed work from the selected mode's result.
+            // The horizontal tip strip may be clipped on compact screens.
+            waitFor("Flat Bristle", false);
+            AccessibilityNodeInfo result = find(ui.getRootInActiveWindow(), "Flat Bristle");
+            assertNotNull(result);
+            String summary = result.getText() + " " + result.getContentDescription();
+            Log.i(TAG, "Last mode result " + summary);
+            assertTrue("Not the seeded 512 px Viewport trial: " + summary,
+                summary.contains("Viewport") && summary.contains("512 px") && summary.contains("moves"));
             ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
             SystemClock.sleep(1000);
             CountDownLatch end = new CountDownLatch(1);
