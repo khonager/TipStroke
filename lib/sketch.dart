@@ -2342,8 +2342,13 @@ class Sketch {
 
   static int blend(int dst, int src, double coverage) {
     if (coverage == 1 && (dst == 0 || (src >>> 24) == 255)) return src;
-    return _sourceOver(dst, src, (src >>> 24) / 255 * coverage.clamp(0, 1));
+    return _sourceOver(dst, src, (src >>> 24) / 255 * _unit(coverage));
   }
+
+  // Match double.clamp(0.0, 1.0), including -0 and NaN, without
+  // num.compareTo in each stamp's blend, texture and subpixel rim.
+  @pragma('vm:prefer-inline')
+  static double _unit(double v) => v <= 0 ? 0.0 : v < 1 ? v : 1.0;
 
   static int _sourceOver(int dst, int src, double sa) {
     if (sa <= 0) return dst;
@@ -2351,6 +2356,12 @@ class Sketch {
     final a = sa + da;
     if (da == 0 || ((src ^ dst) & 0x00ffffff) == 0) {
       return ((a * 255).round() << 24) | (src & 0x00ffffff);
+    }
+    if (a == 1) {
+      return 0xff000000 |
+          (((src >> 16 & 255) * sa + (dst >> 16 & 255) * da).round() << 16) |
+          (((src >> 8 & 255) * sa + (dst >> 8 & 255) * da).round() << 8) |
+          ((src & 255) * sa + (dst & 255) * da).round();
     }
     return ((a * 255).round() << 24) |
         (_overChannel(src >> 16, dst >> 16, sa, da, a) << 16) |
@@ -3214,8 +3225,13 @@ class Sketch {
     final skipEmptyShape = dynamicStamp && secondary == null &&
         stampMode == LayerBlendMode.normal && unrestricted &&
         tool == DrawingTool.pen && !_inside;
-    if (skipEmptyShape && brush != null && brush.shape == 'IMAGE' &&
-        selection == null && layer.linkedColor == null && _inkCoverage == null &&
+    // The same image sampler also handles isolated linear-light contacts
+    // and maximum-coverage paint. Other blends retain the general loop.
+    final lit = _emission != null && _inkCoverage == null && wet == null &&
+        dynamicStamp && secondary == null && unrestricted &&
+        tool == DrawingTool.pen && !_inside;
+    if ((skipEmptyShape || lit) && brush != null && brush.shape == 'IMAGE' &&
+        selection == null && layer.linkedColor == null && _evenPaint == null &&
         treatment != null && hardness == 1 && inkRounding == 1 &&
         !graphite && !softInk && !reflected && pixelSize == 1 &&
         _dabDocumentOrigin == Offset.zero && burnEdge == 0 && wetEdge == 0 &&
@@ -3574,7 +3590,7 @@ class Sketch {
               : lengthSquared < fullEdgeSquared
               ? 0.0
               : math.sqrt(lengthSquared);
-          final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
+          final edge = _unit((1 - d) * radius + .5);
           if (edge <= 0) continue;
           final old =
               smudged ?? (unrestricted ? (tile?[offset] ?? 0) : read(x, y));
@@ -3774,6 +3790,10 @@ class Sketch {
     bool Function()? deadline,
   ) {
     final cx = center.dx, cy = center.dy, stride = _stride;
+    final emission = _emission, coverage = _inkCoverage;
+    final add = brush.stampBlend == LayerBlendMode.add;
+    final baseTiles = wet != null || emission != null || coverage != null
+        ? _strokeBase : null;
     final full = base * opacity;
     final image = brush.smoothShape ? brush.shapePixels : null;
     final width = brush.shapeWidth, height = brush.shapeHeight;
@@ -3785,6 +3805,7 @@ class Sketch {
         : null;
     grid?.prepare(grain, left, right, cx);
     if (inkMode == InkMode.throughput && wet == null && grid != null &&
+        emission == null && coverage == null &&
         sn == 0 && cs == 1 && image != null && right - left >= 32) {
       var rows = _shapeRows;
       if (rows == null || rows.capacity < right - left) {
@@ -3797,26 +3818,41 @@ class Sketch {
       return;
     }
 
+    // Intersect the rotated source box with each scanline. Keep a
+    // one-pixel margin and the original exact transform at the border.
+    // Near-axis dabs use the existing bounds to avoid ill-conditioned
+    // intersections and unnecessary work on narrow rows.
+    final clip = right - left >= 64 && cs.abs() >= .01 && sn.abs() >= .01;
     final visible = cursor?.visible;
     for (int i = cursor?.row ?? top; i < bottom; i++) {
       if (cursor != null && _pauseRow(cursor, i, deadline)) return;
       final y = visible?.row(i) ?? i;
       final dy = y + .5 - cy;
       final ys = dy * sn, yc = dy * cs;
+      int begin = left, stop = right;
+      if (clip) {
+        final ux = cx - .5 - ys / cs, vx = cx - .5 + yc / sn;
+        final halfU = wide / cs.abs(), halfV = minor / sn.abs();
+        begin = math.max(left, math.max(ux - halfU, vx - halfV).floor() - 1);
+        stop = math.min(right, math.min(ux + halfU, vx + halfV).ceil() + 2);
+        if (begin >= stop) continue;
+      }
       grid?.row(grain, y, dy);
       final row = (y % tileSize) * tileSize;
       final line = (y ~/ tileSize) * stride;
-      for (int start = left; start < right;) {
+      for (int start = begin; start < stop;) {
         final col = start ~/ tileSize;
-        final key = line + col, end = math.min(right, (col + 1) * tileSize);
+        final key = line + col, end = math.min(stop, (col + 1) * tileSize);
         final offset = row - col * tileSize;
         var tile = tiles[key];
-        final contact = wet != null && _strokeBase!.containsKey(key) ? _strokeBase![key] : tile;
+        final contact = baseTiles != null && baseTiles.containsKey(key) ? baseTiles[key] : tile;
+        var light = emission?[key];
+        var painted = coverage?[key];
         bool changed = false;
         for (int x = start; x < end; x++) {
           final j = offset + x;
           final old = tile?[j] ?? 0;
-          if (wet == null && old == pigment) continue;
+          if (wet == null && emission == null && old == pigment) continue;
           final dx = x + .5 - cx;
           final u = (dx * cs + ys) / wide;
           if (u.abs() > 1) continue;
@@ -3837,7 +3873,26 @@ class Sketch {
           if (gradation > 0) amount *= 1 - gradation * (v + 1) * .5;
           if (amount <= 0) continue;
           wet?.sample(contact?[j] ?? 0, amount);
-          final value = _sourceOver(old, pigment, amount.clamp(0.0, 1.0));
+          final int value;
+          if (emission != null) {
+            final prior = contact?[j] ?? 0;
+            if (prior >>> 24 == 0) {
+              value = compositeLinearLight(old, pigment, amount, add: false);
+            } else {
+              light ??= emission[key] = Uint32List(tilePixels);
+              final stroke = light[j] = compositeLinearLight(
+                  light[j], pigment, amount, add: false);
+              value = compositeLinearLight(prior, stroke, 1, add: add);
+            }
+          } else if (coverage != null) {
+            final level = (_unit(amount) * 255).round();
+            if (level <= (painted?[j] ?? 0)) continue;
+            painted ??= coverage[key] = Uint8List(tilePixels);
+            painted[j] = level;
+            value = _sourceOver(contact?[j] ?? 0, pigment, level / 255);
+          } else {
+            value = _sourceOver(old, pigment, _unit(amount));
+          }
           if (old == value) continue;
           if (!changed) {
             tile = _writableStrokeTile(tiles, key, tile);

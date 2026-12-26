@@ -24,11 +24,39 @@ Sketch draw(LibraryBrush b, double p, {double size = 84}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('source-over preserves byte rounding at and below opaque alpha', () {
+    for (final background in [0xff2080c9, 0xfe2080c9, 0x042080c9]) {
+      for (final pigment in [0xff71da91, 0x8071da91]) {
+        for (int i = 1; i <= 255; i++) {
+          final coverage = i / 255;
+          final sa = (pigment >>> 24) / 255 * coverage;
+          final da = (background >>> 24) / 255 * (1 - sa);
+          final a = sa + da;
+          var expected = (a * 255).round() << 24;
+          for (final shift in [0, 8, 16]) {
+            final c = (pigment >> shift & 255) * sa +
+                (background >> shift & 255) * da;
+            expected |= (c / a).round() << shift;
+          }
+          expect(Sketch.blend(background, pigment, coverage), expected);
+        }
+      }
+    }
+    // Replacing division by reciprocal multiplication loses this half byte.
+    expect(Sketch.blend(0x042080c9, 0xff71da91, 12 / 255) & 255, 159);
+  });
+
   test('linear emission respects coverage, pigment and the selected blend', () {
     int emit(int dst, int src, double a, {bool add = true}) =>
         compositeLinearLight(dst, src, a, add: add);
     expect(emit(0, 0xff00ba33, .5), 0x8000ba33);
     expect(emit(0x80112233, 0xff00ff00, 0), 0x80112233);
+    for (final add in [true, false]) {
+      int over(double amount) => emit(0xfed401ff, 0xa8fb7de4, amount, add: add);
+      expect(over(-.1), 0xfed401ff);
+      expect(over(1.25), over(1));
+      expect(over(.65), isNot(over(1)));
+    }
     expect(emit(0xffff0000, 0xff00ff00, 1), 0xffffff00);
     expect(emit(0xffffffff, 0xff000000, 1), 0xffffffff);
     expect(emit(0, 0xff000000, 1), 0xff000000);

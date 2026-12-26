@@ -210,7 +210,8 @@ int compositeLinearLight(
   double coverage, {
   required bool add,
 }) {
-  final sa = (src >>> 24) / 255 * coverage.clamp(0.0, 1.0);
+  if (coverage <= 0) return dest;
+  final sa = (src >>> 24) / 255 * (coverage < 1 ? coverage : 1.0);
   if (sa <= 0) return dest;
   final da = (dest >>> 24) / 255;
   if (da == 0) {
@@ -218,15 +219,19 @@ int compositeLinearLight(
     return alpha == 0 ? 0 : alpha << 24 | (src & 0xffffff);
   }
   final alpha = add ? math.min(1.0, sa + da) : sa + da * (1 - sa);
-  int channel(int shift) {
-    final b = _linear[(dest >> shift) & 255] * da;
-    final s = _linear[(src >> shift) & 255] * sa;
-    final energy = add ? b + s : b + s - b * s;
-    return _encoded[(energy / alpha * 65535).round().clamp(0, 65535)];
-  }
-
   return (alpha * 255).round() << 24 |
-      channel(16) << 16 |
-      channel(8) << 8 |
-      channel(0);
+      _lightChannel(dest >> 16, src >> 16, da, sa, alpha, add) << 16 |
+      _lightChannel(dest >> 8, src >> 8, da, sa, alpha, add) << 8 |
+      _lightChannel(dest, src, da, sa, alpha, add);
+}
+
+// No capturing closure per lit texel. Keep the division before scaling,
+// including for near-opaque destinations, to preserve byte rounding.
+@pragma('vm:prefer-inline')
+int _lightChannel(int dest, int src, double da, double sa, double alpha, bool add) {
+  final b = _linear[dest & 255] * da;
+  final s = _linear[src & 255] * sa;
+  final energy = add ? b + s : b + s - b * s;
+  final value = alpha == 1 ? energy : energy / alpha;
+  return _encoded[value >= 1 ? 65535 : (value * 65535).round()];
 }

@@ -11,7 +11,7 @@ import 'studio_texture_test.dart' show pixels;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  for (final variant in ['linear', 'glaze', 'darken', 'wet']) {
+  for (final variant in ['linear', 'screen', 'glaze', 'darken', 'wet']) {
     test(
       'exact grain columns and scalar sampling agree for $variant',
       () async {
@@ -20,9 +20,14 @@ void main() {
           ..minWidth = .87;
         switch (variant) {
           case 'linear':
+          case 'screen':
             tip
+              ..aspect = .57
+              ..angle = variant == 'screen' ? 1.17 : -.83
               ..linearEmission = true
-              ..stampBlend = LayerBlendMode.add;
+              ..stampBlend = variant == 'screen'
+                  ? LayerBlendMode.screen
+                  : LayerBlendMode.add;
             tip.studio.buildUp = true;
             expect(tip.emitsLinearLight, true);
           case 'glaze':

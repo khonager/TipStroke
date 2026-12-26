@@ -212,7 +212,7 @@ class _GrainTreatment {
 
   @pragma('vm:prefer-inline')
   double combine(double shape, double v) {
-    final g = (v * contrast + bias).clamp(0.0, 1.0);
+    final g = Sketch._unit(v * contrast + bias);
     final mixed = mode == 1 ? shape * g : mixMask(shape, g, mode);
     return shape + depth * (mixed - shape);
   }

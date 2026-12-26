@@ -449,6 +449,28 @@ each took 0.078–0.097 ms. The last commit to settled callback took
 12.8–18.3 ms. Yielding reduced blocking at the cost of longer total drain.
 Host test pumps, readbacks and debug code do not predict display latency.
 
+### Exact image stamps and blending
+
+The shared full-resolution image loop now handles a linear Add or Screen
+contact and maximum coverage as well as ordinary pigment. It reads the
+original tile for each contact. On previously painted pixels the light
+accumulator still belongs to this stroke alone. A maximum-coverage stamp
+updates its byte mask before blending against the original pigment.
+Selections, linked colors, reference layers, unsupported edges and other
+blends still follow the general loop.
+
+For a rotated image the two source axes constrain the horizontal span
+on each scanline. Leave a pixel of margin and still evaluate the original
+transform, rim, grain and bilinear filter. Near-axis angles and small
+rows use the original bounds. The color loop keeps binary64 order and
+channel division unless the divisor is exactly one. Multiplying by a
+reciprocal can change the byte at a half-way boundary.
+
+[Sampling checks](../test/grain_columns_test.dart) compare forced pauses
+against the full-selection scalar path including cross-color overlaps,
+linear light, glaze, wet paint and replay. [Blend tests](../test/stamp_blending_test.dart)
+exercise transparent, partially covered and opaque pigments.
+
 ### Ordered Viewport ink
 
 A fast second gesture can arrive before the first impression has run.
