@@ -907,6 +907,9 @@ class StampGrainTile {
   final double period;
   // Power-of-two repeat lets integer document coordinates address the
   // original mask exactly, including its off pixels.
+  bool get unitGrid => !smooth && width == height && period == width &&
+      (width & (width - 1)) == 0;
+
   late final bool binaryGrid = width == height && period == width &&
       (width & (width - 1)) == 0 &&
       samples.every((sample) => sample == 0 || sample == 255);

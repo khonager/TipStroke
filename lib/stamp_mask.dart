@@ -75,7 +75,16 @@ class _StampMask {
       displacement,
     );
     grain = treatment?.tile ?? tip.stampGrain;
+    final tile = grain;
+    fixed = treatment == null && tip.grainOnCanvas && tile?.unitGrid == true
+        ? tile
+        : null;
+    solidRound = (fixed != null || tile == null) &&
+        tip.shape == 'ROUND' && hardness == 1;
   }
+
+  late final StampGrainTile? fixed;
+  late final bool solidRound;
   late final _GrainTreatment? treatment;
   final LibraryBrush tip;
   late final StampGrainTile? grain;
@@ -85,12 +94,27 @@ class _StampMask {
   double radiusX = 0, radiusY = 0;
   final marks = <(Offset, double, double, double, double, double, int)>[];
   double sample(double x, double y, double px, double py) {
+    // The secondary mask is sampled in document coordinates. A fixed
+    // nearest grid is identical for every impression at this location.
+    final grid = fixed;
+    double weight = 1;
+    if (grid != null) {
+      final wrap = grid.width - 1;
+      weight = grid.samples[(py.floor() & wrap) * grid.width + (px.floor() & wrap)] / 255;
+      if (weight == 0) return 0;
+    }
     double total = 0;
     for (int i = 0; i < marks.length; i++) {
       final (offset, c, s, opacity, r, extent, reflection) = marks[i];
       final dx = x - offset.dx, dy = y - offset.dy;
       if (dx.abs() > extent || dy.abs() > extent) continue;
       final u = dx * c + dy * s, v = (dy * c - dx * s) / tip.aspect;
+      if (solidRound) {
+        if (math.sqrt(u * u + v * v) <= 1) {
+          total += (1 - total) * (opacity * weight);
+        }
+        continue;
+      }
       final dist = box
           ? math.max(u.abs(), v.abs())
           : math.sqrt(u * u + (tip.shape == 'OVAL' ? 4 : 1) * v * v);
@@ -113,6 +137,8 @@ class _StampMask {
           px,
           py,
         );
+      } else if (grid != null) {
+        a *= weight;
       } else if (grain != null)
         a *= tip.grainOnCanvas
             ? grain!.sample(px, py)
@@ -417,52 +443,65 @@ class _MaskPath {
       x = p.dx.floor();
       y = p.dy.floor();
     }
-    final key = ((y >> 6) << 32) ^ (x >> 6).toUnsigned(32);
-    if (_last == null || key != _key) {
-      _key = key;
-      var tile = _tiles[key];
-      if (tile == null) {
-        if (_tiles.length >= blockLimit) {
-          // Preserve FIFO eviction and clear both fields before the new
-          // coordinates can observe coverage from the old block.
-          tile = _tiles.remove(_tiles.keys.first)!;
-          tile.generations.fillRange(0, 4096, 0);
-          tile.alpha.fillRange(0, 4096, 0);
-        } else {
-          tile = _MaskBlock();
-        }
-        _tiles[key] = tile;
-      }
-      _last = tile;
-    }
-    final block = _last!;
+    final block = blockAt(x, y);
     final offset = (y & 63) * 64 + (x & 63);
+    // Saturated alpha is invariant under both maximum and accumulation.
+    if (block.alpha[offset] == 255) return 1;
     if (block.generations[offset] != sequence) {
-      double alpha = block.alpha[offset] / 255;
-      final start = math.max(
-        0,
-        block.generations[offset] + _history.length - sequence,
-      );
-      for (int i = start; alpha < 1 && i < _history.length; i++) {
-        final mark = _history[i];
-        final dx = (x + .5 - mark.center.dx) * pixelSize;
-        final dy = (y + .5 - mark.center.dy) * pixelSize;
-        if (dx.abs() > mark.dab.radiusX || dy.abs() > mark.dab.radiusY)
-          continue;
-        final a =
-            mark.dab.sample(
-              dx,
-              dy,
-              x * pixelSize + origin.dx,
-              y * pixelSize + origin.dy,
-            ) *
-            mark.dab.strength;
-        alpha = maximum ? math.max(alpha, a) : alpha + (1 - alpha) * a;
-      }
-      block.generations[offset] = sequence;
-      block.alpha[offset] = (alpha * 255).round().clamp(0, 255);
+      _update(block, offset, x, y, origin);
     }
     return block.alpha[offset] / 255;
+  }
+
+  @pragma('vm:prefer-inline')
+  _MaskBlock blockAt(int x, int y) {
+    final key = ((y >> 6) << 32) ^ (x >> 6).toUnsigned(32);
+    if (_last == null || key != _key) _enter(key);
+    return _last!;
+  }
+
+  void _enter(int key) {
+    _key = key;
+    var tile = _tiles[key];
+    if (tile == null) {
+      if (_tiles.length >= blockLimit) {
+        // Preserve FIFO eviction and clear both fields before the new
+        // coordinates can observe coverage from the old block.
+        tile = _tiles.remove(_tiles.keys.first)!;
+        tile.generations.fillRange(0, 4096, 0);
+        tile.alpha.fillRange(0, 4096, 0);
+      } else {
+        tile = _MaskBlock();
+      }
+      _tiles[key] = tile;
+    }
+    _last = tile;
+  }
+
+  void _update(_MaskBlock block, int offset, int x, int y, Offset origin) {
+    double alpha = block.alpha[offset] / 255;
+    final start = math.max(
+      0,
+      block.generations[offset] + _history.length - sequence,
+    );
+    for (int i = start; alpha < 1 && i < _history.length; i++) {
+      final mark = _history[i];
+      final dx = (x + .5 - mark.center.dx) * pixelSize;
+      final dy = (y + .5 - mark.center.dy) * pixelSize;
+      if (dx.abs() > mark.dab.radiusX || dy.abs() > mark.dab.radiusY)
+        continue;
+      final a =
+          mark.dab.sample(
+            dx,
+            dy,
+            x * pixelSize + origin.dx,
+            y * pixelSize + origin.dy,
+          ) *
+          mark.dab.strength;
+      alpha = maximum ? math.max(alpha, a) : alpha + (1 - alpha) * a;
+    }
+    block.generations[offset] = sequence;
+    block.alpha[offset] = (alpha * 255).round().clamp(0, 255);
   }
 }
 

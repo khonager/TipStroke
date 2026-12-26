@@ -449,6 +449,110 @@ each took 0.078–0.097 ms. The last commit to settled callback took
 12.8–18.3 ms. Yielding reduced blocking at the cost of longer total drain.
 Host test pumps, readbacks and debug code do not predict display latency.
 
+### Exact dual-mask sampling and host measurements
+
+A profile of the original Flutter debug CPU loop found 513 of 977
+exclusive samples in mask and grain samplers on a dense pair of fixed
+screens. Smooth images, clamping and light compositing dominated the
+other textured cases. These changes apply to the shared Sketch renderer,
+including the ordered worker, the editor and editable replay. Standard
+remains the default. There is no new display surface, size restriction,
+resolution change, extra tile cache or reordered wet pickup.
+
+- An unfiltered square grain with a power-of-two period equal to its
+  width has exact integer addressing. Fetch its secondary weight once
+  per pixel across repeated impressions. A hard round secondary can use
+  the same radius test and weight directly. Smooth, shifted, moving
+  and rotated grains still use their own sampler.
+- Full-influence independent Multiply and Darken cannot deposit pigment
+  in a fixed primary hole. When all possible 64 px mask blocks fit, the
+  hole requires no secondary visit. The page bound applies only to
+  unmirrored document-space contacts. A larger leased worker contact
+  still enters the original FIFO blocks after the geometric test, in
+  order, even at a hole. Hard Mix can paint where either input is zero
+  and does not qualify. A saturated secondary byte remains saturated
+  under both supported accumulation laws until eviction.
+- [Fixed grain tests](../test/ordered_ink_test.dart) compare doubled
+  nearest textures that force general sampling against unit grids, both
+  below and above the 48-block cache limit. Cover partial alpha, skipped
+  areas, reversed paths, Multiply, Darken, Hard Mix, undo and redo.
+  Run `./tipstroke test test/ordered_ink_test.dart test/grain_columns_test.dart test/stamp_blending_test.dart`.
+
+**Host CPU measurements.** Two independent Flutter Linux x64 debug
+processes per version ran in old/new/new/old order against 08deccb.
+Use the [device comparison paths](../lib/ink_cases.dart), the same
+pressure, seed and clear tiles, Standard Sketch from start to finish,
+with hashing outside the timer. Medians in ms cover 22 timed gestures per
+version after seven warmups per process. The dual screen is Manga hatching
+plus Manga dots 50% with Darken. The final hashes for this sweep and
+Wet Mix matched the corresponding Xiaomi 220409632 buffers. The three
+other imported presets used the same private local sources on both host
+versions but their starting reference hashes differed from the device.
+No third-party textures are checked in.
+
+| Tip and diameter | Previous | Revised |
+| --- | ---: | ---: |
+| Screen pair 512 | 112.38 | 13.92 |
+| Wet Mix 512 | 146.11 | 99.34 |
+| Lightpen 512 | 186.55 | 89.16 |
+| Wheatgrass 512 | 122.61 | 98.75 |
+| Paper Daisy 512 | 70.05 | 26.01 |
+| Flat Bristle 512 | 39.21 | 28.86 |
+| Ridged nib 1024 | 25.32 | 16.27 |
+| Oil and ridged nib 65536 burst | 99.37 | 76.14 |
+
+The 96 px wet dual was slower in this mixed run (6.42 to 8.17 ms).
+In a dedicated repeat with 60 warmups then 61 measured gestures per
+process, the medians over 122 trials each were 5.02 to 4.15 ms for that pair, 0.79 to
+0.62 ms for the 16 px oil and 2.92 to 2.29 ms for the 16 px texture.
+All 11 job hashes matched. Two overlapping colors at 170 px also
+matched across 41 private originals, seven independent imports and
+the screen pair with immediate and forced resumptions.
+
+**Editor measurements.** Eight alternating 512 px stylus strokes with
+varying speed, tilt and pressure arrived before the first pump in a
+rotated 768 × 512 DrawingPage. One warmup and two timed bursts per
+process, two processes per version. The host targeted 16.67 ms pumps.
+Times below are means in ms. Raster is the worker paint loop, commit
+runs from first down until all eight edits are present. The separate
+close wait follows the undo and redo checks and includes recorder writes.
+
+| Tip | Raster before / after | Commit before / after | Settled before / after | Close before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Screen pair | 1580 / 299 | 1643 / 394 | 1658 / 403 | 1128 / 1974 |
+| Wet Mix | 1717 / 1534 | 1780 / 1595 | 1791 / 1608 | 1078 / 1215 |
+| Lightpen | 1117 / 610 | 1179 / 664 | 1188 / 676 | 1446 / 1757 |
+
+All 96 timed contacts per version ran on the ordered worker. Every
+history fingerprint matched through undo and redo. Revised turnaround
+including worker transfer averaged 350, 1556 and 625 ms respectively.
+The subsequent tile apply took 0.35, 0.47 and 0.34 ms. Time to ink
+completion improved more than time to close. The recording tail was
+longer. Mean per-burst p95 pump gaps changed from 37 to 41, 35 to 36
+and 36 to 35 ms. Peak sampled process RSS across this suite rose from
+697 to 738 MiB. This includes the JIT, worker, test harness, recording
+and history. No mobile memory or physical frame conclusion follows.
+
+**Saturation.** Three deliberately starved 1536 × 1536 series each
+sent 17 contacts of 512 points. All 51 completed in order with matching
+Standard pixels, undo, redo and retry. Each deliberate 18th contact
+hit the unchanged 8192-point guard once. The same host fixture before
+and after took 4.53 to 2.64 s after lift on Lightpen, 5.81 to 5.38 s on
+Wet Mix and 1.96 to 1.93 s on the 224 px oil pair. The revised editor
+took 1.57 s to save and 9.41 s for the parallel recorder on disposal,
+versus 1.83 and 8.00 s previously. The close wait is real and noisy.
+These are single saturation runs and do not establish release latency,
+battery use or the cause of any Android ANR.
+
+The next CPU target is the independent secondary on long wet contacts
+whose journal repeatedly exceeds its working set. Profile those misses
+separately before trying a native span kernel. Pass only a bounded row of
+typed data, retain the existing ordered accumulator, preserve division
+and disable contraction. Require matching intermediate coverage as well
+as final ARGB, and include both copies and synchronization in timing.
+The separate [FFI microbenchmark](#brush-stress-tests) does not measure
+a complete brush. No new native code ships.
+
 ### Exact image stamps and blending
 
 The shared full-resolution image loop now handles a linear Add or Screen

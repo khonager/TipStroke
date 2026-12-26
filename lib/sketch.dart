@@ -2486,7 +2486,11 @@ class Sketch {
         brush?.stampGrain != null;
     if (_spacedStroke) {
       if(brush?.independentMask==true&&brush?.secondary!=null){
-        _maskPath=_MaskPath(brush!, _strokeDiameter, _dabPixelSize, _colorSeed, _maskFits);
+        // A small unmirrored document cannot evict any journal block.
+        final fits = _maskFits || (_dabPixelSize == 1 &&
+            _dabDocumentOrigin == Offset.zero && aids.mirrorCopies == 1 &&
+            ((width + 63) ~/ 64) * ((height + 63) ~/ 64) <= _MaskPath.blockLimit);
+        _maskPath = _MaskPath(brush!, _strokeDiameter, _dabPixelSize, _colorSeed, fits);
       }
       _stampTravel = 0;
       _stampIndex = 0;
@@ -3249,16 +3253,22 @@ class Sketch {
         path.tip.flow == 1 && unrestricted && tool == DrawingTool.pen &&
         stampMode == LayerBlendMode.normal && layer.linkedColor == null &&
         _inkCoverage == null && !_inside;
-    // Only the exact worker knows the footprint of the entire contact.
+    // A small page or an exact worker lease bounds the whole contact.
     // If it fits the mask journal cache, skipping known transparent pixels
     // cannot change FIFO eviction. Preserve all pickup and stamp state above.
-    if (_maskFits && maskFirst) {
+    if (maskFirst && path.trackBounds) {
       left = math.max(left, path.left);
       top = math.max(top, path.top);
       right = math.min(right, path.right);
       bottom = math.min(bottom, path.bottom);
       if (left >= right || top >= bottom) return;
     }
+    // Only skip a fixed primary hole if independent alpha cannot affect
+    // it, even after a later stamp. Never perturb bounded FIFO eviction.
+    final stencil = maskFirst && (path.trackBounds || tiles is _LeasedInk) &&
+            treatment == null && frame == null && !stampGrain && pixelSize == 1 &&
+            _dabDocumentOrigin == Offset.zero && grain?.unitGrid == true
+        ? grain : null;
     final wetReference = wet == null || unrestricted || _inside
         ? null : _layers.where((l) => l.reference && l != layer).firstOrNull;
     final skipPainted = wet == null && burnEdge==0 &&
@@ -3564,10 +3574,13 @@ class Sketch {
         final inkSource = (wet != null || coverageMask != null || emission != null) && base != null && base.containsKey(key)
             ? base[key] : tile;
         final wetClip = wetReference?.tiles[key];
+        final stencilRow = stencil == null ? 0 : (y & (stencil.width - 1)) * stencil.width;
+        final early = stencil != null && path!.trackBounds;
         var changed = false;
         for (int x = span; x < stop; x++) {
           if (selection != null && !selection.contains(x, y)) continue;
           final offset = row + x;
+          if (early && stencil.samples[stencilRow + (x & (stencil.width - 1))] == 0) continue;
           if (skipPainted && tile?[offset] == pigment) continue;
           if (directErase && mask == null && tile![offset] == 0) continue;
           // A dab can skip geometry where it picks up the same pigment already
@@ -3612,6 +3625,13 @@ class Sketch {
                 amount *= libraryPencil
                     ? feather * feather * (3 - 2 * feather)
                     : feather * feather;
+              }
+              // A larger worker lease can evict blocks. Visit the same
+              // journal blocks in the same order even in fixed holes.
+              if (!early && stencil != null &&
+                  stencil.samples[stencilRow + (x & (stencil.width - 1))] == 0) {
+                path!.blockAt(x, y);
+                continue;
               }
               final masked = maskFirst
                   ? path.sample(x, y, copy, aids, maskSize, _dabDocumentOrigin)

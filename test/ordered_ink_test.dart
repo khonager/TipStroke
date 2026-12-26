@@ -4,11 +4,13 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/ink_cases.dart';
+import 'package:ink_lab/brush_source.dart';
 import 'package:ink_lab/ink_mode.dart';
 import 'package:ink_lab/paint_presets.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/stamp_dynamics.dart';
 
+import 'mask_path_test.dart' show roundStamp;
 import 'studio_texture_test.dart' show pixels;
 
 // Cross the second tile row and include a subpixel move rejected by extend.
@@ -167,6 +169,85 @@ void main() {
           doc.redo();
           expect(pixels(doc), expected);
         }
+      },
+    );
+  }
+
+  for (final mode in [1, 19, 20]) {
+    test(
+      'fixed grains preserve secondary history across eviction in mode $mode',
+      () async {
+        // Doubling each axis and repeating each texel preserves nearest
+        // sampling at the same period while forcing the general sampler.
+        Future<LibraryBrush> grid(bool secondary, int scale) async {
+          final b = await roundStamp(secondary ? 49 : 64, secondary ? .15 : .08)
+            ..grainScale = 8
+            ..grainDepth = 1
+            ..smoothGrain = false
+            ..grainOnCanvas = true
+            ..minWidth = .88;
+          final n = 8 * scale;
+          setBrushSource(b, (
+            width: n,
+            height: n,
+            coverage: Uint8List.fromList(
+              List.generate(n * n, (i) {
+                final x = i % n ~/ scale, y = i ~/ n ~/ scale;
+                if (secondary) return [0, 86, 255, 192][(x + 3 * y) % 4];
+                return (x + y) % 3 == 0 ? 255 : 0;
+              }),
+            ),
+          ), grain: true);
+          return b;
+        }
+
+        Future<Sketch> target(int scale, int width, int height) async {
+          final brush = await grid(false, scale)
+            ..secondary = await grid(true, scale)
+            ..independentMask = true
+            ..combineMode = mode;
+          brush.studio.buildUp = true;
+          return Sketch(width: width, height: height)
+            ..tool = DrawingTool.pen
+            ..inkMode = InkMode.viewport
+            ..libraryBrush = brush
+            ..size = 440
+            ..retainLastStroke = true;
+        }
+
+        final worker = OrderedInk();
+        addTearDown(worker.stop);
+        for (final (width, height) in [(320, 178), (640, 512)]) {
+          final doc = await target(1, width, height),
+              ref = await target(2, width, height);
+          final controls = [
+            ..._points,
+            for (final (i, x) in [511.0, 572.0, 232.0, 42.0].indexed)
+              (
+                point: Offset(x, i.isEven ? 375.0 : 132.0),
+                pressure: .77,
+                tilt: .25,
+                direction: .12,
+                speed: 432.0,
+                micros: 63000 + i * 13000,
+              ),
+          ];
+          _begin(ref);
+          _serial(ref, controls);
+          _begin(doc);
+          expect(await _submit(worker, doc, controls), true);
+          expect(doc.finish(), true);
+          final expected = pixels(ref);
+          expect(expected.any((p) => p != 0), true);
+          expect(pixels(doc), expected);
+          if (width > 320) expect(worker.peakTiles, greaterThan(12));
+          doc.undo();
+          expect(doc.tiles, isEmpty);
+          doc.redo();
+          expect(pixels(doc), expected);
+        }
+        expect(worker.completed, 2);
+        expect(worker.fallbacks, 0);
       },
     );
   }
