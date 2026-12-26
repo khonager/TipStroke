@@ -449,6 +449,20 @@ each took 0.078–0.097 ms. The last commit to settled callback took
 12.8–18.3 ms. Yielding reduced blocking at the cost of longer total drain.
 Host test pumps, readbacks and debug code do not predict display latency.
 
+### Android input watchdog
+
+Android CI runs [the watchdog](../android/app/src/androidTest/java/dev/tipstroke/app/StrokeWatchdogTest.java)
+on a disposable API 35 emulator after verifying Downloads. It enters the
+actual Flutter editor, selects Viewport, dispatches eight rapid stylus
+contacts using a 512 px Flat Bristle preset on a 1536 × 1536 canvas,
+pinches, checks Undo availability and reopens the menu. A 50 ms
+main-Looper heartbeat, system ANR events and input dispatcher diagnostics
+complement the Dart counters. This is a liveness check. It does not
+measure physical presentation or assert the exact number of strokes in
+the saved drawing. Run locally only with a fresh disposable emulator
+and the CI attachment fixture via
+`CI=true TIPSTROKE_INPUT_WATCHDOG=1 bash tools/check-project-attachment.sh`.
+
 ### Exact stamp throughput
 
 In the Android 220403425 stress report the 23 Viewport runs had a median

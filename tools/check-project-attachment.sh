@@ -33,6 +33,25 @@ for attempt in {1..120}; do
         "$app.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r')
       echo "$report"
       grep -Fx 'OK (1 test)' <<< "$report"
+      # Run only on the disposable GitHub Actions emulator or explicit opt-in.
+      # This creates one drawing and temporarily seeds the emulator's brush settings.
+      if [[ ${TIPSTROKE_INPUT_WATCHDOG:-} == 1 || ${GITHUB_ACTIONS:-} == true ]]; then
+        [[ $(adb shell getprop ro.boot.qemu | tr -d '\r') == 1 || $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
+        before=$(adb shell date +%s | tr -d '\r')
+        status=0
+        report=$(timeout 120s adb shell am instrument -w -e disposable true \
+          -e class 'dev.tipstroke.app.StrokeWatchdogTest#viewportBurst' \
+          "$app.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r') || status=$?
+        echo "$report"
+        timeout 10s adb logcat -d -s StrokeWatchdog:I AndroidRuntime:E | tail -40 || true
+        anr=$(timeout 10s adb logcat -d -b events -v epoch -s am_anr:I | \
+          awk -v start="$before" -v app="$app" '$1 >= start && index($0, app)')
+        if [[ $status != 0 || -n "$anr" ]] || ! grep -Fxq 'OK (1 test)' <<< "$report"; then
+          echo "$anr"
+          timeout 10s adb shell dumpsys input | grep -E 'WaitQueue|PendingEvent|tipstroke|responsive=' | tail -30 || true
+          exit 1
+        fi
+      fi
     fi
     exit 0
   fi
