@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Zoom and menu response** · 046e4cad passed Android CI with 1327 tests, signed Core 220435626 and internal TestFlight 350. One 478 ms main-thread interval crossed the pinch and menu boundary. The developer picker also waited behind queued paint. [Separate probes](BRUSH_ENGINE.md#inspecting-the-renderer-while-ink-settles) track picker availability, paint completion and zoom texture replacement. Verify these on the 1536-square watchdog before changing any camera or rendering policy. Physical display timing remains open.
+
 **Input pauses** · 98b886d passed Android CI (1324 tests), shared Apple checks, signed Core 220433570 and internal TestFlight 349. The debug emulator's 492 ms peak covered navigation too. Two earlier runs with 25 reported moves differed by 161 ms. [Eight strokes](BRUSH_ENGINE.md#eight-stroke-phase-report) separates scratch paint, queued work, image availability and handoff. Check the phase-labelled emulator result and matched private test inputs before changing the renderer.
 
 **Wet interior runs** · 795bc55 passed Android CI, Apple checks, signed Core 220428242 and internal TestFlight 348. [Paired ordered-worker tests](BRUSH_ENGINE.md#wet-hard-mix-interiors-on-the-ordered-worker) cut 17-contact median total from 1421 to 343 ms. Warm peak RSS reached 155 MiB, up from 138 MiB. Verify the full DrawingPage and release-device peaks separately. Keep Standard and the existing admission limit.

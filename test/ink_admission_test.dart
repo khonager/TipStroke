@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart' show ListTile, TextButton;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gesture_options.dart';
@@ -51,6 +52,86 @@ Future<void> _tap(
 }
 
 void main() {
+  testWidgets(
+    'rendering panel observes a release without fencing the next pen',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      final doc = await _open(t, view, InkMode.viewport, size: 320);
+      doc.activeBrush!.spacing = .1;
+      final standard = find.widgetWithText(ListTile, InkMode.baseline.label);
+      final pending = find.text('Finishing strokes…');
+      Future<void> inspect() async {
+        await t.tap(find.byTooltip('Canvas actions'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 160));
+        await t.ensureVisible(find.text('Brush rendering'));
+        await t.pump();
+        await t.tap(find.text('Brush rendering'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 200));
+        await t.pump();
+        expect(view.paper.viewportPending, isTrue);
+        expect(pending, findsOneWidget);
+        expect(t.widget<ListTile>(standard).enabled, isFalse);
+        expect(
+          t
+              .widget<TextButton>(
+                find.widgetWithText(TextButton, 'Eight-stroke test'),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(find.text('Compare last stroke'), findsNothing);
+        expect(find.textContaining(' moves'), findsNothing);
+      }
+
+      try {
+        // Cross the entire document several times before the first frame.
+        // Keep the first lift expensive enough to span both route transitions.
+        final pen = await t.startGesture(view.screen(65, 54), kind: _pen);
+        for (var i = 0; i < 48; i++) {
+          await pen.moveTo(view.screen(i.isEven ? 310 : 65, 54));
+        }
+        await pen.up();
+        await inspect();
+        await t.binding.handlePopRoute();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 200));
+        await t.pump();
+        expect(pending, findsNothing);
+        expect(view.paper.viewportPending, isTrue);
+        await _tap(t, view.screen(148, 222));
+        expect(view.paper.processingIncompatibleHits, 0);
+        expect(view.paper.processingCapacityHits, 0);
+        await inspect();
+        for (var i = 0; i < 600 && view.paper.viewportPending == true; i++) {
+          if (view.paper.orderedInk.busy == true) {
+            await view.cycle();
+          } else {
+            await t.pump(const Duration(milliseconds: 16));
+          }
+        }
+        await t.pumpAndSettle();
+        expect(pending, findsNothing);
+        expect(doc.undoCount, 2);
+        expect(doc.inkMode, InkMode.viewport);
+        expect(t.widget<ListTile>(standard).enabled, isTrue);
+        expect(find.textContaining('0 moves'), findsOneWidget);
+        await t.ensureVisible(standard);
+        await t.pumpAndSettle();
+        await t.tap(standard);
+        await t.pumpAndSettle();
+        expect(doc.inkMode, InkMode.baseline);
+        final after = pixels(doc);
+        doc.undo();
+        doc.redo();
+        expect(pixels(doc), after);
+      } finally {
+        await view.close();
+      }
+    },
+  );
+
   testWidgets(
     'pen, primary mouse and finger cross the paper edge without losing pending paint',
     (t) async {

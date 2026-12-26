@@ -16,7 +16,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals, kReleaseMode;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals, kDebugMode, kReleaseMode;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
     show MethodChannel, Clipboard, ClipboardData, HardwareKeyboard, HapticFeedback, KeyUpEvent, KeyRepeatEvent, LogicalKeyboardKey;
@@ -2543,7 +2543,39 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (confirmed == true && mounted && doc.clear()) _changed();
   }
 
+  Future<void> _brushRendering(_PaperState paper, {Future<bool>? waitingForInk}) async {
+    final trials = paper._inkTrials ??= InkTrials(paper._processing);
+    InkTestAction? action;
+    final selected = await chooseInkMode(context, doc, trials,
+        waitingForInk: waitingForInk, onTest: (choice) => action = choice);
+    if (!mounted || surface.currentState != paper || doc.wetStroke || doc.liveRecording) return;
+    if (action != null) {
+      final dir = widget.brushDirectory ?? widget.sketchFile?.parent ??
+          await getApplicationSupportDirectory();
+      if (!mounted || surface.currentState != paper || doc.wetStroke || doc.liveRecording) return;
+      final shelf = brushPrefs?.brushes ?? const <LibraryBrush>[];
+      final tip = doc.activeBrush;
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => _InkDevicePage(action!, InkReportStore(dir), shelf, tip),
+      ));
+      return;
+    }
+    if (selected != null) doc.inkMode = selected;
+  }
+
   Future<void> _canvasAction(String v, {BuildContext? anchor}) async {
+    // Inspecting a scheduling mode does not need committed pixels. Only
+    // bypass the command fence for a lifted, otherwise idle paint tool.
+    if (v == 'ink-mode' && showInkExperiments && !doc.liveRecording &&
+        !animationPlaying && !_blockingFill && _photoSession == null &&
+        _transform == null && !doc.hasFloatingMove && (anchor == null || anchor.mounted)) {
+      final paper = surface.currentState;
+      if (paper != null && paper.viewportDraining && paper.pointers.isEmpty &&
+          paper._dry == null) {
+        await _brushRendering(paper, waitingForInk: paper._watchRelease());
+        return;
+      }
+    }
     if (_awaitingInk && !await _afterInk()) return;
     if (anchor != null && !anchor.mounted) return;
     surface.currentState?.flushReleasedInk();
@@ -2689,25 +2721,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (v == 'ink-mode' && showInkExperiments) {
       final paper = surface.currentState;
       if (paper == null || doc.wetStroke || doc.liveRecording) return;
-      final trials = paper._inkTrials ??= InkTrials(paper._processing);
-      InkTestAction? action;
-      final selected = await chooseInkMode(context, doc, trials,
-          onTest: (choice) => action = choice);
-      if (action != null && mounted && !doc.wetStroke && !doc.liveRecording) {
-        final dir = widget.brushDirectory ?? widget.sketchFile?.parent ??
-            await getApplicationSupportDirectory();
-        if (!mounted) return;
-        final shelf = brushPrefs?.brushes ?? const <LibraryBrush>[];
-        final tip = doc.activeBrush;
-        await Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => _InkDevicePage(action!, InkReportStore(dir), shelf, tip),
-        ));
-        return;
-      }
-      if (selected != null && mounted && surface.currentState == paper &&
-          !doc.wetStroke && !doc.liveRecording) {
-        doc.inkMode = selected;
-      }
+      await _brushRendering(paper);
     } else if (v == 'diagnostics') {
       setState(
         () =>
@@ -4321,6 +4335,21 @@ class _Paper extends StatefulWidget {
   State<_Paper> createState() => _PaperState();
 }
 
+class _ZoomSample {
+  final clock = Stopwatch()..start();
+  int changes = 0, tilesAtNewLevel = 0, dirtyOrCold = 0, beginUs = 0;
+
+  void painted(int queued, int pending) {
+    final end = clock.elapsedMicroseconds;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      debugPrint('InkWatch zoom changes=$changes beforeTilesUs=$beginUs '
+          'tilePaintUs=${end - beginUs} frameCallbackUs=${clock.elapsedMicroseconds} '
+          'levelChanges=$tilesAtNewLevel dirtyOrCold=$dirtyOrCold '
+          'pendingImages=$pending queuedPoints=$queued');
+    });
+  }
+}
+
 class _OpacityTextures {
   _OpacityTextures(this.revision, this.step);
   final int revision, step;
@@ -4603,7 +4632,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (!viewportPending) return Future.value(true);
     return (_dry ??= Completer<bool>()).future;
   }
+
+  // A dismissed picker must never prevent the next pen contact. Only
+  // whenDry() for a real command closes admission via _dry.
+  Completer<bool>? _pickerReady;
+  Future<bool> _watchRelease() => (_pickerReady ??= Completer<bool>()).future;
+
   void _notifyDry(bool valid) {
+    _pickerReady?.complete(valid);
+    _pickerReady = null;
     _dry?.complete(valid);
     _dry = null;
   }
@@ -4667,11 +4704,17 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   // brush must sample final pigment, never temporary feedback.
   void _committedInk() {
     final doc = widget.doc;
+    final watch = kDebugMode && _inkTrials != null ? (Stopwatch()..start()) : null;
     final changed = doc.finish();
+    final finishUs = watch?.elapsedMicroseconds;
     _inkTrials?.complete(doc, changed);
     _deskStroke.clear();
     if (!mounted) return;
     if (changed) widget.onChanged();
+    if (watch != null) {
+      debugPrint('InkWatch commit finishUs=$finishUs '
+          'publishUs=${watch.elapsedMicroseconds - finishUs!} following=${_processing.following.length}');
+    }
     _schedule();
     if (_processing.following.isNotEmpty) {
       _startFollowing(_processing.following.removeAt(0));
@@ -5203,12 +5246,20 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     fitStart = null;
   }
 
+  // Debug watchdog only. One sample per painted transform, even when
+  // several pointer changes arrive before Flutter builds the frame.
+  _ZoomSample? _zoomSample;
+
   void _navigate(
     Offset startCenter,
     Offset endCenter,
     double factor,
     double angle,
   ) {
+    if (kDebugMode && _inkTrials != null && factor != 1) {
+      final sample = _zoomSample ??= _ZoomSample();
+      sample.changes++;
+    }
     final before = logical(startCenter);
     final physicalScale = base * View.of(context).devicePixelRatio;
     setState(() {
@@ -5812,6 +5863,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       final requestedGeneration = generation, pressureEpoch = texturePressureEpoch;
       final requestedFrame = widget.doc.frameId(widget.doc.selectedFrame);
       final covered = widget.doc.mediaDrawingActive;
+      if (kDebugMode && _zoomSample != null) {
+        if (current && cached != null) {
+          _zoomSample!.tilesAtNewLevel++;
+        } else {
+          _zoomSample!.dirtyOrCold++;
+        }
+      }
       final requested = trace?.request(index);
       image = _uploadTile(tile, level, (result) {
         if (!mounted || requestedGeneration != generation) {
@@ -5859,6 +5917,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void _beginTilePaint() {
+    if (kDebugMode && _zoomSample != null) {
+      _zoomSample!.beginUs = _zoomSample!.clock.elapsedMicroseconds;
+    }
     final doc = widget.doc;
     _setOpacityContext(doc.interpolatedOpacityLayer ?? _warmingOpacityLayer);
     _preparedOpacityTiles = 0;
@@ -5918,6 +5979,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void _endTilePaint() {
+    if (kDebugMode && _zoomSample != null) {
+      _zoomSample!.painted(_processing.queueLength, pending.length);
+      _zoomSample = null;
+    }
     _processing.afterTilePaint(widget.doc, pending);
     widget.preview?.currentState?.paperPainted(_paintPreviewStroke);
     _uploadPixels = null;

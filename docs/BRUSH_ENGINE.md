@@ -912,6 +912,35 @@ reported separately. Android may coalesce the 248 requested events.
 The last completed gesture's move count is not a total. Do not compare
 the 1536-square debug watchdog directly with the in-app release fixture.
 
+#### Inspecting the renderer while ink settles
+
+On Android CI [046e4cad](https://github.com/khonager/TipStroke/actions/runs/51919000848)
+the 478 ms main Looper gap started during the pinch and ended before
+the Canvas actions tap. The 6037 ms result-wait phase includes polling
+and scrolling. It cannot be attributed entirely to painting or layout.
+The development picker previously waited for every pending Viewport stroke
+before it could open. A command waiting this way also refused later contacts.
+The picker now observes a lifted batch without closing pen admission.
+It shows descriptions immediately. Results, comparisons, tests and mode
+changes become available only after the batch commits. Closing the panel
+abandons its listener without scheduling an action. Other commands keep
+their normal ordering. [The test](../test/ink_admission_test.dart) closes
+the pending panel, queues a second contact and reopens it before completion.
+
+The same Android poll logs the first observed panel, whether it was waiting
+and the committed result time. A value of -1 means no panel marker was seen.
+Polling starts after the action transition and samples every 250 ms, so it
+can only bound accessibility readiness. In debug builds after opening Brush
+rendering, `InkWatch zoom` counts camera updates for a paint and distinguishes
+uploads of current tiles at a new resolution from dirty or uncached tiles.
+`beforeTilesUs` starts at the first camera update, `tilePaintUs` spans
+the CPU tile pass and `frameCallbackUs` includes intervening callbacks.
+`InkWatch commit` separates synchronous document finish from notifying
+the editor, including scheduling the recording and save. Worker time,
+asynchronous disk and GPU completion, input delivery before the camera
+update and physical presentation are outside those intervals. Read the
+logs alongside the watchdog timestamps before attributing any pause.
+
 For an optional local Perfetto capture, use an otherwise empty disposable
 API 35 emulator with just the debug test APK and target installed. In a
 second terminal while the instrumentation starts, run the following

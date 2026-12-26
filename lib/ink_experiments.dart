@@ -340,9 +340,41 @@ Future<InkMode?> chooseInkMode(
   Sketch doc,
   InkTrials trials, {
   required ValueChanged<InkTestAction> onTest,
+  Future<bool>? waitingForInk,
 }) => showDialog<InkMode>(
   context: context,
-  builder: (context) => SimpleDialog(
+  builder: (context) => waitingForInk == null
+      ? _choices(context, doc, trials, onTest, ready: true)
+      : FutureBuilder<bool>(
+          future: waitingForInk,
+          builder: (context, state) => _choices(
+            context,
+            doc,
+            trials,
+            onTest,
+            ready: state.data == true,
+            invalid: state.data == false,
+          ),
+        ),
+);
+
+Widget _choices(
+  BuildContext context,
+  Sketch doc,
+  InkTrials trials,
+  ValueChanged<InkTestAction> onTest, {
+  required bool ready,
+  bool invalid = false,
+}) {
+  VoidCallback? launch(InkTestAction action) {
+    if (!ready) return null;
+    return () {
+      onTest(action);
+      Navigator.pop(context);
+    };
+  }
+
+  return SimpleDialog(
     title: const Text('Brush rendering'),
     constraints: const BoxConstraints(minWidth: 280, maxWidth: 440),
     shape: RoundedRectangleBorder(
@@ -350,7 +382,16 @@ Future<InkMode?> chooseInkMode(
       side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     children: [
-      if (trials._comparison(doc) case final comparison?)
+      if (!ready)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          child: Text(
+            invalid
+                ? 'Drawing changed. Reopen Brush rendering.'
+                : 'Finishing strokes…',
+          ),
+        )
+      else if (trials._comparison(doc) case final comparison?)
         TextButton.icon(
           onPressed: () => showDialog<void>(
             context: context,
@@ -368,31 +409,19 @@ Future<InkMode?> chooseInkMode(
             FilledButton.icon(
               icon: const TipIcon(Icons.play_arrow),
               label: const Text('Run quick test'),
-              onPressed: () {
-                onTest(InkTestAction.quick);
-                Navigator.pop(context);
-              },
+              onPressed: launch(InkTestAction.quick),
             ),
             TextButton(
               child: const Text('Stress test'),
-              onPressed: () {
-                onTest(InkTestAction.stress);
-                Navigator.pop(context);
-              },
+              onPressed: launch(InkTestAction.stress),
             ),
             TextButton(
               child: const Text('Eight-stroke test'),
-              onPressed: () {
-                onTest(InkTestAction.phases);
-                Navigator.pop(context);
-              },
+              onPressed: launch(InkTestAction.phases),
             ),
             TextButton(
               child: const Text('Latest report'),
-              onPressed: () {
-                onTest(InkTestAction.latest);
-                Navigator.pop(context);
-              },
+              onPressed: launch(InkTestAction.latest),
             ),
           ],
         ),
@@ -400,6 +429,7 @@ Future<InkMode?> chooseInkMode(
       const Divider(),
       for (final mode in InkMode.values)
         ListTile(
+          enabled: ready,
           title: Text(mode.label),
           selected: mode == doc.inkMode,
           trailing: mode == doc.inkMode ? const TipIcon(Icons.check) : null,
@@ -410,7 +440,7 @@ Future<InkMode?> chooseInkMode(
                 mode.description,
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
-              if (trials.result(mode) case final result?)
+              if ((ready ? trials.result(mode) : null) case final result?)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
@@ -420,7 +450,7 @@ Future<InkMode?> chooseInkMode(
                 ),
             ],
           ),
-          onTap: () => Navigator.pop(context, mode),
+          onTap: ready ? () => Navigator.pop(context, mode) : null,
         ),
       const Divider(),
       Padding(
@@ -432,5 +462,5 @@ Future<InkMode?> chooseInkMode(
         ),
       ),
     ],
-  ),
-);
+  );
+}

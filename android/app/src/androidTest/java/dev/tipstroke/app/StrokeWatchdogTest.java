@@ -45,21 +45,38 @@ public class StrokeWatchdogTest {
         return null;
     }
 
-    private void waitFor(String label, boolean click) {
+    private AccessibilityNodeInfo waitFor(String label, boolean click) {
         Log.i(TAG, "Waiting for " + label);
-        for (int i = 0; i < (label.equals("Flat Bristle") ? 200 : 80); i++) {
+        boolean resultWait = label.equals("Flat Bristle");
+        long pickerAt = -1;
+        String firstPending = "unknown";
+        for (int i = 0; i < (resultWait ? 200 : 80); i++) {
             SystemClock.sleep(250);
             AccessibilityNodeInfo root = ui.getRootInActiveWindow();
             if (root != null && i % 12 == 0) {
                 Log.i(TAG, "Window " + root.getPackageName() + " class " + root.getClassName());
             }
+            if (resultWait) {
+                // Sample the existing accessibility poll, never a second window.
+                // A previous contact's result can still be listed while locked.
+                boolean pending = find(root, "Finishing strokes") != null;
+                if (pickerAt < 0 && (pending || find(root, "Run quick test") != null)) {
+                    pickerAt = SystemClock.uptimeMillis();
+                    firstPending = Boolean.toString(pending);
+                }
+                if (pending) continue;
+            }
             AccessibilityNodeInfo node = find(root, label);
             if (node != null && (!label.equals("Undo") || node.isEnabled())) {
-                if (!click) return;
+                if (resultWait) {
+                    Log.i(TAG, "pickerObservedUptimeMs=" + pickerAt + " firstPending=" + firstPending
+                        + " resultObservedUptimeMs=" + SystemClock.uptimeMillis());
+                }
+                if (!click) return node;
                 if ((label.equals("Viewport") || label.equals("Brush rendering")) && node.isClickable()
                         && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                     SystemClock.sleep(450);
-                    return;
+                    return node;
                 }
                 // A Flutter tooltip can be on an inner semantics node.
                 // Use a real tap at the visible target after route transitions.
@@ -75,12 +92,12 @@ public class StrokeWatchdogTest {
                         try { assertTrue(ui.injectInputEvent(tap, true)); } finally { tap.recycle(); }
                         SystemClock.sleep(45);
                     }
-                    return;
+                    return node;
                 }
                 while (node != null && !node.isClickable()) node = node.getParent();
-                if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
+                if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return node;
             }
-            if ((label.equals("Viewport") || label.equals("Brush rendering") || label.equals("Flat Bristle")) && i % 4 == 3) {
+            if ((label.equals("Viewport") || label.equals("Brush rendering") || resultWait) && i % 4 == 3) {
                 AccessibilityNodeInfo list = find(ui.getRootInActiveWindow(), null);
                 if (list != null) list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
             }
@@ -88,7 +105,7 @@ public class StrokeWatchdogTest {
         StringBuilder nodes = new StringBuilder();
         collect(ui.getRootInActiveWindow(), nodes);
         Log.i(TAG, "Disposable fixture controls: " + nodes);
-        fail("Missing editor control: " + label);
+        throw new AssertionError("Missing editor control: " + label);
     }
 
     private void collect(AccessibilityNodeInfo node, StringBuilder nodes) {
@@ -288,8 +305,7 @@ public class StrokeWatchdogTest {
             heartbeat.begin(Phase.resultWait);
             // Verify actual committed work from the selected mode's result.
             // The horizontal tip strip may be clipped on compact screens.
-            waitFor("Flat Bristle", false);
-            AccessibilityNodeInfo result = find(ui.getRootInActiveWindow(), "Flat Bristle");
+            AccessibilityNodeInfo result = waitFor("Flat Bristle", false);
             assertNotNull(result);
             String summary = result.getText() + " " + result.getContentDescription();
             Log.i(TAG, "Last mode result " + summary);

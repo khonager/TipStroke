@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Inspecting pending work** · The [picker](BRUSH_ENGINE.md#inspecting-the-renderer-while-ink-settles) can be opened and dismissed during a Viewport release. It exposes the last committed comparison only when the queue has drained. [Pen admission tests](../test/ink_admission_test.dart) cover a subsequent contact, mode switching and undo/redo. No sample, pixel or history format changed. Next compare camera callback times and synchronous commit cost with the Android main Looper intervals.
+
 **M4 · Eight-contact diagnostics** · The [phase test](BRUSH_ENGINE.md#eight-stroke-phase-report) records all eight lifts and commits on a disposable paper, comparing Standard and Viewport with the same seed and input. No edit or replay format change. How much of each long gap overlaps image replacement and how much is outside the paint phase? Next compare time-stamped Flutter samples with the separate Android Looper phases.
 
 **M4 · Ordered wet interiors** · [Uniform runs](BRUSH_ENGINE.md#wet-hard-mix-interiors-on-the-ordered-worker) keep point order, one pigment read per pixel and the same pre-stroke tiles in undo. [Crossing tests](../test/ordered_ink_test.dart) replace a saturated texture with a one-hole texture and compare history with serial paint. Next separate worker allocation peaks from recording and UI uploads under pressure. No stroke format change.

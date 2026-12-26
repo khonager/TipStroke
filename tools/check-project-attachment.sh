@@ -44,6 +44,8 @@ for attempt in {1..120}; do
           "$app.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r') || status=$?
         echo "$report"
         timeout 10s adb logcat -d -s StrokeWatchdog:I AndroidRuntime:E | tail -40 || true
+        # Aggregate debug costs only. Do not dump unrelated Flutter output.
+        timeout 10s adb logcat -d -s flutter:I | grep -E 'InkWatch (zoom|commit) ' | tail -20 || true
         anr=$(timeout 10s adb logcat -d -b events -v epoch -s am_anr:I | \
           awk -v start="$before" -v app="$app" '$1 >= start && index($0, app)')
         if [[ $status != 0 || -n "$anr" ]] || ! grep -Fxq 'OK (1 test)' <<< "$report"; then
