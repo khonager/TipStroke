@@ -57,8 +57,134 @@ class ExpandedTipGroups extends StatefulWidget {
 class _ExpandedGroupsState extends State<ExpandedTipGroups> {
   final edit = _GroupEditor();
   TipGroupData get data => widget.picker.groupData;
-  List<String> get groups => edit.rows(data);
-  late int opening = groups.indexOf(data.activeRow);
+  bool shows(String id) => edit.mode != null || data.library.originVisible(id);
+
+  void changeFilter(VoidCallback change, {bool resetScroll = true}) {
+    setState(() {
+      change();
+      if (!resetScroll) return;
+      opening = math.max(0, groups.indexOf(data.activeRow));
+      initialPadding = 0;
+    });
+    if (resetScroll) {
+      if (scroll.hasClients) scroll.jumpTo(0);
+      for (final track in tracks.values) {
+        if (track.hasClients) track.jumpTo(0);
+      }
+    }
+    unawaited(
+      data.library.save().catchError((Object _) {
+        if (mounted)
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not save tip filters.')),
+          );
+      }),
+    );
+  }
+
+  Widget originMenu() {
+    final prefs = data.library;
+    final hidden = prefs.hiddenOrigins;
+    return MenuAnchor(
+      consumeOutsideTap: true,
+      style: MenuStyle(
+        backgroundColor: const WidgetStatePropertyAll(Color(0xff212126)),
+        side: const WidgetStatePropertyAll(BorderSide(color: Colors.white24)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+      ),
+      builder: (_, controller, _) => IconButton(
+        tooltip: 'Filter by origin',
+        onPressed: controller.isOpen
+            ? controller.close
+            : () => controller.open(),
+        icon: Badge(
+          isLabelVisible: hidden.isNotEmpty,
+          backgroundColor: canvasAccent,
+          child: const Icon(Icons.filter_alt_outlined),
+        ),
+      ),
+      menuChildren: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(14, 8, 14, 6),
+          child: Text(
+            'Filter by origin',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
+        ),
+        for (final origin in TipOrigin.values)
+          if (origin != TipOrigin.unknown ||
+              hidden.contains(origin) ||
+              data.visible.keys.any((id) => prefs.originOf(id) == origin))
+            MenuItemButton(
+              key: ValueKey('origin-${origin.name}'),
+              closeOnActivate: false,
+              onPressed: () => changeFilter(() {
+                if (!hidden.remove(origin)) hidden.add(origin);
+              }),
+              leadingIcon: Icon(
+                _originIcon(origin),
+                color: Colors.white,
+                size: 18,
+              ),
+              trailingIcon: Icon(
+                hidden.contains(origin)
+                    ? Icons.check_box_outline_blank
+                    : Icons.check_box,
+                color: hidden.contains(origin) ? Colors.white60 : canvasAccent,
+              ),
+              child: Semantics(
+                checked: !hidden.contains(origin),
+                child: Text(
+                  origin.label,
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+            ),
+        const Divider(height: 1, color: Colors.white24),
+        MenuItemButton(
+          closeOnActivate: false,
+          onPressed: () => changeFilter(
+            () => prefs.originMarks = !prefs.originMarks,
+            resetScroll: false,
+          ),
+          trailingIcon: IgnorePointer(
+            child: Switch(
+              value: prefs.originMarks,
+              activeTrackColor: canvasAccent,
+              onChanged: (_) {},
+            ),
+          ),
+          child: const Text(
+            'Show origin marks',
+            style: TextStyle(color: Colors.white),
+          ),
+        ),
+      ],
+    );
+  }
+
+  IconData _originIcon(TipOrigin origin) => switch (origin) {
+    TipOrigin.stock => Icons.circle_outlined,
+    TipOrigin.imported => Icons.download_outlined,
+    TipOrigin.mine => Icons.edit_outlined,
+    TipOrigin.unknown => Icons.help_outline,
+  };
+
+  List<String> get groups {
+    final all = edit.rows(data);
+    if (edit.mode != null || data.library.hiddenOrigins.isEmpty) return all;
+    return all
+        .where(
+          (n) => data.rows[n]!.any(
+            (id) => data.visible.containsKey(id) && shows(id),
+          ),
+        )
+        .toList();
+  }
+
+  late int opening = math.max(0, groups.indexOf(data.activeRow));
   late double initialTop = widget.rowTop;
   double get destination => opening * widget.compact.height - initialTop;
   late double initialPadding = math.max(0, -destination);
@@ -82,7 +208,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
       searching = false;
       query.clear();
     }
-    opening = groups.indexOf(data.activeRow);
+    opening = math.max(0, groups.indexOf(data.activeRow));
     initialTop = widget.rowTop;
     final previous = initialPadding;
     initialPadding = math.max(navigate ? previous : 0.0, -destination);
@@ -239,7 +365,30 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
       label: brush.name,
       selected: selected,
       button: true,
-      child: Padding(padding: const EdgeInsets.all(3), child: content),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: !data.library.originMarks
+            ? content
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  content,
+                  Positioned(
+                    top: 4,
+                    right: 5,
+                    child: IgnorePointer(
+                      child: Icon(
+                        _originIcon(data.library.originOf(brush.id)),
+                        size: 13,
+                        semanticLabel: data.library.originOf(brush.id).label,
+                        color: Colors.white,
+                        shadows: const [Shadow(blurRadius: 3)],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
     );
     if(deleting && !data.library.custom.contains(brush.id)){
       return IgnorePointer(child:Opacity(opacity:.36,child:child));
@@ -309,7 +458,10 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
   }
 
   Widget row(int index, String name, double width) {
-    final ids = edit.tips(data, name);
+    final ids = edit.tips(data, name).where(shows);
+    final origins = data.library.originMarks
+        ? edit.tips(data, name).map(data.library.originOf).toSet()
+        : const <TipOrigin>{};
     final tips = ids.map((id) => data.visible[id]).nonNulls.toList();
     final cell = (widget.compact.width - 14) / 3;
     final int cols = tips.isEmpty
@@ -398,6 +550,18 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                       ),
                     ),
                   ),
+                  if (origins.length == 1 && edit.mode == null)
+                    Flexible(
+                      child: Text(
+                        '•  ${origins.single.label}   ',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ),
                   if (arrows) ...[arrow(-1), arrow(1)],
                   ...edit.controls(this, name, index),
                 ],
@@ -461,7 +625,9 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      selected?.name ?? '',
+                      shows(widget.picker.active)
+                          ? selected?.name ?? ''
+                          : '${selected?.name ?? ''} · Filtered out',
                       maxLines: 2,
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
@@ -492,7 +658,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
           : data.library.brushesIn(section).map((b) => b.id).toSet();
       // A tip may belong to several groups. Prefer its active row when possible.
       for (final name in names) {
-        for (final id in data.rows[name]!) {
+        for (final id in data.rows[name]!.where(shows)) {
           final brush = data.visible[id];
           if (brush == null || allowed?.contains(id) == false) continue;
           final author = brush.source['author'] ?? '';
@@ -521,7 +687,10 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                 builder: (_, constraints) => FittedBox(
                   fit: BoxFit.scaleDown,
                   child: SizedBox(
-                    width: math.max(240, constraints.maxWidth),
+                    width: math.max(
+                      edit.mode != null || searching ? 240 : 288,
+                      constraints.maxWidth,
+                    ),
                     height: 48,
                     child: edit.mode != null
                         ? edit.header(this)
@@ -612,6 +781,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                                       setState(() => searching = true),
                                   icon: const TipIcon(Icons.search),
                                 ),
+                                originMenu(),
                                 IconButton(
                                   tooltip: 'Toolbar pins',
                                   onPressed: () =>
@@ -661,6 +831,14 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                           ),
                         ),
                       ),
+                      if (names.isEmpty && !searching && edit.mode == null)
+                        Center(
+                          child: TextButton(
+                            onPressed: () =>
+                                changeFilter(data.library.hiddenOrigins.clear),
+                            child: const Text('No tips match · Show all'),
+                          ),
+                        ),
                       if (edit.choosingTips) edit.grid(this),
                       if (searching)
                         if (results.isEmpty)

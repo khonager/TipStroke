@@ -20,6 +20,16 @@ import 'package:flutter/services.dart';
 import 'brush_catalog.dart';
 import 'sketch.dart' show PixelTip;
 
+enum TipOrigin {
+  stock('Default'),
+  imported('Imported'),
+  mine('My tips'),
+  unknown('Unknown');
+
+  const TipOrigin(this.label);
+  final String label;
+}
+
 class BrushPreferences {
   BrushPreferences(this.file, this.brushes);
   late StudioActivity activity = StudioActivity(
@@ -28,6 +38,19 @@ class BrushPreferences {
   final File file;
   final List<LibraryBrush> brushes;
   final favorites = <String>{}, custom = <String>{};
+  // Shelf provenance stays independent of editable, shareable brush content.
+  final _imported = <String>{};
+  final hiddenOrigins = <TipOrigin>{};
+  bool originMarks = false;
+
+  TipOrigin originOf(String id) {
+    if (!custom.contains(id)) return TipOrigin.stock;
+    if (_ownedDefaults.contains(id)) return TipOrigin.mine;
+    return _imported.contains(id) ? TipOrigin.imported : TipOrigin.unknown;
+  }
+
+  bool originVisible(String id) => !hiddenOrigins.contains(originOf(id));
+
   final _ownedDefaults = <String>{};
   bool ownsDefault(LibraryBrush brush) => _ownedDefaults.contains(brush.id);
 
@@ -353,6 +376,7 @@ class BrushPreferences {
       _eraserTips.remove(id);
     }
     _ownedDefaults.removeAll(ids);
+    _imported.removeAll(ids);
     favorites.removeAll(ids);
     _libraryOrder.removeWhere(ids.contains);
     if (ids.contains(penId)) penId = null;
@@ -522,6 +546,7 @@ class BrushPreferences {
     final sets = [
       custom,
       _ownedDefaults,
+      _imported,
       _hiddenTips,
       hiddenDockCategories,
       favorites,
@@ -602,6 +627,7 @@ class BrushPreferences {
       category(group);
     }
     brushes.addAll(installed);
+    _imported.addAll(installed.map((brush) => brush.id));
     custom.addAll(installed.map((brush) => brush.id));
     if (group != null) categories[group]!.addAll(memberIds);
     return members;
@@ -781,6 +807,26 @@ class BrushPreferences {
       for (final id in _retiredIds) {
         result._hiddenTips.remove('draw:brush:$id');
         result._nibSlots.remove(id);
+      }
+      result.originMarks = prefs['originMarks'] == true;
+      if (prefs['hiddenOrigins'] case final List hidden) {
+        result.hiddenOrigins.addAll(
+          TipOrigin.values.where((e) => hidden.contains(e.name)),
+        );
+      }
+      if (prefs['importedIds'] case final List ids) {
+        result._imported.addAll(
+          ids.whereType<String>().where(result.custom.contains),
+        );
+      } else {
+        for (final brush in result.brushes) {
+          if (result.custom.contains(brush.id) &&
+              !result.ownsDefault(brush) &&
+              (brush.source['importDiagnostics'] is Map ||
+                  brush.source['importedSet'] is String)) {
+            result._imported.add(brush.id);
+          }
+        }
       }
       result.showTipNames = prefs['showTipNames'] == true;
       result.pinnedAutomatic.addAll(
@@ -985,6 +1031,9 @@ class BrushPreferences {
       'nibSlots': Map.of(_nibSlots),
       'starterTipGroupsAdded': true,
       'paintGroupAdded': true,
+      'importedIds': _imported.toList(),
+      'hiddenOrigins': hiddenOrigins.map((e) => e.name).toList(),
+      'originMarks': originMarks,
       'showTipNames': showTipNames,
       'pinnedAutomatic': pinnedAutomatic.toList(),
       'categoryDefaults': {

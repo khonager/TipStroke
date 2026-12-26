@@ -88,6 +88,10 @@ Round replaces Direct round and Stabilized round as the default. Use Tip Studio 
 
 ### Editable starter groups
 
+In the expanded Tip library, use the funnel beside Search to filter by origin. Select any combination of **Default**, **Imported** and **My tips**. A coral dot indicates an active filter. Older entries without reliable origin information appear under **Unknown**. Show origin marks adds an icon to each tip and labels groups with a single origin. The filter also applies to searches. The dock, active tip and saved groups stay intact. Group management shows all members.
+
+A new copy belongs to My tips. Imported tips keep their origin through edits. Opening a shared pack creates imported entries on the receiving shelf. The origin, filter and marks stay local to your library.
+
 In the expanded Tip library, open the folder and choose **Manage tip groups** to create, rename and arrange groups or choose their tips. Use the pin icon to pin rows, unpin them or drag their handles. Preview strokes remain visible until you apply or cancel. The starting collection includes Pens & Pencils, Light & Fire, Airbrushes, Digital, Manga, Textures & Stamps, Nature & Weather, Glass & Bubbles, and Paint. Each uses the same controls as a group you create.
 
 An upgrade adds missing groups once and keeps existing groups in their original order. **Remove group only** leaves its tips in the library. **Add a default group** restores a fresh copy without replacing your edits.
