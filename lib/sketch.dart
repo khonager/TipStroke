@@ -3458,13 +3458,24 @@ class Sketch {
     final visible = cursor?.visible;
     // The ordered worker owns a private brush and immutable grain for
     // this contact. Only the conservative full interior can be uniform.
-    final wetCore = deferVisit && tiles is _LeasedInk && wet != null &&
+    // An untextured round stamp is also uniform inside its hardness
+    // radius. Keep the feather, antialiasing and any mask on their
+    // normal path. The span still samples every original pixel in order.
+    final plainWet = wet != null && tiles is _LeasedInk &&
+        secondary == null && path == null && grain == null &&
+        selection == null && brush?.shape == 'ROUND' && hardness > 0;
+    final wetCore = tiles is _LeasedInk && wet != null &&
         clipEllipse &&
         unrestricted && !oval && !customShape && !softInk && !graphite &&
-        hardness == 1 && wetEdge == 0 && burnEdge == 0 && gradation == 0 &&
+        wetEdge == 0 && burnEdge == 0 && gradation == 0 &&
         stampMode == LayerBlendMode.normal && _inkCoverage == null &&
         _emission == null && coverage > 0 && pixelSize == 1 &&
-        (grain == null || treatment != null && path.neutralGrain(treatment));
+        (plainWet || deferVisit && hardness == 1 &&
+            (grain == null || treatment != null && path.neutralGrain(treatment)));
+    final spanEdge = plainWet ? math.min(hardness, fullEdge) : innerEdge;
+    final spanEdgeSquared = wetCore && plainWet
+        ? spanEdge * spanEdge - 1e-12
+        : fullEdgeSquared;
     // Add, coverage, wet edges and dual masks still use the general blend
     // loop. Reuse exact one-axis grain coordinates there as well. Selection
     // retains the scalar sampler for sparse or discontinuous spans.
@@ -3493,7 +3504,7 @@ class Sketch {
       var solidStart = rowRight, solidEnd = rowRight;
       if (pencilMask != null || graphiteSpan || wetCore) {
         // Leave a pixel on either side for the antialiased rim.
-        final inside = fullEdgeSquared - Y * Y / yVariance;
+        final inside = spanEdgeSquared - Y * Y / yVariance;
         if (inside > 0) {
           final half = xScale * math.sqrt(inside);
           final middle = center.dx - .5 + skew * Y;
@@ -3525,7 +3536,7 @@ class Sketch {
       for (int span = rowLeft; span < rowRight;) {
         if (span == solidStart && span < solidEnd) {
           if (wetCore) {
-            path.opaqueRun(span, solidEnd, y, _dabDocumentOrigin);
+            path?.opaqueRun(span, solidEnd, y, _dabDocumentOrigin);
             _wetCoreSpan(tiles, y, span, solidEnd, wet, pigment, coverage);
             span = solidEnd;
             continue;

@@ -11,16 +11,17 @@ import 'studio_texture_test.dart' show pixels;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  for (final dual in [true, false]) {
-    final label = dual
-        ? 'sparse visits to a dense mask'
-        : 'unit-grid wet paint';
+  for (final (label, dual, round) in [
+    ('sparse visits to a dense mask', true, false),
+    ('unit-grid wet paint', false, false),
+    ('feathered wet interiors', false, true),
+  ]) {
     test(
       'ordered $label survives clipping, turns and repeated visits',
       () async {
         final worker = OrderedInk();
         addTearDown(worker.stop);
-        final tip = paintPresets()[dual ? 0 : 1];
+        final tip = paintPresets()[dual || round ? 0 : 1];
         if (dual) {
           tip
             ..hardness = 1
@@ -63,7 +64,14 @@ void main() {
           (151.0, .16),
           (196.0, .043),
           (512.0, .12),
+          if (round) (65536.0, .16),
         ]) {
+          if (round) {
+            tip
+              ..angle = .67
+              ..aspect = size == 512 ? 1 : .34
+              ..hardness = size == 196 ? .33 : .78;
+          }
           tip
             ..spacing = spacing
             ..smoothShape = size != 196;
@@ -98,7 +106,7 @@ void main() {
           expect(doc.finish(), isTrue);
           expect(pixels(doc), stages.last);
         }
-        expect(worker.completed, 3);
+        expect(worker.completed, round ? 4 : 3);
         expect(worker.fallbacks, 0);
         for (final stage in stages.reversed.skip(1)) {
           doc.undo();

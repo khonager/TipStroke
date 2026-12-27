@@ -584,6 +584,27 @@ as final ARGB, and include both copies and synchronization in timing.
 The separate [FFI microbenchmark](#brush-stress-tests) does not measure
 a complete brush. No new native code ships.
 
+### Feathered round paint on the ordered worker
+
+Plain round wet paint has a uniform interior even when hardness is below
+one. The worker intersects each scanline with the smaller of the hardness
+ellipse and the fully antialiased interior. It leaves a pixel of margin
+and uses the ordinary scalar path for the whole feather. The inner span
+still visits each pre-stroke pixel in order for pigment pickup. Selection,
+special blend modes, edges, gradation, texture and secondary masks are
+excluded from this shortcut. No extra tile or pixel storage is needed.
+
+Compare **Eight-stroke test → Loaded Round** without an installed Wet Mix.
+On Linux x64 Flutter debug with the same seed, pressure and 768 × 512
+document as 5eb219b, three processes per version each ran one cold and
+seven warm eight-contact batches. Median / p95 / max warm times including
+worker submission and finish fell from 465 / 630 / 654 to 266 / 407 / 430 ms.
+Every contact matched the serial Standard digest. In three editor runs
+per build at 1440 × 900, median last-lift debt fell from 995 to 679 ms.
+The longest frame gap fell from 119 to 78 ms. Pooled input p95 was
+27 versus 26 ms, but median whole-run p95 grew from 21 to 26 ms. These
+are host measurements. An installed dual Wet Mix follows another path.
+
 ### Wet Hard Mix interiors on the ordered worker
 
 For a fully covered wet dab, Hard Mix leaves the primary at one. The
@@ -598,7 +619,7 @@ amount when all of these hold.
   one under this contact's actual contrast and bias. Check at most
   65,536 **texture bytes** once on the private brush. Larger or filtered
   sources use the regular sampler at their original precision.
-- The secondary is within the existing 32-generation deferred prefix.
+- The secondary is within the bounded deferred prefix described below.
 
 The worker visits the same 64 px mask blocks in FIFO order. It still
 updates materialized coverage, samples each pre-stroke pigment in scan
