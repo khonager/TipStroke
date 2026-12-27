@@ -426,16 +426,26 @@ class _MaskPath {
     return true;
   }
 
-  // The worker owns its input copy for the entire contact. A nearest
-  // Multiply grain is neutral if even its darkest texel clamps to one.
-  // Test the actual bytes once, without retaining another texture.
-  bool? _neutral;
-  bool neutralGrain(_GrainTreatment t) =>
-      t.mode == 1 && !t.tile.smooth && t.bias > 0 &&
-      t.tile.samples.length <= 65536 &&
-      (_neutral ??= t.tile.samples.every(
-        (v) => v / 255 * t.contrast + t.bias >= 1,
-      ));
+  // Reuse only a proof about the same immutable image bytes. The user
+  // can replace a mask or edit its tonal settings between row slices.
+  // The worker also owns any procedural grain for its entire contact.
+  Uint8List? _checkedImage;
+  double _contrast = 0, _bias = 0;
+  bool _neutral = false;
+  bool neutralGrain(_GrainTreatment t, LibraryBrush brush) {
+    final samples = t.tile.samples;
+    if (t.mode != 1 || t.tile.smooth || !(t.bias > 0) ||
+        samples.length > 65536) return false;
+    if (identical(samples, _checkedImage) &&
+        t.contrast == _contrast && t.bias == _bias) return _neutral;
+    if (_spares == null && !identical(samples, brush.mask)) return false;
+    _checkedImage = samples;
+    _contrast = t.contrast;
+    _bias = t.bias;
+    return _neutral = samples.every(
+      (v) => v / 255 * t.contrast + t.bias >= 1,
+    );
+  }
 
   // A fully opaque run still visits exactly the same blocks, including
   // FIFO eviction and the occasional previously materialized pixel.

@@ -631,6 +631,29 @@ part of the existing 984 KiB allowance. No history or pigment passes to
 the next contact through this scratch pool. Stopping the worker releases
 it. Standard, Sliced and the document format are unchanged.
 
+**Viewport under backlog.** A first contact already painted in part on
+the UI isolate must finish before later contacts can run on the worker.
+Once a second contact has lifted, the first can use the same conservative
+Hard Mix interior proof between row deadlines. It keeps its original
+cursor and pigment state. For image grain, the proof follows the immutable
+mask bytes and current contrast and bias. A change invalidates the proof.
+Single contacts keep the ordinary interactive path.
+
+In the Linux debug editor, four warm trials per condition replayed eight
+512 px synthetic dual wet contacts (248 events, 768 × 512 canvas) against
+dd239db. All final pixels matched Standard and all runs committed eight
+contacts with seven worker jobs. Medians below are Flutter host timings.
+
+| Window | First lift to first commit ms | Last lift to last commit ms | Total ms | Texture submissions | Frame gap p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1440 × 900 | 341 → 145 | 277 → 202 | 832 → 607 | 285 → 210 | 18.9 → 16.2 |
+| 715 × 900 | 295 → 145 | 299 → 298 | 855 → 763 | 276 → 217 | 16.8 → 16.8 |
+
+Worst sampled frame gaps were mixed (60 → 35 ms wide, 56 → 72 ms narrow).
+The slowest narrow frame occurred after five commits. Worker raster time
+remains a separate cost. These trials cannot establish device latency or
+how often an installed brush meets the interior conditions.
+
 **Paired host measurements against 795bc55.** The Flutter Linux debug
 engine replayed the private imported Wet Mix at 512 px on a 1536-square
 document. Identical document-space points, pressure, direction, speed,

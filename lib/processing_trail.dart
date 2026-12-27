@@ -470,7 +470,17 @@ class ProcessingTrail {
   }
 
   void _drain(Sketch doc, int budget) {
-    if (releasing && following.isNotEmpty && _offload()) return;
+    if (releasing && following.isNotEmpty) {
+      if (_offload()) return;
+      if (following.first.lifted) {
+        doc.catchUpInk(() => _drainLocal(doc, budget));
+        return;
+      }
+    }
+    _drainLocal(doc, budget);
+  }
+
+  void _drainLocal(Sketch doc, int budget) {
     _queuedStart = null;
     _watch.reset();
     rasterTurns++;

@@ -1395,6 +1395,19 @@ class Sketch {
     return true;
   }
 
+  // Limit the interactive shortcut to draining a released contact with
+  // another already lifted. Preserve the schedule for single strokes.
+  bool _catchingUp = false;
+  void catchUpInk(void Function() drain) {
+    final previous = _catchingUp;
+    _catchingUp = true;
+    try {
+      drain();
+    } finally {
+      _catchingUp = previous;
+    }
+  }
+
   bool get hasPendingStamps => _stampContinuation != null;
 
   void resumeStamps([bool Function()? deadline]) {
@@ -3464,14 +3477,20 @@ class Sketch {
     final plainWet = wet != null && tiles is _LeasedInk &&
         secondary == null && path == null && grain == null &&
         selection == null && brush?.shape == 'ROUND' && hardness > 0;
-    final wetCore = tiles is _LeasedInk && wet != null &&
+    // The first large Viewport contact may already be partially painted
+    // at lift. Its row cursor and deferred Hard Mix journal are also safe
+    // for constant interiors. Never restart the stroke or reorder pickup.
+    final slicedMix = _catchingUp && deadline != null && deferVisit && wet != null &&
+        inkMode == InkMode.viewport && canTraceInk && _evenPaint == null &&
+        _dabDocumentOrigin == Offset.zero;
+    final wetCore = (tiles is _LeasedInk || slicedMix) && wet != null &&
         clipEllipse &&
         unrestricted && !oval && !customShape && !softInk && !graphite &&
         wetEdge == 0 && burnEdge == 0 && gradation == 0 &&
         stampMode == LayerBlendMode.normal && _inkCoverage == null &&
         _emission == null && coverage > 0 && pixelSize == 1 &&
         (plainWet || deferVisit && hardness == 1 &&
-            (grain == null || treatment != null && path.neutralGrain(treatment)));
+            (grain == null || treatment != null && path.neutralGrain(treatment, brush!)));
     final spanEdge = plainWet ? math.min(hardness, fullEdge) : innerEdge;
     final spanEdgeSquared = wetCore && plainWet
         ? spanEdge * spanEdge - 1e-12
