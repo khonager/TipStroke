@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'package:ink_lab/drawing_time.dart';
 import 'support/canvas_snapshot.dart';
+import 'support/pending_io.dart';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -187,8 +189,9 @@ void main() {
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('ts-drag-settings-');
       addTearDown(() => dir.deleteSync(recursive: true));
+      final clock = DrawingTime(dir);
       await tester.pumpWidget(
-        MaterialApp(home: DrawingPage(sketchFile: File('${dir.path}/lab'))),
+        MaterialApp(home: DrawingPage(sketchFile: File('${dir.path}/lab'), drawingTime: clock)),
       );
       final surface = find.byKey(const ValueKey('drawing-surface'));
       final dynamic editor = tester.state(find.byType(DrawingPage));
@@ -271,6 +274,7 @@ void main() {
       expect(doc.color, sampled);
       expect(doc.undoCount, undoBeforeHold);
       await CanvasSnapshot(tester).close();
+      await finishIO(tester, clock.pause());
     },
   );
   testWidgets(
@@ -278,8 +282,9 @@ void main() {
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('ts-gesture-');
       addTearDown(() => dir.deleteSync(recursive: true));
+      final clock = DrawingTime(dir);
       await tester.pumpWidget(
-        MaterialApp(home: DrawingPage(sketchFile: File('${dir.path}/lab'))),
+        MaterialApp(home: DrawingPage(sketchFile: File('${dir.path}/lab'), drawingTime: clock)),
       );
       final canvas = find.byKey(const ValueKey('drawing-surface'));
       for (var i = 0; i < 70 && canvas.evaluate().isEmpty; i++) {
@@ -314,6 +319,7 @@ void main() {
       expect(enabled(Icons.undo), false);
       expect(enabled(Icons.redo), true);
       await CanvasSnapshot(tester).close();
+      await finishIO(tester, clock.pause());
     },
   );
 }

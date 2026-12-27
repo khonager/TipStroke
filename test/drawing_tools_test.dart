@@ -7,6 +7,9 @@ import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
+import 'package:ink_lab/drawing_time.dart';
+
+import 'support/canvas_snapshot.dart';
 import 'support/pending_io.dart';
 
 void main() {
@@ -17,9 +20,10 @@ void main() {
     final d = Directory.systemTemp.createTempSync('tipstroke-pixel-tools');
     addTearDown(() => d.deleteSync(recursive: true));
     final file = File('${d.path}/art');
+    final clock = DrawingTime(d);
     await t.pumpWidget(
       MaterialApp(
-        home: DrawingPage(sketchFile: file, brushDirectory: d),
+        home: DrawingPage(sketchFile: file, brushDirectory: d, drawingTime: clock),
       ),
     );
     final surface = find.byKey(const ValueKey('drawing-surface'));
@@ -91,7 +95,8 @@ void main() {
     await t.tap(find.byTooltip('Undo'));
     await t.pump();
     expect((await read()).encode(), orderedEquals(before.encode()));
-    await t.pumpWidget(const SizedBox.shrink());
-    await t.pumpAndSettle();
+    // Windows requires the final editor and timer writes to close first.
+    await CanvasSnapshot(t).close();
+    await finishIO(t, clock.pause());
   });
 }
