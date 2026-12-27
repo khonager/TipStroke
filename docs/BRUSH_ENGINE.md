@@ -1823,3 +1823,28 @@ The shared legacy Airbrush and Hard airbrush use one pressure-dependent coverage
 mask per stroke. Retracing before lift preserves the tip opacity. A new stroke
 composites over the earlier pigment. Custom stamp flow and Jetpack particle
 buildup continue to use their configured accumulation.
+
+### Compare 4K workers
+
+In a Development build, open **Canvas actions → Brush rendering → Compare 4K workers**.
+This runs on a disposable 4096 × 4096 canvas. It leaves the selected mode,
+drawing and brush untouched. Standard supplies the pixel reference. Viewport
+then runs twice in each order against a worker allowed to request more tiles
+for one contact. Normal drawing retains the 96-tile worker limit and exact
+cooperative fallback at every diameter. The experiment uses an installed
+Wet Mix at 1536 px or an explicitly labeled synthetic wet dual at 1280 px.
+Compare timings only within a matching recipe, viewport and device.
+
+Four strokes per trial have 30 samples each, five per Flutter frame. The
+test skips devices without a reported layer estimate of at least 32 MiB.
+The estimate is a device class budget, not measured free RAM. An expanded
+plan is bounded to 320 tiles and checked against the estimate and remaining
+history space before transfer. Pressure, window changes and backgrounding
+cancel the run. Allow up to 30 seconds per trial and 150 seconds for the
+suite plus reporting. Use Cancel to stop earlier. Timeouts are cooperative.
+
+The latest local JSON includes the brush category and recipe hash, sampled
+first change, frame gaps, release-to-commit, settling, RSS, worker admissions,
+fallbacks and exact final, undo and redo comparisons. Sampling, hash checks
+and export do not measure physical display latency. Only compare successful
+pairs marked verified. Share the report via the existing report actions.

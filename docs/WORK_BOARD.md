@@ -1,5 +1,9 @@
 # TipStroke work board
 
+**Large worker comparison** · [4K scratch test](BRUSH_ENGINE.md#compare-4k-workers) checks broader worker tile access on disposable paper. Compare verified same-device pairs for lift, settling, frame tails and RSS before considering normal drawing. The 96-tile production policy remains unchanged.
+
+**Tip Studio pressure** · 4898724 aligned light stylus contact on the test pad with the canvas. Android CI passed, Development 220571089 was signed and TestFlight 366 reached internal testing.
+
 **Mask comparison** · [Development-only paired scratch test](BRUSH_ENGINE.md#temporary-mask-comparison) checks 32-position deferred-mask visits against current Viewport and a Standard reference. Host timing tails were mixed. Keep normal drawing unchanged pending matched hardware evidence.
 
 **Eight-stroke timeline** · The optional [Development diagnostic](BRUSH_ENGINE.md#optional-eight-stroke-timeline) links ordered worker jobs, sampled Flutter frames and scratch-paper readbacks. Verify physical Pad 6 tail gaps before changing worker scheduling. The existing renderer and Standard default are unchanged.

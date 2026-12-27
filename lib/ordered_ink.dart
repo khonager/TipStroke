@@ -5,6 +5,7 @@ part of 'sketch.dart';
 // document, layer, gesture, callback or disk handle crosses this boundary.
 typedef _InkWork = ({
   bool batchMasks,
+  int planLimit,
   int? queuedUs,
   int width,
   int height,
@@ -24,7 +25,10 @@ typedef _InkDone = ({int batches, List<int>? marks, List<int> removed, int raste
 // calls this after its usual tilt, scatter, rotation and canvas clipping.
 // A plan is never a clipping mask. An unexpected read cancels the result.
 class _InkFootprint {
-  static const limit = 96; // up to 6 MiB of ARGB per tile set
+  _InkFootprint(this.limit);
+  static const defaultLimit = 96; // up to 6 MiB of ARGB per tile set
+  static const experimentalLimit = 320; // up to 20 MiB per tile set
+  final int limit;
   final keys = <int>{};
   void include(int left, int top, int right, int bottom) {
     const side = Sketch.tileSize;
@@ -127,7 +131,7 @@ void _orderedMain(SendPort output) async {
         work = msg;
         stamps = work.queuedUs == null ? null : [work.queuedUs!, Timeline.now];
         final timer = Stopwatch()..start();
-        probe = _InkFootprint();
+        probe = _InkFootprint(work.planLimit);
         _orderedDraw(work, probe: probe);
         planned = timer.elapsedMicroseconds;
         cache.removeWhere((k, _) => !probe.keys.contains(k));
@@ -199,6 +203,26 @@ class OrderedInk {
   _InkWork get _work => _request!;
   int completed = 0, fallbacks = 0, rasterUs = 0, planUs = 0, turnaroundUs = 0;
   int sent = 0, reused = 0, received = 0, peakTiles = 0, applyUs = 0;
+  // Scratch experiment only. Normal editor retains the 96-tile lease.
+  int experimentalLeaseCap = _InkFootprint.defaultLimit;
+  int expandedLeases = 0, deniedExpandedLeases = 0, peakPlanned = 0;
+
+  // Extra space is bounded by the existing device layer estimate and spare
+  // history allowance, including redo and alternate branches. Charge five
+  // ARGB-sized units per extra tile for isolate copies, writable paint,
+  // returned tiles and scratch. Mixed-paint metadata is excluded below.
+  int _expandedLimit(Sketch doc) {
+    final baseline = _InkFootprint.defaultLimit;
+    final allowance = doc.layerMemoryAllowance;
+    if (!showInkExperiments || experimentalLeaseCap <= baseline ||
+        allowance == null || doc._receivedMemoryPressure ||
+        doc.activeBrush?.evenPaint == true) return baseline;
+    const tileBytes = Sketch.tilePixels * 4;
+    const charge = 5 * tileBytes;
+    final historyRoom = math.max(0, doc.undoBudgetTiles - doc.historyWeight);
+    final extra = math.min(allowance, historyRoom * tileBytes) ~/ charge;
+    return math.min(experimentalLeaseCap.clamp(baseline, _InkFootprint.experimentalLimit), baseline + extra);
+  }
   // Attached only to the disposable eight-contact benchmark.
   void Function(int, int, int, int)? onContactTiming;
   void Function(String, int)? onPacketTiming;
@@ -248,6 +272,11 @@ class OrderedInk {
     _owner = doc;
     _request = (
       batchMasks: showInkExperiments && onTimeline != null && onMaskTrial != null,
+      // Geometry-only planning may explore the larger bounded set. Do not
+      // scan the document memory allowance for ordinary <=96-tile jobs.
+      planLimit: showInkExperiments
+          ? experimentalLeaseCap.clamp(_InkFootprint.defaultLimit, _InkFootprint.experimentalLimit)
+          : _InkFootprint.defaultLimit,
       queuedUs: onTimeline == null ? null : Timeline.now,
       width: doc.width,
       height: doc.height,
@@ -413,6 +442,30 @@ class OrderedInk {
     final reply = _replies;
     final empty = <int>[];
     final tiles = _paper._layers[_paper._active].tiles;
+    if (keys.length > peakPlanned) peakPlanned = keys.length;
+    if (keys.length > _InkFootprint.defaultLimit) {
+      // Check before transferring any preimages. Existing coverage metadata
+      // can carry larger buffers than ordinary ARGB; keep its old fallback.
+      final timer = onPacketTiming;
+      final start = timer == null ? 0 : _elapsed.elapsedMicroseconds;
+      bool allowed = false;
+      try {
+        allowed = keys.length <= _expandedLimit(_paper) &&
+            !keys.any((k) {
+              final tile = tiles[k];
+              return tile != null && PaintCoverage.lookup(tile) != null;
+            });
+      } catch (_) {
+        // An unavailable memory estimate cannot authorize expanded work.
+      }
+      timer?.call('leaseBudget', _elapsed.elapsedMicroseconds - start);
+      if (!allowed) {
+        deniedExpandedLeases++;
+        _failure();
+        return;
+      }
+      expandedLeases++;
+    }
     if (keys.length > peakTiles) peakTiles = keys.length;
     void send(Map<int, _InkTile> tiles) {
       final timer = onPacketTiming;

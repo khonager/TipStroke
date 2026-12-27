@@ -266,6 +266,8 @@ List<InkCase> inkPhaseCases(List<LibraryBrush> shelf) {
 
 String phaseLabel(String id) => switch (id) {
   'flat-bristle' => 'Flat Bristle',
+  '4k-trial-dual' => 'Synthetic wet dual (fallback)',
+  '4k-installed-wet' => 'Installed Wet Mix',
   'trial-dual' => 'Synthetic wet dual',
   'installed-wet' => 'Installed Wet Mix',
   'native-oil' => 'Loaded Round (Wet Mix fallback)',
@@ -287,4 +289,26 @@ InkCase maskTrialCase(List<LibraryBrush> shelf) {
     ..combineMode = 20;
   return InkCase(id: 'trial-dual', brush: tip, size: wet.size,
       width: wet.width, height: wet.height, points: wet.points, packet: wet.packet);
+}
+
+/// Four matched large contacts on disposable paper. Never edit a shelf tip.
+InkCase expandedLeaseTrialCase(List<LibraryBrush> shelf) {
+  final wet = inkPhaseCases(shelf)[1];
+  final selected = wet.id == 'installed-wet' ? wet : maskTrialCase([]);
+  return InkCase(
+    id: '4k-${selected.id}',
+    brush: selected.brush, size: selected.id == 'trial-dual' ? 1280 : 1536, width: 4096, height: 4096, packet: 5,
+    points: List<RevealPoint>.unmodifiable([
+      for (int stroke = 0; stroke < 4; stroke++)
+        for (int i = 0; i < 30; i++)
+          (
+            point: Offset(
+              1856 + 400 * ((stroke.isEven ? i : 29 - i) / 29),
+              1984 + stroke * 26 + 28 * math.sin(i * .55),
+            ),
+            pressure: 1.0, tilt: 0.0, direction: 0.0, speed: 0.0,
+            micros: (stroke * 31 + i) * 16000,
+          ),
+    ]),
+  );
 }

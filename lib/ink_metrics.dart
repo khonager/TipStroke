@@ -163,22 +163,15 @@ class InkReference {
   List<Uint32List?>? _tiles;
   String? _input;
   String? _undoHash;
-  Map<String, dynamic> checkHistory(InkTestSketch doc, String finalHash) {
-    String hash() {
-      final digest = _Digest();
-      final sink = sha256.startChunkedConversion(digest);
-      for (int k = 0; k < doc.columns * doc.rows; k++) {
-        sink.add(Uint8List.sublistView(doc.rawPaintTile(k, 0) ?? _empty));
-      }
-      sink.close();
-      return digest.value.toString();
-    }
-
+  // Hashing three 64 MiB frames is outside the trial. Yield between chunks
+  // on 4K so cancellation and memory-pressure notifications can still run.
+  Future<Map<String, dynamic>> checkHistory(InkTestSketch doc, String finalHash,
+      {required int contacts, required bool Function() running}) async {
     doc.undo();
-    final undo = hash();
-    final stepped = doc.undoCount == 7 && doc.redoCount == 1;
+    final undo = await _tileHash(doc, contacts == 4 ? running : null);
+    final stepped = doc.undoCount == contacts - 1 && doc.redoCount == 1;
     doc.redo();
-    final redo = hash();
+    final redo = await _tileHash(doc, contacts == 4 ? running : null);
     if (doc.inkMode == InkMode.baseline && stepped && redo == finalHash) {
       _undoHash = undo;
       // Undo may have swapped tile storage since the initial comparison.
@@ -191,14 +184,36 @@ class InkReference {
       'redoSha256': redo,
       'historyMatches':
           stepped &&
-          doc.undoCount == 8 &&
+          doc.undoCount == contacts &&
           doc.redoCount == 0 &&
           _undoHash == undo &&
           redo == finalHash,
     };
   }
 
-  Map<String, dynamic> compare(InkTestSketch doc) {
+  Future<String> _tileHash(InkTestSketch doc, bool Function()? running) async {
+    final digest = _Digest();
+    final sink = sha256.startChunkedConversion(digest);
+    for (int k = 0; k < doc.tileCount; k++) {
+      if (running != null && k % 8 == 0) {
+        await Future<void>.delayed(Duration.zero);
+        if (!running()) throw StateError('Cancelled');
+      }
+      sink.add(Uint8List.sublistView(doc.rawPaintTile(k, 0) ?? _empty));
+    }
+    sink.close();
+    return digest.value.toString();
+  }
+
+  Future<Map<String, dynamic>> compareLarge(
+      InkTestSketch doc, bool Function() running) async {
+    final hash = await _tileHash(doc, running);
+    return _compare(doc, hash);
+  }
+
+  Map<String, dynamic> compare(InkTestSketch doc) => _compare(doc, null);
+
+  Map<String, dynamic> _compare(InkTestSketch doc, String? largeDigest) {
     final baseline = doc.inkMode == InkMode.baseline;
     final samples = doc.inputHash;
     final reference = _tiles;
@@ -210,21 +225,22 @@ class InkReference {
     }
     int painted = 0, diff = 0;
     final digest = _Digest();
-    final sink = sha256.startChunkedConversion(digest);
+    final sink = largeDigest == null ? sha256.startChunkedConversion(digest) : null;
     for (int k = 0; k < doc.columns * doc.rows; k++) {
       final tile = doc.rawPaintTile(k, 0) ?? _empty;
       final original = reference?[k] ?? _empty;
-      sink.add(Uint8List.sublistView(tile));
+      sink?.add(Uint8List.sublistView(tile));
+      if (identical(tile, _empty) && identical(original, _empty)) continue;
       for (int i = 0; i < tile.length; i++) {
         if (tile[i] >>> 24 != 0) painted++;
         if (reference != null && tile[i] != original[i]) diff++;
       }
     }
-    sink.close();
+    sink?.close();
     final captured = InkReplay.last(doc, doc.contactId, doc.artworkRevision);
     return {
       'paintedPixels': painted,
-      'tileSha256': digest.value.toString(),
+      'tileSha256': largeDigest ?? digest.value.toString(),
       'inputSha256': samples,
       'inputSamples': doc.input.length,
       'replayCount': captured?.count,
@@ -372,6 +388,7 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
   for (final mode in [
     for (final m in InkMode.values) (name: m.name, label: m.label),
     (name: 'maskBatch', label: 'Shared mask'),
+    (name: 'expandedLease', label: 'Expanded worker'),
     (name: 'earlyWorker', label: 'Early worker'),
   ]) {
     final group = runs.where((r) => r['mode'] == mode.name).toList();
@@ -401,7 +418,7 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
       'gapP95Us': gap,
       'gapP99Us': percentile(gaps, .99),
       'peakGapUs': percentile(gaps, 1),
-      if (group.first.containsKey('maskBatches')) 'peakRss': peak('peakRss'),
+      if (group.first.containsKey('maskBatches') || group.first.containsKey('leaseLayerBytes')) 'peakRss': peak('peakRss'),
       'afterLiftUs': drain,
       'p95AfterLiftUs': percentile(
         group.map((r) => r['afterLiftUs']).whereType<int>(),
@@ -422,6 +439,24 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
     text.writeln(
       '${mode.label}  ${inkMs(first)} / ${inkMs(gap)} / ${inkMs(drain)}  (n=${group.length}${fallbacks > 0 ? ", $fallbacks fallback" : ""})',
     );
+  }
+  bool? leaseVerified;
+  if (rows.any((r) => r.containsKey('leaseLayerBytes'))) {
+    const order = ['baseline', 'viewport', 'expandedLease', 'expandedLease', 'viewport'];
+    leaseVerified = state == 'Complete' && rows.length == 5 && rows.indexed.every((item) {
+      final (i, r) = item;
+      final worker = r['orderedWorker'];
+      return r['mode'] == order[i] && (r['paintedPixels'] ?? 0) > 0 && r['phaseComplete'] == true &&
+          r['historyMatches'] == true && r['differentPixels'] == 0 &&
+          r['sameInput'] == true && r['firstVisibleUs'] != null &&
+          r['recipeSha256'] == rows.first['recipeSha256'] &&
+          (r['mode'] != 'expandedLease' ||
+              (worker['completed'] == 4 && worker['expandedLeases'] == 4 && worker['fallbacks'] == 0));
+    });
+    text.writeln(leaseVerified ? 'Two matched 4K pairs verified' : '4K comparison inconclusive');
+    for (final g in groups) {
+      text.writeln('${g["mode"]} · p99 / peak ${inkMs(g["gapP99Us"])} / ${inkMs(g["peakGapUs"])} ms · peak RSS ${g["peakRss"] ?? "unknown"} bytes');
+    }
   }
   bool? masksVerified;
   if (rows.any((r) => r.containsKey('maskBatches'))) {
@@ -451,7 +486,7 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
     final p = row['phases'] as Map;
     final slow = p['slowestFrame'] as List?;
     text.writeln(
-      '${row["brush"]} ${row["size"]} · ${row["mode"]} · ${row["contactsAccepted"]}/8 accepted · ${row["commitCount"]} commits · worst debt ${inkMs(p["peakDebtUs"])} ms · peak gap ${inkMs(row["peakGapUs"])} ms at ${inkMs(slow?[1])} ms · ${row["phaseComplete"] == true ? "complete" : "incomplete"}',
+      '${row["brush"]} ${row["size"]} · ${row["mode"]} · ${row["contactsAccepted"]}/${row["contactsPlanned"] ?? 8} accepted · ${row["commitCount"]} commits · worst debt ${inkMs(p["peakDebtUs"])} ms · peak gap ${inkMs(row["peakGapUs"])} ms at ${inkMs(slow?[1])} ms · ${row["phaseComplete"] == true ? "complete" : "incomplete"}',
     );
   }
   text.write(
@@ -460,6 +495,7 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
   return {
     'summary': text.toString(),
     'headline': headline,
+    if (leaseVerified != null) 'leaseVerified': leaseVerified,
     if (masksVerified != null) 'masksVerified': masksVerified,
     'groups': groups,
     'mismatches': mismatches,

@@ -333,7 +333,7 @@ class _Trial {
   String get result => '$name · ${size.round()} px · $moves moves\n$timing';
 }
 
-enum InkTestAction { quick, stress, phases, timeline, masks, paired, latest }
+enum InkTestAction { quick, stress, phases, timeline, masks, lease, paired, latest }
 
 Future<InkMode?> chooseInkMode(
   BuildContext context,
@@ -428,6 +428,11 @@ Widget _choices(
               TextButton(
                 onPressed: launch(InkTestAction.masks),
                 child: const Text('Compare mask processing'),
+              ),
+            if (showInkExperiments)
+              TextButton(
+                onPressed: launch(InkTestAction.lease),
+                child: const Text('Compare 4K workers'),
               ),
             if (showInkExperiments)
               TextButton(

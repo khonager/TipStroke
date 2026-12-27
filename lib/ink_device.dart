@@ -40,7 +40,9 @@ class _InkDeviceState extends State<_InkDevicePage>
   int? _thermal;
   bool get _paired => showInkExperiments && widget.action == InkTestAction.paired;
   bool get _masks => showInkExperiments && widget.action == InkTestAction.masks;
-  bool get _timeline => _masks || showInkExperiments && widget.action == InkTestAction.timeline;
+  bool get _leaseBench => showInkExperiments && widget.action == InkTestAction.lease;
+  int? _layerBytes;
+  bool get _timeline => _leaseBench || _masks || showInkExperiments && widget.action == InkTestAction.timeline;
   final _markers = <String, List<int>>{};
 
   Future<void> _marker(String name) async {
@@ -56,19 +58,19 @@ class _InkDeviceState extends State<_InkDevicePage>
   }
 
   bool get _phased => _timeline || _paired || widget.action == InkTestAction.phases;
-  String get _suite => _masks ? "Mask comparison" : _paired ? 'Worker comparison' : _phased
+  String get _suite => _leaseBench ? "4K lease comparison" : _masks ? "Mask comparison" : _paired ? 'Worker comparison' : _phased
       ? 'Eight strokes'
       : _long
       ? 'Stress'
       : 'Quick';
   bool get _long => widget.action == InkTestAction.stress;
   bool get _running => mounted && _stop == null;
-  int get _limit => _phased
+  int get _limit => _leaseBench ? 30000 : _phased
       ? 6000
       : _long
       ? 3600
       : 1800;
-  int get _suiteLimit => _phased
+  int get _suiteLimit => _leaseBench ? 150 : _phased
       ? 120
       : _long
       ? 180
@@ -151,9 +153,9 @@ class _InkDeviceState extends State<_InkDevicePage>
         'markerWindowsUs': _markers,
         'timelineMethod': 'Relative microseconds from each trial start. Add originUs for Dart monotonic time. Spans are alternating start and duration. Frame timings are [frame, build duration, raster duration] matched by ID. Worker stamps cover completed jobs. GC, GPU upload completion and physical presentation unavailable.',
       },
-      if (_masks) 'comparison': 'mask-word-abba-baab-v1',
+      if (_leaseBench || _masks) 'comparison': _leaseBench ? 'lease-abba-4k-v1' : 'mask-word-abba-baab-v1',
       if (_paired) 'comparison': 'early-worker-abba-v1',
-      'suite': _phased
+      'suite': _leaseBench ? 'lease4k' : _phased
           ? 'phases'
           : _long
           ? 'stress'
@@ -164,12 +166,12 @@ class _InkDeviceState extends State<_InkDevicePage>
       'planned': _total,
       'elapsedMs': _overall.elapsedMilliseconds,
       'trialBudgetMs': _limit,
-      'sustainedBudgetMs': InkTrialBudget(_limit, 8).maxMs,
+      'sustainedBudgetMs': InkTrialBudget(_limit, _leaseBench ? 4 : 8).maxMs,
       'suiteBudgetSeconds': _suiteLimit,
       'thermalAtStop': _thermal,
       'interactionVersion': 1,
       if (_phased) 'projectIO': 'Inactive. Scratch paper has no autosave, recording or project export. Report I/O runs outside trials.',
-      'method': _phased
+      'method': _leaseBench ? '4K scratch, Standard reference then Viewport / expanded / expanded / Viewport. Four contacts of 30 samples, five per Flutter frame. Platform layer estimate is not free heap. Sampled Flutter frames, no physical display timing.' : _phased
           ? 'Eight stylus contacts at 1x fit. Each has one down, 29 moves and a lift, 16 ms between synthetic events. Five samples per Flutter frame, lift at packet end. All row times in microseconds from first down except idle from warmup start. Lift is the last lift. Frame counters are cumulative. Peak gap is between sampled callbacks. Image ready means an image handle is available. Worker timing ends before finish. Packet times cover Dart send or receipt only. Nested and asynchronous intervals overlap. No physical display timing or Android event delivery is inferred.'
           : 'Flutter editor stylus handlers. Input time fixed at 120 Hz. Two events per frame or one 9-event burst. Time in microseconds. Engine time is elapsed wall time inside synchronous Sketch calls, including interruptions. Texture submission covers tile conversion and decode request only, excluding asynchronous completion and display. First visible records the first post-frame sample with an RGBA change over 3. FrameTiming covers matched IDs only. Neither measures physical presentation. Readbacks add overhead. Tile hash uses 128 px tiles in row order, native ARGB32 bytes including zeros. Drain gaps start at lift and include the first callback following commit. A separate burst repeats with immediate lift, reverse pen down/move/up and a 7 by 5 logical pixel middle-button pan in one packet. Follow-up dispatch measures synchronous editor handlers. A separate 96 px wet dual check queues eight contacts before the next frame. Its lift interval starts with the first lift. For this check only, each commit renews the trial timeout up to the sustained budget. Queue-full counters count rejected downs even if the banner is already visible. engineUs excludes off-thread raster, reported separately with geometry, transfer and apply under orderedWorker. Worker turnaround ends before the ordinary finish and upload.',
       ...summary,
@@ -223,14 +225,23 @@ class _InkDeviceState extends State<_InkDevicePage>
       if (!_running) return;
       _device = await inkDevice(context);
       if (!_running) return;
-      var jobs = _masks ? [maskTrialCase(widget.shelf)] : _phased
+      if (_leaseBench) {
+        _layerBytes = await CanvasPresets.layerMemoryAllowance()
+            .timeout(const Duration(seconds: 2), onTimeout: () => null);
+        if (!_running) return;
+        if ((_layerBytes ?? 0) < 32 * 1024 * 1024) {
+          _error = '4K test skipped. The device layer budget is below 32 MiB or unavailable.';
+          return;
+        }
+      }
+      var jobs = _leaseBench ? [expandedLeaseTrialCase(widget.shelf)] : _masks ? [maskTrialCase(widget.shelf)] : _phased
           ? inkPhaseCases(widget.shelf)
           : inkCases(widget.shelf, stress: _long, active: widget.active);
       if (_paired) {
         jobs = jobs.where((j) => j.id == 'installed-wet' || j.id == 'native-oil').toList();
         if (jobs.length != 1) throw StateError('Missing wet trial');
       }
-      _total = jobs.length * (_masks ? 9 : _paired ? 5 : _phased ? 2 : InkMode.values.length);
+      _total = jobs.length * (_leaseBench ? 5 : _masks ? 9 : _paired ? 5 : _phased ? 2 : InkMode.values.length);
       _binding.addTimingsCallback(_frames.receive);
       _timing = true;
       if (_timeline) await _marker('inkTraceStart');
@@ -249,11 +260,11 @@ class _InkDeviceState extends State<_InkDevicePage>
           else
             for (int i = 0; i < others.length; i++)
               others[(index + i) % others.length],
-          if (_masks) ...List.filled(7, InkMode.viewport),
+          if (_leaseBench || _masks) ...List.filled(_leaseBench ? 3 : 7, InkMode.viewport),
           if (_paired) ...List.filled(3, InkMode.viewport),
         ].indexed) {
           if (!_running) break;
-          final batch = _masks && const [2, 3, 5, 8].contains(slot);
+          final batch = (_leaseBench || _masks) && const [2, 3, 5, 8].contains(slot);
           final early = _paired && (slot == 2 || slot == 3);
           if (_overall.elapsed.inSeconds >= _suiteLimit) {
             _stop = 'Time limit';
@@ -275,11 +286,11 @@ class _InkDeviceState extends State<_InkDevicePage>
             'color': job.color,
             'zoom': job.zoom,
             'rotation': job.rotation,
-            'mode': batch ? 'maskBatch' : early ? 'earlyWorker' : mode.name,
-            if (_masks) ...{
+            'mode': batch ? (_leaseBench ? 'expandedLease' : 'maskBatch') : early ? 'earlyWorker' : mode.name,
+            if (_leaseBench || _masks) ...{
               'trialIndex': slot,
               'pair': (slot + 1) ~/ 2,
-              'usesFallbackBrush': job.id == 'trial-dual',
+              'usesFallbackBrush': job.id == 'trial-dual' || job.id == '4k-trial-dual',
             },
             if (_paired) ...{
               'pair': (slot + 1) ~/ 2,
@@ -311,7 +322,7 @@ class _InkDeviceState extends State<_InkDevicePage>
               mode,
               reference,
               row,
-              contacts: _phased ? 8 : 1,
+              contacts: _leaseBench ? 4 : _phased ? 8 : 1,
             );
             final burst =
                 job.id == 'dual-96' &&
@@ -347,6 +358,11 @@ class _InkDeviceState extends State<_InkDevicePage>
           }
           if (!_running) break;
           _rows.add(row);
+          if (_leaseBench && (row['phaseComplete'] != true ||
+              row['sameInput'] != true || row['differentPixels'] != 0)) {
+            _stop = '4K trial incomplete';
+            break;
+          }
           if ((_thermal ?? 0) >= 2 ||
               row['status'] == 'timeout' ||
               row['interaction']?['status'] == 'timeout' ||
@@ -574,6 +590,10 @@ class _InkDeviceState extends State<_InkDevicePage>
         : _paired && mode == InkMode.viewport
         ? PreviousViewportTestSketch(job)
         : InkTestSketch(job, mode);
+    if (_leaseBench) {
+      doc.layerMemoryAllowance = _layerBytes;
+      row['leaseLayerBytes'] = doc.layerMemoryAllowance;
+    }
     final phases = _phased ? InkPhases(doc.elapsed, detailed: _timeline) : null;
     doc.phases = phases;
     setState(() {
@@ -588,6 +608,7 @@ class _InkDeviceState extends State<_InkDevicePage>
     final trail = paper._processing;
     final clock = doc.elapsed;
     final batches = <int>[];
+    if (_leaseBench && row['mode'] == 'expandedLease') trail.ordered.experimentalLeaseCap = 320;
     if (_masks && row['mode'] == 'maskBatch') {
       trail.ordered.onMaskTrial = batches.add;
     }
@@ -750,6 +771,10 @@ class _InkDeviceState extends State<_InkDevicePage>
     // Use editor methods instead of dispatching global events. No pointer
     // can hit another page. Time stamps are independent of machine speed.
     while (_running) {
+      if (_leaseBench && _overall.elapsed.inSeconds >= _suiteLimit) {
+        _cancel('Time limit');
+        return;
+      }
       _binding.addPostFrameCallback(callback);
       final hadAll = point == list.length;
       if (phases != null) {
@@ -951,11 +976,11 @@ class _InkDeviceState extends State<_InkDevicePage>
         'phaseComplete':
             !timedOut &&
             settled &&
-            phases.accepted == 8 &&
-            phases.events == 248 &&
-            doc.commits.length == 8 &&
-            doc.undoCount == 8,
-        'contactsPlanned': 8,
+            phases.accepted == contacts &&
+            phases.events == contacts * 31 &&
+            doc.commits.length == contacts &&
+            doc.undoCount == contacts,
+        'contactsPlanned': contacts,
         'contactsAttempted': phases.attempts,
         'contactsAccepted': phases.accepted,
         'stylusEvents': phases.events,
@@ -980,6 +1005,11 @@ class _InkDeviceState extends State<_InkDevicePage>
         'sourceTilesReused': trail.ordered.reused,
         'changedTilesReceived': trail.ordered.received,
         'peakLeasedTiles': trail.ordered.peakTiles,
+        if (_leaseBench) ...{
+          'peakPlanned': trail.ordered.peakPlanned,
+          'expandedLeases': trail.ordered.expandedLeases,
+          'deniedExpandedLeases': trail.ordered.deniedExpandedLeases,
+        },
       },
       'rasterTurns': trail.rasterTurns,
       'rasterTurnPeakUs': trail.peakTurnUs,
@@ -1063,7 +1093,7 @@ class _InkDeviceState extends State<_InkDevicePage>
         'finalVisiblePixels': finalShot.difference(blank),
       if (finalShot != null && preview != null)
         'interimDiffPixels': finalShot.difference(preview.shot),
-      if (!timedOut) ...ref.compare(doc),
+      if (!timedOut && !_leaseBench) ...ref.compare(doc),
     });
     if (_masks) {
       row['maskBatches'] = batches;
@@ -1074,16 +1104,28 @@ class _InkDeviceState extends State<_InkDevicePage>
         if (count == 0) row['fallback'] = true;
       }
     }
-    if (_paired || _masks) {
+    if (_leaseBench && !timedOut) {
+      row.addAll(await ref.compareLarge(doc, () => _running));
+      if (!_running) return;
+      row['peakGapOverlap'] = peakInkOverlap(row);
+      if (mode == InkMode.viewport) {
+        row['actual'] = '$actual · ${trail.ordered.completed}/$contacts worker · ${trail.ordered.expandedLeases} expanded';
+        if (trail.ordered.fallbacks > 0 || (row['mode'] == 'expandedLease' && trail.ordered.expandedLeases == 0)) {
+          row['fallback'] = true;
+        }
+      }
+    }
+    if (_paired || _masks || _leaseBench) {
       row['gapP99Us'] = percentile(gaps, .99);
       if (doc is EarlyWorkerTestSketch) {
         row['heldTurns'] = doc.turns;
         row['actual'] = 'Early worker · ${trail.ordered.completed}/8 · $actual';
         row['fallback'] = row['fallback'] == true || trail.ordered.completed != 8;
       }
-      if (row['phaseComplete'] == true && doc.undoCount == 8) {
+      if (row['phaseComplete'] == true && doc.undoCount == contacts) {
         // Only after the last readback and outside all stroke timings.
-        row.addAll(ref.checkHistory(doc, row['tileSha256'] as String));
+        row.addAll(await ref.checkHistory(doc, row['tileSha256'] as String,
+            contacts: contacts, running: () => _running));
       }
       if (row['historyMatches'] != true) row['phaseComplete'] = false;
     }
@@ -1195,7 +1237,7 @@ class _InkDeviceState extends State<_InkDevicePage>
       _exporting = true;
       _exportError = null;
     });
-    final io = _report?['suite'] == 'phases'
+    final io = const {'phases', 'lease4k'}.contains(_report?['suite'])
         ? (dev.TimelineTask()..start('TipStroke/reportExport'))
         : null;
     try {
@@ -1257,7 +1299,7 @@ class _InkDeviceState extends State<_InkDevicePage>
     String time(String key) => inkMs(row[key]);
     final label =
         InkMode.values.where((e) => e.name == row['mode']).firstOrNull?.label ??
-        (row['mode'] == 'maskBatch' ? 'Shared mask' : row['mode'] == 'earlyWorker' ? 'Early worker' : row['mode']);
+        (row['mode'] == 'expandedLease' ? 'Expanded worker' : row['mode'] == 'maskBatch' ? 'Shared mask' : row['mode'] == 'earlyWorker' ? 'Early worker' : row['mode']);
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(
@@ -1279,9 +1321,11 @@ class _InkDeviceState extends State<_InkDevicePage>
             ),
           if (row.containsKey('pair'))
             Text('Frame p99 ${time("gapP99Us")} ms · undo and redo ${row["historyMatches"] == true ? "matched" : "unverified"}'),
+          if (row.containsKey('leaseLayerBytes'))
+            Text('Settled ${time("settledUs")} ms · ${row["orderedWorker"]["fallbacks"]} worker fallbacks · ${row["orderedWorker"]["peakLeasedTiles"]} peak tiles · peak RSS ${((row["peakRss"] as num) / 1048576).toStringAsFixed(1)} MiB'),
           if (row['phases'] case final Map trace)
             Text(
-              '${row["contactsAccepted"]}/8 accepted · ${row["commitCount"]} commits · worst wait ${inkMs(trace["peakDebtUs"])} ms\n'
+              '${row["contactsAccepted"]}/${row["contactsPlanned"] ?? 8} accepted · ${row["commitCount"]} commits · worst wait ${inkMs(trace["peakDebtUs"])} ms\n'
               'Worker raster ${inkMs(row["orderedWorker"]["rasterUs"])} ms · apply ${inkMs(row["orderedWorker"]["applyUs"])} ms\n'
               'Images ${trace["imagesReady"]}/${trace["imageRequests"]} ready · settled ${time("lastCommitToSettledUs")} ms after commit',
             ),
@@ -1454,7 +1498,9 @@ class _InkDeviceState extends State<_InkDevicePage>
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         const Divider(),
-        if (report['comparison'] == 'mask-word-abba-baab-v1' && rows.isNotEmpty)
+        if (report['comparison'] == 'lease-abba-4k-v1' && rows.isNotEmpty)
+          Text('${report["leaseVerified"] == true ? "Two matched 4K pairs verified" : "Inconclusive"} · ${rows.first["brush"]} · Standard reference, then Viewport and Expanded worker in both orders. Test canvas only.')
+        else if (report['comparison'] == 'mask-word-abba-baab-v1' && rows.isNotEmpty)
           Text('${report["masksVerified"] == true ? "Four matched pairs verified" : "Inconclusive"} · ${rows.first["brush"]} · Standard reference, then four pairs of Viewport and Shared mask on scratch paper. A zero group count means the candidate did not run.')
         else if (report['comparison'] != null && rows.isNotEmpty)
           Text('${rows.first["brush"]} · Standard reference, then previous Viewport and Early worker (current Viewport) in both orders. Test canvas only.'),
@@ -1465,7 +1511,9 @@ class _InkDeviceState extends State<_InkDevicePage>
         ),
         const SizedBox(height: 8),
         Text(
-          report['suite'] == 'phases'
+          report['suite'] == 'lease4k'
+              ? 'Four strokes per trial. Lift starts at the last release. A worker fallback finishes the same ink on the editor thread. Display latency is unmeasured.'
+              : report['suite'] == 'phases'
               ? 'Eight strokes per row. Lift starts at the last release. Open a brush for peak wait and image readiness. Display latency is unmeasured.'
               : 'Sampling adds overhead. Display latency is unmeasured. JSON includes tip names and test strokes.',
         ),
@@ -1499,7 +1547,7 @@ class _InkDeviceState extends State<_InkDevicePage>
       appBar: AppBar(
         title: Text(
           _busy
-              ? (_masks ? 'Mask comparison' : _timeline ? 'Eight strokes + timeline' : _paired ? 'Worker comparison' : _phased
+              ? (_leaseBench ? '4K comparison' : _masks ? 'Mask comparison' : _timeline ? 'Eight strokes + timeline' : _paired ? 'Worker comparison' : _phased
                     ? 'Eight-stroke test'
                     : _long
                     ? 'Stress test'
