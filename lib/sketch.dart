@@ -3208,6 +3208,7 @@ class Sketch {
     final deferSolid = path != null && brush?.combineMode == 20 &&
         (deadline != null || tiles is _LeasedInk) &&
         selection == null && aids.mirrorCopies == 1;
+    final deferVisit = deferSolid && path.prepareVisit();
     final rowWork = deferSolid && deadline != null
         ? (right - left) * path.sequence.clamp(1, 32)
         : right - left;
@@ -3247,9 +3248,13 @@ class Sketch {
     final lit = _emission != null && _inkCoverage == null && wet == null &&
         dynamicStamp && secondary == null && unrestricted &&
         tool == DrawingTool.pen && !_inside;
+    // A canvas-locked, nearest, unit-period texture uses the raw tile
+    // product from the general loop. It has no grain transform or blend.
+    final directGrid = treatment == null && wet != null && tiles is _LeasedInk &&
+        frame == null && !stampGrain && grain?.unitGrid == true;
     if ((skipEmptyShape || lit) && brush != null && brush.shape == 'IMAGE' &&
         selection == null && layer.linkedColor == null && _evenPaint == null &&
-        treatment != null && hardness == 1 && inkRounding == 1 &&
+        (treatment != null || directGrid) && hardness == 1 && inkRounding == 1 &&
         !graphite && !softInk && !reflected && pixelSize == 1 &&
         _dabDocumentOrigin == Offset.zero && burnEdge == 0 && wetEdge == 0 &&
         pigment >>> 24 == 255) {
@@ -3453,8 +3458,8 @@ class Sketch {
     final visible = cursor?.visible;
     // The ordered worker owns a private brush and immutable grain for
     // this contact. Only the conservative full interior can be uniform.
-    final wetCore = deferSolid && tiles is _LeasedInk && wet != null &&
-        path.sequence > 0 && path.sequence <= 32 && clipEllipse &&
+    final wetCore = deferVisit && tiles is _LeasedInk && wet != null &&
+        clipEllipse &&
         unrestricted && !oval && !customShape && !softInk && !graphite &&
         hardness == 1 && wetEdge == 0 && burnEdge == 0 && gradation == 0 &&
         stampMode == LayerBlendMode.normal && _inkCoverage == null &&
@@ -3693,7 +3698,7 @@ class Sketch {
                                 documentY.toDouble(),
                               ));
               if(path!=null){
-                if (!deferSolid || maskAlpha != 1 || !path.deferOpaque(x, y)) {
+                if (!deferVisit || maskAlpha != 1 || !path.deferOpaque(x, y)) {
                   final coverage = maskFirst
                       ? masked
                       : path.sample(x, y, copy, aids, maskSize, _dabDocumentOrigin);
@@ -3819,7 +3824,7 @@ class Sketch {
   void _imageStamp(
     Map<int, Uint32List> tiles,
     LibraryBrush brush,
-    _GrainTreatment grain,
+    _GrainTreatment? grain,
     Offset center,
     double cs,
     double sn,
@@ -3847,14 +3852,16 @@ class Sketch {
     final full = base * opacity;
     final image = brush.smoothShape ? brush.shapePixels : null;
     final width = brush.shapeWidth, height = brush.shapeHeight;
-    final samples = grain.tile.samples;
-    final smooth = grain.tile.smooth;
-    final grid = (grain.canvas || grain.s == 0) &&
+    final texture = grain?.tile ?? brush.stampGrain!;
+    final samples = texture.samples;
+    final smooth = texture.smooth;
+    final mask = texture.width - 1;
+    final grid = grain != null && (grain.canvas || grain.s == 0) &&
             right - left <= _GrainGrid.limit && bottom - top >= 12
         ? (_grainGrid ??= _GrainGrid())
         : null;
-    grid?.prepare(grain, left, right, cx);
-    if (inkMode == InkMode.throughput && wet == null && grid != null &&
+    grid?.prepare(grain!, left, right, cx);
+    if (inkMode == InkMode.throughput && wet == null && grain != null && grid != null &&
         emission == null && coverage == null &&
         sn == 0 && cs == 1 && image != null && right - left >= 32) {
       var rows = _shapeRows;
@@ -3887,7 +3894,8 @@ class Sketch {
         stop = math.min(right, math.min(ux + halfU, vx + halfV).ceil() + 2);
         if (begin >= stop) continue;
       }
-      grid?.row(grain, y, dy);
+      grid?.row(grain!, y, dy);
+      final grainRow = (y & mask) * texture.width;
       final row = (y % tileSize) * tileSize;
       final line = (y ~/ tileSize) * stride;
       for (int start = begin; start < stop;) {
@@ -3914,7 +3922,9 @@ class Sketch {
               ? brush.shapeAt(sx, sy)
               : smoothImageAt(image, width, height, sx, sy);
           if (shape == 0) continue;
-          final a = grid == null
+          final a = grain == null
+              ? shape * (samples[grainRow + (x & mask)] / 255)
+              : grid == null
               ? grain.apply(shape, dx, dy, x.toDouble(), y.toDouble())
               : grain.combine(shape, grid.sample(x - left, samples, smooth));
           if (a == 0) continue;

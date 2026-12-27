@@ -631,10 +631,16 @@ covered primary pixels still need secondary coverage.
 
 On the ordered worker and in interruptible pen work, keep the original
 FIFO access for each pixel. Until the first read, its generation word can
-instead hold a bit for each visited secondary generation from 1 to 32.
+instead hold a bit per visited secondary generation. Interruptible work
+uses generation numbers 1 through 32 directly. The ordered worker assigns
+bits to the first 32 distinct endpoints seen by primary impressions within
+the first 96 secondary marks. A dense secondary can advance several times
+between impressions. Retaining the original endpoints keeps those marks
+available for a later rim read without a larger per-pixel buffer.
 One tag bit per pixel distinguishes a visit set from a generation number.
 Repeated visits at one generation share a bit. The prefix retains up to
-32 mark references per contact. Tags cost at most 24 KiB across 48 blocks,
+32 mark references per contact on the UI isolate and 96 on the worker.
+Tags cost at most 24 KiB across 48 blocks,
 leaving total mask pixel storage at 984 KiB. Eviction clears the tags too.
 
 An exposed rim, partial texture or visit past the prefix reads the bits from
@@ -650,6 +656,30 @@ to 32 generations and can yield inside a smaller dab. A worker can resolve
 a dense prefix without occupying the UI isolate. Reflected and selected
 spans retain normal reads. A forced synchronous completion can still wait
 for outstanding work. A row itself is indivisible.
+
+### Ordered wet paint measurements
+
+Wet image impressions with a fixed, nearest-sampled square power-of-two
+grain at one texel per document pixel can use the image loop directly.
+The worker wraps integer coordinates with a bit mask. The sampler still
+divides the original byte by 255 before multiplying by shape coverage.
+Transformed, interpolated and stamp-relative grains retain their prior paths.
+
+Linux x64 Flutter debug runs compared 2679ed2 against this change in A/B/B/A
+order. Each process timed one cold and six warm eight-contact sequences
+per case, including worker submission and finish, excluding pixel hashing.
+Across 12 warm sequences per version, median / maximum milliseconds were
+874 / 967 to 159 / 171 for a dense wet dual import, 656 / 712 to 246 / 359
+for Flat Bristle 512 and 495 / 653 to 439 / 471 for Ridged nib 2048.
+All sequences matched the Standard digest after every contact. An unrelated
+single textured stroke stayed near 96 ms. Process peak RSS reached 454 and
+484 MiB respectively, including JIT, fixture loading and hashing.
+
+The editor's Eight-stroke test at 715 and 1440 logical pixels wide reduced
+the dual's last-lift debt from 2374 / 2264 to 847 / 916 ms. Peak frame gaps
+remained variable, including a wide-window increase from 126 to 206 ms.
+The imported recipe hash differed from the tablet report. These host runs
+measure worker throughput and do not establish mobile latency or battery use.
 
 [Regression coverage](../test/mask_path_test.dart) compares full ARGB with
 Standard for sparse and dense crossings, seeded scattering, both accumulation

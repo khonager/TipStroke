@@ -402,6 +402,30 @@ class _MaskPath {
   // after EACH earlier visit, including gaps and the 16-mark cutoff.
   final List<_MaskMark>? _prefix;
 
+  // Only primary visits need bits. A denser secondary can cross several
+  // generations between visits. Retain the true endpoints so resolving
+  // the rim still rounds coverage at each visit and uses its 16-mark tail.
+  // Keep the original synchronous prefix and a bounded worker journal.
+  static const _workerLimit = 96;
+  late final _endpoints = <int>[];
+  int _visit = 0;
+
+  bool prepareVisit() {
+    if (_prefix == null || sequence == 0) return false;
+    if (_spares == null) {
+      if (sequence > 32) return false;
+      _visit = 1 << (sequence - 1);
+      return true;
+    }
+    if (sequence > _workerLimit) return false;
+    if (_endpoints.isEmpty || _endpoints.last != sequence) {
+      if (_endpoints.length == 32) return false;
+      _endpoints.add(sequence);
+    }
+    _visit = 1 << (_endpoints.length - 1);
+    return true;
+  }
+
   // The worker owns its input copy for the entire contact. A nearest
   // Multiply grain is neutral if even its darkest texel clamps to one.
   // Test the actual bytes once, without retaining another texture.
@@ -416,7 +440,7 @@ class _MaskPath {
   // A fully opaque run still visits exactly the same blocks, including
   // FIFO eviction and the occasional previously materialized pixel.
   void opaqueRun(int x, int end, int y, Offset origin) {
-    final visit = 1 << (sequence - 1);
+    final visit = _visit;
     while (x < end) {
       final block = blockAt(x, y);
       final tags = block.deferred ??= Uint32List(128);
@@ -439,7 +463,6 @@ class _MaskPath {
 
   @pragma('vm:prefer-inline')
   bool deferOpaque(int x, int y) {
-    if (_prefix == null || sequence > 32 || sequence == 0) return false;
     // Visit the same blocks in the same order, even across FIFO eviction.
     final block = blockAt(x, y);
     final i = (y & 63) * 64 + (x & 63);
@@ -450,7 +473,7 @@ class _MaskPath {
       tags[word] |= bit;
     }
     // Until the first real read, reuse the otherwise empty generation.
-    block.generations[i] |= 1 << (sequence - 1);
+    block.generations[i] |= _visit;
     return true;
   }
 
@@ -487,7 +510,9 @@ class _MaskPath {
     }
     if (_history.length == 16) _history.removeAt(0);
     _history.add((center: p, dab: m));
-    if (sequence <= 32) _prefix?.add(_history.last);
+    if (sequence <= (_spares == null ? 32 : _workerLimit)) {
+      _prefix?.add(_history.last);
+    }
   }
 
   _MaskBlock? _last;
@@ -552,7 +577,8 @@ class _MaskPath {
   void _resolve(_MaskBlock block, int i, int x, int y, Offset origin) {
     var previous = 0, coverage = 0, pending = block.generations[i];
     while (pending != 0 && coverage != 255) {
-      final end = (pending & -pending).bitLength;
+      final bit = (pending & -pending).bitLength;
+      final end = _spares == null ? bit : _endpoints[bit - 1];
       coverage = _accumulate(
         _prefix!, math.max(previous, end - 16), end, coverage, x, y, origin,
       );
