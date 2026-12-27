@@ -38,8 +38,9 @@ class _InkDeviceState extends State<_InkDevicePage>
   bool _timing = false;
   int _total = 0;
   int? _thermal;
-  bool get _phased => widget.action == InkTestAction.phases;
-  String get _suite => _phased
+  bool get _paired => showInkExperiments && widget.action == InkTestAction.paired;
+  bool get _phased => _paired || widget.action == InkTestAction.phases;
+  String get _suite => _paired ? 'Worker comparison' : _phased
       ? 'Eight strokes'
       : _long
       ? 'Stress'
@@ -129,6 +130,7 @@ class _InkDeviceState extends State<_InkDevicePage>
     final summary = inkSummary(_rows, status, _total);
     return {
       'version': 1,
+      if (_paired) 'comparison': 'early-worker-abba-v1',
       'suite': _phased
           ? 'phases'
           : _long
@@ -199,10 +201,14 @@ class _InkDeviceState extends State<_InkDevicePage>
       if (!_running) return;
       _device = await inkDevice(context);
       if (!_running) return;
-      final jobs = _phased
+      var jobs = _phased
           ? inkPhaseCases(widget.shelf)
           : inkCases(widget.shelf, stress: _long, active: widget.active);
-      _total = jobs.length * (_phased ? 2 : InkMode.values.length);
+      if (_paired) {
+        jobs = jobs.where((j) => j.id == 'installed-wet' || j.id == 'native-oil').toList();
+        if (jobs.length != 1) throw StateError('Missing wet trial');
+      }
+      _total = jobs.length * (_paired ? 5 : _phased ? 2 : InkMode.values.length);
       _binding.addTimingsCallback(_frames.receive);
       _timing = true;
       _overall.start();
@@ -213,15 +219,17 @@ class _InkDeviceState extends State<_InkDevicePage>
         final recipe = inkRecipeHash(job);
         // Standard is the reference. Rotate the remaining modes across cases.
         final others = InkMode.values.skip(1).toList();
-        for (final mode in [
+        for (final (slot, mode) in [
           InkMode.baseline,
           if (_phased)
             InkMode.viewport
           else
             for (int i = 0; i < others.length; i++)
               others[(index + i) % others.length],
-        ]) {
+          if (_paired) ...List.filled(3, InkMode.viewport),
+        ].indexed) {
           if (!_running) break;
+          final early = _paired && (slot == 2 || slot == 3);
           if (_overall.elapsed.inSeconds >= _suiteLimit) {
             _stop = 'Time limit';
             break;
@@ -242,7 +250,12 @@ class _InkDeviceState extends State<_InkDevicePage>
             'color': job.color,
             'zoom': job.zoom,
             'rotation': job.rotation,
-            'mode': mode.name,
+            'mode': early ? 'earlyWorker' : mode.name,
+            if (_paired) ...{
+              'pair': (slot + 1) ~/ 2,
+              'trialIndex': slot,
+              'usesFallbackBrush': job.id == 'native-oil',
+            },
             'thermal': _thermal,
             'wet': job.brush.dynamics?.wetPaint == true,
             'dual': job.brush.secondary != null,
@@ -525,7 +538,9 @@ class _InkDeviceState extends State<_InkDevicePage>
     int contacts = 1,
   }) async {
     final interact = contacts > 1;
-    final doc = InkTestSketch(job, mode);
+    final doc = _paired && row['mode'] == 'earlyWorker'
+        ? EarlyWorkerTestSketch(job)
+        : InkTestSketch(job, mode);
     final phases = _phased ? InkPhases(doc.elapsed) : null;
     doc.phases = phases;
     setState(() {
@@ -1001,6 +1016,19 @@ class _InkDeviceState extends State<_InkDevicePage>
         'interimDiffPixels': finalShot.difference(preview.shot),
       if (!timedOut) ...ref.compare(doc),
     });
+    if (_paired) {
+      row['gapP99Us'] = percentile(gaps, .99);
+      if (doc is EarlyWorkerTestSketch) {
+        row['heldTurns'] = doc.turns;
+        row['actual'] = 'Early worker · ${trail.ordered.completed}/8 · $actual';
+        row['fallback'] = row['fallback'] == true || trail.ordered.completed != 8;
+      }
+      if (row['phaseComplete'] == true && doc.undoCount == 8) {
+        // Only after the last readback and outside all stroke timings.
+        row.addAll(ref.checkHistory(doc, row['tileSha256'] as String));
+      }
+      if (row['historyMatches'] != true) row['phaseComplete'] = false;
+    }
     // Keep thumbnail size bounded, independent of installed source sizes.
     if (!interact &&
         finalShot != null &&
@@ -1081,7 +1109,7 @@ class _InkDeviceState extends State<_InkDevicePage>
             children: [
               Text(
                 _stop ??
-                    '${_rows.length} of $_total  ·  ${doc?.inkMode.label ?? ""}',
+                    '${_rows.length} of $_total  ·  ${doc is EarlyWorkerTestSketch ? "Early worker" : doc?.inkMode.label ?? ""}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1171,7 +1199,7 @@ class _InkDeviceState extends State<_InkDevicePage>
     String time(String key) => inkMs(row[key]);
     final label =
         InkMode.values.where((e) => e.name == row['mode']).firstOrNull?.label ??
-        row['mode'];
+        (row['mode'] == 'earlyWorker' ? 'Early worker' : row['mode']);
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(
@@ -1191,6 +1219,8 @@ class _InkDeviceState extends State<_InkDevicePage>
             Text(
               'After lift · frame gap p95 ${time("drainGapP95Us")} ms · peak ${time("drainPeakGapUs")} ms',
             ),
+          if (row.containsKey('pair'))
+            Text('Frame p99 ${time("gapP99Us")} ms · undo and redo ${row["historyMatches"] == true ? "matched" : "unverified"}'),
           if (row['phases'] case final Map trace)
             Text(
               '${row["contactsAccepted"]}/8 accepted · ${row["commitCount"]} commits · worst wait ${inkMs(trace["peakDebtUs"])} ms\n'
@@ -1364,6 +1394,8 @@ class _InkDeviceState extends State<_InkDevicePage>
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         const Divider(),
+        if (report['comparison'] != null && rows.isNotEmpty)
+          Text('${rows.first["brush"]} · Standard reference, then Viewport and Early worker in both orders. Test canvas only.'),
         if (report['groups'] is List) _table(report),
         const SizedBox(height: 12),
         const Text(
@@ -1384,7 +1416,7 @@ class _InkDeviceState extends State<_InkDevicePage>
               return ExpansionTile(
                 title: Text('${item["brush"]} · ${item["size"]} px'),
                 subtitle: Text(
-                  '${group.length} modes · ${item["zoom"]}× · ${item["rotation"] == 0 ? "fit" : "rotated"}',
+                  '${group.length} ${report['comparison'] == null ? 'modes' : 'trials'} · ${item["zoom"]}× · ${item["rotation"] == 0 ? "fit" : "rotated"}',
                 ),
                 childrenPadding: const EdgeInsets.all(12),
                 children: [for (final row in group) _row(row)],
@@ -1405,7 +1437,7 @@ class _InkDeviceState extends State<_InkDevicePage>
       appBar: AppBar(
         title: Text(
           _busy
-              ? (_phased
+              ? (_paired ? 'Worker comparison' : _phased
                     ? 'Eight-stroke test'
                     : _long
                     ? 'Stress test'

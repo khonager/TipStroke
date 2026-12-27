@@ -966,6 +966,26 @@ the saved drawing. Run locally only with a fresh disposable emulator
 and the CI attachment fixture via
 `CI=true TIPSTROKE_INPUT_WATCHDOG=1 bash tools/check-project-attachment.sh`.
 
+### Compare worker timing
+
+In development builds, choose **Canvas actions → Brush rendering →
+Compare worker timing**. This opt-in comparison uses the eight-stroke
+wet case below and labels the Loaded Round fallback when no installed
+Wet Mix qualifies. It runs Standard for reference, then Viewport, Early
+worker, Early worker and Viewport. Only the two Early worker scratch
+canvases prepare the isolate on the second held frame turn. An intact
+contact may wait up to eight turns for lift. The existing ordered worker
+then processes it when eligible. The usual cursor resumes otherwise.
+The experiment adds no selectable drawing mode or saved preference.
+
+The phase JSON carries `comparison: early-worker-abba-v1`, pair and
+trial indices, the brush fallback flag, actual worker completions and
+p99 frame gaps. Check both pairs and any fallbacks before comparing.
+A one-step undo and redo check runs after the final timed readback.
+The report includes tile hashes for these states, no source image data.
+Open **Latest report** to save or share the JSON. One run is a paired
+sample, insufficient to establish a stable latency distribution.
+
 ### Eight-stroke phase report
 
 Development builds offer **Canvas actions → Brush rendering → Eight-stroke

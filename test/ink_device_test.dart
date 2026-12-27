@@ -288,6 +288,117 @@ void main() {
     timeout: Timeout(Duration(minutes: 3)),
   );
 
+  testWidgets(
+    'Worker comparison stays on scratch paper and reports both orders',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 256, height: 256));
+      final Sketch doc = view.paper.widget.doc;
+      final dir = t
+          .widget<DrawingPage>(find.byType(DrawingPage))
+          .brushDirectory!;
+      doc
+        ..inkMode = InkMode.stamps
+        ..start(const Offset(35, 35), 1, 0, 0)
+        ..finish();
+      final token = doc.undoToken,
+          revision = doc.artworkRevision,
+          color = doc.read(35, 35);
+      await _open(t, 'Compare worker timing');
+      await _spin(
+        t,
+        find.text('Rendering report'),
+        realTimeout: const Duration(seconds: 140),
+      );
+      await t.pumpAndSettle();
+      final data = (await t.runAsync(() => InkReportStore(dir).load()))!;
+      expect(data['status'], 'Complete');
+      expect(data['comparison'], 'early-worker-abba-v1');
+      expect(data['summary'], contains('Early worker'));
+      final rows = (data['rows'] as List).cast<InkRow>();
+      expect(rows.map((r) => r['mode']), [
+        'baseline',
+        'viewport',
+        'earlyWorker',
+        'earlyWorker',
+        'viewport',
+      ]);
+      expect(rows.map((r) => r['pair']), [0, 1, 1, 2, 2]);
+      for (final k in [
+        'tileSha256',
+        'inputSha256',
+        'recipeSha256',
+        'undoSha256',
+        'redoSha256',
+      ]) {
+        expect(rows.first[k], isA<String>());
+        expect(rows.map((r) => r[k]).toSet(), hasLength(1));
+      }
+      for (final row in rows) {
+        expect(row['usesFallbackBrush'], true);
+        expect(row['case'], 'native-oil');
+        expect(row['historyMatches'], true);
+        expect(row['phaseComplete'], true);
+        expect(row['sameInput'], true);
+        expect(row['differentPixels'], 0);
+        expect(row['gapP99Us'], isA<int>());
+        expect(row['redoSha256'], row['tileSha256']);
+        expect(row['commitCount'], 8);
+        if (row['mode'] == 'earlyWorker') {
+          expect(row['heldTurns'], greaterThan(0));
+          expect(row['orderedWorker']['completed'], 8);
+        } else {
+          expect(row.containsKey('heldTurns'), false);
+        }
+      }
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(doc.undoToken, same(token));
+      expect(doc.artworkRevision, revision);
+      expect(doc.read(35, 35), color);
+      expect(doc.inkMode, InkMode.stamps);
+      await _open(t, 'Latest report');
+      await _spin(t, find.text('Rendering report'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Standard reference'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await view.close();
+    },
+    timeout: Timeout(Duration(minutes: 3)),
+  );
+  testWidgets('Cancel the early worker without changing the open sketch', (
+    t,
+  ) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 256, height: 256));
+    final Sketch doc = view.paper.widget.doc;
+    final dir = t.widget<DrawingPage>(find.byType(DrawingPage)).brushDirectory!;
+    final mode = doc.inkMode, token = doc.undoToken;
+    await _open(t, 'Compare worker timing');
+    await _spin(
+      t,
+      find.textContaining('2 of 5  ·  Early worker'),
+      realTimeout: const Duration(seconds: 120),
+    );
+    for (int i = 0; i < 4; i++) {
+      await view.cycle();
+    }
+    await t.tap(find.text('Cancel'));
+    await _spin(t, find.text('Rendering report'));
+    await t.pumpAndSettle();
+    final saved = (await t.runAsync(() => InkReportStore(dir).load()))!;
+    expect(saved['status'], 'Cancelled');
+    expect(saved['rows'], hasLength(2));
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(doc.undoToken, same(token));
+    expect(doc.inkMode, mode);
+    expect(doc.tiles, isEmpty);
+    expect(doc.wetStroke, isFalse);
+    await view.close();
+  }, timeout: Timeout(Duration(minutes: 3)));
+
   testWidgets('stress stops cleanly on cancel', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 384, height: 256));

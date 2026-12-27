@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flutter/scheduler.dart';
 
 import 'ink_mode.dart';
+import 'ink_metrics.dart' show EarlyWorkerTestSketch;
 import 'ink_sample_queue.dart';
 import 'sketch.dart';
 import 'stamp_guide.dart';
@@ -287,6 +288,7 @@ class ProcessingTrail {
     void Function(bool Function()) stamp,
   ) {
     assert(!pending);
+    if (doc is EarlyWorkerTestSketch) doc.contactTurns = 0;
     // An oriented tap receives its bearing at lift without a second input.
     if (!_current(doc) || _viewport == null || !doc.awaitingBearing) {
       clear(keepWorker: !ordered.busy);
@@ -470,6 +472,17 @@ class ProcessingTrail {
   }
 
   void _drain(Sketch doc, int budget) {
+    // Only the opt-in scratch trial can hold an intact short contact.
+    // After eight turns the normal cursor owns the remainder of this stroke.
+    if (doc is EarlyWorkerTestSketch && _queuedStart != null && !_paused) {
+      if (!releasing && doc.contactTurns < 8) {
+        doc.contactTurns++;
+        if (++doc.turns == 2) ordered.prepareWorker();
+        _schedule();
+        return;
+      }
+      if (releasing && _offload()) return;
+    }
     if (releasing && following.isNotEmpty) {
       if (_offload()) return;
       if (following.first.lifted) {

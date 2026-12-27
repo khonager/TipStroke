@@ -264,11 +264,8 @@ class OrderedInk {
     _complete = done;
     _timeout = Timer(const Duration(seconds: 15), _failure);
     if (_requests == null) {
-      final replies = _replies = ReceivePort();
-      replies.listen((msg) {
-        if (identical(_replies, replies)) _receive(msg);
-      });
-      _spawn(replies);
+      // A benchmark may already have requested this port.
+      prepareWorker();
     } else {
       try {
         _requests!.send(_work);
@@ -277,6 +274,22 @@ class OrderedInk {
       }
     }
     return true;
+  }
+
+  // No document or pixel data is sent until submit validates a contact.
+  // stop() invalidates a late handshake just as it does an active job.
+  void prepareWorker() {
+    if (_replies != null) return;
+    final replies = _replies = ReceivePort();
+    replies.listen((msg) {
+      if (!identical(_replies, replies)) return;
+      if (!busy && msg is SendPort && _requests == null) {
+        _requests = msg;
+        return;
+      }
+      _receive(msg);
+    });
+    _spawn(replies);
   }
 
   Future<void> _spawn(ReceivePort replies) async {

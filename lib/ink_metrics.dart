@@ -136,6 +136,14 @@ class InkTestSketch extends Sketch {
       sha256.convert(utf8.encode(jsonEncode(input))).toString();
 }
 
+/// Created only by the development benchmark on a fresh, private canvas.
+/// The scheduler never reads a preference or changes a drawing's mode.
+final class EarlyWorkerTestSketch extends InkTestSketch {
+  EarlyWorkerTestSketch(InkCase job) : super(job, InkMode.viewport);
+  int turns = 0;
+  int contactTurns = 0;
+}
+
 class _Digest implements Sink<Digest> {
   late Digest value;
   @override
@@ -150,6 +158,42 @@ class InkReference {
   static final _empty = Uint32List(Sketch.tilePixels);
   List<Uint32List?>? _tiles;
   String? _input;
+  String? _undoHash;
+  Map<String, dynamic> checkHistory(InkTestSketch doc, String finalHash) {
+    String hash() {
+      final digest = _Digest();
+      final sink = sha256.startChunkedConversion(digest);
+      for (int k = 0; k < doc.columns * doc.rows; k++) {
+        sink.add(Uint8List.sublistView(doc.rawPaintTile(k, 0) ?? _empty));
+      }
+      sink.close();
+      return digest.value.toString();
+    }
+
+    doc.undo();
+    final undo = hash();
+    final stepped = doc.undoCount == 7 && doc.redoCount == 1;
+    doc.redo();
+    final redo = hash();
+    if (doc.inkMode == InkMode.baseline && stepped && redo == finalHash) {
+      _undoHash = undo;
+      // Undo may have swapped tile storage since the initial comparison.
+      _tiles = [
+        for (int k = 0; k < doc.columns * doc.rows; k++) doc.rawPaintTile(k, 0),
+      ];
+    }
+    return {
+      'undoSha256': undo,
+      'redoSha256': redo,
+      'historyMatches':
+          stepped &&
+          doc.undoCount == 8 &&
+          doc.redoCount == 0 &&
+          _undoHash == undo &&
+          redo == finalHash,
+    };
+  }
+
   Map<String, dynamic> compare(InkTestSketch doc) {
     final baseline = doc.inkMode == InkMode.baseline;
     final samples = doc.inputHash;
@@ -321,11 +365,19 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
   text.writeln(
     'Median first visible sample / p95 frame gap / median lift to commit (ms)',
   );
-  for (final mode in InkMode.values) {
+  for (final mode in [
+    for (final m in InkMode.values) (name: m.name, label: m.label),
+    (name: 'earlyWorker', label: 'Early worker'),
+  ]) {
     final group = runs.where((r) => r['mode'] == mode.name).toList();
     if (group.isEmpty) continue;
-    int? median(String key) =>
-        percentile(group.map((r) => r[key]).whereType<int>(), .5);
+    int? median(String key) {
+      final samples = group.map((r) => r[key]).whereType<int>();
+      if (group.first.containsKey('pair') && samples.length == 2) {
+        return ((samples.first + samples.last) / 2).round();
+      }
+      return percentile(samples, .5);
+    }
     final first = median('firstVisibleUs'), drain = median('afterLiftUs');
     final gaps = group.expand((r) => (r['gapsUs'] as List).cast<int>());
     final gap = percentile(gaps);
@@ -338,6 +390,7 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
       'runs': group.length,
       'firstVisibleUs': first,
       'gapP95Us': gap,
+      'gapP99Us': percentile(gaps, .99),
       'peakGapUs': percentile(gaps, 1),
       'afterLiftUs': drain,
       'p95AfterLiftUs': percentile(
