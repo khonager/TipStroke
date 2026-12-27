@@ -993,6 +993,48 @@ The report includes tile hashes for these states, no source image data.
 Open **Latest report** to save or share the JSON. One run is a paired
 sample, insufficient to establish a stable latency distribution.
 
+### Optional eight-stroke timeline
+
+In a Development build choose **Canvas actions → Brush rendering → Eight
+strokes + timeline**. Leave the app in the foreground and keep the same
+window size. Choose **Save JSON to Downloads** on Android or **Share JSON**.
+The saved report can also be opened under **Latest report**. No manual
+strokes, system trace or developer options are required for the JSON.
+
+Only this action adds timelineVersion 1. Each row starts its own monotonic
+trial clock at zero just before input. Add `phases.timeline.originUs` to
+row times to align with the Dart VM monotonic clock across isolates. The
+four warm-up gaps use a separate pretrial clock. Each named `spansUs`
+array contains alternating start times and durations in microseconds.
+Read input in order, 30 samples per contact, with lifts in a separate array.
+`commitsUs` gives actual editor commit times. The first visible sample is
+a post-frame readback with changed pixels. Match `frameBuildRasterUs`
+triples to `phases.frames` by the first column (trial frame number). Only
+Flutter timings matched by engine frame ID are retained. A missing sample
+is unknown. No display presentation, GC or GPU upload completion is inferred.
+
+The worker table logs completed ordered jobs only. Queued means admission
+to the ordered worker after lift. Plan start is receipt in the isolate.
+Raster starts after source tiles arrive. Packet sends may overlap receipt.
+Apply covers the final tile swap and journal preparation before editor
+finish. Image spans run from request to an available image handle. Snapshot
+spans include asynchronous readback and can outlast settlement. Nested spans
+overlap. Limits per row are 2048 spans, 8 jobs and 512 linked timings.
+Check omitted counts before interpreting gaps. No stroke coordinates, image
+data or system trace are included in the timeline.
+
+For optional local Android correlation on a dedicated test device, use
+Developer options → System Tracing only if the device supports tracing
+this app. Keep unrelated apps closed and avoid private content. Start the
+trace immediately before the benchmark and stop immediately afterwards.
+Inspect locally in Perfetto. If app tracing was enabled on Android 10+,
+look for `TipStroke/inkTraceStart` and `TipStroke/inkTraceEnd`. Each
+corresponding `markerWindowsUs` pair brackets the platform call in Dart
+monotonic time. Use the bracket for approximate alignment, allowing for
+scheduling delay. If labels are absent, use the JSON alone. System traces
+can contain unrelated OS activity and should remain private. TipStroke
+does not start a system recording or request tracing permissions.
+
 ### Eight-stroke phase report
 
 Development builds offer **Canvas actions → Brush rendering → Eight-stroke

@@ -4,6 +4,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/ink_phases.dart';
 
 void main() {
+  test('timeline bounds spans, retains input and rejects invalid worker clocks', () {
+    expect(InkPhases(Stopwatch()).trace, isNull);
+    final trace = InkTimeline()..originUs = 100;
+    for (int i = 0; i < InkTimeline.capacity; i++) {
+      trace.add('syncImage', i, 1);
+    }
+    for (int i = 0; i < 248; i++) {
+      trace.add('input', i, 1);
+    }
+    trace.job([100, 101, 102, 103, 104, 105, 106]);
+    trace.job([99, 101, 102, 103, 104, 105, 106]);
+    trace.job([100, 101, 102, 103, 102, 105, 106]);
+    final data = trace.report();
+    expect(data['omitted'], 250);
+    expect(data['spansUs']['input'], hasLength(496));
+    expect(data['workers'], [[0, 1, 2, 3, 4, 5, 6]]);
+  });
+
   test('phase samples stay bounded and preserve a late maximum', () {
     final clock = Stopwatch()..start();
     final trace = InkPhases(clock);

@@ -193,6 +193,9 @@ void main() {
     expect(log.metrics(a)['timedFrames'], 0);
     log.receive([timing(11), timing(99), timing(21), timing(10)]);
     expect(log.metrics(a)['timedFrames'], 2);
+    expect(log.metrics(a).containsKey('frameBuildRasterUs'), isFalse);
+    a['phases'] = {'timeline': {}};
+    expect(log.metrics(a)['frameBuildRasterUs'], [[2, 2, 11], [1, 2, 10]]);
     expect(log.metrics(a)['rasterP95Us'], 11);
     expect(log.metrics(a)['firstVisibleFrameRasterDurationUs'], 11);
     expect(log.metrics(b)['rasterPeakUs'], 21);

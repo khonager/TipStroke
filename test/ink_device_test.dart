@@ -217,8 +217,10 @@ void main() {
     timeout: Timeout(Duration(minutes: 3)),
   );
 
+  for (final detailed in [false, true]) {
+  final action = detailed ? 'Eight strokes + timeline' : 'Eight-stroke test';
   testWidgets(
-    'Eight-stroke test goes through Brush rendering and saves phase details',
+    '$action goes through Brush rendering and saves phase details',
     (t) async {
       final view = CanvasSnapshot(t);
       await view.open(Sketch(width: 256, height: 256));
@@ -229,7 +231,7 @@ void main() {
       final old = doc.artworkRevision,
           mode = doc.inkMode,
           token = doc.undoToken;
-      await _open(t, 'Eight-stroke test');
+      await _open(t, action);
       await _spin(
         t,
         find.text('Rendering report'),
@@ -242,6 +244,12 @@ void main() {
       expect(data['status'], 'Complete');
       final rows = (data['rows'] as List).cast<InkRow>();
       expect(rows, hasLength(6));
+      if (detailed) {
+        final bytes = await t.runAsync(() => File('${dir.path}/TipStroke-brush-benchmark.json').length());
+        print('Timeline report bytes $bytes');
+        expect(bytes, inInclusiveRange(1, 1024 * 1024));
+        expect(data['timelineVersion'], 1);
+      }
       expect(data['device']['displayWidthPx'], isNotNull);
       for (final row in rows) {
         final p = row['phases'] as Map;
@@ -258,6 +266,20 @@ void main() {
         expect(row['differentPixels'], 0);
         expect(row['sameInput'], true);
         expect(row['queueFullTriggers'], 0);
+        if (detailed) {
+          final trace = p['timeline'] as Map;
+          expect(trace['spansUs']['snapshot'], everyElement(greaterThanOrEqualTo(0)));
+          expect(trace['originUs'], greaterThan(0));
+          expect(trace['spansUs']['input'], hasLength(480));
+          expect(trace['spansUs']['lift'], hasLength(16));
+          expect(trace['spansUs']['paperPaint'], isNotEmpty);
+          expect(trace['spansUs']['snapshot'], isNotEmpty);
+          expect(trace['workers'], hasLength(row['orderedWorker']['completed']));
+          expect(row['commitsUs'], hasLength(8));
+          expect(row['gapP99Us'], greaterThan(0));
+        } else {
+          expect(p.containsKey('timeline'), isFalse);
+        }
         expect(p['debtsUs'], hasLength(8));
         expect(p['idleFrameGapsUs'], hasLength(4));
         expect(
@@ -288,6 +310,7 @@ void main() {
     timeout: Timeout(Duration(minutes: 3)),
   );
 
+  }
   testWidgets(
     'Worker comparison stays on scratch paper and reports both orders',
     (t) async {
@@ -350,7 +373,17 @@ void main() {
         } else {
           expect(row.containsKey('heldTurns'), false);
           if (row['mode'] == 'viewport') {
-            expect(row['orderedWorker']['completed'], 7);
+            // The frozen scheduler promotes a contact only if it has
+            // already lifted when the preceding contact commits. A faster
+            // worker can empty the FIFO during a still-moving contact.
+            final lifts = (row['phases']['liftsUs'] as List).cast<int>();
+            final commits = (row['commitsUs'] as List).cast<int>();
+            final liftedInQueue = [
+              for (int i = 1; i < 8; i++)
+                if (lifts[i] <= commits[i - 1]) i,
+            ];
+            expect(liftedInQueue, isNotEmpty);
+            expect(row['orderedWorker']['completed'], liftedInQueue.length);
           }
         }
       }

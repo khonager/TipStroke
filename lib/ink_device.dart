@@ -39,7 +39,22 @@ class _InkDeviceState extends State<_InkDevicePage>
   int _total = 0;
   int? _thermal;
   bool get _paired => showInkExperiments && widget.action == InkTestAction.paired;
-  bool get _phased => _paired || widget.action == InkTestAction.phases;
+  bool get _timeline => showInkExperiments && widget.action == InkTestAction.timeline;
+  final _markers = <String, List<int>>{};
+
+  Future<void> _marker(String name) async {
+    if (!_timeline || defaultTargetPlatform != TargetPlatform.android) return;
+    final before = dev.Timeline.now;
+    try {
+      final emitted = await tipTestHost?.invokeMethod<bool>(name)
+          .timeout(const Duration(milliseconds: 300));
+      if (emitted == true) _markers[name] = [before, dev.Timeline.now];
+    } catch (_) {
+      // Optional platform markers never gate the benchmark.
+    }
+  }
+
+  bool get _phased => _timeline || _paired || widget.action == InkTestAction.phases;
   String get _suite => _paired ? 'Worker comparison' : _phased
       ? 'Eight strokes'
       : _long
@@ -130,6 +145,11 @@ class _InkDeviceState extends State<_InkDevicePage>
     final summary = inkSummary(_rows, status, _total);
     return {
       'version': 1,
+      if (_timeline) ...{
+        'timelineVersion': 1,
+        'markerWindowsUs': _markers,
+        'timelineMethod': 'Relative microseconds from each trial start. Add originUs for Dart monotonic time. Spans are alternating start and duration. Frame timings are [frame, build duration, raster duration] matched by ID. Worker stamps cover completed jobs. GC, GPU upload completion and physical presentation unavailable.',
+      },
       if (_paired) 'comparison': 'early-worker-abba-v1',
       'suite': _phased
           ? 'phases'
@@ -211,6 +231,7 @@ class _InkDeviceState extends State<_InkDevicePage>
       _total = jobs.length * (_paired ? 5 : _phased ? 2 : InkMode.values.length);
       _binding.addTimingsCallback(_frames.receive);
       _timing = true;
+      if (_timeline) await _marker('inkTraceStart');
       _overall.start();
       for (final (index, job) in jobs.indexed) {
         if (!_running) break;
@@ -336,6 +357,7 @@ class _InkDeviceState extends State<_InkDevicePage>
         await Future<void>.delayed(const Duration(milliseconds: 1050));
       }
       _overall.stop();
+      if (_timeline) await _marker('inkTraceEnd');
       if (mounted && (_rows.isNotEmpty || _stop == null))
         await _publish(_stop ?? 'Complete');
       if (_rows.isEmpty && _stop != null)
@@ -543,7 +565,7 @@ class _InkDeviceState extends State<_InkDevicePage>
         : _paired && mode == InkMode.viewport
         ? PreviousViewportTestSketch(job)
         : InkTestSketch(job, mode);
-    final phases = _phased ? InkPhases(doc.elapsed) : null;
+    final phases = _phased ? InkPhases(doc.elapsed, detailed: _timeline) : null;
     doc.phases = phases;
     setState(() {
       _case = job;
@@ -565,7 +587,8 @@ class _InkDeviceState extends State<_InkDevicePage>
         idle.reset();
       }
       trail.ordered.onContactTiming = phases.worker;
-      trail.ordered.onPacketTiming = phases.cost;
+      trail.ordered.onTimeline = phases.trace?.job;
+      trail.ordered.onPacketTiming = _timeline ? phases.packet : phases.cost;
       _measurements.phases = phases;
     }
     final blank = await _capture().timeout(
@@ -612,9 +635,15 @@ class _InkDeviceState extends State<_InkDevicePage>
         return;
       }
       busy++;
+      final captureStart = _timeline ? dev.Timeline.now : 0;
       captures.add(
         _capture().then((shot) {
           busy--;
+          // Readbacks may complete after the trial stopwatch has stopped.
+          final origin = phases?.trace?.originUs;
+          if (!closed && origin != null) {
+            phases!.trace!.add('snapshot', captureStart - origin, dev.Timeline.now - captureStart);
+          }
           if (closed) return;
           if (shot == null ||
               shot.width != blank.width ||
@@ -701,6 +730,10 @@ class _InkDeviceState extends State<_InkDevicePage>
     row['scale'] = paper.base * paper.zoom;
     row['paperSize'] = [paper.area.width, paper.area.height];
     clock.start();
+    if (_timeline) {
+      final at = dev.Timeline.now;
+      if (at > 0) phases!.trace!.originUs = at - clock.elapsedMicroseconds;
+    }
     // Use editor methods instead of dispatching global events. No pointer
     // can hit another page. Time stamps are independent of machine speed.
     while (_running) {
@@ -901,6 +934,7 @@ class _InkDeviceState extends State<_InkDevicePage>
       'status': timedOut ? 'timeout' : 'ok',
       if (phases != null) ...{
         'phases': phases.report(doc.commits),
+        if (_timeline) 'gapP99Us': percentile(gaps, .99),
         'phaseComplete':
             !timedOut &&
             settled &&
@@ -1356,6 +1390,8 @@ class _InkDeviceState extends State<_InkDevicePage>
           report['headline'] ?? report['summary'],
           style: Theme.of(context).textTheme.titleSmall,
         ),
+        if (report['timelineVersion'] == 1)
+          const Text('Timeline included in JSON. Times are Flutter samples. GPU presentation and garbage collection are unavailable.'),
         if (report['device'] case final Map device)
           Text(
             '${device["device"]} · ${report["suite"]} · ${((report["elapsedMs"] as num) / 1000).toStringAsFixed(1)} s',
@@ -1439,7 +1475,7 @@ class _InkDeviceState extends State<_InkDevicePage>
       appBar: AppBar(
         title: Text(
           _busy
-              ? (_paired ? 'Worker comparison' : _phased
+              ? (_timeline ? 'Eight strokes + timeline' : _paired ? 'Worker comparison' : _phased
                     ? 'Eight-stroke test'
                     : _long
                     ? 'Stress test'

@@ -6,6 +6,7 @@ import 'tip_studio_settings.dart';
 
 import 'dart:async' show Timer;
 import 'dart:isolate';
+import 'dart:developer' show Timeline;
 import 'dart:collection' show MapBase;
 import 'dart:convert';
 import 'dart:io' show File, Directory;

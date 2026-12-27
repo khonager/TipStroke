@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Eight-stroke timeline** · The optional [Development diagnostic](BRUSH_ENGINE.md#optional-eight-stroke-timeline) links ordered worker jobs, sampled Flutter frames and scratch-paper readbacks. Verify physical Pad 6 tail gaps before changing worker scheduling. The existing renderer and Standard default are unchanged.
+
 **Viewport first contact** · The paired Xiaomi Pad 6 run on 220550239 measured 1558/1187 ms from last lift to commit with the previous scheduler and 144/171 ms with early dispatch. All 40 contacts committed with matching pixels. [Worker comparison](BRUSH_ENGINE.md#compare-worker-timing) retains both paths. Check sustained drawing and power on hardware before considering changes to Standard.
 
 **Texturized grain** · e515fa1 passed Android CI with 1329 tests, signed Core 220437905 and internal TestFlight 352. The [synthetic grain check](../test/procreate_grain_mode_test.dart) measured five different alpha values at one texture phase before import correction and five values of 51 afterward. All six saved tips kept their pixels and native export bytes. Verify the isolated CI run before promoting the importer. Physical-device startup timing remains open.

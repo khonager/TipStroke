@@ -2,7 +2,9 @@ import 'dart:developer' as dev;
 
 /// A trial owns one clock. Never retain artwork, coordinates or image handles.
 class InkPhases {
-  InkPhases(this.clock);
+  InkPhases(this.clock, {bool detailed = false})
+    : trace = detailed ? InkTimeline() : null;
+  final InkTimeline? trace;
   final Stopwatch clock;
   int get now => clock.elapsedMicroseconds;
   final _costs = <String, _Costs>{};
@@ -33,8 +35,15 @@ class InkPhases {
     final at = now;
     dev.Timeline.finishSync();
     if (!clock.isRunning) return;
+    trace?.add(name, start, at - start);
     cost(name, at - start);
     if (name == 'paperPaint') lastPaint = at;
+  }
+
+  void packet(String name, int us) {
+    final at = now;
+    trace?.add(name, at - us, us);
+    cost(name, us);
   }
 
   void cost(String name, int us) {
@@ -53,6 +62,7 @@ class InkPhases {
     firstReady ??= at;
     lastReady = at;
     ready++;
+    trace?.add(synchronous ? 'syncImage' : 'asyncImage', request, at - request);
     cost(synchronous ? 'syncImage' : 'asyncImage', at - request);
   }
 
@@ -111,6 +121,7 @@ class InkPhases {
     ];
     return {
       'version': 1,
+      if (trace != null) 'timeline': trace!.report(),
       'idleFrameGapsUs': idle,
       'downsUs': starts,
       'liftsUs': lifts,
@@ -180,4 +191,46 @@ class _Costs {
       'p95Samples': sorted.length,
     };
   }
+}
+
+
+/// Bounded numeric spans on the scratch trial clock. Entries are appended
+/// on completion so asynchronous image requests may appear out of order.
+class InkTimeline {
+  static const capacity = 2048;
+  final _spans = <String, List<int>>{};
+  final _jobs = <List<int>>[];
+  int _count = 0, _dropped = 0;
+  int? originUs;
+
+  void add(String name, int at, int duration) {
+    // Reserve space for every input and lift even on texture-heavy trials.
+    final limit = name == 'input' || name == 'lift' ? capacity : capacity - 248;
+    if (_count >= limit) {
+      _dropped++;
+      return;
+    }
+    _count++;
+    (_spans[name] ??= <int>[])..add(at)..add(duration);
+  }
+
+  void job(List<int> marks) {
+    final origin = originUs;
+    if (origin == null || marks.length != 7 || _jobs.length >= 8 ||
+        marks.first < origin ||
+        !Iterable<int>.generate(6).every((i) => marks[i] <= marks[i + 1])) {
+      _dropped++;
+      return;
+    }
+    _jobs.add([for (final t in marks) t - origin]);
+  }
+
+  Map<String, dynamic> report() => {
+    'originUs': originUs,
+    'spansUs': _spans,
+    'omitted': _dropped,
+    'workerColumnsUs': ['queued','planStart','rasterStart','rasterEnd',
+      'packetsSent','applyStart','applyEnd'],
+    'workers': _jobs,
+  };
 }

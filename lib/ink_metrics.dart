@@ -480,6 +480,13 @@ class InkFrameLog {
     final rasters = data.values.map((t) => t.rasterDuration.inMicroseconds);
     return {
       'timedFrames': data.length,
+      if (row['phases']?['timeline'] != null) ...{
+        'frameBuildRasterUs': [
+          for (final e in data.entries.take(512))
+            [e.key, e.value.buildDuration.inMicroseconds, e.value.rasterDuration.inMicroseconds],
+        ],
+        'omittedTimings': data.length > 512 ? data.length - 512 : 0,
+      },
       if (row['phases'] != null) ...{
         'buildPeakFrame': data.entries
             .reduce(

@@ -4,6 +4,7 @@ part of 'sketch.dart';
 // the original start(), history and FIFO for the entire job. No editable
 // document, layer, gesture, callback or disk handle crosses this boundary.
 typedef _InkWork = ({
+  int? queuedUs,
   int width,
   int height,
   int seed,
@@ -16,7 +17,7 @@ typedef _InkWork = ({
 });
 typedef _InkTile = (Uint32List, PaintCoverage?);
 typedef _InkPacket = Map<int, _InkTile>;
-typedef _InkDone = ({List<int> removed, int rasterUs, int plannedUs});
+typedef _InkDone = ({List<int>? marks, List<int> removed, int rasterUs, int plannedUs});
 
 // Run only stamp geometry to lease a small sparse working set. The renderer
 // calls this after its usual tilt, scatter, rotation and canvas clipping.
@@ -116,10 +117,12 @@ void _orderedMain(SendPort output) async {
   late _InkWork work;
   late _InkFootprint probe;
   late int planned;
+  List<int>? stamps;
   await for (final msg in inbox) {
     try {
       if (msg is _InkWork) {
         work = msg;
+        stamps = work.queuedUs == null ? null : [work.queuedUs!, Timeline.now];
         final timer = Stopwatch()..start();
         probe = _InkFootprint();
         _orderedDraw(work, probe: probe);
@@ -135,6 +138,7 @@ void _orderedMain(SendPort output) async {
         for (final key in msg as List<int>) {
           cache.remove(key);
         }
+        stamps?.add(Timeline.now);
         final elapsed = Stopwatch()..start();
         final paper = _orderedDraw(
           work, base: _LeasedInk(probe.keys, cache, masks),
@@ -145,6 +149,7 @@ void _orderedMain(SendPort output) async {
         if (blocks != null) masks.addAll(blocks);
         assert(masks.length <= _MaskPath.blockLimit);
         final raster = elapsed.elapsedMicroseconds;
+        stamps?.add(Timeline.now);
         final removed = <int>[];
         var packet = <int, _InkTile>{};
         for (final key in changed) {
@@ -160,7 +165,8 @@ void _orderedMain(SendPort output) async {
           }
         }
         if (packet.isNotEmpty) output.send(packet);
-        output.send((removed: removed, rasterUs: raster, plannedUs: planned));
+        stamps?.add(Timeline.now);
+        output.send((marks: stamps, removed: removed, rasterUs: raster, plannedUs: planned));
       }
     } catch (_) {
       // Return the unchanged contact to the ordinary cooperative scheduler.
@@ -194,6 +200,7 @@ class OrderedInk {
   // Attached only to the disposable eight-contact benchmark.
   void Function(int, int, int, int)? onContactTiming;
   void Function(String, int)? onPacketTiming;
+  void Function(List<int>)? onTimeline;
   final _elapsed = Stopwatch();
 
   // Check before reserving frame turns, then validate again at lift.
@@ -236,6 +243,7 @@ class OrderedInk {
     final diameter = doc.contactDiameter, opacity = doc.tipOpacity;
     _owner = doc;
     _request = (
+      queuedUs: onTimeline == null ? null : Timeline.now,
       width: doc.width,
       height: doc.height,
       seed: doc.guideSeed,
@@ -357,6 +365,7 @@ class OrderedInk {
         _failure();
         return;
       }
+      msg.marks?.add(Timeline.now);
       final start = _elapsed.elapsedMicroseconds;
       _cached.clear();
       for (final key in _base.keys) {
@@ -380,6 +389,10 @@ class OrderedInk {
       _elapsed.stop();
       turnaroundUs += _elapsed.elapsedMicroseconds;
       applyUs += _elapsed.elapsedMicroseconds - start;
+      if (msg.marks case final marks?) {
+        marks.add(Timeline.now);
+        onTimeline?.call(marks);
+      }
       onContactTiming?.call(msg.plannedUs, msg.rasterUs,
           _elapsed.elapsedMicroseconds - start, _elapsed.elapsedMicroseconds);
       final fn = _complete!;

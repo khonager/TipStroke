@@ -38,6 +38,15 @@ public final class BrushTestService extends Service {
             channel = new MethodChannel(messenger, "dev.tipstroke/brush-test");
             channel.setMethodCallHandler((call, reply) -> {
                 switch (call.method) {
+                    case "inkTraceStart":
+                    case "inkTraceEnd":
+                        boolean enabled = Build.VERSION.SDK_INT >= 29 && android.os.Trace.isEnabled();
+                        if (enabled) {
+                            android.os.Trace.beginSection("TipStroke/" + call.method);
+                            android.os.Trace.endSection();
+                        }
+                        reply.success(enabled);
+                        break;
                     case "thermal":
                         if (Build.VERSION.SDK_INT < 29) {
                             reply.success(null);
