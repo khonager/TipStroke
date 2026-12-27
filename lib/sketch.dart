@@ -3861,7 +3861,13 @@ class Sketch {
         ? (_grainGrid ??= _GrainGrid())
         : null;
     grid?.prepare(grain!, left, right, cx);
-    if (inkMode == InkMode.throughput && wet == null && grain != null && grid != null &&
+    // Only whole worker impressions can amortize column setup without
+    // rebuilding it at every UI deadline. Require enough magnification
+    // for at least two destination rows per source row.
+    final reuseRows = tiles is _LeasedInk &&
+        minor >= height && right - left >= 128 && bottom - top >= 64;
+    if ((inkMode == InkMode.throughput || reuseRows) &&
+        wet == null && grain != null && grid != null &&
         emission == null && coverage == null &&
         sn == 0 && cs == 1 && image != null && right - left >= 32) {
       var rows = _shapeRows;

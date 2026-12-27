@@ -12,6 +12,7 @@ class _ShapeRows {
   late final _lo = Uint32List(capacity), _hi = Uint32List(capacity);
   late final _tx = Float64List(capacity), _distance = Float64List(capacity);
   late final _even = Float64List(capacity), _odd = Float64List(capacity);
+  late final _levels = Float64List(256);
   int _evenRow = -1, _oddRow = -1;
 
   Float64List _horizontal(
@@ -68,6 +69,17 @@ class _ShapeRows {
     final stride = Sketch._stride, full = base * opacity;
     final samples = grain.tile.samples, smooth = grain.tile.smooth;
     final n = right - left;
+    // For nearest Multiply the contrast-adjusted grain has only 256
+    // possible values. Keep both products in their original order.
+    final levels = !smooth && grain.mode == 1 && tiles is _LeasedInk
+        ? _levels
+        : null;
+    if (levels != null) {
+      for (var i = 0; i < 256; i++) {
+        levels[i] = Sketch._unit(i / 255 * grain.contrast + grain.bias);
+      }
+    }
+    final depth = grain.depth;
     _evenRow = _oddRow = -1;
     int first = left, last = right;
     for (int k = 0; k < n; k++) {
@@ -127,17 +139,19 @@ class _ShapeRows {
           final k = x - left;
           final shape = (a[k] * (1 - ty) + b[k] * ty) / 255;
           if (shape == 0) continue;
-          final mask = grain.combine(shape, grid.sample(k, samples, smooth));
+          final double mask;
+          if (levels == null) {
+            mask = grain.combine(shape, grid.sample(k, samples, smooth));
+          } else {
+            final g = levels[samples[grid._top + grid._left[k]]];
+            mask = shape + depth * (shape * g - shape);
+          }
           if (mask == 0) continue;
           final rim = (1 - math.max(_distance[k], vAbs)) * radius + .5;
           var amount = (rim >= 1 ? full : rim * base * opacity) * mask;
           if (gradation > 0) amount *= falloff;
           if (amount <= 0) continue;
-          final value = Sketch._sourceOver(
-            old,
-            pigment,
-            amount.clamp(0.0, 1.0),
-          );
+          final value = Sketch._sourceOver(old, pigment, Sketch._unit(amount));
           if (old == value) continue;
           if (!changed) {
             tile = doc._writableStrokeTile(tiles, key, tile);

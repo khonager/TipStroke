@@ -1157,6 +1157,42 @@ The 16 px fallback varied from 14.8% slower to 12.3% faster. These
 measurements exclude screen presentation. Verify sustained speed,
 energy and frame pacing in release builds before considering wider use.
 
+### Magnified dry stamps on the ordered worker
+
+Viewport can also use the two-row sampler on complete leased contacts.
+This requires the existing dry image conditions, at least 128 × 64
+clipped pixels and at least two destination rows per source row.
+Interrupted UI work retains its original path so a deadline does not
+repeat column setup. Standard remains the reference. A worker can use
+up to 160 KiB of row arrays per sketch plus 2 KiB for nearest Multiply.
+For that grain the worker evaluates contrast and bias for each possible
+byte once per impression, preserving the order of depth and shape math.
+Smooth or other blend modes still sample their original grain directly.
+
+Run `./tipstroke test --no-pub test/viewport_rows_test.dart test/ink_device_test.dart --concurrency=1`.
+The editor path is **Canvas actions → Brush rendering → Eight-stroke test**.
+Use the procedural large-texture case (768 × 512, 2048 px, eight contacts,
+248 events). Compare final debt, contact count, exact pixels, frame gaps
+and worker count together. Worker count depends on when input arrives.
+
+Linux x64 Flutter 3.47 debug, compared with f96d07d, alternating versions:
+
+| Milliseconds | Before | Worker rows |
+| --- | ---: | ---: |
+| Eight forced worker contacts, median / p95 / max | 527 / 695 / 764 | 292 / 491 / 498 |
+| Individual raster, median / p95 / max | 62 / 98 / 224 | 33 / 66 / 194 |
+| Editor last-lift debt, median / max | 536 / 757 | 249 / 362 |
+| Editor time to last commit, median | 1333 | 1183 |
+
+Direct tests excluded hashing and used three fresh processes per build,
+one cold and seven warm batches each. All per-contact ARGB digests matched
+Standard. The editor ran six times per build at 1440 × 900 logical pixels.
+Pooled p95 of the 47 pre-lift frame gaps per run stayed near 65 ms. The
+median of whole-run p95s rose from 31 to 43 ms with fewer drain frames,
+the longest gap rose from 145 to 183 ms, and median process peak RSS rose
+from 551 to 598 MiB (maximum 613 to 611 MiB). These debug timings establish
+less raster work. Device frame pacing and energy remain unverified.
+
 ### Automated device comparison
 
 In a development build open **Canvas actions (…) → Brush rendering → Run quick test**.
