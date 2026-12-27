@@ -384,6 +384,33 @@ In a concurrent debug suite some gaps during completion still exceeded
 100 ms. Neither this timing nor Android's two-stroke report can identify
 the cause of a particular system ANR without a device trace.
 
+**Queued commits and editor layout.** A completed Viewport contact still
+publishes pixels, captures replay and requests the usual save. When another
+already lifted contact is waiting, an unchanged undo/redo/branch state
+can reuse the current editor controls. The paper has its own repaint signal.
+The last change, a history button transition, an open dock group, layers,
+books, timeline and live recording retain full updates.
+
+Run `./tipstroke test --no-pub --dart-define=TIPSTROKE_BURST_SIZE=512 --dart-define=TIPSTROKE_BURST_WIDTH=715 test/ink_sustained_test.dart`
+and repeat with 2048 and 1440. The height for these overrides is 900
+logical pixels. Each pump requests a frame and leaves 8 ms for real worker
+events. Previously a post-frame callback alone could wait for unrelated
+work and several callbacks could then share the same frame. Do not compare
+those gap percentiles directly with the updated test.
+
+Linux x64 Flutter debug compared 4c5adbf and this change in alternating
+order, twice per size and build. Dart VM timelines showed repeated dock
+layout between commits. Median cumulative root layout during drain fell
+from 944 to 355 ms over four traced runs. Build and layout intervals nest.
+The first commit can still include image decoding and JIT compilation.
+In a separate four runs per build without profiling, the median of each
+run's longest callback gap fell from 414 to 223 ms, median p95 from 145
+to 138 ms and median drain from 1672 to 1395 ms. Median sampled peak
+process RSS was 508 and 504 MiB. Individual runs varied and the largest
+pre-drain dispatch outlier was 307 ms in the candidate, before the first
+commit. This change targets repeated UI work during drain and does not
+establish a memory reduction or a physical device latency bound.
+
 Viewport captures each admitted ordinary pen contact in document space,
 including its scale, pressure, speed, tilt, bearing, time and stabilized
 endpoint. A follower hands its [queue](../lib/ink_sample_queue.dart)

@@ -1,8 +1,10 @@
 import 'dart:typed_data';
+import 'dart:ui' show Size;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/editor_chrome.dart' show CanvasHeader;
 import 'package:ink_lab/ink_mode.dart';
 import 'package:ink_lab/sketch.dart';
 
@@ -12,6 +14,11 @@ import 'wet_paint_test.dart' show paintTip;
 
 const _contacts = 12;
 const _moves = 11;
+const _diameter = int.fromEnvironment(
+  'TIPSTROKE_BURST_SIZE',
+  defaultValue: 112,
+);
+const _width = int.fromEnvironment('TIPSTROKE_BURST_WIDTH');
 
 Future<Sketch> _open(WidgetTester t, CanvasSnapshot view, InkMode mode) async {
   await view.open(Sketch(width: 384, height: 240));
@@ -41,8 +48,12 @@ Future<Sketch> _open(WidgetTester t, CanvasSnapshot view, InkMode mode) async {
     ..inkMode = mode
     ..tool = DrawingTool.pen
     ..libraryBrush = tip
-    ..size = 112
+    ..size = _diameter.toDouble()
     ..color = 0xffb02916;
+  if (_width > 0) {
+    await t.binding.setSurfaceSize(Size(_width.toDouble(), 900));
+    await t.pumpAndSettle();
+  }
   await t.pump();
   return doc;
 }
@@ -142,11 +153,14 @@ void main() {
     (t) async {
       final view = CanvasSnapshot(t);
       final doc = await _open(t, view, InkMode.viewport);
+      CanvasHeader controls() =>
+          t.widget<CanvasHeader>(find.byType(CanvasHeader));
+      expect(controls().undo, isNull);
       final first = doc.contactId;
       final dispatch = <int>[], gaps = <int>[];
       final stages = <Uint32List>[];
       int? forcedAt;
-      late int queued, afterCancel, afterPan;
+      late int queued, afterCancel, afterPan, editable;
       try {
         // Host timing is diagnostic. Without pumping, any completed stroke
         // proves a synchronous drain regardless of machine speed.
@@ -175,13 +189,16 @@ void main() {
         final elapsed = Stopwatch()..start();
         var last = 0;
         for (int i = 0; i < 500 && doc.undoCount < _contacts; i++) {
+          // A post-frame callback alone does not request a frame. Otherwise
+          // idle worker time can accumulate callbacks on one later frame.
+          SchedulerBinding.instance.scheduleFrame();
           SchedulerBinding.instance.addPostFrameCallback((_) {
             final now = elapsed.elapsedMicroseconds;
             gaps.add(now - last);
             last = now;
           });
           await t.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 1)),
+            () => Future<void>.delayed(const Duration(milliseconds: 8)),
           );
           await t.pump(const Duration(milliseconds: 16));
         }
@@ -196,6 +213,7 @@ void main() {
         dispatch.sort();
         print(
           'INK_SUSTAINED host contacts=$_contacts events=${dispatch.length} '
+          'diameter=$_diameter width=$_width '
           'forced_at=$forcedAt committed_before_pump=$afterPan '
           'worker=${worker.completed} reused=${worker.reused} '
           'worker_us=${worker.turnaroundUs} raster_us=${worker.rasterUs} '
@@ -208,6 +226,12 @@ void main() {
         expect(view.paper.queuedPenSamples, 0);
         expect(doc.undoCount, _contacts);
         await t.pumpAndSettle();
+        expect(controls().undo, isNotNull);
+        expect(controls().redo, isNull);
+        // Large brushes can exhaust the populated-tile edit budget even
+        // though every stroke is individually undoable. Compare to Standard.
+        editable = doc.editableStrokeCount;
+        expect(editable, greaterThan(0));
         for (int i = _contacts; i > 0; i--) {
           stages.add(_pixels(doc));
           doc.undo();
@@ -228,6 +252,7 @@ void main() {
           await t.pumpAndSettle();
           _match(serial, stages[_contacts - i - 1], i + 1);
         }
+        expect(editable, serial.editableStrokeCount);
       } finally {
         await view.close();
       }

@@ -1953,7 +1953,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
-  void _changed() {
+  void _changed({bool refreshControls = true}) {
     if (widget.pageHistory case final history? when !identical(_lastStep,doc.undoToken)) {
       _lastStep=doc.undoToken;
       history.remember(widget.book!.currentId,_lastStep);
@@ -1963,7 +1963,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _warmLayerThumbnails();
     if (mounted && _previewOpen) _previewRevision.value++;
     recording?.capture(doc);
-    if (mounted) setState(() {});
+    if (mounted && refreshControls) setState(() {});
     _save();
   }
 
@@ -3408,6 +3408,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ],
     );
     clipPlayback.sync(doc, playing: animationPlaying);
+    final historyButtons = (doc.canUndo, doc.canRedo, doc.hasBranches);
     final drawingSurface = vector != null || ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
@@ -3457,7 +3458,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               brushPrefs?.activity.record(_usageKeys());
               if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
                 colors.record(doc.color);
-              _changed();
+              // Every commit still repaints the paper, records history and
+              // saves. Avoid rebuilding the entire dock between already
+              // lifted strokes when its history controls are unchanged.
+              final queued = doc.inkMode == InkMode.viewport &&
+                  surface.currentState?._processing.following.firstOrNull?.lifted == true &&
+                  widget.book == null && !timelineVisible && !_layersOpen &&
+                  _openGroup == null && !animationPlaying && !doc.liveRecording &&
+                  historyButtons == (doc.canUndo, doc.canRedo, doc.hasBranches);
+              _changed(refreshControls: !queued);
             },
             onColorPoint: colorAction == null ? null : applyColorAction,
             tiltDegrees: tiltDegrees,
