@@ -473,7 +473,7 @@ class _BrushTestPadState extends State<BrushTestPad> {
         e.kind == ui.PointerDeviceKind.invertedStylus;
     final pressure = pen && e.pressureMax > e.pressureMin
         ? ((e.pressure - e.pressureMin) / (e.pressureMax - e.pressureMin))
-              .clamp(.01, 1.0)
+              .clamp(.02, 1.0)
         : 1.0;
     final point = (
       position: Offset(
