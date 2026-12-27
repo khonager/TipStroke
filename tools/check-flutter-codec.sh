@@ -22,6 +22,11 @@ case "$1" in
         adb shell am start -W -n "$pkg/$activity"
         texture_ready() { adb shell run-as "$pkg" test -f files/texture-preview-ready; }
         capture_texture() {
+            # Consume exactly one request before delivering its atomic PNG.
+            adb shell run-as "$pkg" rm files/texture-preview-ready
+            if [[ -f "$out/texture-preview.png" ]]; then
+                cp "$out/texture-preview.png" "$out/texture-before-$i.png"
+            fi
             # A stalled Pixel Launcher can cover the running editor on cold API 35
             # emulators. Dismiss only its system Wait dialog, never an app ANR.
             if adb shell dumpsys window windows | grep -E 'mCurrentFocus=.*(nexuslauncher|Pixel Launcher)' >/dev/null; then
@@ -91,7 +96,9 @@ PYTHON
         # before launching so screenshot delivery does not wait on that command.
         (
             until texture_ready; do sleep .25; done
+            echo "Texture capture requested at $(date -u)"
             capture_texture
+            echo "Texture delivered at $(date -u)"
         ) &
         screenshot_pid=$!
         trap 'kill "$screenshot_pid" 2>/dev/null || true' EXIT
@@ -106,10 +113,10 @@ captured=
 saved_movie=
 report_polls=90
 # Allow the iOS app to finish its screenshot wait and write the pixel report.
-if [[ "$1" == ios ]]; then report_polls=330; fi
+if [[ "$1" == ios ]]; then report_polls=900; fi
 if [[ "${TIPSTROKE_EPISODE_EXPORT:-false}" == true ]]; then report_polls=6000; fi
 for ((i=0; i<report_polls; i++)); do
-    if [[ "$1" == android && -z "$captured" ]] && texture_ready; then
+    if [[ "$1" == android ]] && texture_ready; then
         capture_texture
         captured=yes
     fi
