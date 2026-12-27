@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Windows Development** · [Desktop x64](WINDOWS.md) tracks the cd3acc48 editor. The packaging gate checks exit persistence and the extracted Windows app before a Development prerelease.
+
 **Large worker comparison** · [4K scratch test](BRUSH_ENGINE.md#compare-4k-workers) checks broader worker tile access on disposable paper. Compare verified same-device pairs for lift, settling, frame tails and RSS before considering normal drawing. The 96-tile production policy remains unchanged.
 
 **Tip Studio pressure** · 4898724 aligned light stylus contact on the test pad with the canvas. Android CI passed, Development 220571089 was signed and TestFlight 366 reached internal testing.

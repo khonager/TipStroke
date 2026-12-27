@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'support/canvas_snapshot.dart';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -269,10 +270,7 @@ void main() {
       await tester.pump();
       expect(doc.color, sampled);
       expect(doc.undoCount, undoBeforeHold);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 350)),
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
+      await CanvasSnapshot(tester).close();
     },
   );
   testWidgets(
@@ -315,12 +313,7 @@ void main() {
       await tester.pump();
       expect(enabled(Icons.undo), false);
       expect(enabled(Icons.redo), true);
-      for (var i = 0; i < 12; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-        await tester.pump();
-      }
+      await CanvasSnapshot(tester).close();
     },
   );
 }

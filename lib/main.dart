@@ -53,6 +53,7 @@ import 'gesture_options.dart';
 import 'stylus_input.dart';
 import 'tablet_buttons.dart';
 import 'linux_pen.dart';
+import 'desktop_platform.dart';
 import 'stylus_hover.dart';
 import 'desk_stroke.dart';
 import 'processing_trail.dart';
@@ -2377,7 +2378,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   Future<ui.AppExitResponse> didRequestAppExit() async {
-    if (defaultTargetPlatform != TargetPlatform.linux) return ui.AppExitResponse.exit;
+    if (!isDesktopHost) return ui.AppExitResponse.exit;
     if (_blockingFill || committingPhoto) return ui.AppExitResponse.cancel;
     surface.currentState?.finishPenContact();
     _timelineKey.currentState?.finishMotion();
@@ -4198,7 +4199,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       child: Focus(
         autofocus: true,
         skipTraversal: true,
-        onKeyEvent: defaultTargetPlatform == TargetPlatform.linux ||
+        onKeyEvent: isDesktopHost ||
             defaultTargetPlatform == TargetPlatform.android ? (_, event) {
           if (event is KeyUpEvent ||
               FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) {

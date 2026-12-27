@@ -12,7 +12,7 @@ import 'sketch.dart';
 
 Future<String> _run(List<String> args, {bool probe = false}) async {
   final command = ['-v', 'error', ...args];
-  if (Platform.isLinux) {
+  if ((Platform.isLinux || Platform.isWindows)) {
     final r = await Process.run(probe ? 'ffprobe' : 'ffmpeg', command);
     if (r.exitCode != 0)
       throw FormatException('Could not decode sound. ${r.stderr}');
@@ -335,7 +335,7 @@ class TimelineSound {
             _closed ||
             _revision != revision)
           return;
-        if (!Platform.isLinux) {
+        if (!(Platform.isLinux || Platform.isWindows)) {
           player = AudioPlayer();
           await player.setFilePath(file.path);
           if (cycle != null) await player.setLoopMode(LoopMode.one);
@@ -380,7 +380,7 @@ class TimelineSound {
       }
       return;
     }
-    if (Platform.isLinux && _dir != null) {
+    if ((Platform.isLinux || Platform.isWindows) && _dir != null) {
       if (start ||
           us < previous && previous - us > 60000 ||
           scrub && _clock.elapsedMicroseconds - _lastSeek > 80000)
@@ -406,7 +406,7 @@ class TimelineSound {
       _queued = true;
       return;
     }
-    if (player == null && (!Platform.isLinux || _dir == null)) return;
+    if (player == null && (!(Platform.isLinux || Platform.isWindows) || _dir == null)) return;
     _busy = true;
     final request = ++_request;
     _lastSeek = _clock.elapsedMicroseconds;

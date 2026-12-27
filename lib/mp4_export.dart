@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:convert';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
+import 'desktop_platform.dart';
 import 'dart:typed_data';
 
 import 'package:flutter_quick_video_encoder/flutter_quick_video_encoder.dart';
@@ -45,7 +44,7 @@ Future<void> writeMp4(
   bool opened = false;
   try {
     final w = (width + 1) & ~1, h = (height + 1) & ~1;
-    if (defaultTargetPlatform == TargetPlatform.linux) {
+    if (isDesktopHost) {
       final encoder = await Process.start('ffmpeg', [
         '-nostdin',
         '-v',

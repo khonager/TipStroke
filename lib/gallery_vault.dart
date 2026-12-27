@@ -1,5 +1,5 @@
 import 'background_export.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'desktop_platform.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'tip_icon.dart';
@@ -16,7 +16,7 @@ Future<bool> authenticateVault(BuildContext context, GalleryStore store) async {
   if (await code.enabled) {
     return context.mounted && await promptVaultPasscode(context, code);
   }
-  if (defaultTargetPlatform == TargetPlatform.linux) {
+  if (isDesktopHost) {
     return context.mounted && await promptVaultPasscode(context, code, configure: true);
   }
   return authenticateDevice();
@@ -88,7 +88,7 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
   }
 
   Future<void> begin(GalleryStore store) async {
-    if (defaultTargetPlatform != TargetPlatform.linux) {
+    if (!isDesktopHost) {
       await const MethodChannel('dev.tipstroke/media').invokeMethod<void>('setVaultActive', true);
     }
     if (!mounted) return;
@@ -104,7 +104,7 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
   Future<void> finish() async {
     BackgroundExport.cancelPrivate();
     try {
-      if (defaultTargetPlatform != TargetPlatform.linux) {
+      if (!isDesktopHost) {
         await const MethodChannel('dev.tipstroke/media').invokeMethod<void>('setVaultActive', false);
       }
     } finally {

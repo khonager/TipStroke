@@ -11,6 +11,7 @@ import 'fine_slider.dart';
 
 import 'tip_icon.dart';
 import 'gesture_options.dart';
+import 'desktop_platform.dart';
 import 'tablet_buttons.dart';
 import 'tip_adjustments.dart';
 import 'editor_log.dart';
@@ -207,17 +208,18 @@ Future<void> showGestureSettings(
               value: g.rotationLocked,
               onChanged: (v) => setState(() => g.rotationLocked = v),
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Focused drawing mode'),
-              subtitle: Text(
-                defaultTargetPlatform == TargetPlatform.linux
-                    ? 'Use a full-screen window while drawing.'
-                    : 'Hide the system navigation bar while drawing. Swipe from the edge to reveal it.',
+            if (defaultTargetPlatform != TargetPlatform.windows)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Focused drawing mode'),
+                subtitle: Text(
+                  isDesktopHost
+                      ? 'Use a full-screen window while drawing.'
+                      : 'Hide the system navigation bar while drawing. Swipe from the edge to reveal it.',
+                ),
+                value: g.focusedDrawing,
+                onChanged: (v) => setState(() => g.focusedDrawing = v),
               ),
-              value: g.focusedDrawing,
-              onChanged: (v) => setState(() => g.focusedDrawing = v),
-            ),
             action('Two-finger tap', g.two, (v) => g.two = v),
             action('Three-finger tap', g.three, (v) => g.three = v),
             Text('Hold delay ${g.holdMs} ms'),
@@ -250,7 +252,7 @@ Future<void> showGestureSettings(
                 (v) => g.secondary = v,
               ),
             ],
-            if (defaultTargetPlatform == TargetPlatform.linux ||
+            if (isDesktopHost ||
                 defaultTargetPlatform == TargetPlatform.android) ...[
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -292,14 +294,14 @@ Future<void> showGestureSettings(
             ),
           ],
           if (section == SettingsSection.files) ...[
-            if (defaultTargetPlatform != TargetPlatform.linux)
+            if (!isDesktopHost)
               ListTile(
                 leading: const TipIcon(Icons.save_alt),
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Export destination'),
                 onTap: () => showExportSettings(context),
               ),
-            if (defaultTargetPlatform != TargetPlatform.linux)
+            if (!isDesktopHost)
               ListTile(
                 leading: const TipIcon(Icons.add_photo_alternate_outlined),
                 contentPadding: EdgeInsets.zero,
