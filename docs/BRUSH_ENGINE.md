@@ -971,12 +971,19 @@ and the CI attachment fixture via
 In development builds, choose **Canvas actions → Brush rendering →
 Compare worker timing**. This opt-in comparison uses the eight-stroke
 wet case below and labels the Loaded Round fallback when no installed
-Wet Mix qualifies. It runs Standard for reference, then Viewport, Early
-worker, Early worker and Viewport. Only the two Early worker scratch
-canvases prepare the isolate on the second held frame turn. An intact
-contact may wait up to eight turns for lift. The existing ordered worker
-then processes it when eligible. The usual cursor resumes otherwise.
-The experiment adds no selectable drawing mode or saved preference.
+Wet Mix qualifies. It runs Standard for reference, then previous Viewport,
+Early worker, Early worker and previous Viewport. Only the comparison
+retains the old Viewport scheduler as a control. The Early worker rows
+use the current drawing policy. The JSON mode names remain unchanged.
+
+With Viewport selected, the preview starts immediately. For an intact
+ordered-worker contact at least 96 px across with an active preview, the
+scheduler prepares the isolate on the second held frame turn. Lift within
+eight turns can send the entire gesture, including the first contact,
+to the ordered worker. A longer gesture, missing preview, memory pressure
+or unsupported operation uses the local cursor. Recheck eligibility at
+submission and validate the original layer and history before applying
+tiles. A partly rendered stroke never restarts. Standard remains the default.
 
 The phase JSON carries `comparison: early-worker-abba-v1`, pair and
 trial indices, the brush fallback flag, actual worker completions and

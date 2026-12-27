@@ -124,7 +124,7 @@ void main() {
         expect(burst['sameInput'], true);
         if (burst['mode'] == 'viewport') {
           expect(burst['queuedContactsPeak'], 7);
-          expect(burst['orderedWorker']['completed'], 7);
+          expect(burst['orderedWorker']['completed'], 8);
           expect(burst['orderedWorker']['fallbacks'], 0);
         }
       }
@@ -349,6 +349,9 @@ void main() {
           expect(row['orderedWorker']['completed'], 8);
         } else {
           expect(row.containsKey('heldTurns'), false);
+          if (row['mode'] == 'viewport') {
+            expect(row['orderedWorker']['completed'], 7);
+          }
         }
       }
       await t.binding.handlePopRoute();

@@ -337,7 +337,7 @@ void main() {
         await t.tap(find.byTooltip('Canvas actions'));
         expect(doc.wetStroke, stillDrawing);
         expect(doc.undoCount, stillDrawing ? 0 : 1);
-        await t.pumpAndSettle();
+        await view.settleInk();
         expect(doc.wetStroke, isFalse);
         expect(doc.hasPendingStamps, isFalse);
         expect(doc.undoCount, 1);

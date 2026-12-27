@@ -115,6 +115,7 @@ void main() {
           ),
           hasLength(4),
         );
+        await view.settleInk();
         await settle();
         expect(doc.wetStroke, isFalse);
         expect(doc.read(720, 350), isNot(0));
@@ -191,7 +192,7 @@ void main() {
     expect(afterMouse.dx, closeTo(pan.dx + 4, .001));
     expect(afterMouse.dy, closeTo(pan.dy + 25, .001));
     stillQueued();
-    await t.pumpAndSettle();
+    await view.settleInk();
     expect(doc.wetStroke, isFalse);
     expect(doc.undoCount, 1);
     expect(pixels(doc), expected);
@@ -272,7 +273,7 @@ void main() {
     expect(doc.wetStroke, isTrue);
     await b.up();
     expect(doc.wetStroke, isTrue);
-    await t.pumpAndSettle();
+    await view.settleInk();
     expect(doc.wetStroke, isFalse);
     expect(doc.tiles, isEmpty);
     doc.redo();

@@ -332,7 +332,7 @@ void main() {
         return result;
       });
       expect(pixel, before(x, y));
-      await t.pumpAndSettle();
+      await view.settleInk();
       expect(doc.undoCount, 1);
       expect(doc.read(192, 0), isNot(0));
     } finally {

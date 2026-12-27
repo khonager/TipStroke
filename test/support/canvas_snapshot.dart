@@ -19,6 +19,19 @@ class CanvasSnapshot {
   final boundaryKey = GlobalKey();
   final canvas = find.byKey(const ValueKey('drawing-surface'));
 
+  // An ordered isolate can still be computing after Flutter's last frame.
+  Future<void> settleInk() async {
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 500 && paper.viewportPending; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 4)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(paper.viewportPending, isFalse);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> cycle() async {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 12)),

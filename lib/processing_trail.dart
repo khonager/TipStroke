@@ -6,7 +6,7 @@ import 'dart:ui';
 import 'package:flutter/scheduler.dart';
 
 import 'ink_mode.dart';
-import 'ink_metrics.dart' show EarlyWorkerTestSketch;
+import 'ink_metrics.dart' show EarlyWorkerTestSketch, PreviousViewportTestSketch;
 import 'ink_sample_queue.dart';
 import 'sketch.dart';
 import 'stamp_guide.dart';
@@ -122,6 +122,7 @@ class ProcessingTrail {
 
   final ordered = OrderedInk();
   RevealPoint? _queuedStart;
+  int _contactTurns = 0;
   bool _marker = false;
   final _watch = Stopwatch();
   InkSampleQueue _waiting = InkSampleQueue();
@@ -288,7 +289,7 @@ class ProcessingTrail {
     void Function(bool Function()) stamp,
   ) {
     assert(!pending);
-    if (doc is EarlyWorkerTestSketch) doc.contactTurns = 0;
+    _contactTurns = 0;
     // An oriented tap receives its bearing at lift without a second input.
     if (!_current(doc) || _viewport == null || !doc.awaitingBearing) {
       clear(keepWorker: !ordered.busy);
@@ -472,12 +473,14 @@ class ProcessingTrail {
   }
 
   void _drain(Sketch doc, int budget) {
-    // Only the opt-in scratch trial can hold an intact short contact.
-    // After eight turns the normal cursor owns the remainder of this stroke.
-    if (doc is EarlyWorkerTestSketch && _queuedStart != null && !_paused) {
-      if (!releasing && doc.contactTurns < 8) {
-        doc.contactTurns++;
-        if (++doc.turns == 2) ordered.prepareWorker();
+    // Keep short Viewport gestures intact while their preview runs. Once
+    // the local cursor starts, never submit the same contact to the isolate.
+    if (_queuedStart != null && !_paused && _viewport != null &&
+        doc is! PreviousViewportTestSketch && doc.contactDiameter >= 96 &&
+        _waiting.length <= 1024 && ordered.canPrepare(doc)) {
+      if (!releasing && _contactTurns < 8) {
+        if (doc is EarlyWorkerTestSketch) doc.turns++;
+        if (++_contactTurns == 2) ordered.prepareWorker();
         _schedule();
         return;
       }

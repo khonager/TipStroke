@@ -540,6 +540,8 @@ class _InkDeviceState extends State<_InkDevicePage>
     final interact = contacts > 1;
     final doc = _paired && row['mode'] == 'earlyWorker'
         ? EarlyWorkerTestSketch(job)
+        : _paired && mode == InkMode.viewport
+        ? PreviousViewportTestSketch(job)
         : InkTestSketch(job, mode);
     final phases = _phased ? InkPhases(doc.elapsed) : null;
     doc.phases = phases;
@@ -1395,7 +1397,7 @@ class _InkDeviceState extends State<_InkDevicePage>
           ),
         const Divider(),
         if (report['comparison'] != null && rows.isNotEmpty)
-          Text('${rows.first["brush"]} · Standard reference, then Viewport and Early worker in both orders. Test canvas only.'),
+          Text('${rows.first["brush"]} · Standard reference, then previous Viewport and Early worker (current Viewport) in both orders. Test canvas only.'),
         if (report['groups'] is List) _table(report),
         const SizedBox(height: 12),
         const Text(

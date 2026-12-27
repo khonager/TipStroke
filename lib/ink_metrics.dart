@@ -141,7 +141,11 @@ class InkTestSketch extends Sketch {
 final class EarlyWorkerTestSketch extends InkTestSketch {
   EarlyWorkerTestSketch(InkCase job) : super(job, InkMode.viewport);
   int turns = 0;
-  int contactTurns = 0;
+}
+
+/// Frozen scheduling control for the paired test only.
+final class PreviousViewportTestSketch extends InkTestSketch {
+  PreviousViewportTestSketch(InkCase job) : super(job, InkMode.viewport);
 }
 
 class _Digest implements Sink<Digest> {

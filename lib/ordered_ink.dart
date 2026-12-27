@@ -196,11 +196,10 @@ class OrderedInk {
   void Function(String, int)? onPacketTiming;
   final _elapsed = Stopwatch();
 
-  bool submit(Sketch doc, List<RevealPoint> points, void Function(bool) done) {
+  // Check before reserving frame turns, then validate again at lift.
+  bool canPrepare(Sketch doc) {
     final brush = doc.activeBrush;
-    if (points.isEmpty ||
-        points.length > 1025 ||
-        busy ||
+    if (busy ||
         brush == null ||
         !doc.canTraceInk ||
         !doc._canCaptureStroke ||
@@ -208,7 +207,6 @@ class OrderedInk {
         doc._slice != null ||
         doc._before?.isEmpty != true ||
         doc._stampIndex != 0 ||
-        doc._last != points.first.point ||
         doc.inkMode != InkMode.viewport ||
         doc.aids.hasRuler ||
         doc.videoEdit != null ||
@@ -223,6 +221,14 @@ class OrderedInk {
     if (bytes(brush) + bytes(brush.secondary) > 2 * 1024 * 1024) return false;
     final layer = doc._layers[doc._active];
     if (layer.tiles is CelTiles) return false;
+    return true;
+  }
+
+  bool submit(Sketch doc, List<RevealPoint> points, void Function(bool) done) {
+    if (points.isEmpty || points.length > 1025 ||
+        doc._last != points.first.point || !canPrepare(doc)) return false;
+    final brush = doc.activeBrush!;
+    final layer = doc._layers[doc._active];
     final original = doc._before, token = doc.undoToken, frame = layer.frameId;
     final contact = doc.contactId,
         revision = doc.artworkRevision,
@@ -264,7 +270,7 @@ class OrderedInk {
     _complete = done;
     _timeout = Timer(const Duration(seconds: 15), _failure);
     if (_requests == null) {
-      // A benchmark may already have requested this port.
+      // The contact may already have requested this port.
       prepareWorker();
     } else {
       try {

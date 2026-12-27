@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Viewport first contact** · Short intact gestures may use the ordered worker from the first stroke. The [navigation tests](../test/ink_navigation_test.dart) wait for actual worker completion before checking editable replay, pinch and undo. The paired scratch test checks equal tile, undo and redo hashes. Verify long real-world sessions separately. No document changes.
+
 **M4 · Grain import** · The [grain regression](../test/procreate_grain_mode_test.dart) checks native exports from e515fa1 against the original full ARGB pixels through last-stroke replay, undo and redo. No renderer or saved stroke changes. Only fresh imports with explicit Texturized mode omit Moving depth jitter and minimum. Next compare a controlled fixed-depth reference with the same stripe in Moving mode before considering pressure-to-depth behavior.
 
 **M4 · Display resolution transitions** · The [zoom test](../test/ink_navigation_test.dart) checks that one pending release can span a camera change without changing the committed layer. Unchanged tiles can keep their existing display image until their new resolution is ready. The stroke cursor, undo and recorded input continue at document resolution. Compare the next Android zoom trace with the [31 replacements](BRUSH_ENGINE.md#viewport-zoom-during-a-backlog) observed before batching.
