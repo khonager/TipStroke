@@ -371,12 +371,17 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
   );
   for (final mode in [
     for (final m in InkMode.values) (name: m.name, label: m.label),
+    (name: 'maskBatch', label: 'Shared mask'),
     (name: 'earlyWorker', label: 'Early worker'),
   ]) {
     final group = runs.where((r) => r['mode'] == mode.name).toList();
     if (group.isEmpty) continue;
     int? median(String key) {
       final samples = group.map((r) => r[key]).whereType<int>();
+      if (group.first.containsKey('maskBatches') && samples.isNotEmpty) {
+        final sorted = samples.toList()..sort();
+        return ((sorted[(sorted.length-1) ~/ 2] + sorted[sorted.length ~/ 2]) / 2).round();
+      }
       if (group.first.containsKey('pair') && samples.length == 2) {
         return ((samples.first + samples.last) / 2).round();
       }
@@ -396,6 +401,7 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
       'gapP95Us': gap,
       'gapP99Us': percentile(gaps, .99),
       'peakGapUs': percentile(gaps, 1),
+      if (group.first.containsKey('maskBatches')) 'peakRss': peak('peakRss'),
       'afterLiftUs': drain,
       'p95AfterLiftUs': percentile(
         group.map((r) => r['afterLiftUs']).whereType<int>(),
@@ -416,6 +422,20 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
     text.writeln(
       '${mode.label}  ${inkMs(first)} / ${inkMs(gap)} / ${inkMs(drain)}  (n=${group.length}${fallbacks > 0 ? ", $fallbacks fallback" : ""})',
     );
+  }
+  bool? masksVerified;
+  if (rows.any((r) => r.containsKey('maskBatches'))) {
+    final verified = rows.length == 9 && rows.every((r) =>
+      r['phaseComplete'] == true && r['historyMatches'] == true &&
+      r['differentPixels'] == 0 && r['sameInput'] == true &&
+      r['recipeSha256'] == rows.first['recipeSha256'] &&
+      (r['mode'] == 'baseline' || r['orderedWorker']?['completed'] == 8) &&
+      (r['mode'] != 'maskBatch' || (r['maskBatches'] as List).any((n) => n != 0)));
+    masksVerified = verified;
+    text.writeln(verified ? 'Four matched mask pairs verified' : 'Mask comparison inconclusive');
+    for (final g in groups) {
+      text.writeln('${g["mode"]} · frame p99 / peak ${inkMs(g["gapP99Us"])} / ${inkMs(g["peakGapUs"])} ms · peak RSS ${g["peakRss"] ?? "unknown"} bytes');
+    }
   }
   if (probes.isNotEmpty) {
     text.writeln(
@@ -440,6 +460,7 @@ Map<String, dynamic> inkSummary(List<InkRow> rows, String state, int total) {
   return {
     'summary': text.toString(),
     'headline': headline,
+    if (masksVerified != null) 'masksVerified': masksVerified,
     'groups': groups,
     'mismatches': mismatches,
     'queueFullTriggers': full,
@@ -508,4 +529,38 @@ class InkFrameLog {
           data[row['firstVisibleFrame']]?.rasterDuration.inMicroseconds,
     };
   }
+}
+
+
+/// Elapsed overlaps only. A worker can run concurrently with UI paint.
+InkRow peakInkOverlap(InkRow row) {
+  final phases = row['phases'] as Map;
+  final frame = phases['slowestFrame'] as List?;
+  if (frame == null) return {};
+  final end = frame[1] as int, gap = frame[2] as int;
+  int overlap(int start, int stop) =>
+      (stop.clamp(end-gap, end) - start.clamp(end-gap, end)).toInt();
+  final trace = phases['timeline'] as Map;
+  final spans = trace['spansUs'] as Map;
+  int total(String name) {
+    final values = spans[name] as List? ?? const [];
+    int sum = 0;
+    for (int i = 0; i < values.length; i += 2) {
+      final at = values[i] as int;
+      sum += overlap(at, at + (values[i+1] as int));
+    }
+    return sum;
+  }
+  int raster = 0, apply = 0;
+  for (final w in trace['workers'] as List) {
+    raster += overlap(w[2], w[3]);
+    apply += overlap(w[5], w[6]);
+  }
+  return {
+    'frame': frame[0], 'gapUs': gap, 'workerRasterUs': raster,
+    'workerApplyUs': apply, 'paperPaintUs': total('paperPaint'),
+    'inputUs': total('input'), 'liftUs': total('lift'),
+    'engineUs': total('engine'), 'syncImageUs': total('syncImage'),
+    'omitted': trace['omitted'],
+  };
 }

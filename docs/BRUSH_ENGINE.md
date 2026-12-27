@@ -993,6 +993,38 @@ The report includes tile hashes for these states, no source image data.
 Open **Latest report** to save or share the JSON. One run is a paired
 sample, insufficient to establish a stable latency distribution.
 
+### Temporary mask comparison
+
+In Development open **Canvas actions → Brush rendering → Compare mask
+processing** once. Keep the window unchanged until the report opens.
+Use **Save JSON to Downloads** or **Share JSON**. The last result is
+also available from **Latest report**. No hand-drawn reference is needed.
+
+Standard establishes pixels and history on a scratch canvas. The same
+eight contacts then alternate between current Viewport (A) and Shared
+mask (B) in AB, BA, BA, AB order. Both use the same scheduler. No mode
+is installed, persisted or selected in the editor. The report identifies
+a compatible installed Wet Mix or an original synthetic wet dual fallback.
+Compare only matching recipes and device conditions. A verified result
+means the runs matched, with all eight worker jobs per Viewport trial
+and nonzero candidate work. It makes no speed claim.
+
+Only the benchmark sets the worker request flag, requiring both a scratch
+timeline and a trial callback. B records one visit for 32 adjacent positions
+only if all are already deferred in the same mask block. A position resolved
+from the shared visit mask has a positive generation and cannot rejoin
+until block reset. The worker resolves the union of shared and individual
+visit bits in the existing order. Scratch overhead is at most 512 bytes of
+typed data per active block (48 blocks). Each row reports the number of
+groups processed by each candidate job in `maskBatches`.
+
+Use `peakGapOverlap` for elapsed intersections with the longest sampled
+Flutter callback gap. A gap can overlap concurrent worker rasterization,
+UI paint and nested image readiness. Never sum these spans or infer GC,
+thread starvation or physical presentation from unattributed time.
+Consult the raw per-frame timings and interval rows below for context.
+An inconclusive result or an early thermal stop cannot establish a win.
+
 ### Optional eight-stroke timeline
 
 In a Development build choose **Canvas actions → Brush rendering → Eight

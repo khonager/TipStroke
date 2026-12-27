@@ -7,6 +7,24 @@ import 'package:ink_lab/ink_metrics.dart';
 import 'package:ink_lab/ink_mode.dart';
 
 void main() {
+  test('peak overlap clips concurrent work without adding nested spans', () {
+    final result = peakInkOverlap({
+      'phases': {
+        'slowestFrame': [3, 120, 20],
+        'timeline': {
+          'workers': [[0, 20, 30, 111, 115, 119, 130]],
+          'spansUs': {'paperPaint': [95, 22], 'syncImage': [102, 5, 111, 3]},
+          'omitted': 0,
+        },
+      },
+    });
+    expect(result['gapUs'], 20);
+    expect(result['workerRasterUs'], 11);
+    expect(result['workerApplyUs'], 1);
+    expect(result['paperPaintUs'], 17);
+    expect(result['syncImageUs'], 8);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   test('reference identifies changed input, pigment and missing baselines', () {
     final job = inkCases([], stress: false).first;

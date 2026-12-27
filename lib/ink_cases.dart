@@ -266,7 +266,25 @@ List<InkCase> inkPhaseCases(List<LibraryBrush> shelf) {
 
 String phaseLabel(String id) => switch (id) {
   'flat-bristle' => 'Flat Bristle',
+  'trial-dual' => 'Synthetic wet dual',
   'installed-wet' => 'Installed Wet Mix',
   'native-oil' => 'Loaded Round (Wet Mix fallback)',
   _ => 'Ridged nib',
 };
+
+
+/// Only scratch paper uses this recipe. Never edit the installed preset.
+InkCase maskTrialCase(List<LibraryBrush> shelf) {
+  final wet = inkPhaseCases(shelf.where((b) =>
+      b.independentMask && b.secondary != null && b.combineMode == 20 &&
+      b.hardness == 1 && b.shape == 'ROUND').toList())[1];
+  if (wet.id == 'installed-wet') return wet;
+  final tip = wet.brush
+    ..hardness = 1
+    ..minWidth = .93
+    ..secondary = paintPresets().first
+    ..independentMask = true
+    ..combineMode = 20;
+  return InkCase(id: 'trial-dual', brush: tip, size: wet.size,
+      width: wet.width, height: wet.height, points: wet.points, packet: wet.packet);
+}

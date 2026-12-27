@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Mask comparison** · [Development-only paired scratch test](BRUSH_ENGINE.md#temporary-mask-comparison) checks 32-position deferred-mask visits against current Viewport and a Standard reference. Host timing tails were mixed. Keep normal drawing unchanged pending matched hardware evidence.
+
 **Eight-stroke timeline** · The optional [Development diagnostic](BRUSH_ENGINE.md#optional-eight-stroke-timeline) links ordered worker jobs, sampled Flutter frames and scratch-paper readbacks. Verify physical Pad 6 tail gaps before changing worker scheduling. The existing renderer and Standard default are unchanged.
 
 **Viewport first contact** · The paired Xiaomi Pad 6 run on 220550239 measured 1558/1187 ms from last lift to commit with the previous scheduler and 144/171 ms with early dispatch. All 40 contacts committed with matching pixels. [Worker comparison](BRUSH_ENGINE.md#compare-worker-timing) retains both paths. Check sustained drawing and power on hardware before considering changes to Standard.

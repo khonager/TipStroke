@@ -471,6 +471,43 @@ class _MaskPath {
     }
   }
 
+  // Batch only a whole word whose 32 positions are already deferred.
+  // Resolving a bit materializes a positive generation. It can never
+  // rejoin this word before block reset. FIFO block visitation is unchanged.
+  int trialRun(int x, int end, int y, Offset origin) {
+    int count = 0;
+    final visit = _visit;
+    while (x < end) {
+      final block = blockAt(x, y);
+      final tags = block.deferred ??= Uint32List(128);
+      final generations = block.generations;
+      final limit = math.min(end, x + 64 - (x & 63));
+      var i = (y & 63) * 64 + (x & 63);
+      for (; x < limit; x++, i++) {
+        // A fully deferred word cannot acquire new deferred pixels before
+        // reset. Each resolve permanently clears its bit for this block.
+        if ((i & 31) == 0 && limit - x >= 32 &&
+            tags[i >> 5] == 0xffffffff) {
+          (block.sharedVisits ??= Uint32List(128))[i >> 5] |= visit;
+          count++;
+          x += 31;
+          i += 31;
+          continue;
+        }
+        final previous = generations[i], word = i >> 5, bit = 1 << (i & 31);
+        if (previous == 0) {
+          tags[word] |= bit;
+          generations[i] = visit;
+        } else if ((tags[word] & bit) != 0) {
+          generations[i] = previous | visit;
+        } else if (previous != sequence && block.alpha[i] != 255) {
+          _update(block, i, x, y, origin);
+        }
+      }
+    }
+    return count;
+  }
+
   @pragma('vm:prefer-inline')
   bool deferOpaque(int x, int y) {
     // Visit the same blocks in the same order, even across FIFO eviction.
@@ -586,6 +623,7 @@ class _MaskPath {
 
   void _resolve(_MaskBlock block, int i, int x, int y, Offset origin) {
     var previous = 0, coverage = 0, pending = block.generations[i];
+    if (showInkExperiments) pending |= block.sharedVisits?[i >> 5] ?? 0;
     while (pending != 0 && coverage != 255) {
       final bit = (pending & -pending).bitLength;
       final end = _spares == null ? bit : _endpoints[bit - 1];
@@ -636,9 +674,11 @@ class _MaskBlock {
   void reset() {
     generations.fillRange(0, 4096, 0);
     alpha.fillRange(0, 4096, 0);
+    sharedVisits?.fillRange(0, 128, 0);
     deferred?.fillRange(0, 128, 0);
   }
 
+  Uint32List? sharedVisits;
   Uint32List? deferred;
   final alpha = Uint8List(4096);
   final generations = Uint32List(4096);

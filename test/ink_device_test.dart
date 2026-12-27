@@ -312,6 +312,70 @@ void main() {
 
   }
   testWidgets(
+    'Mask comparison stays on scratch paper and reports both orders',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 256, height: 256));
+      final Sketch doc = view.paper.widget.doc;
+      final dir = t
+          .widget<DrawingPage>(find.byType(DrawingPage))
+          .brushDirectory!;
+      doc
+        ..inkMode = InkMode.stamps
+        ..start(const Offset(35, 35), 1, 0, 0)
+        ..finish();
+      final token = doc.undoToken,
+          revision = doc.artworkRevision,
+          color = doc.read(35, 35);
+      await _open(t, 'Compare mask processing');
+      await _spin(
+        t,
+        find.text('Rendering report'),
+        realTimeout: const Duration(seconds: 140),
+      );
+      await t.pumpAndSettle();
+      final data = (await t.runAsync(() => InkReportStore(dir).load()))!;
+      expect(data['status'], 'Complete');
+      expect(data['comparison'], 'mask-word-abba-baab-v1');
+      print(data['summary']);
+      final rows = (data['rows'] as List).cast<InkRow>();
+      expect(rows.map((r) => r['mode']), [
+        'baseline','viewport','maskBatch','maskBatch','viewport',
+        'maskBatch','viewport','viewport','maskBatch',
+      ]);
+      for (final key in ['inputSha256','tileSha256','recipeSha256','undoSha256','redoSha256']) {
+        expect(rows.first[key], isA<String>());
+        expect(rows.map((r) => r[key]).toSet(), hasLength(1));
+      }
+      for (final r in rows) {
+        expect(r['phaseComplete'], true);
+        expect(r['historyMatches'], true);
+        expect(r['case'], 'trial-dual');
+        expect(r['differentPixels'], 0);
+        expect(r['peakGapOverlap']['gapUs'], r['peakGapUs']);
+        expect(r['maskBatches'], r['mode'] == 'maskBatch'
+            ? contains(greaterThan(0)) : isEmpty);
+      }
+      expect(data['summary'], contains('Four matched mask pairs verified'));
+      expect(utf8.encode(jsonEncode(data)).length, inInclusiveRange(1, 1024 * 1024));
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(doc.undoToken, same(token));
+      expect(doc.artworkRevision, revision);
+      expect(doc.read(35, 35), color);
+      expect(doc.inkMode, InkMode.stamps);
+      await _open(t, 'Latest report');
+      await _spin(t, find.text('Rendering report'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Standard reference'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await view.close();
+    },
+    timeout: Timeout(Duration(minutes: 3)),
+  );
+
+  testWidgets(
     'Worker comparison stays on scratch paper and reports both orders',
     (t) async {
       final view = CanvasSnapshot(t);

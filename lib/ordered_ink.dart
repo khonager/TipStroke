@@ -4,6 +4,7 @@ part of 'sketch.dart';
 // the original start(), history and FIFO for the entire job. No editable
 // document, layer, gesture, callback or disk handle crosses this boundary.
 typedef _InkWork = ({
+  bool batchMasks,
   int? queuedUs,
   int width,
   int height,
@@ -17,7 +18,7 @@ typedef _InkWork = ({
 });
 typedef _InkTile = (Uint32List, PaintCoverage?);
 typedef _InkPacket = Map<int, _InkTile>;
-typedef _InkDone = ({List<int>? marks, List<int> removed, int rasterUs, int plannedUs});
+typedef _InkDone = ({int batches, List<int>? marks, List<int> removed, int rasterUs, int plannedUs});
 
 // Run only stamp geometry to lease a small sparse working set. The renderer
 // calls this after its usual tilt, scatter, rotation and canvas clipping.
@@ -39,6 +40,7 @@ class _InkFootprint {
 
 class _LeasedInk extends MapBase<int, Uint32List> {
   _LeasedInk(this.keysGranted, this.data, this.masks);
+  int? batches;
   final List<_MaskBlock> masks;
   final Set<int> keysGranted;
   final Map<int, Uint32List> data;
@@ -81,6 +83,7 @@ Sketch _orderedDraw(_InkWork work, {_InkFootprint? probe, _LeasedInk? base}) {
     .._inkFootprint = probe;
   paper.tips.useScreenSize = work.screenSize;
   if (base != null) {
+    if (showInkExperiments && work.batchMasks) base.batches = 0;
     final layer = paper._layers.first;
     layer.cels[layer.frameId] = base;
     // Four aligned 64x64 secondary blocks per granted 128x128 tile.
@@ -140,9 +143,8 @@ void _orderedMain(SendPort output) async {
         }
         stamps?.add(Timeline.now);
         final elapsed = Stopwatch()..start();
-        final paper = _orderedDraw(
-          work, base: _LeasedInk(probe.keys, cache, masks),
-        );
+        final lease = _LeasedInk(probe.keys, cache, masks);
+        final paper = _orderedDraw(work, base: lease);
         final blocks = paper._maskPath?._tiles.values;
         final changed = paper._before!.keys.toList();
         paper.finish();
@@ -166,7 +168,7 @@ void _orderedMain(SendPort output) async {
         }
         if (packet.isNotEmpty) output.send(packet);
         stamps?.add(Timeline.now);
-        output.send((marks: stamps, removed: removed, rasterUs: raster, plannedUs: planned));
+        output.send((batches: lease.batches ?? 0, marks: stamps, removed: removed, rasterUs: raster, plannedUs: planned));
       }
     } catch (_) {
       // Return the unchanged contact to the ordinary cooperative scheduler.
@@ -201,6 +203,8 @@ class OrderedInk {
   void Function(int, int, int, int)? onContactTiming;
   void Function(String, int)? onPacketTiming;
   void Function(List<int>)? onTimeline;
+  // Per scratch transaction only, never a preference or an isolate global.
+  void Function(int)? onMaskTrial;
   final _elapsed = Stopwatch();
 
   // Check before reserving frame turns, then validate again at lift.
@@ -243,6 +247,7 @@ class OrderedInk {
     final diameter = doc.contactDiameter, opacity = doc.tipOpacity;
     _owner = doc;
     _request = (
+      batchMasks: showInkExperiments && onTimeline != null && onMaskTrial != null,
       queuedUs: onTimeline == null ? null : Timeline.now,
       width: doc.width,
       height: doc.height,
@@ -393,6 +398,7 @@ class OrderedInk {
         marks.add(Timeline.now);
         onTimeline?.call(marks);
       }
+      onMaskTrial?.call(msg.batches);
       onContactTiming?.call(msg.plannedUs, msg.rasterUs,
           _elapsed.elapsedMicroseconds - start, _elapsed.elapsedMicroseconds);
       final fn = _complete!;

@@ -3556,7 +3556,13 @@ class Sketch {
       for (int span = rowLeft; span < rowRight;) {
         if (span == solidStart && span < solidEnd) {
           if (wetCore) {
-            path?.opaqueRun(span, solidEnd, y, _dabDocumentOrigin);
+            if (showInkExperiments && path != null && tiles is _LeasedInk &&
+                tiles.batches != null) {
+              tiles.batches = tiles.batches! +
+                  path.trialRun(span, solidEnd, y, _dabDocumentOrigin);
+            } else {
+              path?.opaqueRun(span, solidEnd, y, _dabDocumentOrigin);
+            }
             _wetCoreSpan(tiles, y, span, solidEnd, wet, pigment, coverage);
             span = solidEnd;
             continue;

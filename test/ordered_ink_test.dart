@@ -177,8 +177,14 @@ void main() {
     );
   }
 
-  test('wet Hard Mix spans retain rims, grain holes and old pigment', () async {
+  for (final trial in [false, true]) {
+  test('wet Hard Mix spans retain rims, grain holes and old pigment (mask trial $trial)', () async {
     final worker = OrderedInk();
+    final groups = <int>[];
+    if (trial) {
+      worker.onTimeline = (_) {};
+      worker.onMaskTrial = groups.add;
+    }
     addTearDown(worker.stop);
     final tip = paintPresets().first
       ..hardness = 1
@@ -245,7 +251,9 @@ void main() {
       doc.redo();
       expect(pixels(doc), stage);
     }
+    if (trial) expect(groups, contains(greaterThan(0)));
   });
+  }
 
   for (final mode in [1, 19, 20]) {
     test(

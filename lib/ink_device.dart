@@ -39,7 +39,8 @@ class _InkDeviceState extends State<_InkDevicePage>
   int _total = 0;
   int? _thermal;
   bool get _paired => showInkExperiments && widget.action == InkTestAction.paired;
-  bool get _timeline => showInkExperiments && widget.action == InkTestAction.timeline;
+  bool get _masks => showInkExperiments && widget.action == InkTestAction.masks;
+  bool get _timeline => _masks || showInkExperiments && widget.action == InkTestAction.timeline;
   final _markers = <String, List<int>>{};
 
   Future<void> _marker(String name) async {
@@ -55,7 +56,7 @@ class _InkDeviceState extends State<_InkDevicePage>
   }
 
   bool get _phased => _timeline || _paired || widget.action == InkTestAction.phases;
-  String get _suite => _paired ? 'Worker comparison' : _phased
+  String get _suite => _masks ? "Mask comparison" : _paired ? 'Worker comparison' : _phased
       ? 'Eight strokes'
       : _long
       ? 'Stress'
@@ -150,6 +151,7 @@ class _InkDeviceState extends State<_InkDevicePage>
         'markerWindowsUs': _markers,
         'timelineMethod': 'Relative microseconds from each trial start. Add originUs for Dart monotonic time. Spans are alternating start and duration. Frame timings are [frame, build duration, raster duration] matched by ID. Worker stamps cover completed jobs. GC, GPU upload completion and physical presentation unavailable.',
       },
+      if (_masks) 'comparison': 'mask-word-abba-baab-v1',
       if (_paired) 'comparison': 'early-worker-abba-v1',
       'suite': _phased
           ? 'phases'
@@ -221,14 +223,14 @@ class _InkDeviceState extends State<_InkDevicePage>
       if (!_running) return;
       _device = await inkDevice(context);
       if (!_running) return;
-      var jobs = _phased
+      var jobs = _masks ? [maskTrialCase(widget.shelf)] : _phased
           ? inkPhaseCases(widget.shelf)
           : inkCases(widget.shelf, stress: _long, active: widget.active);
       if (_paired) {
         jobs = jobs.where((j) => j.id == 'installed-wet' || j.id == 'native-oil').toList();
         if (jobs.length != 1) throw StateError('Missing wet trial');
       }
-      _total = jobs.length * (_paired ? 5 : _phased ? 2 : InkMode.values.length);
+      _total = jobs.length * (_masks ? 9 : _paired ? 5 : _phased ? 2 : InkMode.values.length);
       _binding.addTimingsCallback(_frames.receive);
       _timing = true;
       if (_timeline) await _marker('inkTraceStart');
@@ -247,9 +249,11 @@ class _InkDeviceState extends State<_InkDevicePage>
           else
             for (int i = 0; i < others.length; i++)
               others[(index + i) % others.length],
+          if (_masks) ...List.filled(7, InkMode.viewport),
           if (_paired) ...List.filled(3, InkMode.viewport),
         ].indexed) {
           if (!_running) break;
+          final batch = _masks && const [2, 3, 5, 8].contains(slot);
           final early = _paired && (slot == 2 || slot == 3);
           if (_overall.elapsed.inSeconds >= _suiteLimit) {
             _stop = 'Time limit';
@@ -271,7 +275,12 @@ class _InkDeviceState extends State<_InkDevicePage>
             'color': job.color,
             'zoom': job.zoom,
             'rotation': job.rotation,
-            'mode': early ? 'earlyWorker' : mode.name,
+            'mode': batch ? 'maskBatch' : early ? 'earlyWorker' : mode.name,
+            if (_masks) ...{
+              'trialIndex': slot,
+              'pair': (slot + 1) ~/ 2,
+              'usesFallbackBrush': job.id == 'trial-dual',
+            },
             if (_paired) ...{
               'pair': (slot + 1) ~/ 2,
               'trialIndex': slot,
@@ -578,6 +587,10 @@ class _InkDeviceState extends State<_InkDevicePage>
     final paper = _key.currentState!;
     final trail = paper._processing;
     final clock = doc.elapsed;
+    final batches = <int>[];
+    if (_masks && row['mode'] == 'maskBatch') {
+      trail.ordered.onMaskTrial = batches.add;
+    }
     if (phases != null) {
       final idle = Stopwatch()..start();
       for (int i = 0; i < 4; i++) {
@@ -1052,7 +1065,16 @@ class _InkDeviceState extends State<_InkDevicePage>
         'interimDiffPixels': finalShot.difference(preview.shot),
       if (!timedOut) ...ref.compare(doc),
     });
-    if (_paired) {
+    if (_masks) {
+      row['maskBatches'] = batches;
+      row['peakGapOverlap'] = peakInkOverlap(row);
+      if (row['mode'] == 'maskBatch') {
+        final count = batches.fold<int>(0, (a, b) => a + b);
+        row['actual'] = 'Shared mask · $count groups of 32';
+        if (count == 0) row['fallback'] = true;
+      }
+    }
+    if (_paired || _masks) {
       row['gapP99Us'] = percentile(gaps, .99);
       if (doc is EarlyWorkerTestSketch) {
         row['heldTurns'] = doc.turns;
@@ -1235,7 +1257,7 @@ class _InkDeviceState extends State<_InkDevicePage>
     String time(String key) => inkMs(row[key]);
     final label =
         InkMode.values.where((e) => e.name == row['mode']).firstOrNull?.label ??
-        (row['mode'] == 'earlyWorker' ? 'Early worker' : row['mode']);
+        (row['mode'] == 'maskBatch' ? 'Shared mask' : row['mode'] == 'earlyWorker' ? 'Early worker' : row['mode']);
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(
@@ -1432,7 +1454,9 @@ class _InkDeviceState extends State<_InkDevicePage>
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         const Divider(),
-        if (report['comparison'] != null && rows.isNotEmpty)
+        if (report['comparison'] == 'mask-word-abba-baab-v1' && rows.isNotEmpty)
+          Text('${report["masksVerified"] == true ? "Four matched pairs verified" : "Inconclusive"} · ${rows.first["brush"]} · Standard reference, then four pairs of Viewport and Shared mask on scratch paper. A zero group count means the candidate did not run.')
+        else if (report['comparison'] != null && rows.isNotEmpty)
           Text('${rows.first["brush"]} · Standard reference, then previous Viewport and Early worker (current Viewport) in both orders. Test canvas only.'),
         if (report['groups'] is List) _table(report),
         const SizedBox(height: 12),
@@ -1475,7 +1499,7 @@ class _InkDeviceState extends State<_InkDevicePage>
       appBar: AppBar(
         title: Text(
           _busy
-              ? (_timeline ? 'Eight strokes + timeline' : _paired ? 'Worker comparison' : _phased
+              ? (_masks ? 'Mask comparison' : _timeline ? 'Eight strokes + timeline' : _paired ? 'Worker comparison' : _phased
                     ? 'Eight-stroke test'
                     : _long
                     ? 'Stress test'
