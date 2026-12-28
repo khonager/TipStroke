@@ -1399,6 +1399,7 @@ class _QuickColorShelfState extends State<QuickColorShelf>
     int? slot,
   }) {
     final average = slot != null && !widget.colors.useRecent;
+    final recent = slot != null && !average;
     final hidden = slot == 0 && _moving != null;
     final shape = BoxDecoration(
       shape: BoxShape.circle,
@@ -1419,6 +1420,10 @@ class _QuickColorShelfState extends State<QuickColorShelf>
         selected: active,
         label: label,
         child: InkResponse(
+          // The circle itself is the feedback for a recent color tap.
+          splashFactory: recent ? NoSplash.splashFactory : null,
+          highlightColor: recent ? Colors.transparent : null,
+          hoverColor: recent ? Colors.transparent : null,
           onTap: action,
           child: Padding(
             padding: const EdgeInsets.all(2),

@@ -1,12 +1,12 @@
 import 'app_accents.dart' show AppAccents;
 
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'gallery_resample.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 
 import 'export_destination.dart';
 import 'fine_slider.dart';
@@ -114,7 +114,7 @@ class _Replay extends StatefulWidget {
   State<_Replay> createState() => _ReplayState();
 }
 
-class _ReplayState extends State<_Replay> {
+class _ReplayState extends State<_Replay> with SingleTickerProviderStateMixin {
   ui.Image? image;
 
   // Keep the contact map alive across ticks, seeks and control changes.
@@ -128,7 +128,16 @@ class _ReplayState extends State<_Replay> {
   int desired = 0, displayed = -1;
   bool loading = false, playing = false;
   String? error;
-  Timer? timer;
+  late final Ticker ticker = createTicker(tick);
+  final position = ValueNotifier<int>(0);
+  int originUs = 0;
+  ui.Image? prepared;
+  int? seconds;
+  bool full = false, controls = true;
+  double speed = 1;
+  ReplayTiming get timing =>
+      ReplayTiming.toolbar(widget.recording.count, full: full, seconds: seconds, speed: speed);
+
   @override
   void initState() {
     super.initState();
@@ -137,43 +146,51 @@ class _ReplayState extends State<_Replay> {
 
   @override
   void dispose() {
-    timer?.cancel();
+    ticker.dispose();
+    position.dispose();
+    prepared?.dispose();
     image?.dispose();
     super.dispose();
+  }
+
+  void present(ui.Image next, int index) {
+    final old = image;
+    setState(() {
+      displayed = index;
+      image = next;
+      error = null;
+    });
+    widget.frame?.value = next;
+    old?.dispose();
   }
 
   Future<void> load() async {
     if (loading || widget.recording.count == 0) return;
     loading = true;
-    final elapsed = Stopwatch();
-    while (mounted && desired != displayed) {
+    while (mounted && desired != displayed && prepared == null) {
       final requested = desired;
       try {
-        elapsed
-          ..reset()
-          ..start();
         final recording = widget.recording;
         final scale = math.min(1.0, 512 / math.max(recording.width, recording.height));
         final w = math.max(1, (recording.width * scale).round());
         final h = math.max(1, (recording.height * scale).round());
-        final rgba = await renderProgressFrame(recording, requested, w, h);
+        final rgba = await renderProgressFrame(recording, requested, w, h, preview: true);
         if (!mounted || desired != requested) continue;
         final next = await decodePreviewPixels(rgba, w, h);
         if (!mounted || desired != requested) {
           next.dispose();
           continue;
         }
-        final old = image;
-        setState(() {
-          displayed = requested;
-          image = next;
-          error = null;
-        });
-        widget.frame?.value = next;
-        old?.dispose();
+        if (ticker.isActive) {
+          prepared = next;
+        } else {
+          present(next, requested);
+          position.value = timing.micros(timing.indexOf(displayed));
+        }
       } catch (e) {
         if (!mounted) break;
         if (desired != requested) continue;
+        ticker.stop();
         setState(() {
           error = 'This recording could not be replayed. $e';
           playing = false;
@@ -182,75 +199,65 @@ class _ReplayState extends State<_Replay> {
       }
     }
     loading = false;
-    if (mounted && playing) schedule(elapsed.elapsed);
+    if (mounted && playing && !ticker.isActive) startClock();
   }
 
   void seek(int index) {
-    timer?.cancel();
     setState(() {
       desired = index;
       error = null;
     });
+    if (displayed == index) position.value = timing.micros(timing.indexOf(index));
     load();
   }
 
-  // Full advances one recorded edit at a time. Timed modes sample the
-  // recording by elapsed time, so slow decodes do not accumulate a backlog.
-  final clock = Stopwatch();
-  int startStep = 0;
-  int? seconds;
-  bool full = false, controls = true;
-  double speed = 1;
-  ReplayTiming get timing =>
-      ReplayTiming.toolbar(widget.recording.count, full: full, seconds: seconds, speed: speed);
-  double get duration => timing.total / timing.fps;
+  // The display and the encoder share the same timeline. Keep at most one
+  // decode ahead and publish only at vsync. Each archive entry is a complete
+  // state, so a slow preview can jump ahead without losing intervening edits.
+  void startClock() {
+    originUs = position.value;
+    ticker.start();
+  }
 
-  void schedule([Duration rendered = Duration.zero]) {
-    timer?.cancel();
+  void tick(Duration elapsed) {
     final plan = timing;
-    final current = plan.indexOf(desired);
-    final origin = plan.micros(startStep);
-    final wait =
-        plan.micros(current + 1) -
-        (full ? plan.micros(current) + rendered.inMicroseconds : origin + clock.elapsedMicroseconds);
-    timer = Timer(Duration(microseconds: math.max(0, wait)), () {
-      if (current + 1 >= plan.count) return pause();
-      var next = current + 1;
-      if (!full) {
-        final elapsed = origin + clock.elapsedMicroseconds;
-        // Find the held frame without decoding a backlog after a stall.
-        var end = plan.count;
-        while (next + 1 < end) {
-          final mid = (next + end) ~/ 2;
-          if (plan.micros(mid) <= elapsed) {
-            next = mid;
-          } else {
-            end = mid;
-          }
-        }
-      }
-      seek(plan.step(next));
-    });
+    final end = plan.micros(plan.count);
+    final now = math.min(end, originUs + elapsed.inMicroseconds);
+    final due = plan.indexAt(now);
+    if (prepared != null && plan.indexOf(desired) <= due) {
+      final ready = prepared!;
+      prepared = null;
+      present(ready, desired);
+    }
+    final current = plan.indexOf(displayed);
+    // Advance through long holds. While waiting on a slow decode, never show
+    // the time of a step that has not reached the canvas yet.
+    position.value = math.min(now, plan.micros(current + 1) - (current == plan.count - 1 ? 0 : 1));
+    if (displayed == plan.steps - 1 && now >= end) return pause();
+    if (loading || prepared != null || displayed == plan.steps - 1) return;
+    desired = plan.step(math.max(current + 1, due).clamp(0, plan.count - 1));
+    load();
   }
 
   void pause() {
-    timer?.cancel();
-    clock.stop();
+    if (ticker.isActive) {
+      ticker.stop();
+      desired = displayed;
+      prepared?.dispose();
+      prepared = null;
+    }
     setState(() => playing = false);
   }
 
   void toggle() {
     if (playing) return pause();
     setState(() => playing = true);
-    final restart = desired >= widget.recording.count - 1;
-    startStep = restart ? 0 : timing.indexOf(desired);
-    clock
-      ..reset()
-      ..start();
-    if (restart) {
+    if (desired >= widget.recording.count - 1) {
       seek(0);
-    } else if (!loading) {
-      schedule();
+    } else if (desired == displayed) {
+      startClock();
+    } else {
+      seek(desired);
     }
   }
 
@@ -258,12 +265,16 @@ class _ReplayState extends State<_Replay> {
     final resume = playing;
     pause();
     setState(change);
+    position.value = timing.micros(timing.indexOf(math.max(0, displayed)));
     if (resume) toggle();
   }
 
-  String time(double s) => s > 0 && s < 1
-      ? "${s.toStringAsFixed(2)}s"
-      : '${(s ~/ 60).toString().padLeft(2, "0")}:${(s.floor() % 60).toString().padLeft(2, "0")}';
+  String time(int us, {bool precise = false}) {
+    final hundredths = us ~/ 10000;
+    String pair(int n) => n.toString().padLeft(2, '0');
+    final clock = '${pair(hundredths ~/ 6000)}:${pair(hundredths ~/ 100 % 60)}';
+    return precise || hundredths % 100 != 0 ? '$clock.${pair(hundredths % 100)}' : clock;
+  }
 
   ClipFormat format = ClipFormat.gif;
   late String filename = exportBaseName('${widget.name} progress');
@@ -397,7 +408,6 @@ class _ReplayState extends State<_Replay> {
     final inset = math.max(safe.left, safe.right);
     final compactExport = MediaQuery.sizeOf(context).width - 2 * inset <
         280 + MediaQuery.textScalerOf(context).scale(14) * 5;
-    final position = n <= 1 ? 0.0 : duration * desired / (n - 1);
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Stack(
@@ -505,19 +515,39 @@ class _ReplayState extends State<_Replay> {
                                   if (n > 1)
                                     Row(
                                       children: [
-                                        Text(time(position)),
+                                        Flexible(
+                                          flex: 3,
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: ValueListenableBuilder<int>(
+                                              valueListenable: position,
+                                              builder: (_, us, _) => Text(
+                                                time(us, precise: true),
+                                                key: const ValueKey('replay-elapsed'),
+                                                style: const TextStyle(fontFeatures: [ui.FontFeature.tabularFigures()]),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
                                         Expanded(
+                                          flex: 5,
                                           child: FineSlider(
                                             min: 0,
                                             max: (n - 1).toDouble(),
-                                            value: desired.toDouble(),
+                                            value: (playing ? math.max(0, displayed) : desired).toDouble(),
                                             onChanged: (v) {
                                               pause();
                                               seek(v.round());
                                             },
                                           ),
                                         ),
-                                        Text(time(duration)),
+                                        Flexible(
+                                          flex: 3,
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(time(timing.micros(timing.count))),
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   FittedBox(
@@ -538,7 +568,7 @@ class _ReplayState extends State<_Replay> {
                                               ProgressSpeedPicker(
                                                 value: ProgressExportSpeed.custom(seconds ?? 15),
                                                 steps: n,
-                                                onChanged: (v) => setState(() {
+                                                onChanged: (v) => changeTiming(() {
                                                   seconds = v.seconds;
                                                   speed = 1;
                                                   full = false;
@@ -547,7 +577,7 @@ class _ReplayState extends State<_Replay> {
                                             } else {
                                               changeTiming(() {
                                                 full = value == 'full';
-                                                if (full && speed > 4) speed = 4;
+                                                if (full && speed > 5) speed = 5;
                                                 seconds = null;
                                               });
                                             }
@@ -586,7 +616,7 @@ class _ReplayState extends State<_Replay> {
                                               1.0,
                                               2.0,
                                               4.0,
-                                              if (!full) ...[8.0, 16.0, 32.0],
+                                              if (full) 5.0 else ...[8.0, 16.0, 32.0],
                                             ])
                                               PopupMenuItem(value: v, child: Text(multiplier(v))),
                                           ],

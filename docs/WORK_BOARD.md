@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Drawing progress** · [Playback tests](../test/progress_replay_test.dart) cover slow rendering, held frames and skipping to complete states at display time. [Export tests](../test/progress_export_test.dart) check the independent full-resolution timeline and layered edits.
+
 **Colors** · [Picker tests](../test/color_session_test.dart) cover cancellation, manual changes, the fitted recents grid, reduced motion and average display interpolation. Check pen input and system Back on a physical tablet.
 
 **Pending ink** · [Orange guide and status](BRUSH_ENGINE.md#pending-ink) follow the newest pointer position and show delayed processing in the existing Layers control. [Burst tests](../test/ink_queue_test.dart) exercise a real editor, cancelled contacts and pause/resume.
