@@ -17,7 +17,7 @@ class CanvasPanelScope extends InheritedWidget {
     required super.child,
   });
   final GlobalKey panelSpace;
-  final WidgetBuilder navigation;
+  final Widget Function(BuildContext context, {VoidCallback? onTap}) navigation;
   @override
   bool updateShouldNotify(CanvasPanelScope oldWidget) => false;
 }
@@ -75,6 +75,7 @@ Future<T?> showEditorPanel<T>(
   required Size size,
   bool ownChrome = false,
   bool fitWidth = false,
+  T? Function()? outsideResult,
   required WidgetBuilder builder,
 }) {
   final scope = (anchor ?? context)
@@ -100,10 +101,31 @@ Future<T?> showEditorPanel<T>(
         fitWidth: fitWidth,
         child: ownChrome ? content : ChromeIsland(child: content),
       );
-      if (scope == null) return panel;
+      if (scope == null && outsideResult == null) return panel;
+      // A color panel may accept an outside tap while system Back cancels.
+      // The canvas still owns drag and pinch recognition behind the panel.
+      void accept() {
+        if (ModalRoute.isCurrentOf(context) == true) {
+          Navigator.of(context).pop(outsideResult?.call());
+        }
+      }
+
       return Stack(
         fit: StackFit.expand,
-        children: [scope.navigation(context), panel],
+        children: [
+          if (scope != null)
+            scope.navigation(
+              context,
+              onTap: outsideResult == null ? null : accept,
+            )
+          else
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: accept,
+            ),
+          panel,
+        ],
       );
     },
   );

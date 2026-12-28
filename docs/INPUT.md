@@ -115,6 +115,10 @@ On tablets, the header and tools move with the device while the artwork stays in
 
 Tap the current color to open **Colors**. Hex, the previous color and the current color stay at the top. **Wheel** edits hue around the rim. **Values** links the RGB and HSV sliders and number fields. **Harmony** puts hue and saturation on a full-color disc and brightness on the slider below it. Tap a suggested color to use it.
 
+Tap the checkmark in the new color, submit a valid hex value, or tap outside the picker to accept. **X**, Back and Escape discard the draft and any pending history clear. Palette management and display preferences persist separately.
+
+On the wide toolbar, the previous color moves into the first Recent slot when you choose new ink. Average swatches ease between samples. Tapping a swatch always picks its latest sampled color, even during the transition. Both effects respect reduced motion.
+
 The picker shows **Recent colors**, **Average colors** and the active palette together. Use the recent count to choose 2–16 slots. Tap − or + beside **Average colors** to choose 1–10. One gives a coverage-weighted average of visible sampled artwork. Higher counts group similar colors. A drawing with fewer distinct colors can show fewer swatches. Empty paper contributes nothing. The counts are saved locally. The tablet toolbar can still switch between the two sources.
 
 Tap **+** on the active palette to save the current color. Tap its name or **Palettes** to see all cards. Tap a card name to make it active. **Edit** reveals swatch removal, rename and deletion. The last palette stays available. Older saved swatches appear in **My palette**.

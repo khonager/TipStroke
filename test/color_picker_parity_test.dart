@@ -63,7 +63,7 @@ void main() {
       (w) => w is TextField && w.decoration?.labelText == 'Hex',
     ), 'CA5030');
     t.testTextInput.hide();
-    await t.tap(find.byTooltip('Close colors'));
+    await t.tap(find.byTooltip('Use color'));
     await t.pumpAndSettle();
     expect(doc.color, 0xffca5030);
     expect(view.paper.widget.drawingAction, DrawingAction.lassoFill);
@@ -118,7 +118,7 @@ void main() {
     doc.start(const Offset(24, 24), 1, 0, 0);
     doc.finish();
     final center = view.screen(24, 24);
-    await pick('1040A0', find.byTooltip('Close colors'));
+    await pick('1040A0', find.byTooltip('Use color'));
     expect(doc.layerLinkedColor(doc.activeLayer), 0xff1040a0);
     expect((await view.pixels())(center.dx.floor(), center.dy.floor()), 0x1040a0ff);
     await t.pumpWidget(const SizedBox.shrink());
@@ -293,7 +293,7 @@ void main() {
       await tester.tap(remove);
       await tester.pumpAndSettle();
       expect(shelf.palette, isEmpty);
-      await tester.tap(find.byTooltip('Close colors'));
+      await tester.tap(find.byTooltip('Use color'));
       await tester.pumpAndSettle();
       expect(selected, 0xff00ff00);
     },
@@ -417,7 +417,7 @@ void main() {
         await tester.pump();
         expect(hex.text, isNot('8000FF'));
         final expected = int.parse('ff${hex.text}', radix: 16);
-        await tester.tap(find.byTooltip('Close colors'));
+        await tester.tap(find.byTooltip('Use color'));
         await tester.pumpAndSettle();
         expect(result, expected);
         expect(tester.takeException(), isNull);

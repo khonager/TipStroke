@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show MatrixUtils;
 
 import 'fine_slider.dart';
 import 'drawing_palette.dart' show maxAverageColors;
@@ -302,6 +303,14 @@ class ArtistColors {
     }
   }
 
+  // An explicit selection can move the outgoing swatch. Recording a stroke,
+  // restoring a document and changing layers must never start that animation.
+  int _selectionRevision = 0;
+  void recordSelection(int previous) {
+    _selectionRevision++;
+    record(previous);
+  }
+
   void record(int color) {
     if (recent.firstOrNull == color) return;
     recent.remove(color);
@@ -357,12 +366,14 @@ Future<int?> chooseArtistColor(
   ValueChanged<bool>? onAdjusting,
 }) async {
   int? draft;
+  var clearHistory = false;
   final picked = await showEditorPanel<int>(
     context,
     anchor: anchor,
     size: Size((MediaQuery.sizeOf(context).width - 56).clamp(280, 384), 812),
     fitWidth: true,
     ownChrome: onPreview != null,
+    outsideResult: () => draft,
     builder: (_) => Theme(
       data: tipStrokeTheme(),
       child: ArtistColorPanel(
@@ -376,6 +387,7 @@ Future<int?> chooseArtistColor(
         existingColors: existingColors,
         live: onPreview != null,
         onAdjusting: onAdjusting,
+        onClearHistory: () => clearHistory = true,
         onDraft: (value) {
           draft = value;
           if (value != null) onPreview?.call(value);
@@ -383,10 +395,10 @@ Future<int?> chooseArtistColor(
       ),
     ),
   );
-  final result = picked ?? draft;
-  if (result == null || result < 0) return null;
-  if (result != start) colors.previousPickerColor = start;
-  return result;
+  if (picked == null || picked < 0) return null;
+  if (clearHistory) colors.clearRecent();
+  if (picked != start) colors.previousPickerColor = start;
+  return picked;
 }
 
 class ArtistColorPanel extends StatefulWidget {
@@ -407,6 +419,7 @@ class ArtistColorPanel extends StatefulWidget {
     required this.onDraft,
     required this.live,
     this.onAdjusting,
+    this.onClearHistory,
   });
   final double? paperOpacity, previousOpacity;
   final ValueChanged<double>? onPaperAlpha;
@@ -422,6 +435,7 @@ class ArtistColorPanel extends StatefulWidget {
   final ValueChanged<int?> onDraft;
   final bool live;
   final ValueChanged<bool>? onAdjusting;
+  final VoidCallback? onClearHistory;
   @override
   State<ArtistColorPanel> createState() => _ArtistColorPanelState();
 }
@@ -430,6 +444,7 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
   late HSVColor hsv, harmonyAnchor;
   late List<int> drawn;
   late final TextEditingController hex;
+  bool clearHistory = false;
   String harmony = 'Complementary';
   late bool expanded = widget.paperOpacity == null;
   int? editing;
@@ -898,14 +913,17 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
             if (!paper)
               IconButton(
                 tooltip: 'Clear history',
-                onPressed: shelf.recent.isEmpty
+                onPressed: clearHistory || shelf.recent.isEmpty
                     ? null
-                    : () => setState(shelf.clearRecent),
+                    : () {
+                        setState(() => clearHistory = true);
+                        widget.onClearHistory?.call();
+                      },
                 icon: const TipIcon(Icons.history_toggle_off, size: 20),
               ),
           ],
         ),
-        if (shelf.recent.isEmpty)
+        if (clearHistory || shelf.recent.isEmpty)
           const Text('Draw to add colors')
         else
           swatches(shelf.recent.take(shelf.slots)),
@@ -1063,22 +1081,49 @@ class _ArtistColorPanelState extends State<ArtistColorPanel> {
                     padding: EdgeInsets.only(right: 6),
                     child: TipIcon(Icons.arrow_forward, size: 16),
                   ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: paper ? null : c,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white54),
+                if (paper)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white54),
+                    ),
+                    child: SizedBox.square(
+                      dimension: 22,
+                      child: PaperPreview(
+                        c.withValues(alpha: widget.paperOpacity),
+                        circle: true,
+                      ),
+                    ),
+                  )
+                else
+                  IconButton(
+                    tooltip: 'Use color',
+                    constraints: const BoxConstraints.tightFor(
+                      width: 38,
+                      height: 44,
+                    ),
+                    padding: EdgeInsets.zero,
+                    onPressed: error == null ? useColor : null,
+                    icon: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: c,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white54),
+                      ),
+                      child: SizedBox.square(
+                        dimension: 26,
+                        child: error == null
+                            ? TipIcon(
+                                Icons.check,
+                                size: 18,
+                                color: c.computeLuminance() > .4
+                                    ? Colors.black
+                                    : Colors.white,
+                              )
+                            : null,
+                      ),
+                    ),
                   ),
-                  child: SizedBox.square(
-                    dimension: 22,
-                    child: paper
-                        ? PaperPreview(
-                            c.withValues(alpha: widget.paperOpacity),
-                            circle: true,
-                          )
-                        : null,
-                  ),
-                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: TextField(
@@ -1247,7 +1292,7 @@ class _ColorFieldClip extends CustomClipper<Rect> {
   bool shouldReclip(_ColorFieldClip old) => field != old.field;
 }
 
-class QuickColorShelf extends StatelessWidget {
+class QuickColorShelf extends StatefulWidget {
   const QuickColorShelf({
     super.key,
     required this.colors,
@@ -1270,48 +1315,148 @@ class QuickColorShelf extends StatelessWidget {
   final Key? pickerKey;
   final ValueChanged<int> onSelected;
 
+  @override
+  State<QuickColorShelf> createState() => _QuickColorShelfState();
+}
+
+class _QuickColorShelfState extends State<QuickColorShelf>
+    with SingleTickerProviderStateMixin {
+  final _surface = GlobalKey(), _active = GlobalKey(), _slot = GlobalKey();
+  late final AnimationController _motion;
+  int? _moving;
+  late int _revision;
+  late bool _recent;
+  bool _reduceMotion = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _motion =
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 270),
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed)
+            setState(() => _moving = null);
+        });
+    _revision = widget.colors._selectionRevision;
+    _recent = widget.colors.useRecent;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion && _moving != null) _stop();
+  }
+
+  void _stop() {
+    _motion.stop();
+    _moving = null;
+  }
+
+  @override
+  void didUpdateWidget(QuickColorShelf oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final colors = widget.colors;
+    final manual = _revision != colors._selectionRevision;
+    final changed = oldWidget.selected != widget.selected;
+    if (_moving != null &&
+        (widget.compact ||
+            !colors.useRecent ||
+            changed ||
+            colors.recent.firstOrNull != _moving)) {
+      _stop();
+    }
+    if (manual &&
+        changed &&
+        identical(oldWidget.colors, colors) &&
+        _recent &&
+        colors.useRecent &&
+        !_reduceMotion &&
+        !oldWidget.compact &&
+        !widget.compact &&
+        colors.recent.firstOrNull == oldWidget.selected) {
+      _moving = oldWidget.selected;
+      _motion.forward(from: 0);
+    }
+    _revision = colors._selectionRevision;
+    _recent = colors.useRecent;
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
   Widget _swatch(
     String label,
     int value,
     double size,
     VoidCallback action,
-    bool active,
-  ) => Tooltip(
-    message: label,
-    child: Semantics(
-      button: true,
-      selected: active,
-      label: label,
-      child: InkResponse(
-        onTap: action,
-        child: Padding(
-          padding: const EdgeInsets.all(2),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Color(value),
-              border: Border.all(
-                color: active ? Colors.white : Colors.white54,
-                width: active ? 2 : 1,
-              ),
-            ),
-            child: SizedBox.square(dimension: size),
+    bool active, {
+    int? slot,
+  }) {
+    final average = slot != null && !widget.colors.useRecent;
+    final hidden = slot == 0 && _moving != null;
+    final shape = BoxDecoration(
+      shape: BoxShape.circle,
+      color: hidden ? Colors.transparent : Color(value),
+      border: Border.all(
+        color: hidden
+            ? Colors.transparent
+            : active
+            ? Colors.white
+            : Colors.white54,
+        width: active ? 2 : 1,
+      ),
+    );
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: label,
+        child: InkResponse(
+          onTap: action,
+          child: Padding(
+            padding: const EdgeInsets.all(2),
+            child: average && !_reduceMotion
+                ? AnimatedContainer(
+                    duration: const Duration(milliseconds: 210),
+                    curve: Curves.easeInOut,
+                    width: size,
+                    height: size,
+                    decoration: shape,
+                  )
+                : DecoratedBox(
+                    key: slot == null
+                        ? _active
+                        : slot == 0
+                        ? _slot
+                        : null,
+                    decoration: shape,
+                    child: SizedBox.square(dimension: size),
+                  ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final quick = colors.quickColors(drawn);
+    final colors = widget.colors;
+    final selected = widget.selected;
+    final quick = colors.quickColors(widget.drawn);
     final source = colors.useRecent ? 'Recent colors' : 'Average';
     final picker = Draggable<int>(
-      key: pickerKey,
+      key: widget.pickerKey,
       data: selected,
       dragAnchorStrategy: pointerDragAnchorStrategy,
       maxSimultaneousDrags: 1,
-      onDragEnd: (_) => onDropEnded?.call(),
+      onDragEnd: (_) => widget.onDropEnded?.call(),
       feedback: FractionalTranslation(
         translation: const Offset(-.5, -.5),
         child: DecoratedBox(
@@ -1325,10 +1470,10 @@ class QuickColorShelf extends StatelessWidget {
       ),
       child: Semantics(
         hint: 'Drag onto the canvas to fill',
-        child: _swatch('Colors', selected, 32, openPicker, true),
+        child: _swatch('Colors', selected, 32, widget.openPicker, true),
       ),
     );
-    if (compact) return picker;
+    if (widget.compact) return picker;
     final sourceSwitch = Tooltip(
       message: source,
       child: Semantics(
@@ -1339,7 +1484,7 @@ class QuickColorShelf extends StatelessWidget {
         button: true,
         child: InkWell(
           borderRadius: BorderRadius.circular(13),
-          onTap: onSourceChanged,
+          onTap: widget.onSourceChanged,
           child: SizedBox(
             width: 26,
             height: 44,
@@ -1366,8 +1511,9 @@ class QuickColorShelf extends StatelessWidget {
                     'Quick color ${j + 1}',
                     quick[j],
                     17,
-                    () => onSelected(quick[j]),
+                    () => widget.onSelected(quick[j]),
                     quick[j] == selected,
+                    slot: j,
                   )
                 else
                   const SizedBox.square(
@@ -1383,24 +1529,80 @@ class QuickColorShelf extends StatelessWidget {
       ],
     );
     final grid = FittedBox(fit: BoxFit.scaleDown, child: swatches);
-    if (vertical) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(mainAxisSize: MainAxisSize.min, children: [picker, sourceSwitch]),
-          grid,
-        ],
-      );
-    }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        picker,
-        sourceSwitch,
-        Flexible(child: grid),
-      ],
+    final content = widget.vertical
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [picker, sourceSwitch],
+              ),
+              grid,
+            ],
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              picker,
+              sourceSwitch,
+              Flexible(child: grid),
+            ],
+          );
+    return RepaintBoundary(
+      child: CustomPaint(
+        key: _surface,
+        foregroundPainter: _moving == null
+            ? null
+            : _DepartingColor(_motion, _moving!, _surface, _active, _slot),
+        child: content,
+      ),
     );
   }
+}
+
+/// Resolve the real post-layout circles, including FittedBox scale, RTL and
+/// a resize mid-flight. Only this decoration needs a tick, never the paper.
+class _DepartingColor extends CustomPainter {
+  _DepartingColor(this.motion, this.color, this.surface, this.from, this.to)
+    : super(repaint: motion);
+  final Animation<double> motion;
+  final int color;
+  final GlobalKey surface, from, to;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final root = surface.currentContext?.findRenderObject();
+    if (root == null) return;
+    Rect? circle(GlobalKey key) {
+      final box = key.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached || !box.hasSize) return null;
+      return MatrixUtils.transformRect(
+        box.getTransformTo(root),
+        Offset.zero & box.size,
+      );
+    }
+
+    final a = circle(from), b = circle(to);
+    if (a == null || b == null || a.isEmpty || b.isEmpty) return;
+    final t = Curves.easeInOutCubic.transform(motion.value);
+    final rect = Rect.lerp(a, b, t)!;
+    final center = rect.center.translate(0, -20 * t * (1 - t));
+    final radius = rect.shortestSide / 2;
+    final width = (2 - t).clamp(0.0, radius);
+    canvas.drawCircle(center, radius, Paint()..color = Color(color));
+    canvas.drawCircle(
+      center,
+      radius - width / 2,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..color = Color.lerp(Colors.white, Colors.white54, t)!,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_DepartingColor old) =>
+      old.color != color || old.motion != motion;
 }
 
 const harmonySchemes = [
