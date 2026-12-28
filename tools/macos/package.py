@@ -82,10 +82,16 @@ def package():
         status = subprocess.check_output(["codesign", "-dv", "--verbose=4", str(app)], stderr=subprocess.STDOUT)
         if b"Signature=adhoc" not in status:
             raise RuntimeError("Unexpected signature for a test-only build")
-        entitlements = plistlib.loads(subprocess.check_output(["codesign", "-d", "--entitlements", "-", str(app)]))
-        if not all(entitlements.get("com.apple.security." + key)
-                   for key in ("app-sandbox", "files.user-selected.read-write")):
-            raise RuntimeError("Missing sandbox or user file access")
+        # Modern codesign prints a human-readable dictionary by default.
+        # Request an XML plist from the signed app for each CPU independently.
+        for arch in metadata()["architectures"]:
+            signed = subprocess.check_output(
+                ["codesign", "-d", "-a", arch, "--entitlements", "-", "--xml", str(app)])
+            entitlements = plistlib.loads(signed.strip().rstrip(b"\x00"))
+            if not all(entitlements.get("com.apple.security." + key) is True
+                       for key in ("app-sandbox", "files.user-selected.read-write")):
+                raise RuntimeError(f"Missing sandbox or user file access for {arch}")
+            print(f"Verified signed {arch} sandbox and file entitlements", flush=True)
         run("lipo", "-archs", str(app / "Contents/MacOS/TipStroke"))
         launch(app, temp)
 
