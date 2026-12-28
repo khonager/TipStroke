@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Pending ink** · [Orange guide and status](BRUSH_ENGINE.md#pending-ink) follow the newest pointer position and show delayed processing in the existing Layers control. [Burst tests](../test/ink_queue_test.dart) exercise a real editor, cancelled contacts and pause/resume.
+
 **Layer picker** · The loupe follows the pointer and outlines one exact document pixel until release. [Editor tests](../test/layer_picker_test.dart) cover neighboring pixels under zoom and rotation, Android and Windows layouts, finger holds, cancellation, pinch, clipped and grouped paint, locks and blank paper. Check aiming and lift alignment with a physical pen.
 
 **Large worker comparison** · [4K scratch test](BRUSH_ENGINE.md#compare-4k-workers) checks broader worker tile access on disposable paper. Compare verified same-device pairs for lift, settling, frame tails and RSS before considering normal drawing. The 96-tile production policy remains unchanged.

@@ -6,7 +6,8 @@ import 'dart:ui';
 import 'package:flutter/scheduler.dart';
 
 import 'ink_mode.dart';
-import 'ink_metrics.dart' show EarlyWorkerTestSketch, PreviousViewportTestSketch;
+import 'ink_metrics.dart'
+    show EarlyWorkerTestSketch, PreviousViewportTestSketch;
 import 'ink_sample_queue.dart';
 import 'sketch.dart';
 import 'stamp_guide.dart';
@@ -160,6 +161,7 @@ class ProcessingTrail {
       _viewport = null;
     }
     _promoted = stroke.lifted;
+    _bufferGuide = doc.inkMode != InkMode.viewport;
     if (stroke.lifted) {
       _queuedStart = samples.first;
       _marker = doc.hasPendingStamps;
@@ -194,6 +196,10 @@ class ProcessingTrail {
   bool _current(Sketch doc) => _owner == doc && doc.contactId == _contact;
   VoidCallback? _commit;
   bool get releasing => _commit != null;
+  // A screen-sized brush can cross the guide threshold as the user zooms.
+  // Once accepted, keep command and paging fences until this contact ends.
+  bool _bufferGuide = false;
+  bool get buffersGuide => _bufferGuide;
   bool get pending => _waiting.isNotEmpty;
   bool get backlogged => _waiting.length >= 16;
   bool _yielded = false;
@@ -255,6 +261,7 @@ class ProcessingTrail {
     _queuedStart = null;
     if (first != null &&
         doc != null &&
+        doc.inkMode == InkMode.viewport &&
         !_paused &&
         doc.contactDiameter >= 96 &&
         _waiting.length <= 1024 &&
@@ -298,6 +305,7 @@ class ProcessingTrail {
     _watch.start();
     stamp(() => _watch.elapsedMicroseconds >= budget);
     _watch.stop();
+    _bufferGuide = doc.inkMode != InkMode.viewport && doc.guideFirst;
     if (doc.inkMode == InkMode.viewport &&
         doc.wetStroke &&
         (doc.hasPendingStamps || doc.awaitingBearing)) {
@@ -316,7 +324,10 @@ class ProcessingTrail {
     _schedule();
   }
 
-  void add(Sketch doc, RevealPoint sample) {
+  /// True when adding the input actually touched the raster. A queued
+  /// guide point alone can invalidate the pointer overlay independently.
+  bool add(Sketch doc, RevealPoint sample) {
+    var painted = false;
     if (!_current(doc)) clear();
     if (_waiting.isEmpty &&
         doc.inkMode == InkMode.viewport &&
@@ -326,28 +337,36 @@ class ProcessingTrail {
     _viewport?.add(sample);
     _contact = doc.contactId;
     _owner = doc;
-    final budget = _inputBudget(doc);
+    if (doc.inkMode != InkMode.viewport && doc.guideFirst) _bufferGuide = true;
+    final guide =
+        _bufferGuide || (doc.inkMode == InkMode.viewport && doc.guideFirst);
+    final budget = guide ? 0 : _inputBudget(doc);
     if (_waiting.isEmpty && _watch.elapsedMicroseconds < budget) {
+      painted = true;
       if (!_apply(doc, sample, budget)) _waiting.add(sample);
     } else {
       // Viewport can page older input without executing raster work here.
-      // Other schedulers retain their original input policy.
-      final limit = doc.activeBrush?.usesStamps != true
+      // Keep enough headroom for a burst of high-rate pen events, within
+      // the existing bounded queue. Never drop a sample at the high water mark.
+      final limit = guide
+          ? maxQueuedPoints
+          : doc.activeBrush?.usesStamps != true
           ? 4
           : doc.inkMode == InkMode.frame || doc.inkMode == InkMode.viewport
           ? 128
           : 32;
-      if ((doc.inkMode != InkMode.viewport ||
-              doc.activeBrush?.usesStamps != true) &&
-          _waiting.length >= limit) {
+      if (!_waiting.spill && _waiting.length >= limit) {
+        painted = true;
         _apply(doc, _waiting.removeFirst(), null);
       }
       _waiting.add(sample);
-      if (doc.sliceLargeStamps && doc.activeBrush?.usesStamps == true) {
+      if (guide ||
+          (doc.sliceLargeStamps && doc.activeBrush?.usesStamps == true)) {
         _yielded = true;
       }
     }
     _schedule();
+    return painted;
   }
 
   bool _apply(Sketch doc, RevealPoint sample, int? budget) {
@@ -405,7 +424,8 @@ class ProcessingTrail {
     scheduler.ensureVisualUpdate();
     Stopwatch? frame;
     if (releasing &&
-        _owner?.inkMode == InkMode.viewport &&
+        (_owner?.inkMode == InkMode.viewport ||
+            (_bufferGuide && _owner?.sliceLargeStamps == true)) &&
         budgetMicros > 0 &&
         capturing == null) {
       scheduler.scheduleFrameCallback((stamp) {
@@ -475,9 +495,13 @@ class ProcessingTrail {
   void _drain(Sketch doc, int budget) {
     // Keep short Viewport gestures intact while their preview runs. Once
     // the local cursor starts, never submit the same contact to the isolate.
-    if (_queuedStart != null && !_paused && _viewport != null &&
-        doc is! PreviousViewportTestSketch && doc.contactDiameter >= 96 &&
-        _waiting.length <= 1024 && ordered.canPrepare(doc)) {
+    if (_queuedStart != null &&
+        !_paused &&
+        _viewport != null &&
+        doc is! PreviousViewportTestSketch &&
+        doc.contactDiameter >= 96 &&
+        _waiting.length <= 1024 &&
+        ordered.canPrepare(doc)) {
       if (!releasing && _contactTurns < 8) {
         if (doc is EarlyWorkerTestSketch) doc.turns++;
         if (++_contactTurns == 2) ordered.prepareWorker();
@@ -569,6 +593,7 @@ class ProcessingTrail {
     if (!keepWorker || ordered.busy) ordered.stop();
     _queuedStart = null;
     _promoted = false;
+    _bufferGuide = false;
     _background?.cancel();
     _background = null;
     noteInteraction();
@@ -586,6 +611,9 @@ class ProcessingTrail {
     _contact = null;
     _owner = null;
     _waiting.clear();
+    // A promoted contact or Viewport may have enabled paging. A later
+    // synchronous tool must not inherit it when reusing this scheduler.
+    if (_waiting.spill) _waiting = InkSampleQueue();
     _watch.reset();
     _scheduled = false;
   }
@@ -640,7 +668,7 @@ class ProcessingTrail {
     _missing = path;
   }
 
-  void paint(Canvas canvas, double scale) {
+  void paint(Canvas canvas, double scale, {bool includeGuide = true}) {
     if (!pending && _submitted != null && _missing != null) {
       canvas.save();
       canvas.clipPath(_missing!, doAntiAlias: false);
@@ -663,7 +691,54 @@ class ProcessingTrail {
       _submitted = picture;
       return;
     }
-    _paintPending(canvas, scale);
+    if (includeGuide || doc?.canTraceInk == true) _paintPending(canvas, scale);
+  }
+
+  // The pointer is in document coordinates. It may lead the stabilized
+  // sample, but it must never enter the brush, recording or history.
+  bool paintGuide(Canvas canvas, Sketch doc, double scale, Offset? pointer) {
+    if ((!pending && following.isEmpty) ||
+        !_current(doc) ||
+        !doc.wetStroke ||
+        doc.canTraceInk)
+      return false;
+    canvas.save();
+    _clipFeedback(canvas, doc);
+    var painted = false;
+    try {
+      if (pending && doc.wetEndpoint != null) {
+        final samples = _waiting.preview(128);
+        if (samples.isNotEmpty) {
+          _drawGuide(
+            canvas,
+            scale,
+            _waiting.length > samples.length
+                ? samples.first.point
+                : doc.wetEndpoint!,
+            samples,
+            following.isEmpty && !releasing ? pointer : null,
+          );
+          painted = true;
+        }
+      }
+      for (final stroke in following.skip(
+        following.length > 16 ? following.length - 16 : 0,
+      )) {
+        final samples = stroke.samples.preview(128);
+        if (samples.isEmpty) continue;
+        _drawGuide(
+          canvas,
+          scale,
+          samples.first.point,
+          samples,
+          identical(stroke, capturing) ? pointer : null,
+        );
+        painted = true;
+      }
+      return painted;
+    } finally {
+      canvas.restore();
+    }
   }
 
   void _paintPending(Canvas canvas, double scale) {
@@ -713,22 +788,37 @@ class ProcessingTrail {
           return;
         }
       }
-      final path = Path()..moveTo(start.dx, start.dy);
-      for (final s in samples) {
-        path.lineTo(s.point.dx, s.point.dy);
-      }
-      final pen = Paint()
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4 / scale
-        ..color = AppAccents.processingTrail;
-      canvas.drawPath(path, pen);
-      if (samples.length == 1 && start == samples.first.point) {
-        canvas.drawCircle(start, 3 / scale, pen);
-      }
+      _drawGuide(canvas, scale, start, samples, null);
     } finally {
       canvas.restore();
+    }
+  }
+
+  static void _drawGuide(
+    Canvas canvas,
+    double scale,
+    Offset start,
+    List<RevealPoint> samples,
+    Offset? pointer,
+  ) {
+    final path = Path()..moveTo(start.dx, start.dy);
+    for (final s in samples) {
+      path.lineTo(s.point.dx, s.point.dy);
+    }
+    if (pointer != null && pointer != samples.last.point) {
+      path.lineTo(pointer.dx, pointer.dy);
+    }
+    final pen = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4 / scale
+      ..color = AppAccents.processingTrail;
+    canvas.drawPath(path, pen);
+    if (samples.length == 1 &&
+        start == samples.first.point &&
+        (pointer == null || pointer == start)) {
+      canvas.drawCircle(start, 3 / scale, pen);
     }
   }
 

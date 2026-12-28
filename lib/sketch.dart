@@ -1375,6 +1375,14 @@ class Sketch {
         !aids.paintInside && !hasReferenceLayer && aids.mirrorCopies == 1;
   }
   double get contactDiameter => _strokeDiameter;
+
+  // Scheduling only. Large stamps whose pigment can't be previewed should
+  // give the neutral pointer guide the first frame, even in Standard. The
+  // exact cursor, including Standard's whole-dab boundaries, stays unchanged.
+  static const guideDiameter = tileSize * 2;
+  bool get guideFirst => _strokeDiameter >= guideDiameter && wetStroke &&
+      tool == DrawingTool.pen && activeBrush?.usesStamps == true &&
+      activeBrush?.dynamics != null && !canTraceInk;
   int get guideSeed => _colorSeed;
   int get guideIndex => _stampIndex;
   double get guideSpacing => _slice != null || _pendingStamp ? 0 : _untilStamp;
@@ -2696,7 +2704,7 @@ class Sketch {
       {bool initial = true}) {
     // Preserve the exact input, RNG and pigment state until the first frame
     // is submitted. Synchronous drains and resumptions cannot defer again.
-    if (initial && deadline != null && (inkMode == InkMode.frame || inkMode == InkMode.viewport)) {
+    if (initial && deadline != null && (inkMode == InkMode.frame || inkMode == InkMode.viewport || guideFirst)) {
       final speed = strokeSpeed;
       _stampContinuation = (limit) {
         strokeSpeed = speed;

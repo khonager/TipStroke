@@ -325,15 +325,21 @@ void main() {
         expect(doc.inkMode, mode);
         await _burst(t, view);
 
-        // No pump between lift and the next command. A pointer down on
-        // editor chrome fences remaining work before mutation. Viewport
-        // can open the passive menu immediately, then fence on selection.
+        // No pump between lift and the next command. Viewport and large
+        // orange-guide contacts may open a passive menu without draining.
+        // A mutating action still has to wait for the exact transaction.
         final next = InkMode.values[(mode.index + 1) % InkMode.values.length];
         if (doc.wetStroke) {
           doc.inkMode = next;
           expect(doc.inkMode, mode);
         }
-        final stillDrawing = mode == InkMode.viewport && doc.wetStroke;
+        final buffered =
+            mode == InkMode.viewport ||
+            mode == InkMode.baseline ||
+            mode == InkMode.sliced ||
+            mode == InkMode.visible ||
+            mode == InkMode.throughput;
+        final stillDrawing = buffered && doc.wetStroke;
         await t.tap(find.byTooltip('Canvas actions'));
         expect(doc.wetStroke, stillDrawing);
         expect(doc.undoCount, stillDrawing ? 0 : 1);
