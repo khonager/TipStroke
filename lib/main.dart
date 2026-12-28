@@ -1463,6 +1463,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   void _selectInk(int color) async {
     if (_awaitingInk && !await _afterInk()) return;
+    final previous = doc.color;
     if (doc.layerLinkedColor(doc.activeLayer) == null) {
       setState(() => doc.color = color);
     } else if (doc.isLayerLocked(doc.activeLayer)) {
@@ -1481,6 +1482,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (doc.changeLinkedColor(doc.activeLayer, color)) {
       _changed();
     }
+    if (doc.color != previous) colors.recordSelection(previous);
     if (_eraserSelected || drawingAction == DrawingAction.strokeEraser) {
       if (_lastInkTool case final tool?) {
         _chooseDrawingTool(tool.name);
@@ -4293,7 +4295,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         } : null,
         child: CanvasPanelScope(
           panelSpace: _panelSpace,
-          navigation: (dialog) => surface.currentState?.panelNavigation(dialog) ?? const SizedBox.shrink(),
+          navigation: (dialog, {onTap}) => surface.currentState?.panelNavigation(dialog, panelTap: onTap) ?? const SizedBox.shrink(),
           child: Listener(
             onPointerDown: (event) {
               // The paper handles its own contact before this listener. Keep
@@ -6561,6 +6563,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   Widget panelNavigation(BuildContext dialog, {
     bool review = false,
     VoidCallback? replayTap,
+    VoidCallback? panelTap,
     PhotoTransformSession? photo,
     Widget? child,
   }) {
@@ -6579,8 +6582,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         return;
       }
       if (tap != null && event is PointerUpEvent && dialog.mounted) {
-        if (replayTap != null) {
-          replayTap();
+        final onTap = replayTap ?? panelTap;
+        if (onTap != null) {
+          onTap();
         } else {
           Navigator.of(dialog).maybePop();
         }

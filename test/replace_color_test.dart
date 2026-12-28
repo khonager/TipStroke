@@ -275,6 +275,7 @@ void main() {
       expect(t.widget<ChromeIsland>(popup).transparent, isFalse);
       await t.tap(find.byTooltip('Close colors'));
       await t.pumpAndSettle();
+      await waitForPreview(320, 0xffed6a5a);
       expect(find.byTooltip('Apply').hitTestable(), findsOneWidget);
     }
 
@@ -458,7 +459,7 @@ void main() {
       await t.tapAt(t.getRect(wheel).centerLeft + const Offset(10, 0));
       await t.pump();
       final target = t.widget<HsvSurface>(wheel).color.toColor().toARGB32();
-      await t.tap(find.byTooltip('Close colors'));
+      await t.tap(find.byTooltip('Use color'));
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Apply'));
       await t.pumpAndSettle();
