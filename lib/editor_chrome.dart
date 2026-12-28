@@ -8,6 +8,7 @@ import 'tip_icon.dart';
 import 'undo_button.dart';
 import 'display_rotation.dart';
 import 'display_edges.dart';
+import 'ink_progress.dart';
 
 export 'app_accents.dart' show canvasAccent;
 
@@ -147,6 +148,7 @@ class CanvasHeader extends StatelessWidget {
     this.spanHandle = false,
     this.narrowHandle = false,
     required this.zoomPercent,
+    this.inkProgress,
   }) : assert(openLayers != null || layerControl != null);
   final bool besideCamera, spanHandle, narrowHandle;
   final DisplayEdges? edges;
@@ -209,8 +211,62 @@ class CanvasHeader extends StatelessWidget {
   final Widget more;
   final Widget? colors;
   final ValueListenable<int> zoomPercent;
+  final ValueListenable<InkProgressState?>? inkProgress;
   final ValueChanged<BuildContext>? openLayers;
   final Widget? layerControl;
+
+  Widget _withProgress(Widget Function(InkProgressState?) build) {
+    final progress = inkProgress;
+    return progress == null
+        ? build(null)
+        : ValueListenableBuilder<InkProgressState?>(
+            valueListenable: progress,
+            builder: (_, status, _) => build(status),
+          );
+  }
+
+  Widget _layerLabel(bool compact, InkProgressState? status) {
+    final label = Flex(
+      direction: compact ? Axis.vertical : Axis.horizontal,
+      mainAxisSize: MainAxisSize.min,
+      spacing: compact ? 1 : 6,
+      children: [
+        TipIcon(Icons.layers_outlined, size: compact ? 16 : 19),
+        if (!compact || status == null)
+          Text(layerName, style: TextStyle(
+            fontSize: compact ? 10 : 14,
+            fontWeight: FontWeight.w600,
+            height: 1.15,
+          )),
+      ],
+    );
+    if (status == null) return label;
+    final percent = status.completed * 100 ~/ status.total;
+    // Stay inside the existing Layers target. Only the smallest, icon-width
+    // variant borrows the layer number's line while ink is pending.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 1,
+      children: [
+        label,
+        Text(
+          status.total == 1
+              ? (compact ? 'Ink…' : 'Processing…')
+              : status.completed == 0
+              ? (compact ? '${status.total} left' : '${status.total} pending')
+              : (compact ? '$percent%' : 'Processing $percent%'),
+          key: const ValueKey('ink-progress'),
+          maxLines: 1,
+          style: const TextStyle(
+            fontSize: 11,
+            height: 1.1,
+            fontWeight: FontWeight.w600,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -301,7 +357,7 @@ class CanvasHeader extends StatelessWidget {
                   builder: (buttonContext) {
                     void open() => openLayers!(buttonContext);
 
-                    return Tooltip(
+                    return _withProgress((status) => Tooltip(
                       message: 'Layers',
                       excludeFromSemantics: true,
                       child: Semantics(
@@ -309,11 +365,16 @@ class CanvasHeader extends StatelessWidget {
                         identifier: 'editor-layers',
                         onTap: open,
                         label: 'Layers, active layer $layerName',
+                        value: status == null
+                            ? null
+                            : status.total == 1
+                            ? 'Processing ink'
+                            : 'Processing ink, ${status.completed} of ${status.total} strokes complete',
                         excludeSemantics: true,
                         child: InkWell(
                           onTap: open,
                           child: AnimatedContainer(
-                        key: ValueKey(width),
+                            key: ValueKey(width),
                             duration: const Duration(milliseconds: 180),
                             curve: Curves.easeOut,
                             height: layerHeight,
@@ -334,19 +395,7 @@ class CanvasHeader extends StatelessWidget {
                                   padding: const EdgeInsets.all(3),
                                   child: FittedBox(
                                     fit: BoxFit.scaleDown,
-                                    child: Flex(
-                                      direction: iconLayers ? Axis.vertical : Axis.horizontal,
-                                      mainAxisSize: MainAxisSize.min,
-                                      spacing: iconLayers ? 1 : 6,
-                                      children: [
-                                        TipIcon(Icons.layers_outlined, size: iconLayers ? 16 : 19),
-                                        Text(layerName, style: TextStyle(
-                                          fontSize: iconLayers ? 10 : 14,
-                                          fontWeight: FontWeight.w600,
-                                          height: 1.15,
-                                        )),
-                                      ],
-                                    ),
+                                    child: _layerLabel(iconLayers, status),
                                   ),
                                 ),
                               ),
@@ -354,7 +403,7 @@ class CanvasHeader extends StatelessWidget {
                           ),
                         ),
                       ),
-                    );
+                    ));
                   },
                 ),
               ),

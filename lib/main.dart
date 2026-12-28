@@ -62,6 +62,7 @@ import 'ink_report.dart';
 import 'ink_cases.dart';
 import 'ink_metrics.dart';
 import 'ink_phases.dart';
+import 'ink_progress.dart';
 import 'brush_performance_run.dart' show tipTest, tipTestHost;
 import 'dart:convert' show base64Decode;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
@@ -278,6 +279,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   int _brushPreviewRevision = 0, _libraryPreviewRevision = 0;
   final _tunedTipRevisions = <String, int>{};
   final zoomPercent = ValueNotifier(100);
+  final inkProgress = InkProgress();
   final layerThumbnails = LayerThumbnailCache();
   final frameThumbnails = FrameThumbnailCache();
   Timer? _thumbnailWarmup;
@@ -719,6 +721,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _pendingFill?.cancel();
     _editableFill?.cancel();
     zoomPercent.dispose();
+    inkProgress.dispose();
     tiltDegrees.dispose();
     _thumbnailWarmup?.cancel();
     layerThumbnails.dispose();
@@ -1096,7 +1099,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _delayedAdjustments = <bool, VoidCallback>{};
   void _adjustAfterInk(bool size, VoidCallback change) {
     final paper = surface.currentState;
-    if (paper != null && doc.inkMode == InkMode.viewport &&
+    if (paper != null && paper._buffersInk &&
         paper.active != null && paper._processing.pending) {
       paper.finishPenContact();
     }
@@ -2218,7 +2221,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         drawingAction = DrawingAction.layerPicker;
         colorAction = null;
       });
-      _layerNotice('Tap artwork to select its layer');
+      _layerNotice('Drag to aim, release to select a layer');
       return;
     }
     _leaveLayerPicker();
@@ -3545,6 +3548,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             clipPlayback: clipPlayback,
             onPlacingPhotos: (busy) => setState(() => committingPhoto = busy),
             zoomPercent: zoomPercent,
+            inkProgress: inkProgress,
             diagnostics: _measurements,
             shadowOpacity: _lastBrushOpacity,
             tipValue: _tipValue,
@@ -3556,8 +3560,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               // Every commit still repaints the paper, records history and
               // saves. Avoid rebuilding the entire dock between already
               // lifted strokes when its history controls are unchanged.
-              final queued = doc.inkMode == InkMode.viewport &&
-                  surface.currentState?._processing.following.firstOrNull?.lifted == true &&
+              final queued = surface.currentState?._processing.following.firstOrNull?.lifted == true &&
                   widget.book == null && !timelineVisible && !_layersOpen &&
                   _openGroup == null && !animationPlaying && !doc.liveRecording &&
                   historyButtons == (doc.canUndo, doc.canRedo, doc.hasBranches);
@@ -3959,6 +3962,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     colors: inkControls,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
                     layerName: doc.layerPosition,
+                    inkProgress: inkProgress,
                     zoomPercent: zoomPercent,
                     openLayers: (anchor) =>
                         _canvasAction('layers', anchor: anchor),
@@ -4392,6 +4396,7 @@ class _Paper extends StatefulWidget {
     required this.clipPlayback,
     required this.onPlacingPhotos,
     required this.zoomPercent,
+    this.inkProgress,
     required this.diagnostics,
     required this.shadowOpacity,
     required this.tipValue,
@@ -4420,6 +4425,7 @@ class _Paper extends StatefulWidget {
   final Sketch doc;
   final ClipPlayback clipPlayback;
   final ValueNotifier<int> zoomPercent;
+  final InkProgress? inkProgress;
   final CanvasMeasurements? diagnostics;
   final ValueNotifier<int?> tiltDegrees;
   final SelectionShape selectionShape;
@@ -4555,6 +4561,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   int texturePressureEpoch = 0;
   bool syncImagesSupported = true;
   final paintRevision = ValueNotifier<int>(0);
+  final _guideRevision = ValueNotifier<int>(0);
+  late final _guidePaint = Listenable.merge([paintRevision, _guideRevision]);
+  Offset? _guideHead;
+  int _pendingContacts = 0;
   final filter = StrokeFilter();
   final _pencilTilt = PencilTiltFilter();
   final chord = TouchChord();
@@ -4630,6 +4640,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   late final _laser = LaserPointer(this);
   int? _laserPointer, _layerPickPointer;
   bool get _pickingLayer => widget.drawingAction == DrawingAction.layerPicker;
+  final _layerSample = ValueNotifier<Offset?>(null);
+
+  void _startLayerPick(int pointer, Offset position) {
+    _layerPickPointer = pointer;
+    _layerSample.value = position;
+  }
+
+  void _clearLayerPick() {
+    _layerPickPointer = null;
+    _layerSample.value = null;
+  }
+
   bool get _hand => widget.drawingAction == DrawingAction.hand;
   bool get _pointing => widget.drawingAction == DrawingAction.laser;
   bool get _showBrushHover => widget.vector == null && !_hand && !_pointing && !_pickingLayer && widget.gestures.hover && !widget.navigationOnly &&
@@ -4641,8 +4663,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) _clearStylusHover();
-    if (widget.doc.inkMode == InkMode.viewport || state == AppLifecycleState.resumed) {
+    if (state != AppLifecycleState.resumed) {
+      _clearStylusHover();
+      if (widget.gestures.hold == PenShortcut.layerPicker) holdTimer?.cancel();
+      _clearLayerPick();
+    }
+    if (_buffersInk || state == AppLifecycleState.resumed) {
       _processing.suspend(state != AppLifecycleState.resumed);
     }
   }
@@ -4723,20 +4749,20 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   PointerEvent? lastPenEvent;
 
   void prepareResize() {
-    if (!widget.doc.wetStroke || widget.doc.inkMode == InkMode.viewport) return;
+    if (!widget.doc.wetStroke || _buffersInk) return;
     // Finish old samples before changing the diameter. Do not lift the pen.
     _processing.finish();
     clearShape();
   }
 
-  bool get viewportDraining => _processing.releasing && active == null &&
-      widget.doc.inkMode == InkMode.viewport;
+  bool get viewportDraining => viewportPending && active == null;
 
   // Save and commands which need committed pixels can wait without running
   // the pending brush inside the event callback. Invalidate on doc changes.
   Completer<bool>? _dry;
-  bool get viewportPending =>
-      _processing.releasing && widget.doc.inkMode == InkMode.viewport;
+  bool get _buffersInk => widget.doc.inkMode == InkMode.viewport ||
+      _processing.buffersGuide;
+  bool get viewportPending => _processing.releasing && _buffersInk;
   Future<bool> whenDry() {
     if (!viewportPending) return Future.value(true);
     return (_dry ??= Completer<bool>()).future;
@@ -4817,6 +4843,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final changed = doc.finish();
     final finishUs = watch?.elapsedMicroseconds;
     _inkTrials?.complete(doc, changed);
+    _pendingContacts = _processing.following.length;
+    widget.inkProgress?.committed(_pendingContacts);
     _deskStroke.clear();
     if (!mounted) return;
     if (changed) widget.onChanged();
@@ -4848,7 +4876,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       canvasScale: stroke.scale, desk: _deskStroke, deadline: deadline,
     ));
     // Don't spawn a succession of stale preview workers for a backlog.
-    if (_processing.following.isEmpty && stroke.samples.length <= 128) {
+    if (doc.inkMode == InkMode.viewport &&
+        _processing.following.isEmpty && stroke.samples.length <= 128) {
       _processing.previewViewport(doc, visible,
           base * zoom * View.of(context).devicePixelRatio, first);
     }
@@ -4882,7 +4911,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   void flushReleasedInk() {
     if (viewportPending) return;
-    // Other lab schedulers retain their existing command behavior.
+    // Small, non-buffered contacts retain their synchronous command fence.
     while (_processing.releasing) _processing.finish();
   }
 
@@ -5624,12 +5653,20 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   @override
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
+    if (_layerPickPointer != null &&
+        (old.doc != widget.doc || generation != widget.doc.generation ||
+            old.drawingAction != widget.drawingAction || widget.navigationOnly)) {
+      _clearLayerPick();
+    }
     if (old.doc != widget.doc || generation != widget.doc.generation) {
       if (old.doc != widget.doc) _inkTrials = null;
       _inkTrials?.cancel();
       _notifyDry(false);
       _processing.discardFollowing();
       _processing.clear();
+      _guideHead = null;
+      _guideRevision.value++;
+      _syncProgress();
       _deskStroke.clear();
       _deskDown = null;
       _pendingTouch = null;
@@ -5665,7 +5702,37 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     setState(() {});
   }
 
-  void _schedule() => paintRevision.value++;
+  void _syncProgress() {
+    final count = (_processing.pending ? 1 : 0) + _processing.following.length;
+    if (count == _pendingContacts) return;
+    _pendingContacts = count;
+    if (count == 0) {
+      widget.inkProgress?.clear();
+    } else {
+      widget.inkProgress?.pending(count);
+    }
+  }
+
+  void _schedule() {
+    _syncProgress();
+    paintRevision.value++;
+  }
+
+  // Pointer-only changes don't invalidate the paper or synchronously
+  // composite any dirty tiles. Exact cursor turns still call _schedule.
+  void _inkInput(Offset raw, {bool paperChanged = false}) {
+    if ((_processing.pending || _processing.capturing != null) &&
+        !widget.doc.canTraceInk) {
+      _guideHead = raw;
+      widget.diagnostics?.phases?.trailInput();
+      if (!paperChanged) {
+        _syncProgress();
+        _guideRevision.value++;
+        return;
+      }
+    }
+    _schedule();
+  }
 
   ({ui.Image image, double opacity})? filterOverlay;
 
@@ -6136,8 +6203,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _notifyDry(false);
     _processing.discardFollowing();
     _processing.clear();
+    _syncProgress();
     _laser.dispose();
     fingerSample.dispose();
+    _layerSample.dispose();
     fillFeedback.dispose();
     _gapMotion.dispose();
     fitAnimation.dispose();
@@ -6152,6 +6221,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     mediaImage?.dispose();
     holdTimer?.cancel();
     clearShape();
+    _guideRevision.dispose();
     paintRevision.dispose();
     for (final im in images.values) {
       im.dispose();
@@ -6292,6 +6362,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   void _inkPageError() {
     if (!mounted) return;
+    _guideHead = null;
     _notifyDry(false);
     _inkTrials?.cancel();
     _deskStroke.clear();
@@ -6334,6 +6405,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   void abort({bool preservePolygon = false}) {
     _pendingTouch = null;
+    _clearLayerPick();
     if (viewportPending) {
       if (_processing.capturing != null) {
         _processing.following.removeLast().samples.clear();
@@ -6351,10 +6423,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _cancelStrokeErase();
     _deskDown = null;
     _processing.clear();
+    _guideHead = null;
+    _guideRevision.value++;
+    _syncProgress();
     _deskStroke.clear();
     widget.vector?.cancelStroke();
     _laserPointer = null;
-    _layerPickPointer = null;
     _laser.clear();
     fingerDragShortcut = null;
     fingerSample.value = null;
@@ -6688,6 +6762,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           if (widget.gestures.hold == PenShortcut.pick) {
             fingerDragShortcut = (pointer: e.pointer, action: PenShortcut.pick);
             previewFingerSample(e.localPosition);
+          } else if (widget.gestures.hold == PenShortcut.layerPicker) {
+            final box = context.findRenderObject() as RenderBox;
+            _startLayerPick(e.pointer, box.globalToLocal(pointers[e.pointer] ?? e.position));
           } else {
             widget.onShortcut(widget.gestures.hold, logical(e.localPosition));
           }
@@ -6720,6 +6797,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       // belong to the document coordinate system and survive camera changes.
       if (camera) {
         _pendingTouch = null;
+        _clearLayerPick();
       } else {
         abort(preservePolygon: true);
       }
@@ -6730,7 +6808,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (navigating || widget.navigationOnly) return;
     if (_hand || _pointing || _pickingLayer) stylus = pen(e);
     if (_pickingLayer) {
-      _layerPickPointer = e.pointer;
+      _startLayerPick(e.pointer, e.localPosition);
       return;
     }
     if (_hand) return;
@@ -6840,7 +6918,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         _contactViewport = box.localToGlobal(Offset.zero) & box.size;
         _updateStrokeEdge(e.position);
       }
-      _schedule();
+      _inkInput(p);
       return;
     }
     widget.doc.strokeSpeed = 0;
@@ -6938,7 +7016,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           : null;
       _inkTrials?.begin(doc, base * zoom, _shapeSample(p, e),
           doc.inkViewport ?? _visibleDocumentRect().intersect(Offset.zero & doc.documentSize));
-      if (doc.sliceLargeStamps && doc.tool == DrawingTool.pen && doc.activeBrush?.dynamics != null &&
+      if (doc.tool == DrawingTool.pen && doc.activeBrush?.dynamics != null &&
+          (doc.sliceLargeStamps || (doc.activeBrush?.usesStamps == true &&
+              doc.diameterAtScale(base * zoom) >= Sketch.guideDiameter)) &&
           !doc.liveRecording && !doc.revealArmed && !doc.aids.hasRuler &&
           doc.activePixelTip == null && !_processing.pending) {
         final first = _shapeSample(p, e);
@@ -6969,7 +7049,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           elastic: doc.aids.elasticLine,
         );
       }
-      _schedule();
+      _inkInput(p, paperChanged: true);
     }
     setState(() {});
   }
@@ -7044,7 +7124,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     pointers[e.pointer] = e.position;
-    if (_layerPickPointer == e.pointer) return;
+    if (_layerPickPointer == e.pointer) {
+      _layerSample.value = e.localPosition;
+      return;
+    }
     if (_laserPointer == e.pointer) {
       _laser.move(e.localPosition);
       return;
@@ -7069,7 +7152,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         pan += delta;
         // A pinch or mouse pan can continue in the same input packet,
         // before build derives the new origin from the finger pan.
-        if (_processing.releasing && widget.doc.inkMode == InkMode.viewport) {
+        if (viewportPending) {
           origin += delta;
         }
       });
@@ -7162,7 +7245,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (_processing.capturing case final queued?) {
       queued.samples.add(_shapeSample(p, e));
       _processing.noteQueued();
-      _schedule();
+      _inkInput(raw);
       return;
     }
     widget.doc.strokeSpeed = filter.speed;
@@ -7179,6 +7262,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       setState(() {});
     } else {
+      var paperChanged = true;
       if (shapeHold.fitted != null) {
         queueShapeAt(raw);
       } else {
@@ -7188,14 +7272,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             doc.activePixelTip == null && doc.wetStroke) {
           final input = _shapeSample(p, e);
           _inkTrials?.moved(input);
-          _processing.add(doc, input);
+          paperChanged = _processing.add(doc, input);
         } else {
           doc.extend(p, _lastPressure, _lastTilt, _lastDirection);
         }
         if (shapeHold.tracking)
           shapeHold.sampleInput(_shapeSample(raw, e), e.position);
       }
-      _schedule();
+      _inkInput(raw, paperChanged: paperChanged);
     }
   }
 
@@ -7254,8 +7338,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         ? chord.up(e.pointer, e.timeStamp, cancelled: cancel)
         : 0;
     if (_layerPickPointer == e.pointer) {
-      _layerPickPointer = null;
-      if (!cancel && !navigating && _pickingLayer && !widget.navigationOnly) {
+      _clearLayerPick();
+      if (!cancel && !navigating && !widget.navigationOnly) {
         widget.onShortcut(PenShortcut.layerPicker, logical(e.localPosition));
       }
     }
@@ -7324,6 +7408,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           TipTapObserver.dismisses(context, e)) {
         cancel = true;
       }
+      _guideHead = null;
       if (_processing.capturing case final queued?) {
         if (cancel) {
           _processing.following.removeLast().samples.clear();
@@ -7343,21 +7428,22 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       _inkTrials?.lift(smoothMs > 0 ? _shapeSample(logical(e.localPosition), e) : null);
       _finishStrokeEdge();
       // Only ordinary, captured stamp gestures may outlive their pointer.
-      // Conflicting edits fence the transaction. Viewport can queue ordinary pens.
+      // Conflicting edits fence the transaction. Buffered pens queue in order.
       final canDefer = !cancel && (e is PointerUpEvent ||
-          implicitLift && widget.doc.inkMode == InkMode.viewport) &&
+          implicitLift && _buffersInk) &&
           pointers.isEmpty && tapCount < 2 && !navigating &&
           temporaryOriginal == null && shapeHold.fitted == null &&
           widget.doc.tool == DrawingTool.pen &&
           widget.doc.activeBrush?.usesStamps == true &&
           widget.doc.wetStroke && !widget.doc.liveRecording &&
           !widget.doc.revealArmed && !widget.doc.aids.hasRuler;
-      if (canDefer && widget.doc.sliceLargeStamps && !_processing.pending && widget.doc.awaitingBearing &&
+      if (canDefer && (widget.doc.sliceLargeStamps || _buffersInk) &&
+          !_processing.pending && widget.doc.awaitingBearing &&
           (smoothMs == 0 || logical(e.localPosition) == widget.doc.wetEndpoint)) {
         _processing.contact(widget.doc, _shapeSample(widget.doc.wetEndpoint!, e),
             widget.doc.stampTap);
       }
-      final queuedEndpoint = canDefer && widget.doc.inkMode == InkMode.viewport &&
+      final queuedEndpoint = canDefer && _buffersInk &&
           widget.doc.activeBrush?.dynamics != null && !_processing.pending && smoothMs > 0;
       if (queuedEndpoint) {
         _processing.add(widget.doc, _shapeSample(logical(e.localPosition), e));
@@ -7607,6 +7693,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 ),
               ),
             ),
+            if (widget.vector == null)
+              IgnorePointer(child: RepaintBoundary(child: CustomPaint(
+                key: const ValueKey('pending-ink-guide'),
+                size: area,
+                painter: _PendingInkPainter(
+                  this, _guidePaint, origin, rotation, base * zoom,
+                ),
+              ))),
             if (widget.glyphGuide case final glyph?)
               IgnorePointer(child: CustomPaint(
                 painter: _GlyphGuide(glyph, origin, rotation, base * zoom),
@@ -7626,7 +7720,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   painter: SelectionTransformPainter(tool, origin, rotation, base * zoom),
                 ),
               ),
-            if (doc.tool == DrawingTool.cloneStamp && widget.vector == null)
+            if (doc.tool == DrawingTool.cloneStamp && widget.vector == null && !_pickingLayer)
               IgnorePointer(child: RepaintBoundary(child: CustomPaint(
                 painter: CloneCursor(doc, origin, rotation, base * zoom, hoverPoint),
               )))
@@ -7647,6 +7741,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   child: CustomPaint(painter: LaserPainter(_laser)),
                 ),
               ),
+            ValueListenableBuilder<Offset?>(
+              valueListenable: _layerSample,
+              builder: (_, position, _) {
+                if (position == null) return const SizedBox.shrink();
+                final point = logical(position);
+                if (!canvasBounds.contains(point)) return const SizedBox.shrink();
+                return ColorPickLoupe.layer(
+                  area: area, at: position, point: point, rotation: rotation,
+                  sample: doc.layerPickerPixel,
+                );
+              },
+            ),
             ValueListenableBuilder<({Offset at, int color})?>(
               valueListenable: fingerSample,
               builder: (context, sample, _) {
@@ -7661,7 +7767,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
               builder: (_, _) {
                 final name = widget.tipName.value;
                 if ((widget.tipValue.value == null && name == null) ||
-                    active != null || widget.vector != null) {
+                    active != null || widget.vector != null ||
+                    _pickingLayer || _layerPickPointer != null) {
                   return const SizedBox.shrink();
                 }
                 // A hovering pen already shows the footprint at its pointer.
@@ -7740,6 +7847,37 @@ class _GuidePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_GuidePainter oldDelegate) => true;
+}
+
+class _PendingInkPainter extends CustomPainter {
+  _PendingInkPainter(this.paper, Listenable updates, this.origin, this.rotation, this.scale)
+      : super(repaint: updates);
+
+  final _PaperState paper;
+  final Offset origin;
+  final double rotation, scale;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final processing = paper._processing;
+    final trace = paper.widget.diagnostics?.phases;
+    if (!processing.pending && processing.following.isEmpty) {
+      trace?.trailClear();
+      return;
+    }
+    _applyPaperCamera(canvas, size, origin, rotation, scale);
+    final drawn = processing.paintGuide(canvas, paper.widget.doc, scale, paper._guideHead);
+    canvas.restore();
+    if (drawn) {
+      trace?.trailPaint();
+    } else {
+      trace?.trailClear();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PendingInkPainter old) => old.paper != paper ||
+      old.origin != origin || old.scale != scale || old.rotation != rotation;
 }
 
 void _applyPaperCamera(Canvas canvas, Size size, Offset origin, double rotation, double scale) {
@@ -8001,7 +8139,7 @@ class _CanvasPainter extends CustomPainter {
       if (isolate) canvas.restore();
       if (motion.foreground case final front?) canvas.drawPicture(front);
     }
-    processing.paint(canvas, scale);
+    processing.paint(canvas, scale, includeGuide: false);
     processing.paintFollowing(canvas, doc, scale);
     fillFeedback.drawPreparation(canvas, scale);
     final path = selection;
@@ -8026,8 +8164,8 @@ class _CanvasPainter extends CustomPainter {
     canvas.restore();
     // The desk guide belongs to the physical contact, not to delayed
     // raster work. Never leave full-size footprints outside the artwork.
-    if (doc.inkMode != InkMode.viewport || !processing.releasing &&
-        !processing.pending && doc.region == null) {
+    if ((doc.inkMode != InkMode.viewport && !processing.buffersGuide) ||
+        (!processing.releasing && !processing.pending && doc.region == null)) {
       deskStroke.paint(canvas, paper, Color(doc.color), doc.tipOpacity);
     }
     doc.aids.drawGuides(canvas, paper.size, scale);
