@@ -26,8 +26,38 @@ def metadata():
     return dict(version=os.environ["VERSION"], editor=os.environ["EDITOR"],
                 revision=os.environ["GITHUB_SHA"], platform="macos-universal",
                 architectures=["arm64", "x86_64"], bundleId="dev.tipstroke.mac",
-                minimumMacOS="12.0", channel="Development",
+                minimumMacOS="13.0", channel="Development",
                 signing="ad-hoc", notarized=False, testOnly=True)
+
+
+def verify_minimum(binary, stride, name, minimum):
+    # Read each universal slice independently. A dynamically loaded framework
+    # can require a newer OS than the main executable and its Info.plist.
+    major, minor = map(int, minimum.split("."))
+    for offset in (8, 8 + stride):
+        size_pair = ">QQ" if stride == 32 else ">II"
+        start, size = struct.unpack_from(size_pair, binary, offset + 8)
+        if binary[start:start + 4] != b"\xcf\xfa\xed\xfe" or start + size > len(binary):
+            raise ValueError(f"Invalid Mach-O slice in {name}")
+        count, length = struct.unpack_from("<II", binary, start + 16)
+        cursor = start + 32
+        end = cursor + length
+        if end > start + size:
+            raise ValueError(f"Invalid load commands in {name}")
+        for _ in range(count):
+            cmd, step = struct.unpack_from("<II", binary, cursor)
+            if step < 8 or cursor + step > end:
+                raise ValueError(f"Invalid command in {name}")
+            if cmd in (0x32, 0x24):  # LC_BUILD_VERSION or LC_VERSION_MIN_MACOSX
+                if cmd == 0x32 and struct.unpack_from("<I", binary, cursor + 8)[0] != 1:
+                    raise ValueError(f"Non-macOS platform in {name}")
+                version, = struct.unpack_from("<I", binary, cursor + (12 if cmd == 0x32 else 8))
+                if version > (major << 16 | minor << 8):
+                    raise ValueError(f"{name} requires a newer system than macOS {minimum}")
+                break
+            cursor += step
+        else:
+            raise ValueError(f"Missing deployment target in {name}")
 
 
 def verify():
@@ -83,6 +113,7 @@ def verify():
                     {struct.unpack_from(">I", head, offset)[0] for offset in (8, 8 + stride)}
                         != {0x01000007, 0x0100000C}):
                     raise ValueError(f"Non-universal binary {name}")
+                verify_minimum(z.read(item), stride, name, expected["minimumMacOS"])
                 binaries.add(p.name)
         if stock != STOCK:
             raise ValueError(f"Missing factory assets: {STOCK - stock}")

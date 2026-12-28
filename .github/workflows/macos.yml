@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VERSION: 0.1.3-dev.220582538
+  VERSION: 0.1.3-dev.220582539
   EDITOR: f4b9d7bdc67ffeb0af99973fa2b99d22c8e01256
 permissions:
   contents: read
@@ -87,5 +87,14 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/macos-development" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "macos-v$VERSION" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "TipStroke $VERSION for macOS · Test preview" \
-            --notes "Development only. macOS 12 or newer, Apple Silicon and Intel. Ad hoc signature only. No Developer ID or Apple notarization. Gatekeeper may block this download. Shared editor $EDITOR, Mac build $GITHUB_SHA. Includes FFmpegKit and FFmpeg notices in LICENSES." \
+            --notes "Development only. macOS 13 or newer, Apple Silicon and Intel. Ad hoc signature only. No Developer ID or Apple notarization. Gatekeeper may block this download. Shared editor $EDITOR, Mac build $GITHUB_SHA. Includes FFmpegKit and FFmpeg notices in LICENSES." \
             TipStroke-macOS-universal.zip TipStroke-macOS-universal.zip.sha256 TipStroke-macOS.json
+      - name: Correct the compatibility notice on the original Mac preview
+        if: env.VERSION == '0.1.3-dev.220582539'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=macos-v0.1.3-dev.220582538
+          test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "46122a72dde83b5c054cabb6bfab0749b803cebd"
+          gh release edit "$tag" --notes "Superseded by macos-v$VERSION. Requires macOS 13 or newer for the bundled objective_c library despite this original build's 12.0 metadata. Development preview for Apple Silicon and Intel. Ad hoc signature only. No Developer ID or notarization. Gatekeeper may block the download. Includes FFmpeg notices in LICENSES."
