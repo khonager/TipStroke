@@ -28,7 +28,7 @@ This works with both handles of a range slider and while trimming or moving a vi
 
 Drag with a pen, pencil, primary mouse button or a finger configured to Draw from the desk into the paper. Leave and re-enter as often as needed. A temporary guide follows the stroke outside the paper. It follows the changing brush footprint, including pressure, speed taper and tilt. Round airbrushes and soft ink preview their feathering, pressure and flow. Airbrushes keep the strongest overlapping dab while soft ink builds up. Other outlines can lighten very dark ink for visibility. Surface textures and lighting remain approximate. On lift, the editor finishes queued and stabilized samples, commits the painted parts together and clears the entire guide, including the last dab. A tap outside still dismisses controls. Selection, erasing, fill, navigation and color sampling keep their previous routing.
 
-When ordinary freehand painting runs behind, a fine blue trail connects the last painted point to pending pen input. It clears as the paint catches up. The trail is display-only and can update between paint operations. A single slow operation can still hold up a frame.
+When ordinary freehand painting runs behind, a fine coral trail connects the last painted point to pending pen input. It clears as the paint catches up. The trail is display-only and can update between paint operations. A single slow operation can still hold up a frame.
 
 - `TOOL_TYPE_STYLUS` draws and captures pressure, tilt, orientation, timestamps, button state, pointer ID, and cancellation.
 - `TOOL_TYPE_ERASER` uses the same tip engine with clear blending.
