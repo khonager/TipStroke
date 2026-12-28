@@ -1813,6 +1813,52 @@ class Sketch {
         (layer.photo == null || !hasReferenceLayer);
   }
 
+  /// Frontmost artwork at one document pixel, including locked hits so
+  /// the picker can explain why it didn't select a layer underneath.
+  /// Paper, onion skins and media overlays are never layer targets.
+  int? layerAt(Offset point) {
+    if (!point.isFinite || point.dx < 0 || point.dy < 0 ||
+        point.dx >= width || point.dy >= height) return null;
+    final x = point.dx.floor(), y = point.dy.floor();
+    final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
+    final offset = (y % tileSize) * tileSize + x % tileSize;
+    var below = previewBase?.call(x, y) ?? backgroundAt(x, y);
+    int? hit;
+    for (var i = 0; i <= _layers.length; i++) {
+      if (i > 0 && previewMediaAbove.isNotEmpty) {
+        final media = previewMediaAbove[_layers[i - 1].id];
+        if (media != null) {
+          final pixel = media(x, y);
+          if (pixel >>> 24 == 255) hit = null;
+          below = blend(below, pixel, 1);
+        }
+      }
+      if (i == _layers.length) break;
+      final layer = _layers[i];
+      final preview = identical(layer, _layerPreview?.layer) ? _layerPreview : null;
+      final opacity = preview?.opacity ?? _displayOpacity(layer);
+      if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
+          !_displayVisible(layer) || opacity <= 0 ||
+          layer.activePhoto?.coverageOnly == true) continue;
+      final src = layer.paintPixel(_displayTile(layer, key, true)?[offset] ?? 0);
+      if (src >>> 24 == 0) continue;
+      final masks = layer.clipSourceId == null
+          ? null : _maskTiles(layer, key, preview: true);
+      if (layer.clipSourceId != null && masks == null) continue;
+      final mode = preview?.mode ?? layer.blendMode;
+      int over(int dest) => _composite(layer, dest, src, offset, masks,
+          opacityOverride: opacity, modeOverride: mode);
+      final result = over(below);
+      // Normal paint owns its coverage even on an identical colour.
+      // A neutral blend (e.g. white Multiply) leaves the hit below.
+      if (result != below || (mode == LayerBlendMode.normal && over(0) >>> 24 != 0)) {
+        hit = i;
+      }
+      below = result;
+    }
+    return hit;
+  }
+
   int compositePixel(
     int x,
     int y, {

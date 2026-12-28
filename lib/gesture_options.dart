@@ -21,7 +21,8 @@ enum PenShortcut {
   pick('Pick color'),
   eraser('Switch tip / eraser'),
   nextTip('Next pinned tip'),
-  tipControls('Show / hide tip sliders');
+  tipControls('Show / hide tip sliders'),
+  layerPicker('Pick layer');
 
   const PenShortcut(this.label);
   final String label;

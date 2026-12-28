@@ -316,6 +316,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Timer? _hideTipPreview, _hideTipName;
   bool _penOverRail = false;
   final _tipName = ValueNotifier<String?>(null);
+  final _layerMessage = ValueNotifier<String?>(null);
   static const _deskTapSlop = 8.0;
   PointerDownEvent? _emptyTap;
 
@@ -541,6 +542,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     colorAction: colorAction,
   );
   void _changeTool(VoidCallback change) {
+    _leaveLayerPicker();
     _resetWand();
     _finishTransform();
     final before = _toolChoice;
@@ -678,6 +680,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (action == null || paper == null || !ready || exiting ||
         ModalRoute.isCurrentOf(context) != true) return false;
     if (!repeat) {
+      if (action == PenShortcut.layerPicker && paper.pointers.isNotEmpty) return true;
       paper.finishPenContact();
       _shortcut(action, paper.lastPenPoint ?? const Offset(-1, -1));
     }
@@ -712,6 +715,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _tipValue.dispose();
     _hideTipName?.cancel();
     _tipName.dispose();
+    _layerMessage.dispose();
     _clearFillHover();
     _pendingFill?.cancel();
     _editableFill?.cancel();
@@ -950,6 +954,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           widget.book?.resolveColors(doc);
           _changed();
         }
+      case PenShortcut.layerPicker:
+        _pickLayer(point);
       case PenShortcut.pick:
         if (point.dx >= 0 &&
             point.dy >= 0 &&
@@ -1034,6 +1040,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _hideTipName?.cancel();
     _hideTipName = null;
     _tipName.value = null;
+    _layerMessage.value = null;
   }
 
   void _previewTipValue(String? value) {
@@ -2080,7 +2087,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       transforming: _transform != null,
       filling: colorAction == 'fill',
       smudging: drawingAction == null && doc.tool == DrawingTool.smudge,
-      filter: doc.tool.filtersPixels || doc.tool == DrawingTool.cloneStamp ? doc.tool : null,
+      filter: drawingAction == null && (doc.tool.filtersPixels || doc.tool == DrawingTool.cloneStamp) ? doc.tool : null,
     );
     if (mounted && choice != null) await _chooseDrawingTool(choice);
   }
@@ -2136,8 +2143,78 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (applied && mounted) _changed();
   }
 
+  (DrawingAction?, String?)? _beforeLayerPick;
+
+  void _leaveLayerPicker() {
+    if (_beforeLayerPick case final before?) {
+      drawingAction = before.$1;
+      colorAction = before.$2;
+      _lastTrayTool = _activeTrayTool ?? _lastTrayTool;
+      _beforeLayerPick = null;
+    }
+  }
+
+  void _layerNotice(String message) {
+    _clearTipName();
+    // The tip name also drives a footprint at the centre of the paper.
+    // Keep the picking target unobscured.
+    _layerMessage.value = message;
+    _hideTipName = Timer(const Duration(milliseconds: 1400), _clearTipName);
+  }
+
+  bool get _canPickLayer => _transform == null && !doc.hasFloatingMove &&
+      !_transformingPhoto && !animationPlaying && !doc.liveRecording;
+
+  void _pickLayer(Offset point) {
+    setState(_leaveLayerPicker);
+    if (!_canPickLayer) {
+      _layerNotice('Finish the current edit or playback first');
+      return;
+    }
+    final index = doc.layerAt(point);
+    if (index == null) {
+      _layerNotice('No visible layer here');
+      return;
+    }
+    final name = doc.layerName(index);
+    if (doc.isUserLocked(index)) {
+      _layerNotice('Locked · $name');
+      return;
+    }
+    // Use the same single selection as Layers. No paint, colour or
+    // recording command is needed for a change of editing target.
+    if (doc.selectLayer(index)) {
+      _resetWand();
+      surface.currentState?._schedule();
+      _save();
+    }
+    _layerNotice('Selected · $name');
+  }
+
   Future<void> _chooseDrawingTool(String choice) async {
     if (_awaitingInk && !await _afterInk()) return;
+    if (choice == TrayTool.layerPicker.name) {
+      if (!_canPickLayer) {
+        _layerNotice('Finish the current edit or playback first');
+        return;
+      }
+      surface.currentState?.abort();
+      if (_beforeLayerPick != null) {
+        setState(_leaveLayerPicker);
+        _clearTipName();
+        return;
+      }
+      _clearTipPreview();
+      setState(() {
+        _beforeLayerPick = (drawingAction, colorAction);
+        _lastTrayTool = TrayTool.layerPicker;
+        drawingAction = DrawingAction.layerPicker;
+        colorAction = null;
+      });
+      _layerNotice('Tap artwork to select its layer');
+      return;
+    }
+    _leaveLayerPicker();
     surface.currentState?.abort();
     _finishTransform();
     if (choice == 'draw') {
@@ -3626,19 +3703,21 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           IgnorePointer(
             child: Align(
               alignment: const Alignment(0, -.62),
-              child: ValueListenableBuilder<String?>(
-                valueListenable: _tipName,
-                builder: (_, name, _) => name == null
-                    ? const SizedBox.shrink()
-                    : UprightControl(
-                        child: ChromeIsland(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Colors.white, fontSize: 14)),
-                          ),
-                        ),
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_tipName, _layerMessage]),
+                builder: (_, _) {
+                  final name = _layerMessage.value ?? _tipName.value;
+                  if (name == null) return const SizedBox.shrink();
+                  return UprightControl(
+                    child: ChromeIsland(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 14)),
                       ),
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -4530,10 +4609,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   int barrel = 0;
   final hoverPoint = ValueNotifier<Offset?>(null);
   late final _laser = LaserPointer(this);
-  int? _laserPointer;
+  int? _laserPointer, _layerPickPointer;
+  bool get _pickingLayer => widget.drawingAction == DrawingAction.layerPicker;
   bool get _hand => widget.drawingAction == DrawingAction.hand;
   bool get _pointing => widget.drawingAction == DrawingAction.laser;
-  bool get _showBrushHover => widget.vector == null && !_hand && !_pointing && widget.gestures.hover && !widget.navigationOnly &&
+  bool get _showBrushHover => widget.vector == null && !_hand && !_pointing && !_pickingLayer && widget.gestures.hover && !widget.navigationOnly &&
       widget.doc.tool != DrawingTool.select && widget.drawingAction != DrawingAction.lassoFill &&
       widget.drawingAction != DrawingAction.strokeEraser;
   int? _hoverPointer;
@@ -4802,6 +4882,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         ? widget.gestures.primary
         : widget.gestures.secondary;
     if (action == PenShortcut.none) return false;
+    // A button arriving on a move belongs to an existing contact. Keep
+    // drawing through that sample instead of cancelling or splitting ink.
+    if (action == PenShortcut.layerPicker && pointers.isNotEmpty) return false;
     if (presses.accept(primary: primary, via: via, timeMs: timeMs)) {
       if (action == PenShortcut.eraser || action == PenShortcut.nextTip) {
         finishPenContact();
@@ -6252,6 +6335,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _deskStroke.clear();
     widget.vector?.cancelStroke();
     _laserPointer = null;
+    _layerPickPointer = null;
     _laser.clear();
     fingerDragShortcut = null;
     fingerSample.value = null;
@@ -6561,7 +6645,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _clearStylusHover();
     if (!widget.navigationOnly && barrelAction(e)) return;
     var buffered = false;
-    if (viewportPending && !camera && !widget.navigationOnly && !_hand && !_pointing) {
+    if (viewportPending && !camera && !widget.navigationOnly && !_hand && !_pointing && !_pickingLayer) {
       // Desk-only taps have no paint transaction. Decide admission on the
       // first drag, just as for an ordinary unqueued desk contact.
       if (canvasBounds.contains(logical(e.localPosition))) {
@@ -6577,7 +6661,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (e.kind == PointerDeviceKind.touch) {
       chord.down(e.pointer, e.position, e.timeStamp);
       holdTimer?.cancel();
-      if (widget.vector == null && !_hand && !_pointing && !widget.navigationOnly && chord.peak == 1 && widget.gestures.hold != PenShortcut.none) {
+      if (widget.vector == null && !_hand && !_pointing && !_pickingLayer && !widget.navigationOnly && chord.peak == 1 && widget.gestures.hold != PenShortcut.none) {
         holdTimer = Timer(Duration(milliseconds: widget.gestures.holdMs), () {
           if (!mounted || chord.moved || chord.peak != 1) return;
           abort();
@@ -6625,7 +6709,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     if (navigating || widget.navigationOnly) return;
-    if (_hand || _pointing) stylus = pen(e);
+    if (_hand || _pointing || _pickingLayer) stylus = pen(e);
+    if (_pickingLayer) {
+      _layerPickPointer = e.pointer;
+      return;
+    }
     if (_hand) return;
     if (_pointing) {
       _laserPointer = e.pointer;
@@ -6937,6 +7025,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     pointers[e.pointer] = e.position;
+    if (_layerPickPointer == e.pointer) return;
     if (_laserPointer == e.pointer) {
       _laser.move(e.localPosition);
       return;
@@ -7145,9 +7234,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final tapCount = e.kind == PointerDeviceKind.touch
         ? chord.up(e.pointer, e.timeStamp, cancelled: cancel)
         : 0;
+    if (_layerPickPointer == e.pointer) {
+      _layerPickPointer = null;
+      if (!cancel && !navigating && _pickingLayer && !widget.navigationOnly) {
+        widget.onShortcut(PenShortcut.layerPicker, logical(e.localPosition));
+      }
+    }
     // A finger assigned to navigation or a drag shortcut never starts
     // an erase stroke. A single tap on blank paper can still exit Eraser.
-    if (tapCount == 1 && active == null && !widget.navigationOnly &&
+    if (!_pickingLayer && tapCount == 1 && active == null && !widget.navigationOnly &&
         temporaryOriginal == null && widget.doc.tool == DrawingTool.eraser &&
         (widget.gestures.drag == FingerDrag.navigate || shortcut != null)) {
       final p = logical(e.localPosition);

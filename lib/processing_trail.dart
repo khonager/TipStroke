@@ -721,10 +721,6 @@ class ProcessingTrail {
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3 / scale
-        ..color = const Color(0x88131926);
-      canvas.drawPath(path, pen);
-      pen
         ..strokeWidth = 1.4 / scale
         ..color = AppAccents.processingTrail;
       canvas.drawPath(path, pen);

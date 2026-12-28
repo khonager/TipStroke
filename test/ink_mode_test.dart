@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/app_accents.dart' show AppAccents;
 import 'package:ink_lab/ink_mode.dart';
 import 'package:ink_lab/processing_trail.dart';
 import 'package:ink_lab/sketch.dart';
@@ -134,20 +135,31 @@ void main() {
     },
   );
 
-  testWidgets('a restricted layer keeps the thin neutral guide', (t) async {
+  testWidgets('restricted ink shows a single thin accent guide', (t) async {
     final tip = (await t.runAsync(paintTip))!;
     final doc = stripe()
       ..setAlphaLocked(0, true)
+      ..color = 0xff00ff00
       ..inkMode = InkMode.preview
       ..libraryBrush = tip
       ..size = 72
       ..start(const Offset(42, 48), 1, 0, 0);
     expect(doc.canTraceInk, false);
+    final original = pixels(doc);
     final trail = ProcessingTrail(() {}, budgetMicros: 0)
       ..add(doc, sample(290, 1));
     final data = await overlay(t, trail);
-    expect(data[4 * (420 * 48 + 210) + 3], greaterThan(0));
-    expect(data[4 * (420 * 58 + 210) + 3], 0);
+    // The line straddles two pixels. rawRgba stores premultiplied channels.
+    const accent = AppAccents.canvasAccent;
+    const i = 4 * (420 * 48 + 210);
+    final alpha = data[i + 3];
+    expect(alpha, greaterThan(0));
+    expect(data[i], closeTo(accent.r * alpha, 2));
+    expect(data[i + 1], closeTo(accent.g * alpha, 2));
+    expect(data[i + 2], closeTo(accent.b * alpha, 2));
+    expect(data[4 * (420 * 49 + 210) + 3], 0);
+    expect(doc.color, 0xff00ff00);
+    expect(pixels(doc), original);
     trail.clear();
     doc.cancel();
     await t.pump();

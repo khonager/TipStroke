@@ -11,7 +11,7 @@ abstract final class AppAccents {
   static const layerActive = Color(0xffff836d);
   static const layerSelection = Color(0xb3734946);
   static const photoMotionActive = Color(0xffffaa9d);
-  static const processingTrail = Color(0xff97e8ff);
+  static const processingTrail = canvasAccent;
   static const audio = Color(0xffc7adff);
   static const audioOverlay = Color(0xaac7adff);
   static const video = Color(0xff7ee8b7);

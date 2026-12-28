@@ -225,7 +225,7 @@ in document coordinates, clipped to the paper and active selection. Very
 large preview widths compress toward 96 logical pixels to leave context
 visible. This is a guide in the current color. It does not simulate the
 texture or predict blended color. Alpha locks, clipping sources, reference
-layers, symmetry and other restricted cases keep the neutral guide.
+layers, symmetry and other restricted cases keep the coral guide.
 The full-resolution stroke alone enters paint tiles. The preview vanishes
 as the queue drains and is rejected on cancellation or contact replacement.
 All modes fence a subsequent edit or contact before accepting it. The fence
