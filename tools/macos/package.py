@@ -1,0 +1,96 @@
+"""Prepare, verify and launch only the packaged macOS Development app."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import subprocess
+import sys
+import tempfile
+import time
+from verify import NAME, INFO, metadata, verify
+
+
+def run(*args):
+    subprocess.run(args, check=True)
+
+
+def stamp():
+    file = Path("macos/Runner/Info.plist")
+    info = plistlib.loads(file.read_bytes())
+    for key in ("version", "editor", "revision"):
+        info["TipStroke" + key.title()] = metadata()[key]
+    file.write_bytes(plistlib.dumps(info, sort_keys=False))
+
+
+def launch(app, temp):
+    project = temp / "Smoke.tipstroke"
+    before = project.read_bytes()
+    log = temp / "runner.log"
+    with log.open("wb") as output:
+        process = subprocess.Popen([str(app / "Contents/MacOS/TipStroke")],
+                                   env=dict(os.environ, TIPSTROKE_MAC_SMOKE="1"),
+                                   stdout=output, stderr=subprocess.STDOUT)
+        try:
+            def wait_for(marker):
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline and process.poll() is None:
+                    if marker in log.read_bytes():
+                        print(marker.decode(), flush=True)
+                        return
+                    time.sleep(.25)
+                raise RuntimeError(f"Did not see {marker}. Exit={process.poll()}\n{log.read_text(errors='replace')[-2500:]}")
+            wait_for(b"TIPSTROKE_MAC_GALLERY_READY")
+            run("open", "-a", str(app), str(project))
+            wait_for(b"TIPSTROKE_MAC_STAGED")
+            time.sleep(3)
+            messages = log.read_text(errors="replace")
+            if process.poll() is not None or project.read_bytes() != before or "Unhandled Exception" in messages:
+                raise RuntimeError("Finder launch failed or changed the original. " + messages[-1000:])
+            print("Gallery alive and Finder original preserved")
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+def package():
+    temp = Path(os.environ["RUNNER_TEMP"])
+    source = Path("build/macos/Build/Products/Release/TipStroke.app")
+    with tempfile.TemporaryDirectory(dir=temp) as work:
+        stage = Path(work) / "stage"
+        stage.mkdir()
+        run("ditto", str(source), str(stage / source.name))
+        run("unzip", "-oq", str(temp / "kit.zip"), "LICENSES/*", "-d", str(stage))
+        (stage / INFO).write_text(json.dumps(metadata(), indent=2) + "\n")
+        run("ditto", "-c", "-k", "--norsrc", str(stage), NAME)
+        path = Path(NAME)
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        Path(NAME + ".sha256").write_text(digest + "  " + NAME + "\n")
+        Path(INFO).write_text(json.dumps(dict(metadata(), asset=NAME, bytes=path.stat().st_size,
+                                              sha256=digest), indent=2) + "\n")
+        verify()
+        extracted = Path(work) / "extracted"
+        run("ditto", "-x", "-k", NAME, str(extracted))
+        app = extracted / source.name
+        run("codesign", "--verify", "--strict", "--deep", "--verbose=2", str(app))
+        status = subprocess.check_output(["codesign", "-dv", "--verbose=4", str(app)], stderr=subprocess.STDOUT)
+        if b"Signature=adhoc" not in status:
+            raise RuntimeError("Unexpected signature for a test-only build")
+        entitlements = plistlib.loads(subprocess.check_output(["codesign", "-d", "--entitlements", "-", str(app)]))
+        if not all(entitlements.get("com.apple.security." + key)
+                   for key in ("app-sandbox", "files.user-selected.read-write")):
+            raise RuntimeError("Missing sandbox or user file access")
+        run("lipo", "-archs", str(app / "Contents/MacOS/TipStroke"))
+        launch(app, temp)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--stamp"]:
+        stamp()
+    else:
+        package()

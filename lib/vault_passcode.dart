@@ -12,6 +12,11 @@ class VaultPasscode {
     : file = File('${gallery.path}/vault-passcode.json');
 
   final File file;
+  // These desktops have no native device-authentication or recovery host.
+  static bool get localOnly =>
+      defaultTargetPlatform == TargetPlatform.linux ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+
   static final _digits = RegExp(r'^[0-9]{6,12}$');
   static const _scheme = 'argon2id-19m-2-v1';
 

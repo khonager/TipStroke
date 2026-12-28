@@ -1,0 +1,3 @@
+PRODUCT_NAME = TipStroke
+PRODUCT_BUNDLE_IDENTIFIER = dev.tipstroke.mac
+PRODUCT_COPYRIGHT = Copyright © TipStroke

@@ -7,6 +7,7 @@ import 'file_drag.dart';
 import 'file_drops.dart';
 import 'arrange.dart';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'dart:io';
 import 'dart:math' as math;

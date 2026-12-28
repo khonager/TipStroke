@@ -153,7 +153,7 @@ class _InkLabState extends State<InkLab> {
   Widget build(BuildContext context) {
     final gallery = GalleryPage(
       openIcons: _showIcons,
-      incomingProjects: Platform.isAndroid || Platform.isIOS
+      incomingProjects: Platform.isAndroid || Platform.isIOS || Platform.isMacOS
           ? const MethodChannel('dev.tipstroke/incoming-projects')
           : null,
       editor: (project) => project.book != null
@@ -2454,9 +2454,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   Future<ui.AppExitResponse> didRequestAppExit() async {
-    if (defaultTargetPlatform != TargetPlatform.linux) return ui.AppExitResponse.exit;
+    if (defaultTargetPlatform != TargetPlatform.linux &&
+        defaultTargetPlatform != TargetPlatform.macOS) {
+      return ui.AppExitResponse.exit;
+    }
     if (_blockingFill || committingPhoto) return ui.AppExitResponse.cancel;
     surface.currentState?.finishPenContact();
+    // A mouse drag has no stylus event to finish. Do not close a Mac
+    // window with a live contact or an unplaced edit still on screen.
+    if (defaultTargetPlatform == TargetPlatform.macOS &&
+        (surface.currentState?.active != null || doc.hasFloatingMove ||
+            _photoSession != null || turningPage)) {
+      return ui.AppExitResponse.cancel;
+    }
     _timelineKey.currentState?.finishMotion();
     if (doc.stopLiveRecording()) _changed();
     try {
@@ -4073,7 +4083,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           value: 'image-reference',
                           child: Text('Add image reference'),
                         ),
-                        const PopupMenuItem(value: 'export-settings', child: Text('Export destination')),
+                        if (defaultTargetPlatform != TargetPlatform.macOS)
+                          const PopupMenuItem(value: 'export-settings', child: Text('Export destination')),
                         PopupMenuItem(
                           value: 'gestures',
                           enabled: brushPrefs != null,
@@ -4278,6 +4289,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         autofocus: true,
         skipTraversal: true,
         onKeyEvent: defaultTargetPlatform == TargetPlatform.linux ||
+            defaultTargetPlatform == TargetPlatform.macOS ||
             defaultTargetPlatform == TargetPlatform.android ? (_, event) {
           if (event is KeyUpEvent ||
               FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) {

@@ -8,13 +8,17 @@ import 'package:flutter/services.dart';
 
 const _channel = MethodChannel('dev.tipstroke/media');
 
-Future<File> _linuxLog() async =>
+bool get _usesLocalLog =>
+    defaultTargetPlatform == TargetPlatform.linux ||
+    defaultTargetPlatform == TargetPlatform.macOS;
+
+Future<File> _desktopLog() async =>
     File('${(await getApplicationSupportDirectory()).path}/editor.log');
 Future<void> _pendingLog = Future.value();
 
-Future<String> _readLinuxLog(bool clear) async {
+Future<String> _readDesktopLog(bool clear) async {
   await _pendingLog;
-  final file = await _linuxLog();
+  final file = await _desktopLog();
   if (!await file.exists()) return 'No events recorded.';
   if (clear) {
     await file.delete();
@@ -29,10 +33,10 @@ Future<void> recordEditorError(
   StackTrace stack,
 ) async {
   final event = '$action: $error\n$stack';
-  if (defaultTargetPlatform == TargetPlatform.linux) {
+  if (_usesLocalLog) {
     _pendingLog = _pendingLog
         .then((_) async {
-          final file = await _linuxLog();
+          final file = await _desktopLog();
           final append =
               await file.exists() && await file.length() < 128 * 1024;
           final message = event.length > 8192
@@ -80,12 +84,12 @@ class _EditorLogDialogState extends State<EditorLogDialog> {
   Future<void> _refresh({bool clear = false}) async {
     setState(() => busy = true);
     try {
-      if (clear && defaultTargetPlatform != TargetPlatform.linux)
+      if (clear && !_usesLocalLog)
         await _channel
             .invokeMethod<void>('clearEditorLog')
             .timeout(const Duration(seconds: 12));
-      final text = defaultTargetPlatform == TargetPlatform.linux
-          ? await _readLinuxLog(clear)
+      final text = _usesLocalLog
+          ? await _readDesktopLog(clear)
           : await _channel
                 .invokeMethod<String>('readEditorLog')
                 .timeout(const Duration(seconds: 12));

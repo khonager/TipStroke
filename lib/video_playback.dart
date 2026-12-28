@@ -33,7 +33,7 @@ class ClipPlayback extends ChangeNotifier {
         doc.liveRecording ||
         doc.playbackMode == PlaybackMode.pingPong ||
         doc.displayNeedsBackgroundInTiles ||
-        !(Platform.isAndroid || Platform.isIOS)) {
+        !(Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) {
       _replace(null);
       return;
     }

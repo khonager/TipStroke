@@ -25,6 +25,7 @@ case "${1:-help}" in
       flutter build ios --simulator --debug
     fi
     ;;
+  macos) shift; bash tools/macos/prepare.sh; exec flutter run -d macos --no-pub "$@" ;;
   linux) shift; exec flutter run -d linux "$@" ;;
   emulator-setup|laptop-setup) sh tools/laptop-emulator.sh setup ;;
   laptop|desktop|emulator|android-emulator) sh tools/laptop-emulator.sh run ;;
@@ -50,6 +51,7 @@ case "${1:-help}" in
       '  ./tipstroke install  Install it on a connected Android phone or emulator' \
       '  ./tipstroke ios      Build the shared iOS simulator app (macOS/Xcode)' \
       '  ./tipstroke ios-test [iPhone|iPad|both]  Test the shared iOS app and scene host' \
+      '  ./tipstroke macos    Run the desktop app on a Mac with Xcode and CocoaPods' \
       '  ./tipstroke linux    Run the native Flutter desktop app' \
       '  ./tipstroke laptop   Build and run the Android app in the Linux emulator' \
       '  ./tipstroke emulator-setup  Create the Android tablet emulator (one time)' \

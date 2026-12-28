@@ -502,7 +502,8 @@ extension _GalleryGrid on _GalleryPageState {
                 behavior: HitTestBehavior.opaque, child: card);
           }
           if (sampleStack || sample != null) return card;
-          if (selecting && !trash && !busy && project != null) {
+          if (selecting && !trash && !busy && project != null &&
+              defaultTargetPlatform != TargetPlatform.macOS) {
             card = FileDrag(project: project, child: card);
           }
           if (busy || trash || selecting) {

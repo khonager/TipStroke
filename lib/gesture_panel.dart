@@ -27,7 +27,10 @@ String _fillSpeedLabel(double speed) {
 
 String _sizeUnitLabel(BuildContext context, bool screen) {
   if (!screen) return 'Canvas pixels (px)';
-  final unit = Theme.of(context).platform == TargetPlatform.iOS ? 'pt' : 'dp';
+  final platform = Theme.of(context).platform;
+  final unit = platform == TargetPlatform.iOS || platform == TargetPlatform.macOS
+      ? 'pt'
+      : 'dp';
   return 'Screen size ($unit)';
 }
 
@@ -85,6 +88,7 @@ Future<void> showGestureSettings(
     builder: (context) => StatefulBuilder(
       builder: (context, setState) {
         final apple = defaultTargetPlatform == TargetPlatform.iOS;
+        final mac = defaultTargetPlatform == TargetPlatform.macOS;
         Widget action(
           String title,
           PenShortcut current,
@@ -103,7 +107,8 @@ Future<void> showGestureSettings(
         final children = <Widget>[
           if (root)
             for (final item in SettingsSection.values)
-              if (item != SettingsSection.progress || progressRoot != null)
+              if ((item != SettingsSection.progress || progressRoot != null) &&
+                  (item != SettingsSection.files || !mac))
                 ListTile(
                   dense: true,
                   visualDensity: VisualDensity.compact,
@@ -192,32 +197,34 @@ Future<void> showGestureSettings(
               onChanged: (v) => setState(() => g.drag = v!),
             ),
             action('One-finger hold', g.hold, (v) => g.hold = v),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Rotate in TipStroke'),
-              subtitle: const Text(
-                'Turn the drawing controls even when system auto-rotate is off. Leave off to follow your device.',
+            if (!mac)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Rotate in TipStroke'),
+                subtitle: const Text(
+                  'Turn the drawing controls even when system auto-rotate is off. Leave off to follow your device.',
+                ),
+                value: g.rotateInApp,
+                onChanged: (v) => setState(() => g.rotateInApp = v),
               ),
-              value: g.rotateInApp,
-              onChanged: (v) => setState(() => g.rotateInApp = v),
-            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Lock canvas rotation'),
               value: g.rotationLocked,
               onChanged: (v) => setState(() => g.rotationLocked = v),
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Focused drawing mode'),
-              subtitle: Text(
-                defaultTargetPlatform == TargetPlatform.linux
-                    ? 'Use a full-screen window while drawing.'
-                    : 'Hide the system navigation bar while drawing. Swipe from the edge to reveal it.',
+            if (!mac)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Focused drawing mode'),
+                subtitle: Text(
+                  defaultTargetPlatform == TargetPlatform.linux
+                      ? 'Use a full-screen window while drawing.'
+                      : 'Hide the system navigation bar while drawing. Swipe from the edge to reveal it.',
+                ),
+                value: g.focusedDrawing,
+                onChanged: (v) => setState(() => g.focusedDrawing = v),
               ),
-              value: g.focusedDrawing,
-              onChanged: (v) => setState(() => g.focusedDrawing = v),
-            ),
             action('Two-finger tap', g.two, (v) => g.two = v),
             action('Three-finger tap', g.three, (v) => g.three = v),
             Text('Hold delay ${g.holdMs} ms'),
@@ -250,7 +257,8 @@ Future<void> showGestureSettings(
                 (v) => g.secondary = v,
               ),
             ],
-            if (defaultTargetPlatform == TargetPlatform.linux ||
+            if (mac ||
+                defaultTargetPlatform == TargetPlatform.linux ||
                 defaultTargetPlatform == TargetPlatform.android) ...[
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -291,7 +299,7 @@ Future<void> showGestureSettings(
               onChanged: (v) => setState(() => g.hover = v),
             ),
           ],
-          if (section == SettingsSection.files) ...[
+          if (!mac && section == SettingsSection.files) ...[
             if (defaultTargetPlatform != TargetPlatform.linux)
               ListTile(
                 leading: const TipIcon(Icons.save_alt),

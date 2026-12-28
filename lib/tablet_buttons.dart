@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -42,7 +43,8 @@ class TabletButtons {
       if (keyboard.isControlPressed) 'Ctrl',
       if (keyboard.isAltPressed) 'Alt',
       if (keyboard.isShiftPressed) 'Shift',
-      if (keyboard.isMetaPressed) 'Super',
+      if (keyboard.isMetaPressed)
+        defaultTargetPlatform == TargetPlatform.macOS ? 'Cmd' : 'Super',
       key.keyLabel,
     ].join(' + ');
   }

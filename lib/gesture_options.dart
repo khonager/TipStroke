@@ -30,7 +30,8 @@ enum PenShortcut {
 
 class GestureOptions {
   static const snapAngles = [5, 15, 30, 45, 90];
-  bool focusedDrawing = defaultTargetPlatform != TargetPlatform.linux;
+  bool focusedDrawing = defaultTargetPlatform != TargetPlatform.linux &&
+      defaultTargetPlatform != TargetPlatform.macOS;
   bool imageSnapping = false;
   bool systemPencilActions = true;
   int imageSnapAngle = 15;
