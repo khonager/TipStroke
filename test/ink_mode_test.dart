@@ -135,6 +135,52 @@ void main() {
     },
   );
 
+  testWidgets(
+    'independent guide reaches raw input without painting or joining strokes',
+    (t) async {
+      final tip = (await t.runAsync(paintTip))!;
+      final doc = stripe(blue: 0)
+        ..libraryBrush = tip
+        ..size = 512;
+      final trail = ProcessingTrail(() {});
+      final start = sample(40, 1);
+      trail.contact(doc, start, (deadline) {
+        doc.start(start.point, 1, .3, .2, deadline: deadline);
+      });
+      expect(trail.add(doc, sample(100, 1)), isFalse);
+      final next = FollowingStroke(1, sample(240, 1));
+      next.samples.add(sample(290, 1));
+      trail.following.add(next);
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      trail.paint(canvas, 1, includeGuide: false);
+      expect(trail.paintGuide(canvas, doc, 1, const Offset(370, 48)), isTrue);
+      final picture = recorder.endRecording();
+      final bytes = (await t.runAsync(() async {
+        final image = await picture.toImage(420, 96);
+        final data = (await image.toByteData())!.buffer.asUint8List();
+        image.dispose();
+        picture.dispose();
+        return data;
+      }))!;
+      int alpha(int x, int y) => bytes[4 * (420 * y + x) + 3];
+      expect(alpha(65, 48), greaterThan(0));
+      expect(alpha(170, 48), 0, reason: 'different contacts must not join');
+      expect(
+        alpha(340, 48),
+        greaterThan(0),
+        reason: 'raw tip leads filtered input',
+      );
+      expect(alpha(340, 50), 0);
+      expect(doc.tiles, isEmpty);
+      expect(doc.undoCount, 0);
+      trail.discardFollowing();
+      trail.clear();
+      doc.cancel();
+      await t.pump();
+    },
+  );
+
   testWidgets('restricted ink shows a single thin accent guide', (t) async {
     final tip = (await t.runAsync(paintTip))!;
     final doc = stripe()

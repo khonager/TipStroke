@@ -1375,6 +1375,27 @@ class Sketch {
         !aids.paintInside && !hasReferenceLayer && aids.mirrorCopies == 1;
   }
   double get contactDiameter => _strokeDiameter;
+
+  // Only the editor scheduler can paint a pending-input overlay. A direct
+  // caller supplying a slice deadline still expects the first rows now.
+  bool _guideFrame = false;
+  void withInputGuide(void Function() start) {
+    final prior = _guideFrame;
+    _guideFrame = true;
+    try {
+      start();
+    } finally {
+      _guideFrame = prior;
+    }
+  }
+
+  // Scheduling only. Large stamps whose pigment can't be previewed should
+  // give the neutral pointer guide the first frame, even in Standard. The
+  // exact cursor, including Standard's whole-dab boundaries, stays unchanged.
+  static const guideDiameter = tileSize * 2;
+  bool get guideFirst => _strokeDiameter >= guideDiameter && wetStroke &&
+      tool == DrawingTool.pen && activeBrush?.usesStamps == true &&
+      activeBrush?.dynamics != null && !canTraceInk;
   int get guideSeed => _colorSeed;
   int get guideIndex => _stampIndex;
   double get guideSpacing => _slice != null || _pendingStamp ? 0 : _untilStamp;
@@ -1819,7 +1840,17 @@ class Sketch {
   int? layerAt(Offset point) {
     if (!point.isFinite || point.dx < 0 || point.dy < 0 ||
         point.dx >= width || point.dy >= height) return null;
-    final x = point.dx.floor(), y = point.dy.floor();
+    return _layerSample(point.dx.floor(), point.dy.floor()).hit;
+  }
+
+  /// The picker lens needs original pixel boundaries even when the visible
+  /// canvas uses a reduced tile level. Null is outside the paper.
+  int? layerPickerPixel(int x, int y) {
+    if (x < 0 || y < 0 || x >= width || y >= height) return null;
+    return _layerSample(x, y).color;
+  }
+
+  ({int? hit, int color}) _layerSample(int x, int y) {
     final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
     final offset = (y % tileSize) * tileSize + x % tileSize;
     var below = previewBase?.call(x, y) ?? backgroundAt(x, y);
@@ -1856,7 +1887,7 @@ class Sketch {
       }
       below = result;
     }
-    return hit;
+    return (hit: hit, color: below);
   }
 
   int compositePixel(
@@ -2686,7 +2717,9 @@ class Sketch {
       {bool initial = true}) {
     // Preserve the exact input, RNG and pigment state until the first frame
     // is submitted. Synchronous drains and resumptions cannot defer again.
-    if (initial && deadline != null && (inkMode == InkMode.frame || inkMode == InkMode.viewport)) {
+    if (initial && deadline != null &&
+        (inkMode == InkMode.frame || inkMode == InkMode.viewport ||
+            (_guideFrame && guideFirst))) {
       final speed = strokeSpeed;
       _stampContinuation = (limit) {
         strokeSpeed = speed;

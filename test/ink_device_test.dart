@@ -263,6 +263,16 @@ void main() {
         expect(row['commitCount'], 8);
         expect(row['undoSteps'], 8);
         expect(row['phaseComplete'], true);
+        if (row['mode'] == 'baseline') {
+          final guide = p['orangeTrail'] as Map;
+          expect(guide['inputs'], greaterThan(0));
+          expect(guide['paints'], greaterThan(0));
+          expect(guide['latestQueueToPaint']['count'], guide['paints']);
+          expect(guide['latestQueueToPaint']['p95Us'], greaterThanOrEqualTo(0));
+          expect(guide['latestQueueToPaint']['p99Us'], lessThanOrEqualTo(
+            guide['firstQueueToPaint']['peakUs'],
+          ));
+        }
         expect(row['differentPixels'], 0);
         expect(row['sameInput'], true);
         expect(row['queueFullTriggers'], 0);

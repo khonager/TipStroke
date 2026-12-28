@@ -1,5 +1,6 @@
 import 'dart:ui' show AppLifecycleState;
 
+import 'package:flutter/foundation.dart' show ValueKey;
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart' show DrawingPage;
@@ -98,6 +99,113 @@ Future<void> _stroke(
 }
 
 void main() {
+  for (final mode in [InkMode.baseline, InkMode.sliced]) {
+    testWidgets(
+      '$mode large guide follows input before any raster and commits in order',
+      (t) async {
+        final view = CanvasSnapshot(t);
+        final doc = await _open(t, view, mode);
+        doc.size = 512;
+        final indicator = find.byKey(const ValueKey('ink-progress'));
+        final key = find.byKey(const ValueKey('pending-ink-guide'));
+        final progress = view.paper.widget.inkProgress;
+        final paper = view.paper;
+        final revision = paper.paintRevision.value;
+        await _stroke(t, view, 1, count: 56, hold: true);
+        expect(key, findsOneWidget);
+        expect(
+          paper.paintRevision.value - revision,
+          lessThan(4),
+          reason: 'move-only input must not invalidate the tile painter',
+        );
+        expect(doc.tiles, isEmpty);
+        expect(doc.undoCount, 0);
+        expect(progress.value, isNull);
+        await t.sendEventToBinding(
+          PointerCancelEvent(
+            pointer: 1,
+            kind: PointerDeviceKind.stylus,
+            position: view.screen(280, 81),
+          ),
+        );
+        await t.pump(const Duration(milliseconds: 240));
+        expect(indicator, findsNothing);
+        expect(doc.tiles, isEmpty);
+
+        await _stroke(t, view, 2);
+        await _stroke(t, view, 3, cancel: true);
+        await _stroke(t, view, 4);
+        await _stroke(t, view, 5);
+        expect(paper.queuedPenSamples, 14);
+        expect(
+          doc.undoCount,
+          0,
+          reason: 'next down cannot drain earlier contacts',
+        );
+        expect(paper.viewportPending, isTrue);
+        expect(indicator, findsNothing);
+        await t.pump(const Duration(milliseconds: 240));
+        expect(indicator, findsOneWidget);
+        expect(progress.value.total, 3);
+        expect(progress.value.completed, doc.undoCount);
+        await view.settleInk();
+        expect(indicator, findsNothing);
+        expect(doc.undoCount, 3);
+        expect(paper.orderedInk.completed, 0);
+        final finalPixels = pixels(doc);
+        final lastSeed = doc.guideSeed;
+        doc.undo();
+        expect(pixels(doc), isNot(finalPixels));
+        doc.redo();
+        expect(pixels(doc), finalPixels);
+        await view.close();
+
+        final serial = await _open(t, view, mode);
+        serial.size = 512;
+        // The first contact started a real transaction and consumed a seed.
+        // The cancelled follower never reached the raster in the burst above.
+        await _stroke(t, view, 1, count: 56, cancel: true);
+        await t.pump(const Duration(milliseconds: 240));
+        for (final id in [2, 4, 5]) {
+          await _stroke(t, view, id);
+          await view.settleInk();
+        }
+        expect(serial.guideSeed, lastSeed);
+        expect(pixels(serial), finalPixels);
+        await view.close();
+      },
+    );
+  }
+
+  testWidgets(
+    'lifted Standard guide commits through app pause without a frame',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      final doc = await _open(t, view, InkMode.baseline);
+      doc.size = 360;
+      await _stroke(t, view, 1);
+      await _stroke(t, view, 2);
+      expect(doc.undoCount, 0);
+      final saved = view.paper.whenDry();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      try {
+        await t.pump(const Duration(seconds: 2));
+        expect(doc.wetStroke, false);
+        expect(doc.undoCount, 2);
+        expect(await saved, isTrue);
+        expect(view.paper.widget.inkProgress.value, isNull);
+      } finally {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await t.pumpAndSettle();
+        await view.close();
+      }
+    },
+  );
+
   testWidgets(
     'long contacts cross the in-memory queue window without forcing paint',
     (t) async {

@@ -15,6 +15,37 @@ class InkPhases {
   final lifts = <int>[];
   final starts = <int>[];
   final idle = <int>[];
+  final _firstTrailAge = _Costs(), _latestTrailAge = _Costs();
+  int _trailInputs = 0, _trailPaints = 0, _trailCleared = 0;
+  int _trailPending = 0, _trailFirst = 0, _trailLatest = 0;
+
+  /// Count actual queued guide input, independently of exact raster work.
+  void trailInput() {
+    if (!clock.isRunning) return;
+    final at = now;
+    if (_trailPending == 0) _trailFirst = at;
+    _trailLatest = at;
+    _trailPending++;
+    _trailInputs++;
+  }
+
+  /// One sample per Flutter overlay paint with new input. This measures
+  /// queue age at paint, not raster completion or physical presentation.
+  void trailPaint() {
+    if (_trailPending == 0 || !clock.isRunning) return;
+    final at = now;
+    _firstTrailAge.add(at - _trailFirst, at);
+    _latestTrailAge.add(at - _trailLatest, at);
+    _trailPaints++;
+    _trailPending = 0;
+  }
+
+  /// The guide may clear before painting, e.g. when exact ink catches up.
+  void trailClear() {
+    _trailCleared += _trailPending;
+    _trailPending = 0;
+  }
+
   int _idleEnd = 0;
   void idleFrame(int gap) {
     idle.add(gap);
@@ -122,6 +153,19 @@ class InkPhases {
     return {
       'version': 1,
       if (trace != null) 'timeline': trace!.report(),
+      if (_trailInputs > 0)
+        'orangeTrail': {
+          'inputs': _trailInputs,
+          'paints': _trailPaints,
+          'coalescedInputs':
+              _trailInputs - _trailPending - _trailCleared - _trailPaints,
+          'clearedInputs': _trailCleared,
+          'pendingInputs': _trailPending,
+          if (_trailPaints > 0) ...{
+            'firstQueueToPaint': _firstTrailAge.report(withP99: true),
+            'latestQueueToPaint': _latestTrailAge.report(withP99: true),
+          },
+        },
       'idleFrameGapsUs': idle,
       'downsUs': starts,
       'liftsUs': lifts,
@@ -180,7 +224,7 @@ class _Costs {
     if (_samples.length < 2048) _samples.add(us);
   }
 
-  Map<String, int> report() {
+  Map<String, int> report({bool withP99 = false}) {
     final sorted = _samples.toList()..sort();
     return {
       'count': _count,
@@ -189,10 +233,11 @@ class _Costs {
       'peakEndUs': _peakAt,
       'p95Us': sorted[(sorted.length * .95).ceil() - 1],
       'p95Samples': sorted.length,
+      if (withP99) 'p99Us': sorted[(sorted.length * .99).ceil() - 1],
+      if (withP99) 'p99Samples': sorted.length,
     };
   }
 }
-
 
 /// Bounded numeric spans on the scratch trial clock. Entries are appended
 /// on completion so asynchronous image requests may appear out of order.

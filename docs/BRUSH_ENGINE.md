@@ -1,5 +1,15 @@
 # Brush engine
 
+## Pending ink
+
+A thin accent line follows the newest pointer position when the selected mode or layer needs a neutral guide. It uses a separate paint boundary clipped to the document and selection. The last raw position only extends the guide. The brush still receives the complete stabilized path. Standard keeps whole stamps and the other scheduling modes retain their exact cursors.
+
+At two tile widths and above, guided stamp input gets a frame before the first expensive impression. Later pen contacts can queue while lifted work finishes, using the same ordered admission rules as Viewport. This threshold schedules work and does not change diameter, spacing or output. Standard can still spend a long time inside a single impression. A passive menu can open while work is pending. Actions requiring committed pixels wait for the transaction.
+
+After 220 ms the Layers control shows processing status. For multiple contacts it reports the percentage of complete strokes in the current batch. Adding or cancelling a queued stroke changes the denominator. Each stroke can require a different amount of work. An isolated stroke has no time estimate. The status clears on completion or cancellation and is excluded from artwork, history and exports.
+
+In development, open **Canvas actions → Brush rendering → Eight strokes + timeline**. For rows that use the orange guide, the JSON field `phases.orangeTrail` counts inputs, coalescing, paints and clears. The first and latest input ages in each painted batch are sampled in microseconds up to the Flutter overlay paint callback. Physical display latency and completed brush pixels are separate measurements. Compare these ages with the frame gaps and lift-to-commit debt on the same device.
+
 ## Coverage across pen lifts
 
 The optional Studio field `buildUp: false` selects maximum coverage for the same pigment across strokes. Missing values keep existing blending. The setting travels in the brush snapshot, preferences and exported tip. It applies to drawing with texture-capable tips, independently of eraser behaviour. The existing Ink `accumulate` flag controls dabs within one stroke when layering is enabled.
