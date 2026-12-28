@@ -37,8 +37,7 @@ final class ProjectInbox: NSObject, FlutterAppLifecycleDelegate {
     }
   }
 
-  @objc(handleOpenURLs:)
-  func handleOpenURLs(_ urls: [URL]) -> Bool {
+  func handleOpen(_ urls: [URL]) -> Bool {
     let drawings = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == "tipstroke" }
     guard !drawings.isEmpty else { return false }
     pending.append(contentsOf: drawings)
