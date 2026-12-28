@@ -315,6 +315,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Timer? _hideTipPreview, _hideTipName;
   bool _penOverRail = false;
   final _tipName = ValueNotifier<String?>(null);
+  final _layerMessage = ValueNotifier<String?>(null);
   static const _deskTapSlop = 8.0;
   PointerDownEvent? _emptyTap;
 
@@ -713,6 +714,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _tipValue.dispose();
     _hideTipName?.cancel();
     _tipName.dispose();
+    _layerMessage.dispose();
     _clearFillHover();
     _pendingFill?.cancel();
     _editableFill?.cancel();
@@ -1037,6 +1039,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _hideTipName?.cancel();
     _hideTipName = null;
     _tipName.value = null;
+    _layerMessage.value = null;
   }
 
   void _previewTipValue(String? value) {
@@ -2152,7 +2155,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   void _layerNotice(String message) {
     _clearTipName();
-    _tipName.value = message;
+    // The tip name also drives a footprint at the centre of the paper.
+    // Keep the picking target unobscured.
+    _layerMessage.value = message;
     _hideTipName = Timer(const Duration(milliseconds: 1400), _clearTipName);
   }
 
@@ -3697,19 +3702,21 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           IgnorePointer(
             child: Align(
               alignment: const Alignment(0, -.62),
-              child: ValueListenableBuilder<String?>(
-                valueListenable: _tipName,
-                builder: (_, name, _) => name == null
-                    ? const SizedBox.shrink()
-                    : UprightControl(
-                        child: ChromeIsland(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Colors.white, fontSize: 14)),
-                          ),
-                        ),
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_tipName, _layerMessage]),
+                builder: (_, _) {
+                  final name = _layerMessage.value ?? _tipName.value;
+                  if (name == null) return const SizedBox.shrink();
+                  return UprightControl(
+                    child: ChromeIsland(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 14)),
                       ),
+                    ),
+                  );
+                },
               ),
             ),
           ),

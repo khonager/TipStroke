@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gesture_options.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/tip_adjustment_stamp.dart';
 import 'package:ink_lab/tool_dock.dart';
 
 import 'support/canvas_snapshot.dart';
@@ -129,6 +130,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(item);
     await t.pumpAndSettle();
+    expect(find.byType(TipAdjustmentPreview), findsNothing);
     expect(
       t.widget<ToolDock>(find.byType(ToolDock)).action,
       DrawingAction.layerPicker,
@@ -173,6 +175,7 @@ void main() {
       expect((s.undoToken, s.undoCount, s.redoCount), history);
       expect(s.compositePixel(48, 64), pixel);
       expect(find.text('Selected · Accent'), findsWidgets);
+      expect(find.byType(TipAdjustmentPreview), findsNothing);
       await view.close();
     },
     variant: TargetPlatformVariant({
