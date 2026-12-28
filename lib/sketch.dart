@@ -1376,6 +1376,19 @@ class Sketch {
   }
   double get contactDiameter => _strokeDiameter;
 
+  // Only the editor scheduler can paint a pending-input overlay. A direct
+  // caller supplying a slice deadline still expects the first rows now.
+  bool _guideFrame = false;
+  void withInputGuide(void Function() start) {
+    final prior = _guideFrame;
+    _guideFrame = true;
+    try {
+      start();
+    } finally {
+      _guideFrame = prior;
+    }
+  }
+
   // Scheduling only. Large stamps whose pigment can't be previewed should
   // give the neutral pointer guide the first frame, even in Standard. The
   // exact cursor, including Standard's whole-dab boundaries, stays unchanged.
@@ -2704,7 +2717,9 @@ class Sketch {
       {bool initial = true}) {
     // Preserve the exact input, RNG and pigment state until the first frame
     // is submitted. Synchronous drains and resumptions cannot defer again.
-    if (initial && deadline != null && (inkMode == InkMode.frame || inkMode == InkMode.viewport || guideFirst)) {
+    if (initial && deadline != null &&
+        (inkMode == InkMode.frame || inkMode == InkMode.viewport ||
+            (_guideFrame && guideFirst))) {
       final speed = strokeSpeed;
       _stampContinuation = (limit) {
         strokeSpeed = speed;

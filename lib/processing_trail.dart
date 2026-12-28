@@ -303,7 +303,7 @@ class ProcessingTrail {
     }
     final budget = _inputBudget(doc);
     _watch.start();
-    stamp(() => _watch.elapsedMicroseconds >= budget);
+    doc.withInputGuide(() => stamp(() => _watch.elapsedMicroseconds >= budget));
     _watch.stop();
     _bufferGuide = doc.inkMode != InkMode.viewport && doc.guideFirst;
     if (doc.inkMode == InkMode.viewport &&
