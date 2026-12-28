@@ -1819,7 +1819,17 @@ class Sketch {
   int? layerAt(Offset point) {
     if (!point.isFinite || point.dx < 0 || point.dy < 0 ||
         point.dx >= width || point.dy >= height) return null;
-    final x = point.dx.floor(), y = point.dy.floor();
+    return _layerSample(point.dx.floor(), point.dy.floor()).hit;
+  }
+
+  /// The picker lens needs original pixel boundaries even when the visible
+  /// canvas uses a reduced tile level. Null is outside the paper.
+  int? layerPickerPixel(int x, int y) {
+    if (x < 0 || y < 0 || x >= width || y >= height) return null;
+    return _layerSample(x, y).color;
+  }
+
+  ({int? hit, int color}) _layerSample(int x, int y) {
     final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
     final offset = (y % tileSize) * tileSize + x % tileSize;
     var below = previewBase?.call(x, y) ?? backgroundAt(x, y);
@@ -1856,7 +1866,7 @@ class Sketch {
       }
       below = result;
     }
-    return hit;
+    return (hit: hit, color: below);
   }
 
   int compositePixel(

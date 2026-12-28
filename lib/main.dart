@@ -2210,7 +2210,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         drawingAction = DrawingAction.layerPicker;
         colorAction = null;
       });
-      _layerNotice('Tap artwork to select its layer');
+      _layerNotice('Drag to aim, release to select a layer');
       return;
     }
     _leaveLayerPicker();
@@ -4610,6 +4610,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   late final _laser = LaserPointer(this);
   int? _laserPointer, _layerPickPointer;
   bool get _pickingLayer => widget.drawingAction == DrawingAction.layerPicker;
+  final _layerSample = ValueNotifier<Offset?>(null);
+
+  void _startLayerPick(int pointer, Offset position) {
+    _layerPickPointer = pointer;
+    _layerSample.value = position;
+  }
+
+  void _clearLayerPick() {
+    _layerPickPointer = null;
+    _layerSample.value = null;
+  }
+
   bool get _hand => widget.drawingAction == DrawingAction.hand;
   bool get _pointing => widget.drawingAction == DrawingAction.laser;
   bool get _showBrushHover => widget.vector == null && !_hand && !_pointing && !_pickingLayer && widget.gestures.hover && !widget.navigationOnly &&
@@ -4621,7 +4633,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) _clearStylusHover();
+    if (state != AppLifecycleState.resumed) {
+      _clearStylusHover();
+      if (widget.gestures.hold == PenShortcut.layerPicker) holdTimer?.cancel();
+      _clearLayerPick();
+    }
     if (widget.doc.inkMode == InkMode.viewport || state == AppLifecycleState.resumed) {
       _processing.suspend(state != AppLifecycleState.resumed);
     }
@@ -5604,6 +5620,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   @override
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
+    if (_layerPickPointer != null &&
+        (old.doc != widget.doc || generation != widget.doc.generation ||
+            old.drawingAction != widget.drawingAction || widget.navigationOnly)) {
+      _clearLayerPick();
+    }
     if (old.doc != widget.doc || generation != widget.doc.generation) {
       if (old.doc != widget.doc) _inkTrials = null;
       _inkTrials?.cancel();
@@ -6118,6 +6139,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _processing.clear();
     _laser.dispose();
     fingerSample.dispose();
+    _layerSample.dispose();
     fillFeedback.dispose();
     _gapMotion.dispose();
     fitAnimation.dispose();
@@ -6314,6 +6336,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   void abort({bool preservePolygon = false}) {
     _pendingTouch = null;
+    _clearLayerPick();
     if (viewportPending) {
       if (_processing.capturing != null) {
         _processing.following.removeLast().samples.clear();
@@ -6334,7 +6357,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _deskStroke.clear();
     widget.vector?.cancelStroke();
     _laserPointer = null;
-    _layerPickPointer = null;
     _laser.clear();
     fingerDragShortcut = null;
     fingerSample.value = null;
@@ -6668,6 +6690,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           if (widget.gestures.hold == PenShortcut.pick) {
             fingerDragShortcut = (pointer: e.pointer, action: PenShortcut.pick);
             previewFingerSample(e.localPosition);
+          } else if (widget.gestures.hold == PenShortcut.layerPicker) {
+            final box = context.findRenderObject() as RenderBox;
+            _startLayerPick(e.pointer, box.globalToLocal(pointers[e.pointer] ?? e.position));
           } else {
             widget.onShortcut(widget.gestures.hold, logical(e.localPosition));
           }
@@ -6700,6 +6725,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       // belong to the document coordinate system and survive camera changes.
       if (camera) {
         _pendingTouch = null;
+        _clearLayerPick();
       } else {
         abort(preservePolygon: true);
       }
@@ -6710,7 +6736,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (navigating || widget.navigationOnly) return;
     if (_hand || _pointing || _pickingLayer) stylus = pen(e);
     if (_pickingLayer) {
-      _layerPickPointer = e.pointer;
+      _startLayerPick(e.pointer, e.localPosition);
       return;
     }
     if (_hand) return;
@@ -7024,7 +7050,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     pointers[e.pointer] = e.position;
-    if (_layerPickPointer == e.pointer) return;
+    if (_layerPickPointer == e.pointer) {
+      _layerSample.value = e.localPosition;
+      return;
+    }
     if (_laserPointer == e.pointer) {
       _laser.move(e.localPosition);
       return;
@@ -7234,8 +7263,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         ? chord.up(e.pointer, e.timeStamp, cancelled: cancel)
         : 0;
     if (_layerPickPointer == e.pointer) {
-      _layerPickPointer = null;
-      if (!cancel && !navigating && _pickingLayer && !widget.navigationOnly) {
+      _clearLayerPick();
+      if (!cancel && !navigating && !widget.navigationOnly) {
         widget.onShortcut(PenShortcut.layerPicker, logical(e.localPosition));
       }
     }
@@ -7606,7 +7635,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   painter: SelectionTransformPainter(tool, origin, rotation, base * zoom),
                 ),
               ),
-            if (doc.tool == DrawingTool.cloneStamp && widget.vector == null)
+            if (doc.tool == DrawingTool.cloneStamp && widget.vector == null && !_pickingLayer)
               IgnorePointer(child: RepaintBoundary(child: CustomPaint(
                 painter: CloneCursor(doc, origin, rotation, base * zoom, hoverPoint),
               )))
@@ -7627,6 +7656,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   child: CustomPaint(painter: LaserPainter(_laser)),
                 ),
               ),
+            ValueListenableBuilder<Offset?>(
+              valueListenable: _layerSample,
+              builder: (_, position, _) {
+                if (position == null) return const SizedBox.shrink();
+                final point = logical(position);
+                if (!canvasBounds.contains(point)) return const SizedBox.shrink();
+                return ColorPickLoupe.layer(
+                  area: area, at: position, point: point, rotation: rotation,
+                  sample: doc.layerPickerPixel,
+                );
+              },
+            ),
             ValueListenableBuilder<({Offset at, int color})?>(
               valueListenable: fingerSample,
               builder: (context, sample, _) {
@@ -7641,7 +7682,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
               builder: (_, _) {
                 final name = widget.tipName.value;
                 if ((widget.tipValue.value == null && name == null) ||
-                    active != null || widget.vector != null) {
+                    active != null || widget.vector != null ||
+                    _pickingLayer || _layerPickPointer != null) {
                   return const SizedBox.shrink();
                 }
                 // A hovering pen already shows the footprint at its pointer.

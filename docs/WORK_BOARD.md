@@ -1,6 +1,6 @@
 # TipStroke work board
 
-**Layer picker** · [Editor tests](../test/layer_picker_test.dart) cover a rotated, zoomed canvas on Android and Windows layouts, clipped and grouped paint, locks, coverage and blank paper. Check marker alignment with a physical pen.
+**Layer picker** · The loupe follows the pointer and outlines one exact document pixel until release. [Editor tests](../test/layer_picker_test.dart) cover neighboring pixels under zoom and rotation, Android and Windows layouts, finger holds, cancellation, pinch, clipped and grouped paint, locks and blank paper. Check aiming and lift alignment with a physical pen.
 
 **Large worker comparison** · [4K scratch test](BRUSH_ENGINE.md#compare-4k-workers) checks broader worker tile access on disposable paper. Compare verified same-device pairs for lift, settling, frame tails and RSS before considering normal drawing. The 96-tile production policy remains unchanged.
 

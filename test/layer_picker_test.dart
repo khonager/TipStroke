@@ -1,10 +1,11 @@
 import 'dart:typed_data';
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show ImageByteFormat, PointerDeviceKind;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart'
     show kPrimaryStylusButton, kStylusContact;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gesture_options.dart';
 import 'package:ink_lab/sketch.dart';
@@ -35,6 +36,25 @@ Sketch _scene() {
 
 void main() {
   const target = Offset(64.5, 64.5);
+  final lens = find.byKey(const ValueKey('layer-picker-loupe'));
+
+  Future<int> lensColor(WidgetTester t, {int dx = 0, int dy = 0}) async {
+    final box = t.renderObject<RenderRepaintBoundary>(lens);
+    return (await t.runAsync(() async {
+      final image = await box.toImage();
+      try {
+        final bytes = (await image.toByteData(
+          format: ImageByteFormat.rawRgba,
+        ))!;
+        final x = image.width ~/ 2 + dx, y = image.height ~/ 2 + dy;
+        final i = 4 * (y * image.width + x);
+        return bytes.getUint32(i) >>> 8;
+      } finally {
+        image.dispose();
+      }
+    }))!;
+  }
+
   test('top painted coverage, including the same colour, excludes blank paper and hidden content', () {
     final s = _scene();
     expect(s.layerAt(target), 1);
@@ -44,6 +64,8 @@ void main() {
     expect(s.layerAt(const Offset(-.1, 64)), isNull);
     expect(s.layerAt(const Offset(128, 64)), isNull);
     expect(s.layerAt(Offset.infinite), isNull);
+    expect(s.layerPickerPixel(-1, 64), isNull);
+    expect(s.layerPickerPixel(64, 64), s.compositePixel(64, 64));
     s.setLayerOpacity(1, 0);
     expect(s.layerAt(target), 0);
     s.setLayerOpacity(1, .25);
@@ -90,6 +112,7 @@ void main() {
       expect(s.layerAt(target), 0);
       s.previewLayerAppearance(1, 1, LayerBlendMode.normal);
       expect(s.layerAt(target), 1);
+      expect(s.layerPickerPixel(64, 64), 0xffffffff);
       s.clearLayerAppearancePreview();
       s.previewMediaAbove = {s.layerId(1): (x, y) => 0xffabdef0};
       expect(s.layerAt(target), isNull);
@@ -160,13 +183,22 @@ void main() {
       final pixel = s.compositePixel(48, 64);
       await arm(t);
       final pointer = await t.startGesture(
-        view.screen(48.5, 64.5),
+        view.screen(47.5, 64.5),
         kind: desktop ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
       );
       await t.pump(const Duration(milliseconds: 650));
+      expect(lens, findsOneWidget);
+      expect(t.getRect(lens).contains(view.screen(47.5, 64.5)), isFalse);
+      expect(await lensColor(t), s.compositePixel(47, 64) & 0xffffff);
+      await pointer.moveTo(view.screen(48.5, 64.5));
+      await t.pump();
+      expect(await lensColor(t), pixel & 0xffffff);
+      expect(find.byKey(const ValueKey('finger-color-preview')), findsNothing);
+      expect(find.byType(TipAdjustmentPreview), findsNothing);
       expect(s.activeLayer, 0);
       await pointer.up();
       await t.pump();
+      expect(lens, findsNothing);
       expect(s.activeLayer, 1);
       expect(s.selectedLayerCount, 1);
       expect(s.color, 0xff22ccff);
@@ -185,6 +217,44 @@ void main() {
   );
 
   testWidgets(
+    'sub-screen-pixel artwork stays distinct and the lift chooses the last cell',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      final seed = Sketch(width: 128, height: 128);
+      _dots(seed, 0, {63: 0xff2244dd, 64: 0xff2244dd});
+      seed.addLayer();
+      _dots(seed, 1, {64: 0xffff6600});
+      seed.selectLayer(0);
+      await view.open(seed);
+      final paper = view.paper;
+      final doc = paper.widget.doc as Sketch;
+      paper.zoom = .25 / (paper.base as double);
+      paper.rotation = -1.2;
+      await arm(t);
+      final left = view.screen(63.5, 64.5);
+      final right = view.screen(64.5, 64.5);
+      expect((right - left).distance, lessThan(1));
+      final pointer = await t.startGesture(left);
+      await t.pump();
+      expect(await lensColor(t), 0x2244dd);
+      // The adjacent document pixel rotates with the canvas in the lens.
+      expect(await lensColor(t, dx: 4, dy: -10), 0xff6600);
+      await pointer.moveTo(view.screen(-.5, 64.5));
+      await t.pump();
+      expect(lens, findsNothing);
+      await pointer.moveTo(right);
+      await t.pump();
+      expect(await lensColor(t), 0xff6600);
+      expect(doc.activeLayer, 0);
+      await pointer.up();
+      await t.pump();
+      expect(lens, findsNothing);
+      expect(doc.activeLayer, 1);
+      await view.close();
+    },
+  );
+
+  testWidgets(
     'blocked hits, blank paper, cancelled taps and pinch preserve selection',
     (t) async {
       final view = CanvasSnapshot(t);
@@ -200,13 +270,19 @@ void main() {
       );
       await arm(t);
       final contact = await t.startGesture(view.screen(64.5, 64.5));
+      await t.pump();
+      expect(lens, findsOneWidget);
       await contact.cancel();
       await t.pump();
+      expect(lens, findsNothing);
       expect(view.paper.widget.drawingAction, DrawingAction.layerPicker);
       final one = await t.startGesture(view.screen(64.5, 64.5));
+      await t.pump();
+      expect(lens, findsOneWidget);
       final two = await t.startGesture(view.screen(96, 96));
       await two.moveBy(const Offset(0, 55));
       await t.pump();
+      expect(lens, findsNothing);
       await one.up();
       await two.up();
       await t.pumpAndSettle();
@@ -250,19 +326,32 @@ void main() {
       final before = (doc.color, doc.undoToken, doc.redoCount);
       final held = await t.startGesture(view.screen(64.5, 64.5));
       await t.pump(const Duration(milliseconds: 630));
+      expect(lens, findsOneWidget);
+      expect(doc.activeLayer, 0);
+      await held.moveTo(view.screen(48.5, 64.5));
+      await t.pump();
+      expect(await lensColor(t), _ink & 0xffffff);
+      expect(doc.activeLayer, 0);
       await held.up();
       await t.pump();
+      expect(lens, findsNothing);
       expect(doc.activeLayer, 1);
       await t.tap(find.byKey(const ValueKey('dock-eraser')));
       await t.pumpAndSettle();
       expect(doc.tool, DrawingTool.eraser);
       await arm(t);
       final pen = await t.startGesture(
-        view.screen(80.5, 64.5),
+        view.screen(64.5, 64.5),
         kind: PointerDeviceKind.stylus,
       );
+      await t.pump();
+      expect(lens, findsOneWidget);
+      await pen.moveTo(view.screen(80.5, 64.5));
+      await t.pump();
+      expect(doc.activeLayer, 1);
       await pen.up();
       await t.pump();
+      expect(lens, findsNothing);
       expect(doc.activeLayer, 0);
       expect(doc.tool, DrawingTool.eraser);
       expect((doc.color, doc.undoToken, doc.redoCount), before);
