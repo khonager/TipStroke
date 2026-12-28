@@ -1375,6 +1375,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     if (mounted) {
       setState(() => ready = true);
+      if (Platform.isMacOS && Platform.environment['TIPSTROKE_MAC_SMOKE'] == '1' &&
+          store != null && error == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && surface.currentState != null) {
+            stderr.writeln('TIPSTROKE_MAC_EDITOR_READY');
+          }
+        });
+      }
       final history = widget.pageHistory;
       if (history?.pendingRedo case final redo?) {
         history!.pendingRedo = null;

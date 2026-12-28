@@ -6,7 +6,7 @@ The sandbox grants access to user-selected files and microphone input for record
 
 ## Verification
 
-Run `./tipstroke test test/macos_desktop_test.dart` for mouse drawing, keyboard mapping, exit and save, local vault and a simulated Darwin picker round trip. The Mac job builds the release bundle, verifies both machine architectures, ad hoc signature, entitlements, hashes and source revision, launches the archived app, waits for its visible gallery, then opens an automatically generated empty project through Launch Services and checks its original bytes. The signing identity and notarization status are recorded in the release metadata.
+Run `./tipstroke test test/macos_desktop_test.dart` for mouse drawing, keyboard mapping, exit and save, local vault and a simulated Darwin picker round trip. The Mac job builds the release bundle, verifies both machine architectures, ad hoc signature, entitlements, hashes and source revision, launches the archived app, waits for its visible gallery, then opens an automatically generated empty project through Launch Services and checks both the mounted drawing surface and the unchanged original bytes. The verifier permits only the eight matching project and tip pack samples from the pinned shared editor. The signing identity and notarization status are recorded in the release metadata.
 
 On a physical Mac, draw with a mouse, undo with Command-Z and save a copy via the system picker. Reopen the copy from Finder. Check pen pressure and hover separately with a supported tablet and driver. Flutter can deliver external pen events as mouse events on macOS. Automated stylus tests only validate the events the editor receives.
 

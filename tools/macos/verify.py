@@ -12,6 +12,13 @@ import zipfile
 NAME = "TipStroke-macOS-universal.zip"
 INFO = "TipStroke-macOS.json"
 ROOT = "TipStroke.app/Contents/"
+STOCK = {
+    "assets/brushes/Experimental.tipbrushpack",
+    *("assets/samples/" + name + ".tipstroke"
+      for name in ("chart", "garden", "lake", "moon", "orbit", "tide", "wisp")),
+}
+ASSETS = ROOT + "Frameworks/App.framework/Versions/A/Resources/flutter_assets/"
+SOURCE = Path(__file__).resolve().parents[2]
 FAT = {b"\xca\xfe\xba\xbe": 20, b"\xca\xfe\xba\xbf": 32}
 
 
@@ -45,10 +52,17 @@ def verify():
                                TipStrokeRevision=expected["revision"]).items():
             if plist.get(key) != value:
                 raise ValueError(f"{key} got {plist.get(key)!r}, expected {value}")
+        stock = set()
         binaries = set()
         for item in z.infolist():
             name = item.filename
             p = PurePosixPath(name)
+            if name.startswith(ASSETS) and name[len(ASSETS):] in STOCK:
+                relative = name[len(ASSETS):]
+                if stat.S_ISLNK(item.external_attr >> 16) or z.read(item) != (SOURCE / relative).read_bytes():
+                    raise ValueError(f"Modified sample {name}")
+                stock.add(relative)
+                continue
             if (p.is_absolute() or ".." in p.parts or "\\" in name or
                 p.parts[0] not in ("TipStroke.app", "LICENSES", INFO) or
                 p.suffix.lower() in {".p12", ".p8", ".key", ".pem", ".jks", ".mobileprovision",
@@ -70,6 +84,8 @@ def verify():
                         != {0x01000007, 0x0100000C}):
                     raise ValueError(f"Non-universal binary {name}")
                 binaries.add(p.name)
+        if stock != STOCK:
+            raise ValueError(f"Missing factory assets: {STOCK - stock}")
         required = {"TipStroke", "FlutterMacOS", "App", "ffmpegkit", "libavcodec"}
         if not required.issubset(binaries):
             raise ValueError(f"Missing universal binaries: {required - binaries}")

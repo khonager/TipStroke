@@ -43,7 +43,8 @@ def launch(app, temp):
             wait_for(b"TIPSTROKE_MAC_GALLERY_READY")
             run("open", "-a", str(app), str(project))
             wait_for(b"TIPSTROKE_MAC_STAGED")
-            time.sleep(3)
+            wait_for(b"TIPSTROKE_MAC_EDITOR_READY")
+            time.sleep(1)
             messages = log.read_text(errors="replace")
             if process.poll() is not None or project.read_bytes() != before or "Unhandled Exception" in messages:
                 raise RuntimeError("Finder launch failed or changed the original. " + messages[-1000:])
