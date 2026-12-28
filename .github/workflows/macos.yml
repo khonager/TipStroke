@@ -14,7 +14,7 @@ permissions:
   contents: read
 jobs:
   package:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
-          flutter config --no-enable-swift-package-manager
+          flutter config --no-enable-swift-package-manager --no-enable-macos-arm64-only
           bash tools/macos/prepare.sh
           git diff --exit-code -- pubspec.lock
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/kit.zip" https://github.com/sk3llo/ffmpeg_kit_flutter/releases/download/9.1-min/ffmpeg-kit-macos-min-9.1.zip
