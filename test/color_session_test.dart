@@ -143,15 +143,18 @@ void main() {
                       textDirection: direction,
                       child: RepaintBoundary(
                         key: boundary,
-                        child: SizedBox(
-                          width: width,
-                          child: QuickColorShelf(
-                            colors: colors,
-                            drawn: const [],
-                            selected: active,
-                            openPicker: () {},
-                            onSourceChanged: () {},
-                            onSelected: choose,
+                        child: Material(
+                          color: const Color(0xff242424),
+                          child: SizedBox(
+                            width: width,
+                            child: QuickColorShelf(
+                              colors: colors,
+                              drawn: const [],
+                              selected: active,
+                              openPicker: () {},
+                              onSourceChanged: () {},
+                              onSelected: choose,
+                            ),
                           ),
                         ),
                       ),
@@ -191,6 +194,9 @@ void main() {
         expect(await sample(from), red & 0xffffff);
         await t.pump(const Duration(milliseconds: 135));
         expect(await sample(from), blue & 0xffffff);
+        // The first slot stays bare under the moving color, even during an
+        // active tap. A Material splash would lighten its empty center.
+        expect(await sample(to), 0x242424);
         expect(
           await sample(Offset.lerp(from, to, .5)! - const Offset(0, 5)),
           red & 0xffffff,

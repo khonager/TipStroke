@@ -7,13 +7,15 @@ import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/session.dart';
 import 'package:ffmpeg_kit_flutter_new_min/ffprobe_kit.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:tipstroke_media/desktop_tools.dart';
 
 import 'sketch.dart';
 
 Future<String> _run(List<String> args, {bool probe = false}) async {
   final command = ['-v', 'error', ...args];
   if ((Platform.isLinux || Platform.isWindows)) {
-    final r = await Process.run(probe ? 'ffprobe' : 'ffmpeg', command);
+    final tool = probe ? DesktopTool.ffprobe : DesktopTool.ffmpeg;
+    final r = await Process.run(await tool.resolve(), command);
     if (r.exitCode != 0)
       throw FormatException('Could not decode sound. ${r.stderr}');
     return r.stdout as String;
@@ -250,22 +252,28 @@ Future<void> addSoundToMovie(
 }
 
 Future<Uint8List> waveform(File file, int durationUs) async {
-  final dir = await Directory.systemTemp.createTemp('peaks-');
+  // A Windows drive colon or a quote in a username is filter syntax.
+  // On Windows, send the small peak list to stdout instead of interpolating
+  // a filesystem path into the FFmpeg filter graph.
+  final dir = Platform.isWindows
+      ? null
+      : await Directory.systemTemp.createTemp('peaks-');
   try {
-    final out = File('${dir.path}/levels');
+    final out = dir == null ? null : File('${dir.path}/levels');
     // Reduce to one peak per block in the native decoder.
     final block = (durationUs * 8000 / 1000000 / 1024).ceil().clamp(1, 65536);
-    await _run([
+    final peaks = await _run([
       ..._input(file),
       '-vn',
       '-af',
-      'aresample=8000,aformat=channel_layouts=mono,asetnsamples=n=$block,astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.Peak_level:file=${out.path}',
+      'aresample=8000,aformat=channel_layouts=mono,asetnsamples=n=$block,astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.Peak_level:file=${out?.path ?? "-"}',
       '-f',
       'null',
       '-',
     ]);
     final levels = <int>[];
-    for (final line in await out.readAsLines()) {
+    final lines = out == null ? peaks.split('\n') : await out.readAsLines();
+    for (final line in lines) {
       if (line.contains('Peak_level=')) {
         final db = double.tryParse(line.split('=').last) ?? -120;
         levels.add((255 * math.pow(10, db / 40)).round().clamp(0, 255));
@@ -273,7 +281,7 @@ Future<Uint8List> waveform(File file, int durationUs) async {
     }
     return Uint8List.fromList(levels);
   } finally {
-    await dir.delete(recursive: true);
+    await dir?.delete(recursive: true);
   }
 }
 
@@ -406,14 +414,18 @@ class TimelineSound {
       _queued = true;
       return;
     }
-    if (player == null && (!(Platform.isLinux || Platform.isWindows) || _dir == null)) return;
+    if (player == null &&
+        (!(Platform.isLinux || Platform.isWindows) || _dir == null))
+      return;
     _busy = true;
     final request = ++_request;
     _lastSeek = _clock.elapsedMicroseconds;
     try {
       if (player == null) {
+        final executable = await DesktopTool.ffplay.resolve();
+        if (_closed || request != _request || !_active || _dir == null) return;
         _desktop?.kill();
-        final proc = await Process.start('ffplay', [
+        final proc = await Process.start(executable, [
           '-v',
           'quiet',
           '-autoexit',

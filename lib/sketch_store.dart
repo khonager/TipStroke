@@ -620,8 +620,11 @@ class SketchStore {
   Future<void> resumeArchive() => _exclusive(() async {
     _base = await _identity();
   });
-  Future<void> readVersion(Sketch doc, File manifest) =>
-      _exclusive(() => _load(doc, manifest));
+  Future<void> readVersion(
+    Sketch doc,
+    File manifest, {
+    Map<String, WeakReference<Uint32List>>? frameTiles,
+  }) => _exclusive(() => _load(doc, manifest, frameTiles: frameTiles));
   bool _prunedArchive = false;
 
   Future<void> saveCaptured(

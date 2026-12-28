@@ -2,15 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// Linux uses local FFmpeg tools on demand. No media service runs at startup.
+import 'desktop_tools.dart';
+
+/// Desktop uses local FFmpeg tools on demand. No service runs at startup.
 class LinuxMedia {
   static Future<ProcessResult> _run(
-    String tool,
+    DesktopTool tool,
     List<String> arguments, {
     bool binary = false,
   }) async {
     final result = await Process.run(
-      tool,
+      await tool.resolve(),
       arguments,
       stdoutEncoding: binary ? null : utf8,
     );
@@ -22,7 +24,7 @@ class LinuxMedia {
   }
 
   static Future<Map<String, num>> info(String path) async {
-    final result = await _run('ffprobe', [
+    final result = await _run(DesktopTool.ffprobe, [
       '-v',
       'error',
       '-protocol_whitelist',
@@ -87,7 +89,7 @@ class LinuxMedia {
       '-protocol_whitelist',
       'file,pipe',
     ];
-    final result = await _run('ffmpeg', [
+    final result = await _run(DesktopTool.ffmpeg, [
       ...flags,
       '-ss',
       (ms / 1000).toStringAsFixed(3),
@@ -109,7 +111,7 @@ class LinuxMedia {
     );
     try {
       final last = File('${scratch.path}/last.png');
-      await _run('ffmpeg', [
+      await _run(DesktopTool.ffmpeg, [
         ...flags,
         '-sseof',
         '-1',

@@ -431,6 +431,21 @@ class ReplayTiming {
   int indexOf(int step) => steps <= 1 ? 0 : (step * (count - 1) / (steps - 1)).round();
   int boundary(int i) => count == 0 ? 0 : (i * total / count).round();
   int micros(int i) => (boundary(i) * 1000000 / fps).round();
+
+  // Last presentation boundary reached on the export timeline, including
+  // uneven holds. Never walk a queue of missed preview frames.
+  int indexAt(int elapsedUs) {
+    var low = 0, high = count;
+    while (low + 1 < high) {
+      final mid = (low + high) ~/ 2;
+      if (micros(mid) <= elapsedUs) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    return low;
+  }
 }
 
 ClipSource progressSource(
@@ -464,9 +479,10 @@ ClipSource progressSource(
 
 /// Keep the entire historical sheet visible inside the final replay frame.
 Future<Uint8List> renderProgressFrame(
-  ProgressRecording recording, int index, int width, int height,
-) async {
-  final doc = await recording.frame(index);
+  ProgressRecording recording, int index, int width, int height, {
+  bool preview = false,
+}) async {
+  final doc = await (preview ? recording.playbackFrame(index) : recording.frame(index));
   final sourceWidth = doc.width;
   final sourceHeight = doc.height;
   final scale = math.min(width / sourceWidth, height / sourceHeight);

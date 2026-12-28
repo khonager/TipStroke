@@ -149,6 +149,7 @@ class ProgressRecording {
   }
 
   Future<void> closePlayback() async {
+    _playbackTiles.clear();
     _closeRequested = true;
     if (_exportReaders == 0) _original?.releaseFrame();
   }
@@ -389,7 +390,17 @@ class ProgressRecording {
   int get width => _width;
   int get height => _height;
 
-  Future<Sketch> frame(int index) async {
+  // Only immutable, content-addressed tiles from the previous preview. No
+  // strong references to finished frames or shared state with the exporter.
+  final _playbackTiles = <String, WeakReference<Uint32List>>{};
+  Future<Sketch> playbackFrame(int index) {
+    if (_ids.isEmpty || index < (_original?.count ?? 0)) return frame(index);
+    return _readFrame(index, playback: true);
+  }
+
+  Future<Sketch> frame(int index) => _readFrame(index);
+
+  Future<Sketch> _readFrame(int index, {bool playback = false}) async {
     if (index < 0 || index >= count)
       throw RangeError.index(index, this, 'frame', null, count);
     final prefix = _original?.count ?? 0;
@@ -399,7 +410,11 @@ class ProgressRecording {
     await SketchStore(
       store.file,
       retainVersions: true,
-    ).readVersion(doc, _frame(_ids[index - prefix]));
+    ).readVersion(
+      doc,
+      _frame(_ids[index - prefix]),
+      frameTiles: playback ? _playbackTiles : null,
+    );
     return doc;
   }
 }
