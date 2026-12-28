@@ -252,6 +252,7 @@ const legendIcons = <(String, ReplaceableIcon, String)>[
   ('Common controls', TipIcon(Icons.copy_outlined), 'Copy a color code or report to the clipboard'),
   ('Tips and colors', TipIcon(Icons.palette_outlined), 'Open a color palette'),
   ('Layers and images', StudioIcon(StudioGlyph.blend), 'Layer blending'),
+  ('Drawing', TipIcon(Icons.layers_rounded), 'Layer picker · Tap artwork to select its layer'),
 ];
 
 Future<void> showIconLegend(BuildContext context, IconEditorBuilder editor) =>

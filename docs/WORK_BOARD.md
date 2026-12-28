@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Layer picker** · [Editor tests](../test/layer_picker_test.dart) cover a rotated, zoomed canvas on Android and Windows layouts, clipped and grouped paint, locks, coverage and blank paper. Check marker alignment with a physical pen.
+
 **Large worker comparison** · [4K scratch test](BRUSH_ENGINE.md#compare-4k-workers) checks broader worker tile access on disposable paper. Compare verified same-device pairs for lift, settling, frame tails and RSS before considering normal drawing. The 96-tile production policy remains unchanged.
 
 **Tip Studio pressure** · 4898724 aligned light stylus contact on the test pad with the canvas. Android CI passed, Development 220571089 was signed and TestFlight 366 reached internal testing.

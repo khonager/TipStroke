@@ -14,6 +14,7 @@ import 'tip_controls.dart';
 enum DrawingAction {
   hand,
   laser,
+  layerPicker,
   strokeEraser,
   lassoFill,
   colorPush;
@@ -31,6 +32,7 @@ enum TrayTool {
   pixelate('Pixelate', TipIcon(Icons.grid_view_rounded)),
   hand('Hand', TipIcon(Icons.pan_tool_outlined)),
   laser('Laser pointer', StudioIcon(StudioGlyph.laser)),
+  layerPicker('Layer picker', TipIcon(Icons.layers_rounded)),
   lassoFill('Lasso fill', LassoFillGlyph()),
   colorPush('Color push', StudioIcon(StudioGlyph.push)),
   text('Text', TipIcon(Icons.text_fields)),
