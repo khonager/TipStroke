@@ -10,7 +10,7 @@ import 'share_activity.dart';
 import 'media_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
-enum ExportDestination { ask, library, files, share }
+enum ExportDestination { ask, library, files, share, downloads }
 
 const _saveChoices = [
   ExportDestination.ask,
@@ -25,6 +25,7 @@ String exportDestinationLabel(ExportDestination value) => switch (value) {
   ExportDestination.library => _library,
   ExportDestination.files => 'Files',
   ExportDestination.share => 'Share',
+  ExportDestination.downloads => 'Save to Downloads',
 };
 
 String exportBaseName(String value) {
@@ -46,8 +47,9 @@ Future<void> showExportSettings(BuildContext context) =>
 
 Future<ExportDestination?> chooseExportDestination(
   BuildContext context,
-  String mime,
-) async {
+  String mime, {
+  bool offerVerifiedDownload = false,
+}) async {
   if ((!mime.startsWith('image/') && !mime.startsWith('video/')) ||
       ![
         TargetPlatform.android,
@@ -63,6 +65,14 @@ Future<ExportDestination?> chooseExportDestination(
     builder: (ctx) => SimpleDialog(
       title: const Text('Save export to'),
       children: [
+        if (offerVerifiedDownload &&
+            defaultTargetPlatform == TargetPlatform.android)
+          ListTile(
+            leading: const TipIcon(Icons.download_outlined),
+            title: Text(exportDestinationLabel(ExportDestination.downloads)),
+            subtitle: const Text('Downloads/TipStroke'),
+            onTap: () => Navigator.pop(ctx, ExportDestination.downloads),
+          ),
         for (final value in [
           ExportDestination.library,
           ExportDestination.files,

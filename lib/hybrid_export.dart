@@ -61,6 +61,8 @@ class _RegionState extends State<_RegionDialog> {
     final copy = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
+        constraints: const BoxConstraints(maxWidth: 440),
+        scrollable: true,
         title: Text(
           reported == null ? 'Could not verify the PNG' : 'File size differs',
         ),
@@ -82,6 +84,10 @@ class _RegionState extends State<_RegionDialog> {
       ),
     );
     if (copy != true || !mounted) return null;
+    return _download(stage, name, length);
+  }
+
+  Future<String> _download(File stage, String name, int length) async {
     final saved = await saveVerifiedDownload(stage, name, 'image/png', length);
     return 'Saved to Downloads/TipStroke/${saved.name}';
   }
@@ -110,7 +116,11 @@ class _RegionState extends State<_RegionDialog> {
         folder = Directory.fromUri(path);
         destination = ExportDestination.files;
       } else {
-        final choice = await chooseExportDestination(context, mime);
+        final choice = await chooseExportDestination(
+          context,
+          mime,
+          offerVerifiedDownload: true,
+        );
         if (choice == null) return;
         destination = choice;
         folder = Directory.systemTemp;
@@ -139,6 +149,8 @@ class _RegionState extends State<_RegionDialog> {
         }
         stage.renameSync(target.path);
         receipt = 'Saved $name';
+      } else if (destination == ExportDestination.downloads) {
+        receipt = await _download(stage, name, await stage.length());
       } else {
         final length = await stage.length();
         if (!mounted) return;

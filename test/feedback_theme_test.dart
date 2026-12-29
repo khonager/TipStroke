@@ -56,6 +56,18 @@ void main() {
         expect(notice.shape, Theme.of(ctx).popupMenuTheme.shape);
         expect(notice.shape, isA<RoundedRectangleBorder>());
 
+        // Measure the surface itself. The enclosing SnackBar also represents
+        // the transparent margin, which must be clear on side-rail layouts.
+        final bottom = t.getBottomLeft(find.byWidget(notice)).dy;
+        final footer = find.byType(CanvasFooter);
+        if (size.width > size.height) {
+          expect(footer, findsNothing);
+          expect(size.height - bottom, closeTo(10, 1));
+        } else {
+          expect(footer, findsOneWidget);
+          expect(t.getTopLeft(footer).dy - bottom, closeTo(10, 1));
+        }
+
         final bounds = t.getRect(saved);
         expect(bounds.width, greaterThan(80));
         expect(bounds.center.dx, closeTo(size.width / 2, 1));

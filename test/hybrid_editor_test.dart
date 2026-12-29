@@ -151,6 +151,101 @@ class _Editor {
 }
 
 void main() {
+  testWidgets('Hybrid fills the window while only its islands intercept input', (
+    t,
+  ) async {
+    const phone = Size(390, 844);
+    t.view.padding = const FakeViewPadding(top: 28, bottom: 24);
+    t.view.viewPadding = const FakeViewPadding(top: 28, bottom: 24);
+    addTearDown(t.view.resetViewPadding);
+    addTearDown(t.view.resetPadding);
+    final e = await _Editor.mount(t, phone);
+    await e.open();
+    expect(t.getRect(e.canvas), Offset.zero & phone);
+    expect(e.state.visibleArea.size, phone);
+    Future<void> noticeClearsDock() async {
+      final messenger = ScaffoldMessenger.of(t.element(e.canvas));
+      messenger.showSnackBar(const SnackBar(content: Text('Saved notice')));
+      await t.pumpAndSettle();
+      final panel = find
+          .ancestor(
+            of: find.text('Saved notice'),
+            matching: find.byType(Material),
+          )
+          .first;
+      final dock = find
+          .ancestor(
+            of: find.byKey(const ValueKey('hybrid-width')),
+            matching: find.byType(ChromeIsland),
+          )
+          .first;
+      expect(t.getTopLeft(dock).dy - t.getBottomLeft(panel).dy, closeTo(15, 1));
+      messenger.removeCurrentSnackBar();
+      await t.pumpAndSettle();
+    }
+
+    await noticeClearsDock();
+    expect(t.getRect(find.byType(BackButton)).top, greaterThanOrEqualTo(28));
+    expect(
+      t.getRect(find.byKey(const ValueKey('hybrid-width'))).bottom,
+      lessThanOrEqualTo(phone.height - 24),
+    );
+
+    // Disabled controls and noninteractive parts of the dock still shield ink.
+    await t.tapAt(t.getCenter(find.byTooltip('Undo')));
+    await t.tapAt(t.getCenter(find.textContaining('Scalable')));
+    await e.press('Rectangle');
+    await e.press('Round pen');
+    await t.pumpAndSettle();
+    expect(e.book.length, 0);
+    expect(e.state.pending || e.state.drawing, isFalse);
+
+    // Between the two groups at the top, a pen still reaches the artwork.
+    final gap = Offset(124, t.getCenter(find.byType(BackButton)).dy);
+    await e.draw(gap - e.center, gap - e.center + const Offset(0, 54));
+    final a = await t.startGesture(const Offset(125, 12));
+    final b = await t.startGesture(const Offset(225, 12));
+    await b.moveBy(const Offset(50, 12));
+    await b.up();
+    await a.up();
+    await e.wait(() => !e.state.refreshing);
+    final camera = (e.state.zoom, e.state.center);
+    expect(camera.$1, greaterThan(1));
+    expect(camera.$2, isNot(Offset.zero));
+    t.view.padding = const FakeViewPadding(left: 38, right: 8, bottom: 14);
+    t.view.viewPadding = const FakeViewPadding(left: 38, right: 8, bottom: 14);
+    for (final size in const [
+      Size(844, 390),
+      Size(1152, 720),
+      Size(1440, 900),
+    ]) {
+      t.view.physicalSize = size;
+      await t.pumpAndSettle();
+      expect(t.getRect(e.canvas), Offset.zero & size);
+      expect((e.state.zoom, e.state.center), camera);
+      expect(e.state.visibleArea.width, closeTo(size.width / camera.$1, .001));
+      expect(
+        e.state.visibleArea.height,
+        closeTo(size.height / camera.$1, .001),
+      );
+      expect(t.getRect(find.byType(BackButton)).left, greaterThanOrEqualTo(38));
+      await noticeClearsDock();
+    }
+    final mouse = await t.startGesture(
+      const Offset(104, 850),
+      kind: ui.PointerDeviceKind.mouse,
+    );
+    await mouse.moveBy(const Offset(50, 0));
+    await mouse.up();
+    await e.wait(() => !e.state.pending && !e.state.refreshing && !e.book.busy);
+    expect(e.book.length, 2);
+    await e.close();
+    await e.open();
+    expect((e.state.zoom, e.state.center), camera);
+    expect(e.book.length, 2);
+    await e.close();
+  });
+
   testWidgets(
     'Phone uses shared controls, retains scalable outlines, pigment and redo',
     (t) async {
@@ -267,6 +362,11 @@ void main() {
         });
         try {
           await e.open();
+          expect(e.state.visibleArea.size, const Size(360, 650));
+          // Behind Export at the top and inside the bottom toolbar's row.
+          // The pen starts outside each island and travels under the control.
+          await e.draw(const Offset(-65, -300), const Offset(-145, -300));
+          await e.draw(const Offset(-110, 322), const Offset(-110, 265));
           await e.draw(const Offset(-40, -30), const Offset(40, -30));
           await e.press('Watercolor Wash');
           await e.draw(const Offset(-60, 25), const Offset(60, 25));
@@ -324,6 +424,9 @@ void main() {
               .a
               .toInt();
           expect(alpha(0, -30), greaterThan(0));
+          expect(alpha(-115, -300), greaterThan(0));
+          expect(alpha(-110, 292), greaterThan(0));
+          expect(alpha(115, 292), 0);
           expect(alpha(0, 25), greaterThan(0));
           expect(alpha(-100, -80), 0);
           expect(e.book.revision, version);
@@ -495,7 +598,12 @@ void main() {
         }
       }
 
-      for (final scale in [1, 2, 4]) {
+      for (final (scale, direct) in const [
+        (1, false),
+        (1, true),
+        (2, false),
+        (4, false),
+      ]) {
         await e.press('Export visible canvas');
         if (scale > 1) {
           await t.tap(find.text('$scale×'));
@@ -511,16 +619,31 @@ void main() {
         await t.tap(find.byKey(const ValueKey('hybrid-save-png')));
         await e.wait(() => find.text('Files').evaluate().isNotEmpty);
         await t.pump(const Duration(milliseconds: 350));
-        await t.tap(find.text('Files'));
+        expect(find.text('Gallery'), findsOneWidget);
+        expect(find.text('Downloads/TipStroke'), findsOneWidget);
+        await t.tap(find.text(direct ? 'Save to Downloads' : 'Files'));
         await e.wait(() => calls.isNotEmpty, attempts: 7500);
         final request = calls.removeAt(0);
-        expect(request.method, 'saveFileFromPath');
+        expect(
+          request.method,
+          direct ? 'saveDownloadFromPath' : 'saveFileFromPath',
+        );
         final file = File(request.arguments['path'] as String);
         final length = file.lengthSync();
         expect(request.arguments['verifyBytes'], length);
         expect(request.arguments['mime'], 'image/png');
         await t.runAsync(() => _checkHybridPng(file, scale, area: area));
-        if (scale == 1) {
+        if (direct) {
+          complete({'name': 'direct.png', 'bytes': length});
+          await e.wait(() => !file.parent.existsSync());
+          await t.pumpAndSettle();
+          expect(
+            find.text('Saved to Downloads/TipStroke/direct.png'),
+            findsOneWidget,
+          );
+          expect(calls, isEmpty);
+          await t.pump(const Duration(seconds: 5));
+        } else if (scale == 1) {
           complete(false);
           await e.wait(
             () =>
@@ -542,6 +665,23 @@ void main() {
           );
           await t.pump(const Duration(milliseconds: 350));
           expect(file.lengthSync(), length);
+          expect(
+            t
+                .getSize(
+                  find
+                      .ancestor(
+                        of: find.text(
+                          scale == 2
+                              ? 'File size differs'
+                              : 'Could not verify the PNG',
+                        ),
+                        matching: find.byType(Material),
+                      )
+                      .first,
+                )
+                .width,
+            lessThanOrEqualTo(440),
+          );
           if (scale == 2) {
             expect(
               find.textContaining('$length bytes matched'),

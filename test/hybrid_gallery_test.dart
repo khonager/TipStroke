@@ -169,6 +169,7 @@ void main() {
       final editor = t.widget<HybridEditor>(find.byType(HybridEditor));
       expect(editor.title, 'Line study');
       final pad = find.byType(WorldPad);
+      expect(t.getRect(pad), const Rect.fromLTWH(0, 0, 390, 844));
       final book = t.widget<WorldPad>(pad).book;
       final start = t.getCenter(pad);
       final pen = await t.startGesture(start, kind: PointerDeviceKind.stylus);
@@ -185,6 +186,7 @@ void main() {
       await _ready(t, card);
       await t.tap(card);
       await _ready(t, _key('hybrid-ready'));
+      expect(t.getRect(pad), const Rect.fromLTWH(0, 0, 390, 844));
       expect(t.widget<WorldPad>(pad).book.length, 1);
       await t.binding.handlePopRoute();
       await _ready(t, card);
