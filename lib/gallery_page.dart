@@ -165,7 +165,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   Widget _stackExit(Widget button) => DragTarget<String>(
     onWillAcceptWithDetails: (d) {
       final parent = stack;
-      if (parent == null || selecting || reordering || busy ||
+      if (parent == null || (selecting && _dragSelection == null) || reordering || busy ||
           layout.membership[d.data] != parent) return false;
       _backHover?.cancel();
       _backHover = Timer(const Duration(milliseconds: 420), () {
@@ -179,7 +179,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       return true;
     },
     onLeave: (_) => _backHover?.cancel(),
-    onAcceptWithDetails: (_) => _backHover?.cancel(),
+    onAcceptWithDetails: (d) => _cancelCarry(d.data),
     builder: (_, candidates, _) => AnimatedContainer(
       duration: const Duration(milliseconds: 150),
       decoration: BoxDecoration(
@@ -193,6 +193,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   void _cancelCarry(String source) {
     _backHover?.cancel();
+    _dragSelection = null;
     _stopDragScroll();
     if (_carried == source) {
       setState(() {
@@ -292,6 +293,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   EdgeDraggingAutoScroller? dragScroller;
   Offset? _dragPoint;
   ({String id, Offset origin})? _heldDrawing;
+  List<String>? _dragSelection;
   ({int start, Set<String> before, bool add})? _sweep;
   ({String source, GalleryMasonryDelegate grid, List<String> cells})? _dragLayout;
   final _dropHighlight = ValueNotifier<({String id, bool group, bool after})?>(null);
@@ -1022,7 +1024,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
     void cancelSweep() {
       final sweep = _sweep;
-      if (sweep != null && mounted && selecting) {
+      if (sweep == null) return;
+      if (mounted && selecting) {
         setState(() => selected..clear()..addAll(sweep.before));
       }
       _stopDragScroll();

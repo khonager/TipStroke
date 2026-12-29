@@ -113,6 +113,45 @@ class GalleryLayout {
     }
   }
 
+  // Keep the destination cover first, then append the incoming drawings in
+  // gallery order. Publish the complete membership and order in one rename.
+  Future<void> stackDrawings(
+    List<GalleryProject> projects, List<String> incoming, String target,
+  ) async {
+    final live = projects.map((p) => p.id).toSet();
+    final moving = incoming.toSet();
+    final existing = stacks.containsKey(target);
+    if (moving.isEmpty || !live.containsAll(moving) || moving.contains(target) ||
+        moving.any((id) => membership[id] == target) ||
+        !existing && (!live.contains(target) || membership.containsKey(target))) {
+      throw const FormatException('The drawings or destination have changed.');
+    }
+    final previous = List.of(order);
+    final parents = {for (final id in moving) id: membership[id]};
+    final children = existing ? visibleIds(projects, target) : [target];
+    final home = existing ? null : visibleIds(projects, null);
+    final dest = existing ? target : addStack('Stack');
+    if (home != null) {
+      order.removeWhere({...home, dest}.contains);
+      home[home.indexOf(target)] = dest;
+      order.addAll(home.where((id) => !moving.contains(id)));
+      move(target, dest);
+    }
+    for (final id in moving) {
+      move(id, dest);
+    }
+    order.removeWhere({...children, ...moving}.contains);
+    order.addAll([...children, ...moving]);
+    try {
+      await save();
+    } catch (_) {
+      if (!existing) unstack(dest);
+      parents.forEach(move);
+      order..clear()..addAll(previous);
+      rethrow;
+    }
+  }
+
   String addStack(String name) {
     final id = 'stack-${DateTime.now().microsecondsSinceEpoch}';
     stacks[id] = name;
