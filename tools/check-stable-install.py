@@ -93,14 +93,15 @@ if __name__ == '__main__':
         if not previous:
             await_ui('New drawing', True)
             await_ui('Create', True)
-            await_ui('Brushes')
+            await_ui('Canvas actions')
             w, h = map(int, re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size'))[-1])
             adb('shell', 'input', 'stylus', 'swipe', str(w//3), str(h//2), str(2*w//3), str(h//2), '400')
         else:
             await_ui('Untitled', True)
-            await_ui('Brushes')
+            await_ui('Canvas actions')
         visible_ink()
         adb('shell', 'input', 'keyevent', 'BACK')
+        await_ui('New drawing')
         await_ui('Untitled')
         adb('shell', 'am', 'force-stop', APP)
         print('Ink visible and saved in', version, code, flush=True)
