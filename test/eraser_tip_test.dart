@@ -426,7 +426,10 @@ void main() {
       expect(find.byTooltip('Collapse library'), findsOneWidget);
       await tester.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Tips · Pixel pencil'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('editor-current-tip')).label,
+        endsWith('Pixel pencil'),
+      );
       await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Eraser · Ink'), findsOneWidget);

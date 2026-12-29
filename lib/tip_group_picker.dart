@@ -23,14 +23,18 @@ class TipTapObserver extends StatefulWidget {
     required this.dismiss,
     required this.excluded,
     this.canDismiss,
+    this.acceptClick,
   });
   final Widget child;
   final VoidCallback? dismiss;
   final bool Function()? canDismiss;
+  // Non-touch input is opt-in. Only the editor knows whether the click
+  // reached the exposed workspace instead of another control.
+  final bool Function(PointerDownEvent event)? acceptClick;
   final List<GlobalKey> excluded;
 
   // The drawing surface receives up before this ancestor. Let it discard the
-  // pending dot when a finger tap is being used to close the picker.
+  // pending dot when a tap or click is being used to close the picker.
   static bool dismisses(BuildContext context, PointerUpEvent event) =>
       context.findAncestorStateOfType<_TipTapObserverState>()?.isTap(event) ??
       false;
@@ -61,7 +65,10 @@ class _TipTapObserverState extends State<TipTapObserver> {
   @override
   Widget build(BuildContext context) => Listener(
     onPointerDown: (e) {
-      if (e.kind != PointerDeviceKind.touch) return;
+      if (e.kind != PointerDeviceKind.touch &&
+          (e.buttons != kPrimaryButton || widget.acceptClick?.call(e) != true)) {
+        return;
+      }
       touches.add(e.pointer);
       tap =
           touches.length == 1 &&
@@ -560,43 +567,48 @@ class _CompactTipPagesState extends State<_CompactTipPages> {
     if (i >= picker.tips.length) return const SizedBox.shrink();
     final brush = picker.tips[i];
     final selected = brush.id == picker.active;
-    return Semantics(
-      label: brush.name,
-      button: true,
-      selected: selected,
-      child: Padding(
-        padding: const EdgeInsets.all(3),
-        child: Material(
-          color: const Color(0xff212227),
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: selected
-                ? const BorderSide(color: canvasAccent, width: 2)
-                : BorderSide.none,
-          ),
-          child: InkWell(
-            key: ValueKey('group-tip-${brush.id}'),
-            onTap: () => picker.onSelect(brush),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                child: picker.groupData.names
-                    ? Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Flexible(child: picker.preview(brush, 23)),
-                          Flexible(
-                            child: ExcludeSemantics(
-                              child: SizedBox(
-                                height: 18,
-                                child: _RunningLabel(brush.name, selected),
+    return Tooltip(
+      message: brush.name,
+      excludeFromSemantics: true,
+      triggerMode: TooltipTriggerMode.manual,
+      child: Semantics(
+        label: brush.name,
+        button: true,
+        selected: selected,
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Material(
+            color: const Color(0xff212227),
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: selected
+                  ? const BorderSide(color: canvasAccent, width: 2)
+                  : BorderSide.none,
+            ),
+            child: InkWell(
+              key: ValueKey('group-tip-${brush.id}'),
+              onTap: () => picker.onSelect(brush),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: picker.groupData.names
+                      ? Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Flexible(child: picker.preview(brush, 23)),
+                            Flexible(
+                              child: ExcludeSemantics(
+                                child: SizedBox(
+                                  height: 18,
+                                  child: _RunningLabel(brush.name, selected),
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      )
-                    : picker.preview(brush, 28),
+                          ],
+                        )
+                      : picker.preview(brush, 28),
+                ),
               ),
             ),
           ),

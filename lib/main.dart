@@ -364,8 +364,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else {
       _playbackTap.clear();
     }
+    // A visible tip picker owns the first desk tap. Never also close the
+    // adjustment rail or switch away from Eraser with that same contact.
     _emptyTap =
         !_replacing && (_adjustingTip != null || (ready && _eraserSelected)) &&
+            _groupPanel.currentContext == null &&
             _canvasContacts.isEmpty &&
             event is PointerDownEvent &&
             event.buttons == kPrimaryButton &&
@@ -3308,7 +3311,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           (lastDrawingTip == DrawingTool.pencil
               ? 'Sketch pencil'
               : penNibLabels[doc.nib]!);
-      final label = current || category == null ? 'Tips · $name' : '${prefs!.groupLabel(category)} · $name';
+      // Group shortcuts open a particular shelf. Expose the active brush too
+      // to screen readers, even with the visible names switched off.
+      final group = category ?? (current && prefs?.categories[_activeCategory]?.contains(id) == true
+          ? _activeCategory : null);
+      final label = group == null ? name : prefs!.groupLabel(group);
 
       Future<void> select() async {
         if (brush == null) {
@@ -3328,7 +3335,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           button: true,
           selected: selected,
           identifier: current ? 'editor-current-tip' : null,
-          label: label,
+          label: label == name ? name : '$label · $name',
           hint: selected || _openGroup != null
               ? 'Tap to toggle tip group. Hold for size and opacity. Drag onto canvas to fill.'
               : 'Tap to select. Tap again to open the group. Hold for size and opacity. Drag onto canvas to fill.',
@@ -3378,6 +3385,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 child: UprightControl(
                   rotateLayout: tablet,
                   child: TipDockReadout(
+                    name: prefs?.showTipNames == true ? name : null,
                     value: _tipValue,
                     selected: selected,
                     // Keep the stroke across the strip and the numbers upright.
@@ -4000,6 +4008,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       return TipTapObserver(
         excluded: [_folderAnchor, _eraserButton, _groupPanel, if (visiblePicker == null) _timelineKey],
         canDismiss: () => visiblePicker != null || _timelineKey.currentState?.hasFrameMenu == true,
+        // The canvas listener runs first. Keep controls, pen dots on the
+        // artwork and secondary-button camera gestures out of dismissal.
+        acceptClick: visiblePicker == null ? null : (event) =>
+            _canvasContacts.contains(event.pointer) &&
+            (event.kind == PointerDeviceKind.mouse || _outsidePaper(event.position)),
         dismiss: () {
           if (visiblePicker != null) {
             _dismissGroup();
@@ -7670,6 +7683,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       return;
     }
+    // Resolve before starting a deferred contact or handling an empty
+    // eraser tap. The ancestor dismisses the popup after this listener.
+    if (e is PointerUpEvent && TipTapObserver.dismisses(context, e)) {
+      cancel = true;
+    }
     if (_pendingTouch?.event.pointer == e.pointer) {
       if (cancel) {
         _pendingTouch = null;
@@ -7791,10 +7809,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     if (active == e.pointer) {
-      if (e is PointerUpEvent && e.kind == PointerDeviceKind.touch &&
-          TipTapObserver.dismisses(context, e)) {
-        cancel = true;
-      }
       _guideHead = null;
       if (_processing.capturing case final queued?) {
         if (cancel) {

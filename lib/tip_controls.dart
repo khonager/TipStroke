@@ -23,11 +23,13 @@ class TipDockReadout extends StatelessWidget {
     super.key,
     required this.value,
     required this.selected,
+    this.name,
     required this.child,
   });
 
   final ValueListenable<String?> value;
   final bool selected;
+  final String? name;
   final Widget child;
 
   @override
@@ -39,7 +41,30 @@ class TipDockReadout extends StatelessWidget {
         index: readout == null ? 0 : 1,
         sizing: StackFit.expand,
         children: [
-          Center(child: sample),
+          // Keep the specimen mounted and the slot extent fixed when Aa
+          // changes. Only the specimen rotates within an upright control.
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: Center(child: sample)),
+              if (name case final text?)
+                Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textScaler: MediaQuery.textScalerOf(context).clamp(
+                    maxScaleFactor: 1.2,
+                  ),
+                  style: const TextStyle(
+                    color: _foreground,
+                    fontSize: 11,
+                    height: 1.1,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
           if (readout != null)
             FittedBox(
               fit: BoxFit.scaleDown,
