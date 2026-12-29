@@ -1,7 +1,7 @@
 # TipStroke Development on Windows x64
 
-The windows-development branch packages the shared editor from 0c923553,
-the source for Android Development 0.1.3-dev.220664463. It retains the
+The windows-development branch packages the shared editor from 9f881c87,
+the source for Android Development 0.1.3-dev.220666378. It retains the
 Windows preview's executable name, publisher string and gallery location.
 The release is unsigned. Extract the entire TipStroke-Windows-x64.zip and
 open tipstroke.exe. Keep the DLLs, data and media folders beside the executable.
@@ -14,8 +14,30 @@ number, since a numeric resource component only holds 16 bits.
 Select **Tools → Layer picker** and left-click a visible mark to switch layers.
 A locked mark keeps the current layer and shows the lock.
 Draw using the left mouse button. Pan using the right or middle button.
-Use Ctrl and the wheel to zoom. Assign tablet shortcuts in Gestures and pen.
-Pen pressure and tilt depend on your hardware and driver. MP4 export, video
+Use Ctrl and the wheel to zoom.
+
+## Pen and tablet buttons
+
+In Settings → Gestures and pen, open **Assign tablet button**. Hold a side
+button and tap the capture area. Choose the action shown for that signal.
+Repeat with the other button. Try each over an existing mark, then turn the
+pen around if it has a separate eraser. **Eraser end** can erase temporarily,
+use the selected tool or ignore contact. Reopen the drawing to check the
+assignments. Disable a pen shortcut or remove a learned binding to reset it.
+
+The Windows Ink path in Flutter 3.50.1 reports pressure, hover location,
+a barrel flag and an eraser flag. Side buttons can require contact. A separate
+inversion flag identifies the eraser end and takes precedence over the second
+button. Windows tilt axes are unavailable on this Flutter path. If both Ugee
+buttons produce the same signal, or neither registers, configure distinct
+shortcuts (for example Ctrl+F9 and Ctrl+F10) in the driver, then learn them
+here. A learned key or mouse click also affects a real keyboard or mouse
+sending the same input. Right and middle clicks pan until assigned. Primary
+click stays available for drawing. Bindings are local to the editor.
+
+## Media tools
+
+MP4 export, video
 import and audio playback use [bundled media tools](../tools/windows/MEDIA.md).
 No system codec installation or PATH change is required. Keep the complete
 ZIP contents when upgrading. The separate media source ZIP is for rebuilding
@@ -31,7 +53,7 @@ Desktop development with C++. Enable Developer Mode for plugin symlinks.
 Run the preparation script from a clean checkout.
 
 ```powershell
-./tools/windows/prepare.ps1 -Version 0.1.3-dev.220664463
+./tools/windows/prepare.ps1 -Version 0.1.3-dev.220666378
 Set-Location build/tipstroke
 flutter test --no-pub test/windows_desktop_test.dart
 flutter build windows --release --no-pub --build-name=0.1.3 --build-number=1 --dart-define=TIPSTROKE_INK_EXPERIMENTS=true

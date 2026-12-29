@@ -1,6 +1,8 @@
 # TipStroke work board
 
-**Windows Development** · [Desktop x64](WINDOWS.md) tracks the 0c923553 editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
+**Windows Development** · [Desktop x64](WINDOWS.md) tracks the 9f881c87 editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
+
+**Desktop pen** · [Input tests](../test/desktop_pen_test.dart) distinguish stylus barrel signals, inverted tips, driver shortcuts and mouse clicks in the editor. Check both physical buttons and contact on each supported tablet driver.
 
 **Drawing progress** · [Playback tests](../test/progress_replay_test.dart) cover slow rendering, held frames and skipping to complete states at display time. [Export tests](../test/progress_export_test.dart) check the independent full-resolution timeline and layered edits.
 
