@@ -43,6 +43,7 @@ Future<void> showDocumentSettings(
   LayerThumbnailCache? thumbnails,
   VoidCallback? onPreview,
   BlendVisibility? onBlending,
+  bool fixedDimensions = false,
 }) => showEditorPanel<void>(
   context,
   anchor: anchor,
@@ -58,6 +59,7 @@ Future<void> showDocumentSettings(
         thumbnails: thumbnails,
         onPreview: onPreview,
         onBlending: onBlending,
+        fixedDimensions: fixedDimensions,
       ),
     ),
   ),
@@ -70,12 +72,14 @@ class _DocumentSettings extends StatefulWidget {
     this.thumbnails,
     this.onPreview,
     this.onBlending,
+    required this.fixedDimensions,
   });
   final Sketch doc;
   final VoidCallback onChanged;
   final LayerThumbnailCache? thumbnails;
   final VoidCallback? onPreview;
   final BlendVisibility? onBlending;
+  final bool fixedDimensions;
   @override
   State<_DocumentSettings> createState() => _DocumentSettingsState();
 }
@@ -168,48 +172,52 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
       ),
       const SizedBox(height: 12),
       Text('${doc.pageWidth} × ${doc.pageHeight} px', style: theme.titleMedium),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: () async {
-            final changed = await showCanvasResize(context, doc);
-            if (mounted) update(changed);
-          },
-          icon: const TipIcon(Icons.crop),
-          label: const Text('Resize canvas'),
+      if (widget.fixedDimensions)
+        const Text('All screens in this prototype use the same canvas size.')
+      else ...[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () async {
+              final changed = await showCanvasResize(context, doc);
+              if (mounted) update(changed);
+            },
+            icon: const TipIcon(Icons.crop),
+            label: const Text('Resize canvas'),
+          ),
         ),
-      ),
-      if (reducing) const LinearProgressIndicator(),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed:
-              !reducing && doc.canReduceToPercent(doc.maximumResolutionPercent)
-              ? reduce
-              : null,
-          icon: const TipIcon(Icons.photo_size_select_small),
-          label: const Text('Reduce resolution'),
+        if (reducing) const LinearProgressIndicator(),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed:
+                !reducing && doc.canReduceToPercent(doc.maximumResolutionPercent)
+                ? reduce
+                : null,
+            icon: const TipIcon(Icons.photo_size_select_small),
+            label: const Text('Reduce resolution'),
+          ),
         ),
-      ),
-      Wrap(
-        spacing: 6,
-        children: [
-          for (final (w, h) in [
-            (768, 1024),
-            (1024, 1024),
-            (2048, 2048),
-            (4096, 4096),
-            (8192, 8192),
-          ])
-            ChoiceChip(
-              label: Text(w == h ? '$w square' : '$w × $h'),
-              selected: doc.pageWidth == w && doc.pageHeight == h,
-              onSelected: (selected) {
-                if (selected) resize(w, h);
-              },
-            ),
-        ],
-      ),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final (w, h) in [
+              (768, 1024),
+              (1024, 1024),
+              (2048, 2048),
+              (4096, 4096),
+              (8192, 8192),
+            ])
+              ChoiceChip(
+                label: Text(w == h ? '$w square' : '$w × $h'),
+                selected: doc.pageWidth == w && doc.pageHeight == h,
+                onSelected: (selected) {
+                  if (selected) resize(w, h);
+                },
+              ),
+          ],
+        ),
+      ],
       const SizedBox(height: 12),
       Text(
         '${doc.undoCount} undo · ${doc.redoCount} redo · ${doc.allocatedTileCount} allocated layer tiles',
