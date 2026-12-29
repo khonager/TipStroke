@@ -9,6 +9,7 @@ import 'package:crypto/crypto.dart' show sha256;
 
 import 'progress_manifest.dart';
 import 'sketch.dart';
+import 'vector_source.dart';
 import 'page_orientation.dart';
 import 'native_replay_files.dart';
 import 'cel_tiles.dart';
@@ -127,13 +128,16 @@ class SketchStore {
   Directory get _blobs => Directory('${file.path}.tiles');
   File get _previous => File('${file.path}.previous');
   File get _staging => File('${file.path}.tmp');
-  static final _validName = RegExp(r'^[0-9a-f]{24}-[0-9]+\.(?:z|photo|coat)$');
+  static final _validName = RegExp(r'^[0-9a-f]{24}-[0-9]+\.(?:z|photo|coat|svg)$');
   // Notify visible gallery cards only after the manifest has been replaced.
   static final _saved = StreamController<String>.broadcast();
   static Stream<String> get saves => _saved.stream;
   static final _locks = <String, Future<void>>{};
   static const _batchSize = 32;
   final _stored = Expando<String>('committed tile file');
+  // Only the current generation. Unchanged paths share their attachment even
+  // on paint-only saves, without encoding or copying their XML again.
+  Map<String, String> _vectorFiles = {};
   Set<String> _currentBlobs = {}, _previousBlobs = {};
   String? _base;
   bool _needsSweep = true;
@@ -182,12 +186,16 @@ class SketchStore {
     final map = text.length > 128 * 1024
         ? await compute(_decodeManifest, text)
         : _decodeManifest(text);
-    if (map['format'] == 'tipstroke.tiles' && map['version'] is int &&
+    // Older editors must decline a mixed project rather than let users
+    // unknowingly overwrite editable paths with their cached projections.
+    final mixed = map['version'] == 2 && map['layers'] is List &&
+        (map['layers'] as List).any((l) => l is Map && l['vectorFile'] != null);
+    if (!mixed && map['format'] == 'tipstroke.tiles' && map['version'] is int &&
         (map['version'] as int) > 1) {
       throw UnsupportedError('This drawing requires a newer TipStroke version.');
     }
     if (map['format'] != 'tipstroke.tiles' ||
-        map['version'] != 1 ||
+        (!mixed && map['version'] != 1) ||
         map['revision'] is! String)
       throw const FormatException('Invalid sketch manifest');
     return map;
@@ -276,6 +284,12 @@ class SketchStore {
             add(name);
           }
         }
+      }
+      if (layer['vectorFile'] case final svg?) {
+        if (index['version'] != 2 || svg is! String || !svg.endsWith('.svg')) {
+          throw const FormatException('Invalid SVG attachment');
+        }
+        add(svg);
       }
       final photo = layer['photoFile'];
       if (photo != null) add(photo);
@@ -407,6 +421,7 @@ class SketchStore {
       return attachments[name] = data;
     }
 
+    final sources = <String, String>{};
     final layers = <SketchDiskLayer>[];
     for (final layer in index['layers'] as List) {
       Map<int, Uint32List> readMap(Map<String, dynamic> value) => {
@@ -416,6 +431,16 @@ class SketchStore {
       final bytes = photo == null ? null : await attachment(photo);
       final masks = <String, Uint8List>{};
       final metadata = layer['metadata'] as Map<String, dynamic>;
+      if (metadata.containsKey('vectorSource')) {
+        throw const FormatException('Unexpected inline SVG');
+      }
+      if (layer['vectorFile'] case final String name when !preview) {
+        final svg = File('${_blobs.path}/$name');
+        if (await svg.length() > VectorSource.maxLength) {
+          throw const FormatException('SVG attachment is too large.');
+        }
+        metadata['vectorSource'] = sources[name] ??= await svg.readAsString();
+      }
       if (preview) {
         final source = metadata.remove('photo') as Map?;
         final poses = metadata.remove('photoPoses') as Map?;
@@ -506,7 +531,10 @@ class SketchStore {
     }
     // Only an editable open establishes the generation that the next save
     // must keep as its backup. Gallery reads can contain a subset of its cels.
-    if (openingForChanges) _currentBlobs = references;
+    if (openingForChanges) {
+      _currentBlobs = references;
+      _vectorFiles = {for (final e in sources.entries) e.value: e.key};
+    }
     return index['revision'] as String;
   }
 
@@ -730,6 +758,7 @@ class SketchStore {
     final verbatim = <Uint8List, String>{};
     var serial = 0;
     final layers = <Map<String, dynamic>>[];
+    final vectorFiles = <String, String>{};
     final references = <String>{};
     bool known(String? name) =>
         name != null &&
@@ -776,6 +805,12 @@ class SketchStore {
     }
 
     for (final layer in image.layers) {
+      final svg = layer.metadata['vectorSource'] as String?;
+      if (svg != null) {
+        final old = _vectorFiles[svg];
+        references.add(vectorFiles.putIfAbsent(svg, () =>
+            known(old) ? old! : fileForBytes(utf8.encode(svg), 'svg')));
+      }
       final bytes = layer.photoBytes;
       final photo = bytes == null ? null : fileForBytes(bytes, 'photo');
       final paint = layer.paint.isEmpty || countBytes
@@ -783,7 +818,10 @@ class SketchStore {
           : await _packLayer(layer, fileForBytes, reusePaint);
       layers.add({
         if (paint != null && paint.isNotEmpty) 'paintCoverage': paint,
-        'metadata': layer.metadata,
+        'metadata': svg == null
+            ? layer.metadata
+            : (Map.of(layer.metadata)..remove('vectorSource')),
+        if (svg != null) 'vectorFile': vectorFiles[svg],
         'tiles': tileMap(layer.tiles),
         if (photo != null) 'photoFile': photo,
         if (layer.maskBytes.isNotEmpty)
@@ -835,7 +873,7 @@ class SketchStore {
       }
       final json = jsonEncode({
         'format': 'tipstroke.tiles',
-        'version': 1,
+        'version': vectorFiles.isEmpty ? 1 : 2,
         'revision': revision,
         'width': image.width,
         'height': image.height,
@@ -881,6 +919,7 @@ class SketchStore {
     final expired = _previousBlobs;
     _previousBlobs = _currentBlobs;
     _currentBlobs = references;
+    _vectorFiles = vectorFiles;
     _base = revision;
     fresh.forEach((pixels, name) => _stored[pixels] = name);
     verbatim.forEach((bytes, name) => _stored[bytes] = name);

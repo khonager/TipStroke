@@ -12,17 +12,13 @@ extension LayerActions on Sketch {
   String get layerPosition =>
       '${layerNumber(activeLayer + 1)} / ${layerNumber(layerCount)}';
 
-  bool canEditPaint(int index) =>
-      _layers[index].photo == null &&
-      isLayerShown(index) &&
-      !isLayerLocked(index) &&
-      (mediaDrawingActive || _layers[index].backgroundTiles != null);
+  bool canEditPaint(int index) => layerCapabilities(index).canPaint;
 
   /// Keep an in-document copy of the current cel. Committed tiles are
   /// copy-on-write, just like duplicated frames.
   bool copyPaint(int index) {
     final layer = _layers[index];
-    if (layer.photo != null || layer.existingTiles.isEmpty) return false;
+    if (layer.photo != null || layer.vectorSource != null || layer.existingTiles.isEmpty) return false;
     _copiedPaint = (
       name: layer.name,
       width: width,

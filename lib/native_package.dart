@@ -9,6 +9,7 @@ import 'linked_paint.dart';
 import 'native_replay_files.dart';
 import 'progress_package.dart';
 import 'sketch.dart';
+import 'vector_source.dart' show VectorSource;
 import 'paint_coverage.dart';
 
 const nativePackageByteLimit = 2 * 1024 * 1024 * 1024;
@@ -235,6 +236,25 @@ void _addNativeDrawing(
     final raw = Map<String, dynamic>.of(layer.metadata);
     final id = raw['id'] as String;
     final photo = raw.remove('photo');
+    final svg = raw.remove('vectorSource');
+    if (svg != null) {
+      // Keep the editable geometry outside the bounded manifest. The normal
+      // raster tiles remain a full-size proof for older package readers.
+      if (svg is! String ||
+          svg.isEmpty ||
+          svg.length > VectorSource.maxLength ||
+          photo != null ||
+          layer.cels.isNotEmpty ||
+          raw['timelineBackground'] != true) {
+        throw const FormatException('Invalid SVG layer for exchange.');
+      }
+      final source = utf8.encode(svg);
+      if (source.length > VectorSource.maxLength) {
+        throw const FormatException('SVG layer is too large to package.');
+      }
+      raw['vectorAttachment'] = true;
+      bytes('$root/layers/$id/artwork.svg', source);
+    }
     raw.remove('photoPoses');
     raw.remove('photoMaskSets');
     raw.remove('photoRetouches');
@@ -504,7 +524,9 @@ bool _usesTimeline(SketchDiskImage image, Map<String, dynamic> timeline) {
       (timeline['onionBefore'] ?? 1) != 1 ||
       (timeline['onionAfter'] ?? 1) != 1 ||
       (timeline['onionOpacity'] ?? .3) != .3 ||
-      image.layers.any((l) => l.metadata['timelineBackground'] == true);
+      image.layers.any((l) =>
+          l.metadata['timelineBackground'] == true &&
+          l.metadata['vectorSource'] == null);
 }
 
 Map<String, dynamic> _nativePose(Map<String, dynamic> photo) => {

@@ -148,6 +148,7 @@ extension SelectionEdits on Sketch {
         (l) =>
             (mediaDrawingActive || l.backgroundTiles != null) &&
             l.shown &&
+            l.vectorSource == null &&
             l.photo == null,
       ) &&
       layerCount + selectedLayerCount <= Sketch.maxLayers;

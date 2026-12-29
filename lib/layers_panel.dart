@@ -16,6 +16,10 @@ Future<void> showLayersPanel(
   Future<void> Function(String layerId)? onCanvasTransform,
   Future<void> Function(String layerId)? onCanvasFilter,
   Future<void> Function(int)? onEditText,
+  Future<void> Function()? onImportSvg,
+  ValueChanged<int>? onTransformSvg,
+  ValueChanged<int>? onEditSvg,
+  ValueChanged<int>? onExportSvg,
   VoidCallback? onMediaTrack,
   ValueChanged<String>? onMediaClip,
   ValueChanged<String>? onMediaTransform,
@@ -73,6 +77,10 @@ Future<void> showLayersPanel(
                   onCanvasTransform: onCanvasTransform,
                   onCanvasFilter: onCanvasFilter,
                   onEditText: onEditText,
+                  onImportSvg: onImportSvg,
+                  onTransformSvg: onTransformSvg,
+                  onEditSvg: onEditSvg,
+                  onExportSvg: onExportSvg,
                   onMediaTrack: onMediaTrack,
                   onMediaClip: onMediaClip,
                   onMediaTransform: onMediaTransform,
@@ -134,6 +142,10 @@ class _LayerControls extends StatefulWidget {
     this.onCanvasTransform,
     this.onCanvasFilter,
     this.onEditText,
+    this.onImportSvg,
+    this.onTransformSvg,
+    this.onEditSvg,
+    this.onExportSvg,
     this.onMediaTrack,
     this.onMediaClip,
     this.onMediaTransform,
@@ -150,6 +162,8 @@ class _LayerControls extends StatefulWidget {
   final Future<void> Function(String layerId)? onCanvasTransform,
       onCanvasFilter;
   final Future<void> Function(int)? onEditText;
+  final Future<void> Function()? onImportSvg;
+  final ValueChanged<int>? onTransformSvg, onEditSvg, onExportSvg;
   final VoidCallback? onMediaTrack;
   final ValueChanged<String>? onMediaClip, onMediaTransform;
   final Rect Function()? visibleDocumentRect;
@@ -1020,7 +1034,10 @@ class _LayerControlsState extends State<_LayerControls>
       TextStyle(color: active ? marker : secondary, fontSize: 12),
     );
     final linkedColor = doc.layerLinkedColor(i);
-    final kind = linkedColor != null
+    final svg = doc.vectorSource(i) != null;
+    final kind = svg
+        ? 'SVG'
+        : linkedColor != null
         ? 'Linked color'
         : doc.layerPhoto(i) == null
         ? 'Paint'
@@ -1252,6 +1269,11 @@ class _LayerControlsState extends State<_LayerControls>
                   ),
                 )
               else ...[
+                if (svg)
+                  const Tooltip(
+                    message: 'SVG layer',
+                    child: TipIcon(Icons.polyline_outlined, size: 16),
+                  ),
                 if (doc.lettering(i) != null)
                   const TipIcon(Icons.text_fields, size: 16),
                 if (doc.isUserLocked(i))
@@ -1536,6 +1558,9 @@ class _LayerControlsState extends State<_LayerControls>
     final id = doc.layerId(i);
     final photo = doc.layerPhoto(i) != null, locked = doc.isUserLocked(i);
     final text = doc.lettering(i) != null;
+    final svg = doc.vectorSource(i) != null;
+    final capabilities = doc.layerCapabilities(i);
+    final editable = !locked && doc.isLayerShown(i);
     final paint = doc.canEditPaint(i);
     final multiple = doc.isLayerSelected(i) && doc.selectedLayerCount > 1;
     final below = i > 0 && doc.layerClip(i) == i - 1;
@@ -1644,13 +1669,31 @@ class _LayerControlsState extends State<_LayerControls>
                     ],
                   ),
                   section('EDIT', [
+                    if (svg) ...[
+                      if (widget.onTransformSvg != null)
+                        command(
+                          'transform-svg',
+                          'Transform SVG',
+                          Icons.open_with,
+                          enabled: editable && capabilities.canTransform,
+                        ),
+                      if (widget.onEditSvg != null)
+                        command(
+                          'edit-svg',
+                          'Edit paths',
+                          Icons.polyline_outlined,
+                          enabled: editable && capabilities.canEditPaths,
+                        ),
+                      if (widget.onExportSvg != null)
+                        command('export-svg', 'Export SVG', Icons.ios_share),
+                    ],
                     if (text) ...[
                       if (widget.onEditText != null)
                         command(
                           'edit-text',
                           'Edit text',
                           Icons.text_fields,
-                          enabled: !locked && doc.isLayerShown(i),
+                          enabled: editable,
                         ),
                       command(
                         'paint-text',
@@ -1661,10 +1704,10 @@ class _LayerControlsState extends State<_LayerControls>
                     ],
                     command('settings', 'Layer settings', Icons.tune),
                     command('rename', 'Rename', Icons.edit_outlined),
-                    if (!photo)
+                    if (!photo && !svg) ...[
                       command('select', 'Select pixels', Icons.select_all),
-                    if (!photo)
                       command('clipboard', 'Copy', Icons.copy_outlined),
+                    ],
                     if (doc.canPastePaint)
                       command('paste', 'Paste as layer', Icons.content_paste),
                     command(
@@ -1676,7 +1719,7 @@ class _LayerControlsState extends State<_LayerControls>
                               (multiple ? doc.selectedLayerCount : 1) <=
                           Sketch.maxLayers,
                     ),
-                    if (!photo && !text) ...[
+                    if (!photo && !text && !svg) ...[
                       command(
                         'fill',
                         'Fill layer',
@@ -1696,12 +1739,14 @@ class _LayerControlsState extends State<_LayerControls>
                         enabled: paint && doc.layerLinkedColor(i) == null,
                       ),
                     ],
-                    command('filter', 'Blur & bloom', Icons.blur_on),
-                    command(
-                      'colorize',
-                      'Colorize from hints',
-                      Icons.palette_outlined,
-                    ),
+                    if (!svg) ...[
+                      command('filter', 'Blur & bloom', Icons.blur_on),
+                      command(
+                        'colorize',
+                        'Colorize from hints',
+                        Icons.palette_outlined,
+                      ),
+                    ],
                     if (photo) ...[
                       command(
                         'photo',
@@ -1731,7 +1776,7 @@ class _LayerControlsState extends State<_LayerControls>
                       Icons.lock_outline,
                       checked: locked,
                     ),
-                    if (!photo)
+                    if (!photo && !svg)
                       command(
                         'alpha',
                         'Alpha lock',
@@ -1779,13 +1824,14 @@ class _LayerControlsState extends State<_LayerControls>
                         Icons.folder_open,
                         enabled: doc.layerCount > 1,
                       ),
-                    command(
-                      'merge',
-                      'Merge down',
-                      Icons.merge_outlined,
-                      enabled: doc.canMergeLayerDown(i),
-                      hint: 'Flatten into layer below',
-                    ),
+                    if (!svg)
+                      command(
+                        'merge',
+                        'Merge down',
+                        Icons.merge_outlined,
+                        enabled: doc.canMergeLayerDown(i),
+                        hint: 'Flatten into layer below',
+                      ),
                     command(
                       'group',
                       'Combine down',
@@ -1824,6 +1870,18 @@ class _LayerControlsState extends State<_LayerControls>
         ScaffoldMessenger.maybeOf(context)
             ?.showSnackBar(SnackBar(content: Text(text)));
     switch (action) {
+      case 'transform-svg':
+      case 'edit-svg':
+      case 'export-svg':
+        // Export is read-only and should preserve the active selection.
+        if (action != 'export-svg') _selectRow(i);
+        final run = switch (action) {
+          'transform-svg' => widget.onTransformSvg,
+          'edit-svg' => widget.onEditSvg,
+          _ => widget.onExportSvg,
+        };
+        Navigator.pop(context);
+        run!(i);
       case 'edit-text':
         _selectRow(i);
         Navigator.pop(context);
@@ -2190,45 +2248,77 @@ class _LayerControlsState extends State<_LayerControls>
               ],
             ),
           );
+    final importSvg = widget.onImportSvg;
     final actions = picking
         ? const SizedBox.shrink()
         : Padding(
             padding: const EdgeInsets.fromLTRB(12, 1, 12, 7),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: canAdd ? add : null,
-                    icon: const TipIcon(Icons.add, size: 17),
-                    label: const Text('Add layer'),
+            child: LayoutBuilder(
+              builder: (_, bounds) {
+                // Keep a single row even in a narrow floating palette.
+                final icons = importSvg == null || bounds.maxWidth >= 336;
+                Widget action(
+                  String label,
+                  IconData icon,
+                  VoidCallback? onPressed, {
+                  bool primary = false,
+                }) => Expanded(
+                  child: TextButton(
+                    onPressed: onPressed,
                     style: TextButton.styleFrom(
-                      backgroundColor: phone
+                      backgroundColor: primary && phone
                           ? AppAccents.layerActive
                           : const Color(0xff34343b),
-                      foregroundColor: phone
+                      foregroundColor: primary && phone
                           ? AppAccents.onAccent
                           : const Color(0xfff6f3f0),
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                     ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (icons) ...[
+                            TipIcon(icon, size: 16),
+                            const SizedBox(width: 5),
+                          ],
+                          Text(label),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: canImport ? importPhoto : null,
-                    icon: const TipIcon(
+                );
+                return Row(
+                  children: [
+                    action(
+                      'Add layer',
+                      Icons.add,
+                      canAdd ? add : null,
+                      primary: true,
+                    ),
+                    const SizedBox(width: 6),
+                    action(
+                      'Import photo',
                       Icons.add_photo_alternate_outlined,
-                      size: 16,
+                      canImport ? importPhoto : null,
                     ),
-                    label: const Text('Import photo'),
-                    style: TextButton.styleFrom(
-                      backgroundColor: const Color(0xff34343b),
-                      foregroundColor: const Color(0xfff6f3f0),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                    ),
-                  ),
-                ),
-              ],
+                    if (importSvg != null) ...[
+                      const SizedBox(width: 6),
+                      action(
+                        'Import SVG',
+                        Icons.polyline_outlined,
+                        canImport
+                            ? () {
+                                Navigator.pop(context);
+                                importSvg();
+                              }
+                            : null,
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           );
     final active = doc.activeLayer;

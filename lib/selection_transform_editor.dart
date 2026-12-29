@@ -9,6 +9,7 @@ import 'tip_icon.dart';
 
 import 'selection_geometry.dart';
 import 'sketch.dart';
+import 'vector_source.dart';
 
 /// The editor retains its camera and tiles. Only the transform changes while
 /// dragging. A bounded pair of textures replaces the original patch for display.
@@ -21,11 +22,15 @@ class SelectionTransform extends ChangeNotifier {
   })
     : original = doc.region!,
       region = source ?? doc.transformRegion()!,
+      paths = doc.vectorSource(doc.activeLayer),
       frame = doc.selectedFrame,
       layer = doc.layerId(doc.activeLayer) {
     _capture();
   }
   final Sketch doc;
+  // Paths share the camera, handles, precision controls and transforms.
+  // Non-affine pixel distortion cannot be expressed by the SVG subset.
+  final VectorSource? paths;
   final bool floating;
   final Set<String>? hiddenParts;
   late final bool _wholePhotos = floating && doc.floatingPhotos;
@@ -437,7 +442,16 @@ class SelectionTransform extends ChangeNotifier {
       canvas.restore();
       final pose = transform;
       final quality = smooth ? FilterQuality.low : FilterQuality.none;
-      if (pose.mesh == null) {
+      if (paths != null && doc.layerClip(doc.activeLayer) == null &&
+          doc.layerBlendMode(doc.activeLayer) == LayerBlendMode.normal) {
+        canvas.save();
+        _applyPose(canvas);
+        final opacity = doc.layerOpacity(doc.activeLayer) * doc.groupOpacity(doc.activeLayer);
+        if (opacity < 1) canvas.saveLayer(null, Paint()..color = Colors.white.withValues(alpha: opacity));
+        paths!.paint(canvas);
+        if (opacity < 1) canvas.restore();
+        canvas.restore();
+      } else if (pose.mesh == null) {
         canvas.save();
         _applyPose(canvas);
         canvas.drawImageRect(
@@ -587,7 +601,7 @@ class TransformControls extends StatelessWidget {
           tool.fitToCanvas,
         ),
         ('Reset transform', Icons.restore, tool.reset),
-        (
+        if (tool.paths == null) (
           tool.smooth ? 'Use nearest neighbor' : 'Use bilinear filtering',
           tool.smooth ? Icons.grid_on : Icons.blur_on,
           () => tool.smooth = !tool.smooth,
@@ -612,7 +626,7 @@ class TransformControls extends StatelessWidget {
                 onPressed: cancel,
                 icon: const TipIcon(Icons.close),
               ),
-              PopupMenuButton<SelectionTransformMode>(
+              if (tool.paths == null) PopupMenuButton<SelectionTransformMode>(
                 tooltip: 'Transform tool',
                 initialValue: tool.mode,
                 onSelected: (mode) => update(() => tool.mode = mode),

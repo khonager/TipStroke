@@ -444,7 +444,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
             value: reference,
             onChanged: (v) => setState(() => reference = v),
           ),
-          SwitchListTile(
+          if (widget.doc.vectorSource(widget.index) == null) SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Lock alpha'),
             value: locked,

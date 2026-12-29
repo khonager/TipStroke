@@ -27,6 +27,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'sketch.dart';
 import 'vector_editor.dart';
+import 'vector_source.dart';
 import 'video_panel.dart';
 import 'video_renderer.dart';
 import 'video_playback.dart';
@@ -65,7 +66,7 @@ import 'ink_metrics.dart';
 import 'ink_phases.dart';
 import 'ink_progress.dart';
 import 'brush_performance_run.dart' show tipTest, tipTestHost;
-import 'dart:convert' show base64Decode;
+import 'dart:convert' show base64Decode, utf8;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'gesture_panel.dart';
 import 'brush_catalog.dart';
@@ -113,6 +114,7 @@ import 'quick_fit_pinch.dart';
 import 'layer_thumbnail.dart';
 
 part 'ink_device.dart';
+part 'vector_layer_actions.dart';
 
 void main() => runApp(const InkLab());
 
@@ -685,7 +687,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         _replacing ||
         exiting ||
         _blockingFill ||
-        committingPhoto ||
+        committingLayer ||
         ModalRoute.isCurrentOf(context) != true)
       return;
     final paper = surface.currentState;
@@ -804,7 +806,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   bool _implicitRegion = false;
   void _startTransform({bool implicit = false, Set<String>? hiddenParts}) {
-    if (_transform != null || !doc.canTransformSelection()) return;
+    if (_transform != null) return;
+    if (doc.vectorSource(doc.activeLayer) != null) {
+      _transformSvg(doc.activeLayer);
+      return;
+    }
+    if (!doc.canTransformSelection()) return;
     surface.currentState?.abort();
     final source = implicit ? doc.region : doc.transformRegion();
     if (source == null) return;
@@ -969,7 +976,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _photoSession!.cancel();
       return;
     }
-    if (_blockingFill || committingPhoto || _transformingPhoto) return;
+    if (_blockingFill || committingLayer || _transformingPhoto) return;
     switch (action) {
       case PenShortcut.none:
         return;
@@ -1332,7 +1339,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   bool get _canDrop => mounted && ready && store != null && !exiting && !turningPage &&
-      !filling && !committingPhoto && !_transformingPhoto && !animationPlaying &&
+      !filling && !committingLayer && !_transformingPhoto && !animationPlaying &&
       _canvasContacts.isEmpty && ModalRoute.of(context)?.isCurrent == true;
 
   Future<void> _receiveFiles(List<DroppedFile> files) async {
@@ -1611,7 +1618,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     focus();
     return reviewFillGap(context, (dialog) => canvas.panelNavigation(dialog, review: true), focus);
   }
-  bool filling = false, _blockingFill = false, committingPhoto = false;
+  bool filling = false, _blockingFill = false;
+  bool _committingPhoto = false, _committingPaths = false;
+  void _setLayerState(VoidCallback change) => setState(change);
+  bool get committingLayer => _committingPhoto || _committingPaths;
   EditableFill? _editableFill;
 
   List<String> _usageKeys() {
@@ -1641,8 +1651,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Future<void> _finishPhotoErase(bool permanent) async {
     final usage = _usageKeys();
     final choice = _toolChoice;
-    if (committingPhoto) return;
-    setState(() => committingPhoto = true);
+    if (committingLayer) return;
+    setState(() => _committingPhoto = true);
     try {
       final changed = await doc.finishPhotoEraser();
       if (!mounted) return;
@@ -1659,7 +1669,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           SnackBar(content: Text('Could not update the image mask. $error')),
         );
     } finally {
-      if (mounted) setState(() => committingPhoto = false);
+      if (mounted) setState(() => _committingPhoto = false);
     }
   }
 
@@ -2293,6 +2303,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       return;
     }
     if (choice == 'transform') {
+      if (doc.vectorSource(doc.activeLayer) != null) {
+        _transformSvg(doc.activeLayer);
+        return;
+      }
       if (doc.layerPhoto(doc.activeLayer) != null) {
         await _transformPhotoLayer(doc.layerId(doc.activeLayer));
         return;
@@ -2516,7 +2530,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   @override
   Future<ui.AppExitResponse> didRequestAppExit() async {
     if (!isDesktopHost) return ui.AppExitResponse.exit;
-    if (_blockingFill || committingPhoto) return ui.AppExitResponse.cancel;
+    if (_blockingFill || committingLayer) return ui.AppExitResponse.cancel;
     surface.currentState?.finishPenContact();
     _timelineKey.currentState?.finishMotion();
     if (doc.stopLiveRecording()) _changed();
@@ -2603,7 +2617,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _changePage(Future<void> Function() change) async {
-    if (turningPage || !ready || exiting || filling || committingPhoto || _replacing || _transformingPhoto ||
+    if (turningPage || !ready || exiting || filling || committingLayer || _replacing || _transformingPhoto ||
         _canvasContacts.isNotEmpty || doc.hasFloatingMove) {
       _pages.currentState?.reset();
       return;
@@ -2648,7 +2662,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     surface.currentState?.finishPenContact();
     _timelineKey.currentState?.finishMotion();
     if (doc.stopLiveRecording()) _changed();
-    if (exiting || _blockingFill || committingPhoto) return;
+    if (exiting || _blockingFill || committingLayer) return;
     _editableFill?.cancel();
     exiting = true;
     try {
@@ -2925,6 +2939,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           onCanvasTransform: _transformPhotoLayer,
           onCanvasFilter: _editCanvasFilter,
           onEditText: _openText,
+          onImportSvg: _importSvg,
+          onTransformSvg: _transformSvg,
+          onEditSvg: _editPaths,
+          onExportSvg: _exportSvg,
           onMediaTransform: _transformMediaClip,
           onMediaClip: (id) => _openVideoTimeline(clipId: id),
           onMediaTrack: doc.videoEdit != null || timelineVisible
@@ -2993,7 +3011,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final tablet = host.shortestSide >= 600;
     // Rotate the tablet controls as one layout. Keep the paper and its
     // pointer coordinates in the stationary host throughout a turn.
-    final followDevice = tablet && vector == null;
+    final followDevice = tablet;
     final physicalTurns = EditorDisplay.turnsOf(context);
     final displaySize = physicalTurns.isOdd ? host.flipped : host;
     final screen = followDevice ? displaySize : host;
@@ -3498,7 +3516,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         : null;
     final selectionControls = _transform != null
         ? TransformControls(tool: _transform!, cancel: () => _finishTransform(cancel: true),
-            apply: _finishTransform)
+            apply: _applyTransform)
         : Stack(
       alignment: Alignment.center,
       children: [
@@ -3604,7 +3622,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onPhotoErase: _finishPhotoErase,
             saveGestures: _saveBrushPreferences,
             clipPlayback: clipPlayback,
-            onPlacingPhotos: (busy) => setState(() => committingPhoto = busy),
+            onPlacingPhotos: (busy) => setState(() => _committingPhoto = busy),
             zoomPercent: zoomPercent,
             inkProgress: inkProgress,
             diagnostics: _measurements,
@@ -3938,7 +3956,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final editor = PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop || committingPhoto || turningPage) return;
+        if (didPop || committingLayer || turningPage) return;
         if (_replacing) {
           _replacement.currentState?.cancel();
           return;
@@ -3965,7 +3983,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       child: _FillGuard(
         filling: filling && !_reviewingGaps,
         blockingFill: _blockingFill,
-        committingPhoto: committingPhoto,
+        committingLayer: committingLayer,
         cancel: () {
           _editableFill?.cancel();
           _pendingFill?.cancel();
@@ -4207,7 +4225,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       ),
                     ),
                   )),
-                if (committingPhoto) const LinearProgressIndicator(),
+                if (committingLayer) const LinearProgressIndicator(),
                 if (!_replacing && colorAction != null && !filling && _photoSession == null)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -4394,18 +4412,18 @@ class _FillGuard extends StatelessWidget {
   const _FillGuard({
     required this.filling,
     required this.blockingFill,
-    required this.committingPhoto,
+    required this.committingLayer,
     required this.cancel,
     required this.child,
   });
-  final bool filling, blockingFill, committingPhoto;
+  final bool filling, blockingFill, committingLayer;
   final VoidCallback cancel;
   final Widget child;
   @override
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      AbsorbPointer(absorbing: blockingFill || committingPhoto, child: child),
+      AbsorbPointer(absorbing: blockingFill || committingLayer, child: child),
       if (filling)
         SafeArea(
           child: Align(
@@ -7094,6 +7112,16 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         if (widget.selectionShape == SelectionShape.freehand) lasso.add(p);
       }
     } else {
+      if (widget.doc.vectorSource(widget.doc.activeLayer) != null) {
+        active = null;
+        holdTimer?.cancel();
+        final messages = ScaffoldMessenger.of(context);
+        messages.clearSnackBars();
+        messages.showSnackBar(const SnackBar(
+          content: Text('Choose a paint layer to draw, or use Layers → Edit paths.'),
+        ));
+        return;
+      }
       // Older Flutter copies can reopen directly on an image. Repair the
       // initial pen target at first contact, preserving a subsequent explicit
       // layer selection and allowing the eraser to edit image masks directly.

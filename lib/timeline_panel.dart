@@ -1818,7 +1818,7 @@ class TimelinePanelState extends State<TimelinePanel>
         ],
         PopupMenuItem(
           value: 'background',
-          enabled: doc.lettering(doc.activeLayer) == null,
+          enabled: !doc.layerCapabilities(doc.activeLayer).sharedSource,
           child: Text(
             doc.isTimelineBackground(doc.activeLayer)
                 ? 'Stop showing layer on all frames'
