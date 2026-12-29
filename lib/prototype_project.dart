@@ -382,20 +382,42 @@ class PrototypeProject {
     return item;
   }
 
-  Future<GalleryProject> _blank(String name, int w, int h) => _stage(
-    _store.create(
-      name,
-      initializeDrawing: (file) =>
-          SketchStore(file).save(Sketch(width: w, height: h)),
-    ),
-  );
+  // New screens inherit the start screen’s layer order and names for that
+  // layout. Edits are local: renaming or removing a layer never mutates ink
+  // on another page. A duplicate uses its original drawing instead.
+  Future<GalleryProject> _blank(
+    String name,
+    int w,
+    int h, {
+    bool alternate = false,
+  }) async {
+    final useTemplate = pages.isNotEmpty && (!alternate || hasAlternate(start));
+    final names = useTemplate
+        ? await SketchStore(artwork(start, alternate: alternate))
+              .savedLayerNames()
+        : const <String>[];
+    return _stage(
+      _store.create(
+        name,
+        initializeDrawing: (file) async {
+          final doc = Sketch(width: w, height: h);
+          for (var i = 0; i < names.length; i++) {
+            if (i > 0 && !doc.addLayer())
+              throw const FormatException('Could not create the page layers.');
+            if (doc.layerName(i) != names[i]) doc.renameLayer(i, names[i]);
+          }
+          await SketchStore(file).save(doc);
+        },
+      ),
+    );
+  }
 
   Future<void> addAlternate(String id) => _edit((draft) async {
     final p = draft.page(id);
     if (p._alternate != null) {
       throw StateError('This page already has an alternate layout.');
     }
-    final asset = await draft._blank(p.title, height, width);
+    final asset = await draft._blank(p.title, height, width, alternate: true);
     p._alternate = (artwork: asset.id, links: <PrototypeLink>[]);
     draft._version = 2;
   });

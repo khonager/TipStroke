@@ -35,11 +35,14 @@ void main() {
           final doc = Sketch();
           expect(await store.open(doc), isTrue);
           doc
+            ..selectLayer(0)
             ..color = 0xff334455 + i
             ..size = 24
             ..start(const Offset(125, 145), 1, 0, 0)
             ..finish();
-          expect(doc.addLayer(), isTrue);
+          if (i == 0) expect(doc.addLayer(), isTrue);
+          expect(doc.layerCount, 2);
+          doc.selectLayer(1);
           doc
             ..color = 0xffcc5533 + i
             ..size = 28

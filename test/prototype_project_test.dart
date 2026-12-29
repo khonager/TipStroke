@@ -227,14 +227,23 @@ void main() {
       final store = SketchStore(project.artwork(id));
       expect(await store.open(doc), isTrue);
       expect((doc.width, doc.height), (80, 48));
+      if (i == 0) {
+        doc.renameLayer(0, 'Surface');
+        expect(doc.addLayer(), isTrue);
+        doc.renameLayer(1, 'Controls');
+      }
+      expect(doc.layerCount, 2);
+      expect([doc.layerName(0), doc.layerName(1)], ['Surface', 'Controls']);
+      expect(doc.read(10, 10), 0);
       doc
+        ..selectLayer(0)
         ..tool = DrawingTool.pen
         ..size = 6
         ..color = 0xff220000 + i
         ..start(const Offset(10, 10), 1, 0, 0)
         ..finish();
-      expect(doc.addLayer(), isTrue);
       doc
+        ..selectLayer(1)
         ..color = 0xff007700 + i
         ..start(const Offset(48, 24), 1, 0, 0)
         ..finish();
