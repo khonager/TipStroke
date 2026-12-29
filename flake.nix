@@ -7,7 +7,7 @@
       devShells.${system}.default = pkgs.mkShell {
         # Android Studio and Gradle are intentionally omitted: the former is
         # unfree in nixpkgs and the repository already carries a Gradle wrapper.
-        packages = with pkgs; [ flutterPackages.v3_50 jdk17 python3 scrcpy clang cmake ninja pkg-config gtk3 libportal ffmpeg ];
+        packages = with pkgs; [ flutterPackages.v3_50 jdk17 python3 scrcpy clang cmake ninja pkg-config gtk3 libportal json-glib pulseaudio ffmpeg ];
         shellHook = ''
           export JAVA_HOME="${pkgs.jdk17}"
           export TIPSTROKE_NIX_SHELL=1

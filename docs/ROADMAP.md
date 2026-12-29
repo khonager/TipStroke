@@ -10,6 +10,14 @@ a focused device check measured at most 4/255 residual alpha variation.
 Wet/final visual comparison and sustained-stroke device profiling remain pending. Keep Airbrush as the default soft brush and evaluate renderer
 consolidation only after visual and latency parity; see [Brush engine](BRUSH_ENGINE.md).
 
+## Character creator and animation
+
+The [character creator plan](CHARACTER_CREATOR.md) is a parallel priority. The shared canvas now supports character-specific layers, swaps, poses and copies. Next add editable attachment pivots and linked source artwork. Use a short recorded music-video shot to test pose and expression keys, occlusion, synchronized music and export. Reuse those parts for game animation and live avatars. Audio export remains a blocker for a finished music video.
+
+## Brush research
+
+Follow the [editable strokes plan](EDITABLE_STROKES.md) for the bounded session editor and device checks. Keep persisted stroke history deferred. Use the [fixed-size stress suite](BRUSH_ENGINE.md#brush-stress-tests) to find and address lag up through maximum size. Keep the main canvas shared across raster paint, SVG paths and future character instances. Explore mixed layers, resolution-independent distance fields, editable graphite, raised paint with adjustable light, animated water and fire, and local fluid simulation as separate experiments. Measure each against a normal drawing with the feature disabled before adopting it.
+
 ## Multiplatform migration
 
 Continue the shared Flutter editor on Android and iOS, with the Android APK providing the Linux application. Use Kotlin and UIKit compatibility paths for original drawings and compare physical pen response on Android tablets and iPads. [Migration status](MULTIPLATFORM.md)
@@ -21,7 +29,7 @@ Continue the shared Flutter editor on Android and iOS, with the Android APK prov
 3. Image and raster-selection editing now share a compact icon toolbar; selection Move opens the full transform editor with Apply/Cancel. Selected raster pixels support Uniform/Freeform, Distort/Warp and local Push/Bulge/Pinch with native handles, sparse live preview, Apply/Cancel, interpolation choice, and grouped undo. Lasso/rectangle/ellipse selection and move are available for paint; image selections constrain non-destructive mask editing while whole images retain their own transforms.
 4. Android shape-and-grain brush authoring, imported/drawn editable sources, native freehand testing, dynamics, portable texture packages, a dedicated library, and favorites limited by available dock space are available; see [Brush library](BRUSH_LIBRARY.md). Next: richer rendering such as wet mixing and dual brushes. Public publishing/popularity requires an explicit optional-network policy decision and a backend; it is not implemented.
 5. Refine the initial animation workflow: physical-device profiling of long projects, live recording and MP4 encoding, richer cel manipulation, and more compact iconography after usability review. Disk-backed edited cels, worker decoding, whole-project resolution reduction and copy-on-write frame duplication are available. The separate frame/cel model, shared backgrounds, holds, onion skins, playback modes, live motion/line recording, and MP4/GIF/PNG-sequence export are in the first Android slice.
-6. Real vector layers and the icon/logo workflow with SVG import/export.
+6. Extend [vector drawings](FLUTTER_LAB.md#vector-drawings) with mixed vector and raster layers, richer SVG support and constrained animation joints.
 
 ## Proposed comic workflow
 
@@ -54,9 +62,9 @@ opening existing drawings. [Migration scope and validation](FLUTTER_LAB.md)
 Implemented source-sized image/GIF/video canvases, local encoded source assets,
 native video playback at 1×, free scrubbing, manually authored sparse drawing
 intervals, independent drawing FPS/holds, project transfer, and smooth-video or
-drawing-FPS merged silent exports. No video thumbnail churn during playback.
+drawing-FPS exports. Animation MP4 includes video and independent clip audio.
 
-Follow-ups: physical-device playback/thermal profiling; audio passthrough;
+Follow-ups: physical-device playback/thermal profiling; mobile audio sync checks,
 sequential decode and GPU composition for faster export; exact variable-frame-rate
 output timestamps; draggable drawing ranges and drawing-only
 thumbnails; movable media layers; native iOS parity. GIF remains a CPU-decoded,
@@ -72,7 +80,7 @@ The conservative simultaneous-layer limit remains resolution/device-dependent;
 animation drawings use timeline cels rather than one layer per drawing.
 Three minutes at 12 FPS is 2,160 drawings, within the existing 10,000-drawing limit.
 This does not establish full-episode device performance. Remaining work includes
-physical-tablet long-session profiling, audio support, faster sequential video
+physical-tablet long-session profiling, faster sequential video
 export, and scene/shot organization for larger productions.
 
 
@@ -82,7 +90,7 @@ Implemented mixed photo/GIF/video tracks, split/trim/delete/duplicate/reorder,
 photo duration, exact clip-relative seeking, transform/opacity keyframes with
 three interpolation modes, overlapping crossfades, bounded timeline undo/redo,
 versioned local persistence/transfer, and shared preview/export composition.
-Drawing overlays remain attached to global timeline time. Audio, image morphing,
+Drawing overlays remain attached to global timeline time. Image morphing,
 clip-linked drawing ranges, sequential/GPU preview performance, and native
 iOS parity remain future work.
 

@@ -327,7 +327,7 @@ def measure_large_brush(package, adb, launch, find, *, unified=False):
             find("1024 × 1024 px")
             find("Create", tap=True)
             if unified:
-                find("Brushes", selected=True)
+                find("Brushes", identifier="editor-current-tip", selected=True)
             else:
                 find("Pen", tap=True)
                 find("Brush library")

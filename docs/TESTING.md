@@ -46,6 +46,18 @@ Before distributing, test on an actual iPhone and an iPad with compatible Pencil
 
 ## Xiaomi Pad 6 + Smart Pen manual checklist
 
+Open a drawing full screen, enter split view in either pane, drag the divider
+through half and one-third widths, turn the tablet and return to full screen.
+Check the three-dot handle stays clear, the canvas toolbar uses the top edge
+and tapping Layers, Colors and Canvas actions still works. In a narrow pane
+check Export artwork inside Canvas actions. Repeat after switching apps.
+
+1. Open a drawing. Before bringing the pen near the screen, press the primary button twice and check eraser then tip. Draw a mark and undo with the secondary button.
+2. Repeat while hovering and in contact. Hold a button and check that one press fires once. Check again after switching apps and after dismissing a dialog.
+3. Check that external keyboard Page Up and Page Down keep working. If an unrecognized pen sends keyboard keys, use **Gestures and pen → Assign tablet button**, bind each and reopen the editor.
+
+On iPad, test the system Pencil double-tap action and one completed Pencil Pro squeeze. Cancel a squeeze and verify no action fires. Turn off **Use iPadOS Pencil actions**, assign two distinct actions, reopen and repeat. Check that settings overlays ignore pen actions.
+
 ## Linux laptop loop
 
 The supported laptop trial is `./tipstroke laptop`, which runs the current Android app in the emulator.
@@ -86,16 +98,16 @@ Verify both portrait and landscape; the guest screenshot and host window should
 show the same screen with no extra blank panel.
 
 
-Install with `adb install -r app/build/outputs/apk/debug/app-debug.apk`, enable the debug overlay, and test in both landscape and portrait.
+Install with `adb install -r build/app/outputs/flutter-apk/app-debug.apk`, enable the debug overlay, and test in both landscape and portrait.
 
-Before subjective pen testing, run `./tipstroke brushes` with a device attached. It renders the exact production Pencil and Airbrush paths, fails on empty/near-invisible output, and writes review PNGs under `drawing-android/build/outputs/connected_android_test_additional_output/`. Inspect those images whenever a brush renderer or Ink version changes; ordinary JVM tests cannot load Ink's native implementation.
+Before subjective pen testing, run `./tipstroke brushes` with a device attached. It renders the exact production Pencil and Airbrush paths, fails on empty/near-invisible output, and writes review PNGs under `legacy/drawing-android/build/outputs/connected_android_test_additional_output/`. Inspect those images whenever a brush renderer or Ink version changes; ordinary JVM tests cannot load Ink's native implementation.
 
 `JetpackInkInstrumentedTest.defaultSoftTipHasNoPeriodicBandsAtLightPressure`
 checks the actual GPU-rendered Jetpack Soft center and shoulder at 61% opacity,
 64/192 px sizes, four constant pressures and two input spacings. It exports
 review images under `jetpack-ink/soft-*.png` and allows at most four alpha levels
 of variation along the interior of each straight stroke. Run it on Android 14+
-with `./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.JetpackInkInstrumentedTest`.
+with `legacy/gradlew -p legacy :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.JetpackInkInstrumentedTest`.
 Also compare Airbrush and Jetpack Soft on the tablet at 100%, 362%, and 1200%
 zoom, including curves, changing pressure, crossings, and pen-up. Recheck broad
 sustained strokes: the denser Soft preset emits four times as many particles.
@@ -110,7 +122,7 @@ sustained strokes: the denser Soft preset emits four times as many particles.
 6. With Airbrush, draw fast and slow passes and cross the same area. It should read as one blurred stroke with no parallel/concentric silhouettes, input-segment banding, particles, rings, or circular stamp outlines. At 100% opacity its center must fully replace the color below while only the feathered edge remains translucent. Raise hardness and confirm that the feathered region contracts toward a solid disk; lower overall opacity for lighter buildup.
 7. Repeat Pencil and Airbrush at 100%, 1200%, and after camera rotation. The final mark must stay in document coordinates, preserve canvas-pixel resolution, and show no tile-boundary clipping.
 8. Erase across marks on multiple layers. Lower layers should be revealed during the gesture, with no visual change at pen-up; canceling a stroke should restore it.
-9. Resize an image with two fingers, lift either finger, pause, then continue dragging with the remaining finger. The image must stay in place at the handoff and resume smoothly after the drag threshold.
+9. In image transform, scale with a corner and rotate with the lower handle. Pinch inside the image to resize it, then repeat with one finger outside to move only the canvas. Lift either finger and check the other stays idle. Enlarge the photo to fill the screen, hold the thumbstick to pan and tap it to fit. Check quick fit on exposed paper with Colors and Layers open. Check Move, Crop and Warp. A fresh pen or finger drag should edit the image again.
 10. Toggle Eraser and use the hardware eraser tool if reported. Verify pixels become transparent (white v0 canvas shows through) and undo restores them.
 11. In Settings, leave the primary/lower button on **Switch brush / eraser** and the secondary/upper button on **Undo**. Test each with the pen hovering, touching, and moving. Each physical press must fire exactly once; holding a button must not oscillate tools or repeatedly undo. The selected tool in the rail must follow hardware switching.
 12. Remap both buttons to redo/disabled and relaunch TipStroke. Confirm mappings persist. On Xiaomi Smart Pen 2, use short presses; long presses may remain reserved by HyperOS for the note and screenshot shortcuts.
@@ -178,7 +190,26 @@ Automated coverage: `EditorPersistenceTest` verifies painted pixels and a positi
 
 ## Drawing-progress recording
 
-Run `./gradlew :drawing-android:testDebugUnitTest --tests '*ProcessRecordingTest'` for exact raster replay across tile boundaries, Pencil segment replay, eraser transactions, undo branches, save/reopen/continue, seeking, layer changes, corrupt-file isolation, the storage cap, GIF output, complete settings round-trip, and frozen v1 fixtures. Native Ink and MP4 require `./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.ProcessRecordingInstrumentedTest` on Android. The native test checks exact final Ink pixels, compact sample storage, and an MP4 that the platform decoder can open.
+Run `flutter test test/replay_compatibility_test.dart test/progress_export_test.dart test/progress_replay_test.dart test/progress_storage_test.dart`
+for the shared recorder. The fixture `test/fixtures/replay-5f660d92.tipstroke`
+was exported by commit `5f660d92` with a three-step limit. It contains a blank
+step and two recorded pen marks. The third mark exists only in the artwork.
+Opening must preserve the three steps and append the current artwork before
+any sampling. The test continues drawing and transfers the project again.
+
+On device, reopen a drawing stopped at its old limit,
+check the last replay frame, then draw, smudge, erase and undo. Compare the
+last frame again after reopening and exporting. Verify both amber warnings at 100 MB.
+Dismiss, reopen and check the warning stays hidden until size doubles.
+Test a global pause limit, a drawing override and Off. Verify old steps remain
+playable and lifting a limit allows capture again.
+
+Run `test/export_destination_test.dart` for concurrent drawing during a GIF
+export and cleanup on private session exit. On each host, repeat with MP4 and a
+PNG sequence. Draw while encoding and verify the exported last frame predates
+the extra strokes. Exercise cancellation, Files, sharing and library delivery.
+
+Run `legacy/gradlew -p legacy :drawing-android:testDebugUnitTest --tests '*ProcessRecordingTest'` for exact raster replay across tile boundaries, Pencil segment replay, eraser transactions, undo branches, save/reopen/continue, seeking, layer changes, corrupt-file isolation, the storage cap, GIF output, complete settings round-trip, and frozen v1 fixtures. Native Ink and MP4 require `legacy/gradlew -p legacy :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.ProcessRecordingInstrumentedTest` on Android. The native test checks exact final Ink pixels, compact sample storage, and an MP4 that the platform decoder can open.
 
 Manual first-version test:
 
@@ -186,7 +217,7 @@ Manual first-version test:
 2. Open **Export → Drawing progress**. Play, pause, restart, and scrub. Compare the end with the canvas. Return to drawing and verify the artwork/undo stack did not change.
 3. Save, leave, reopen, add more marks, and replay again. Earlier strokes must retain their original brush settings. Export MP4 and GIF and open both outside TipStroke.
 4. Open an old raster-only project: replay starts from its current artwork, not its lost past. Imported-image and animation projects show the unsupported-operation stop reason.
-5. Import a 32×32 image during recording, enlarge it past 16×, move/rotate it, erase and undo its mask, then paint on another layer. Replay and export must reach the current artwork, including after reopening. A legacy image-stopped recording must resume with an explicit current-artwork checkpoint and a gap notice. Canvas resizing still stops recording with a reason and preserves the earlier prefix. Stress large selections/undo to exercise the queue/archive limits.
+5. Import a 32×32 image during recording, enlarge it past 16×, move/rotate it, erase and undo its mask, then paint on another layer. Replay and export must reach the current artwork, including after reopening. A legacy image-stopped recording must resume with an explicit current-artwork checkpoint and a gap notice. In the shared editor, resizing keeps earlier steps and continues recording. Stress large selections/undo to exercise the queue/archive limits.
 6. Test rapid stylus input and long sessions on the physical tablet with recording enabled; watch frame pacing, memory, and heat. Native Ink exactness must be rechecked whenever its dependency changes.
 
 `AnimatedFillTest` covers circular wave shape and speed, transparent and flattened
@@ -320,6 +351,29 @@ both apps remain installed and the release library is intact; the debug app has
 its own library. To launch debug from adb, use
 `adb shell am start -n dev.tipstroke.app.debug/dev.tipstroke.app.MainActivity`.
 
+## Android pen and touch
+
+With the pen above the canvas, tap a pinned tip, drag Size and Opacity, open
+Tools, select a tool and pinch the canvas. Repeat without the pen nearby.
+Check that moving out of range clears the outline, including during a drag.
+
+If touches go missing, connect the tablet to a laptop with USB debugging
+enabled. On the updated build, run these commands while a drawing is open.
+
+```sh
+adb shell setprop log.tag.TipStrokeInput DEBUG
+adb logcat -T 1 -s TipStrokeInput:D
+```
+
+Try a finger tap with the pen away, then repeat with the pen hovering.
+A single tap should show ACTION_DOWN and ACTION_UP with tool=1 (finger).
+ACTION_CANCEL means Android cancelled a delivered gesture. If the first tap
+appears and the second has no ACTION_DOWN, the app received no second touch.
+If both taps have down and up, investigate handling in the editor. The log
+contains event types, tool numbers, pointer counts and pen proximity only.
+Press Ctrl+C and run `adb shell setprop log.tag.TipStrokeInput INFO` to stop
+logging.
+
 ## Android brush creator
 
 `StampPathTest` checks batch-independent spacing/randomness, stamp count, and source
@@ -381,7 +435,7 @@ passed. Manual UI checks covered reopening an older media project and the export
 timing choices.
 
 ```sh
-./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.MediaImportInstrumentedTest,dev.tipstroke.drawing.android.MediaPlaybackInstrumentedTest
+legacy/gradlew -p legacy :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.MediaImportInstrumentedTest,dev.tipstroke.drawing.android.MediaPlaybackInstrumentedTest
 ```
 
 On physical devices, import portrait, rotated, long-GOP, and variable-rate videos,
@@ -443,7 +497,7 @@ and background/resume. File-backed ImageDecoder is not implemented by the JVM
 Robolectric runtime; these checks belong in instrumentation.
 
 ```sh
-./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.ClipMediaInstrumentedTest,dev.tipstroke.drawing.android.MediaImportInstrumentedTest,dev.tipstroke.drawing.android.MediaPlaybackInstrumentedTest
+legacy/gradlew -p legacy :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.ClipMediaInstrumentedTest,dev.tipstroke.drawing.android.MediaImportInstrumentedTest,dev.tipstroke.drawing.android.MediaPlaybackInstrumentedTest
 ```
 
 On a physical tablet: combine portrait and landscape photos/video, set two pose
@@ -472,7 +526,7 @@ size, cancellation, bounded preview memory, preview coverage, and the supplied
 On a physical tablet, run:
 
 ```sh
-./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.BrushPerformanceInstrumentedTest,dev.tipstroke.drawing.android.LiveEraserInstrumentedTest
+legacy/gradlew -p legacy :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.BrushPerformanceInstrumentedTest,dev.tipstroke.drawing.android.LiveEraserInstrumentedTest
 ```
 
 Inspect `brush-qa/render-times.txt` and `eraser-qa/update-times.txt` in connected-test

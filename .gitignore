@@ -16,15 +16,32 @@ xcuserdata/
 *.ipa
 *.xcarchive/
 *.xcresult/
-ios/TipStroke/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+ios/Runner/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 
 # IDE-generated Kotlin source/output copies
-/core/bin/
+/legacy/core/bin/
 /desktop/bin/
 
-# Local workspace for the embedded Flutter iOS editor
-/ios/TipStrokeFlutter.xcodeproj/
-/ios/TipStrokeFlutter.xcworkspace/
-/ios/Pods/
-/ios/Podfile
+# Flutter tooling, generated sources and symbols
+.dart_tool/
+.pub/
+.flutter-plugins-dependencies
+*.pyc
+*.swp
+app.*.symbols
+app.*.map.json
+.android/
+.ios/
+migrate_working_dir/
 /ios/Podfile.lock
+/ios/Pods/
+/ios/.symlinks/
+/ios/Flutter/Generated.xcconfig
+/ios/Flutter/ephemeral/
+/ios/Flutter/flutter_export_environment.sh
+/ios/Flutter/Flutter.podspec
+/ios/Runner/GeneratedPluginRegistrant.*
+/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+/android/app/debug/
+/android/app/profile/
+/android/app/release/

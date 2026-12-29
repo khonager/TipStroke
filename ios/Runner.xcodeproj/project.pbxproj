@@ -1,0 +1,559 @@
+// !$*UTF8*$!
+{
+	"archiveVersion" = 1;
+	"classes" = {
+	};
+	"objectVersion" = 56;
+	"objects" = {
+		"4E783A9E10D2A8ABA38CD11C" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.application";
+			"path" = "TipStroke.app";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"198AA8EA2A3A4B5640AEA2BE" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.cfbundle";
+			"path" = "TipStrokeTests.xctest";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"9B7BED31F6F48AD5D908B2BC" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.cfbundle";
+			"path" = "TipStrokeUITests.xctest";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"FBDC4F23F93125BBEEAE800C" = {
+			"isa" = "PBXGroup";
+			"children" = ("4E783A9E10D2A8ABA38CD11C", "198AA8EA2A3A4B5640AEA2BE", "9B7BED31F6F48AD5D908B2BC");
+			"name" = "Products";
+			"sourceTree" = "<group>";
+		};
+		"38BD3ABCFCD2F9D8EB695B85" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "AppDelegate.swift";
+			"sourceTree" = "<group>";
+		};
+		"D55F3661B0C9515D19DF71B8" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "38BD3ABCFCD2F9D8EB695B85";
+		};
+		"7293D03F6ADFD218E94CA299" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.c.objc";
+			"path" = "GeneratedPluginRegistrant.m";
+			"sourceTree" = "<group>";
+		};
+		"EC516DAE0A5004DE03D8C7DF" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "7293D03F6ADFD218E94CA299";
+		};
+		"1507F021100E808DBE2FAA00" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.plist.xml";
+			"path" = "Info.plist";
+			"sourceTree" = "<group>";
+		};
+		"28DDF1AF7DBB75E111EE13BE" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.xml";
+			"path" = "PrivacyInfo.xcprivacy";
+			"sourceTree" = "<group>";
+		};
+		"ECEEA0346EA710E5EAA22643" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "28DDF1AF7DBB75E111EE13BE";
+		};
+		"5B04B2273026590A440D27C9" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "folder.assetcatalog";
+			"path" = "Assets.xcassets";
+			"sourceTree" = "<group>";
+		};
+		"222F0DBFFE5EB23DCD3FD16F" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "5B04B2273026590A440D27C9";
+		};
+		"C8B0D5C5FA0279AAB5559039" = {
+			"isa" = "PBXGroup";
+			"children" = ("38BD3ABCFCD2F9D8EB695B85", "7293D03F6ADFD218E94CA299", "1507F021100E808DBE2FAA00", "28DDF1AF7DBB75E111EE13BE", "5B04B2273026590A440D27C9");
+			"path" = "Runner";
+			"sourceTree" = "<group>";
+		};
+		"00984EEC2F94083CE150E21C" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "SceneLaunchTests.swift";
+			"sourceTree" = "<group>";
+		};
+		"F1FC6B90E0F1E02632BE0AFB" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "00984EEC2F94083CE150E21C";
+		};
+		"9D7E938B0BFBC2F315A2D5AF" = {
+			"isa" = "PBXGroup";
+			"children" = ("00984EEC2F94083CE150E21C");
+			"path" = "TipStrokeTests";
+			"sourceTree" = "<group>";
+		};
+		"50E8D0CB4F05AE697032CC61" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "FlutterGalleryTests.swift";
+			"sourceTree" = "<group>";
+		};
+		"777C1EE4881BFE256674AF4A" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "50E8D0CB4F05AE697032CC61";
+		};
+		"197BC921EE60523E1DBCA6E8" = {
+			"isa" = "PBXGroup";
+			"children" = ("50E8D0CB4F05AE697032CC61");
+			"path" = "TipStrokeUITests";
+			"sourceTree" = "<group>";
+		};
+		"2082F67A1599D34EDD101DB4" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.xcconfig";
+			"path" = "Flutter/Debug.xcconfig";
+			"sourceTree" = "<group>";
+		};
+		"49F3DB2C225BE7A1EDFCC34B" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.xcconfig";
+			"path" = "Flutter/Profile.xcconfig";
+			"sourceTree" = "<group>";
+		};
+		"6B235647D70D7E8E65D266C9" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.xcconfig";
+			"path" = "Flutter/Release.xcconfig";
+			"sourceTree" = "<group>";
+		};
+		"870B3294C0CBD48AF6BBCC1B" = {
+			"isa" = "PBXGroup";
+			"children" = ("C8B0D5C5FA0279AAB5559039", "9D7E938B0BFBC2F315A2D5AF", "197BC921EE60523E1DBCA6E8", "2082F67A1599D34EDD101DB4", "49F3DB2C225BE7A1EDFCC34B", "6B235647D70D7E8E65D266C9", "FBDC4F23F93125BBEEAE800C");
+			"sourceTree" = "<group>";
+		};
+		"89E1FD6268CC0F221A2BE178" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+				"SDKROOT" = "iphoneos";
+				"SWIFT_VERSION" = "5.0";
+				"CLANG_ENABLE_MODULES" = "YES";
+				"CLANG_ENABLE_OBJC_ARC" = "YES";
+				"TARGETED_DEVICE_FAMILY" = "1,2";
+				"ENABLE_USER_SCRIPT_SANDBOXING" = "NO";
+				"SWIFT_STRICT_CONCURRENCY" = "minimal";
+				"FRAMEWORK_SEARCH_PATHS" = ("$(inherited)");
+				"ONLY_ACTIVE_ARCH" = "YES";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-Onone";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf";
+				"ENABLE_TESTABILITY" = "YES";
+				"SWIFT_ACTIVE_COMPILATION_CONDITIONS" = "DEBUG";
+			};
+			"name" = "Debug";
+		};
+		"52333A1483093C23B11B6378" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+				"SDKROOT" = "iphoneos";
+				"SWIFT_VERSION" = "5.0";
+				"CLANG_ENABLE_MODULES" = "YES";
+				"CLANG_ENABLE_OBJC_ARC" = "YES";
+				"TARGETED_DEVICE_FAMILY" = "1,2";
+				"ENABLE_USER_SCRIPT_SANDBOXING" = "NO";
+				"SWIFT_STRICT_CONCURRENCY" = "minimal";
+				"FRAMEWORK_SEARCH_PATHS" = ("$(inherited)");
+				"SWIFT_OPTIMIZATION_LEVEL" = "-O";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"SWIFT_COMPILATION_MODE" = "wholemodule";
+				"KOTLIN_FRAMEWORK_BUILD_TYPE" = "Release";
+			};
+			"name" = "Profile";
+		};
+		"E6DE6C99132752C914FEF632" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"IPHONEOS_DEPLOYMENT_TARGET" = "16.0";
+				"SDKROOT" = "iphoneos";
+				"SWIFT_VERSION" = "5.0";
+				"CLANG_ENABLE_MODULES" = "YES";
+				"CLANG_ENABLE_OBJC_ARC" = "YES";
+				"TARGETED_DEVICE_FAMILY" = "1,2";
+				"ENABLE_USER_SCRIPT_SANDBOXING" = "NO";
+				"SWIFT_STRICT_CONCURRENCY" = "minimal";
+				"FRAMEWORK_SEARCH_PATHS" = ("$(inherited)");
+				"SWIFT_OPTIMIZATION_LEVEL" = "-O";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"SWIFT_COMPILATION_MODE" = "wholemodule";
+			};
+			"name" = "Release";
+		};
+		"862894B703A6DEDF96A9DD6C" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = ("89E1FD6268CC0F221A2BE178", "52333A1483093C23B11B6378", "E6DE6C99132752C914FEF632");
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Release";
+		};
+		"E9B2E96ABC5F6856F2BE79CF" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "de.khonager.tipstroke";
+				"PRODUCT_NAME" = "TipStroke";
+				"SWIFT_OBJC_BRIDGING_HEADER" = "Runner/Runner-Bridging-Header.h";
+				"INFOPLIST_FILE" = "Runner/Info.plist";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"CURRENT_PROJECT_VERSION" = "$(FLUTTER_BUILD_NUMBER)";
+				"MARKETING_VERSION" = "$(FLUTTER_BUILD_NAME)";
+				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
+				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
+				"SUPPORTS_MACCATALYST" = "NO";
+				"SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD" = "NO";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks";
+				"ONLY_ACTIVE_ARCH" = "YES";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-Onone";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf";
+				"ENABLE_TESTABILITY" = "YES";
+				"SWIFT_ACTIVE_COMPILATION_CONDITIONS" = "DEBUG";
+			};
+			"name" = "Debug";
+			"baseConfigurationReference" = "2082F67A1599D34EDD101DB4";
+		};
+		"21941DFC1011967C8460F706" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "de.khonager.tipstroke";
+				"PRODUCT_NAME" = "TipStroke";
+				"SWIFT_OBJC_BRIDGING_HEADER" = "Runner/Runner-Bridging-Header.h";
+				"INFOPLIST_FILE" = "Runner/Info.plist";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"CURRENT_PROJECT_VERSION" = "$(FLUTTER_BUILD_NUMBER)";
+				"MARKETING_VERSION" = "$(FLUTTER_BUILD_NAME)";
+				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
+				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
+				"SUPPORTS_MACCATALYST" = "NO";
+				"SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD" = "NO";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-O";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"SWIFT_COMPILATION_MODE" = "wholemodule";
+				"KOTLIN_FRAMEWORK_BUILD_TYPE" = "Release";
+			};
+			"name" = "Profile";
+			"baseConfigurationReference" = "49F3DB2C225BE7A1EDFCC34B";
+		};
+		"5A8C91857F674E16E2724F47" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "de.khonager.tipstroke";
+				"PRODUCT_NAME" = "TipStroke";
+				"SWIFT_OBJC_BRIDGING_HEADER" = "Runner/Runner-Bridging-Header.h";
+				"INFOPLIST_FILE" = "Runner/Info.plist";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"CURRENT_PROJECT_VERSION" = "$(FLUTTER_BUILD_NUMBER)";
+				"MARKETING_VERSION" = "$(FLUTTER_BUILD_NAME)";
+				"ASSETCATALOG_COMPILER_APPICON_NAME" = "AppIcon";
+				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
+				"SUPPORTS_MACCATALYST" = "NO";
+				"SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD" = "NO";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-O";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"SWIFT_COMPILATION_MODE" = "wholemodule";
+			};
+			"name" = "Release";
+			"baseConfigurationReference" = "6B235647D70D7E8E65D266C9";
+		};
+		"F37922C48DA5978D02C9E50E" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = ("E9B2E96ABC5F6856F2BE79CF", "21941DFC1011967C8460F706", "5A8C91857F674E16E2724F47");
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Release";
+		};
+		"7C7B4C5A47EBDC1426108EBB" = {
+			"isa" = "PBXShellScriptBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ();
+			"inputPaths" = ("$(SRCROOT)/../android/app/src/main/res/drawable-nodpi/tipstroke_launcher.png");
+			"outputPaths" = ("$(SRCROOT)/Runner/Assets.xcassets/AppIcon.appiconset/AppIcon.png");
+			"name" = "Prepare app icon";
+			"runOnlyForDeploymentPostprocessing" = 0;
+			"shellPath" = "/bin/sh";
+			"shellScript" = "sh \"$SRCROOT/../tools/prepare-ios-assets.sh\"\n";
+		};
+		"88F957093180E9A1BF4507E9" = {
+			"isa" = "PBXShellScriptBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ();
+			"inputPaths" = ();
+			"outputPaths" = ();
+			"alwaysOutOfDate" = 1;
+			"name" = "Flutter build";
+			"runOnlyForDeploymentPostprocessing" = 0;
+			"shellPath" = "/bin/sh";
+			"shellScript" = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" build\n";
+		};
+		"4BD803ACBF68CB6EA5496F9D" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ("D55F3661B0C9515D19DF71B8", "EC516DAE0A5004DE03D8C7DF");
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"BA1FABD96DB914EBE92D7ECB" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ();
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"A9AA1329B3F2E3E70A777CC6" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ("ECEEA0346EA710E5EAA22643", "222F0DBFFE5EB23DCD3FD16F");
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"EE646261FF6B5D2D3CA5D21B" = {
+			"isa" = "PBXShellScriptBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ();
+			"inputPaths" = ();
+			"outputPaths" = ();
+			"alwaysOutOfDate" = 1;
+			"name" = "Flutter embed_and_thin";
+			"runOnlyForDeploymentPostprocessing" = 0;
+			"shellPath" = "/bin/sh";
+			"shellScript" = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" embed_and_thin\n";
+		};
+		"F75109BEB4DD8800DA6B45F8" = {
+			"isa" = "PBXNativeTarget";
+			"buildConfigurationList" = "F37922C48DA5978D02C9E50E";
+			"buildPhases" = ("88F957093180E9A1BF4507E9", "7C7B4C5A47EBDC1426108EBB", "4BD803ACBF68CB6EA5496F9D", "BA1FABD96DB914EBE92D7ECB", "A9AA1329B3F2E3E70A777CC6", "EE646261FF6B5D2D3CA5D21B");
+			"buildRules" = ();
+			"dependencies" = ();
+			"name" = "Runner";
+			"productName" = "TipStroke";
+			"packageProductDependencies" = ();
+			"productReference" = "4E783A9E10D2A8ABA38CD11C";
+			"productType" = "com.apple.product-type.application";
+		};
+		"EB6F43584E15C90BC38D30A1" = {
+			"isa" = "PBXContainerItemProxy";
+			"containerPortal" = "98F54143AB4E86B28C3AFEE0";
+			"proxyType" = 1;
+			"remoteGlobalIDString" = "F75109BEB4DD8800DA6B45F8";
+			"remoteInfo" = "Runner";
+		};
+		"378D8A312184A46374200450" = {
+			"isa" = "PBXTargetDependency";
+			"target" = "F75109BEB4DD8800DA6B45F8";
+			"targetProxy" = "EB6F43584E15C90BC38D30A1";
+		};
+		"3CD89298FE505B38345C1824" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "de.khonager.tipstroke.TipStrokeTests";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"GENERATE_INFOPLIST_FILE" = "YES";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				"BUNDLE_LOADER" = "$(TEST_HOST)";
+				"TEST_HOST" = "$(BUILT_PRODUCTS_DIR)/TipStroke.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/TipStroke";
+				"ONLY_ACTIVE_ARCH" = "YES";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-Onone";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf";
+				"ENABLE_TESTABILITY" = "YES";
+				"SWIFT_ACTIVE_COMPILATION_CONDITIONS" = "DEBUG";
+			};
+			"name" = "Debug";
+		};
+		"D84EDE9C7F1046F51679EDDD" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "de.khonager.tipstroke.TipStrokeTests";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"GENERATE_INFOPLIST_FILE" = "YES";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				"BUNDLE_LOADER" = "$(TEST_HOST)";
+				"TEST_HOST" = "$(BUILT_PRODUCTS_DIR)/TipStroke.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/TipStroke";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-O";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"SWIFT_COMPILATION_MODE" = "wholemodule";
+				"KOTLIN_FRAMEWORK_BUILD_TYPE" = "Release";
+			};
+			"name" = "Profile";
+		};
+		"4D147ECFB9FFAFFBE9E85A02" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "de.khonager.tipstroke.TipStrokeTests";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"GENERATE_INFOPLIST_FILE" = "YES";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				"BUNDLE_LOADER" = "$(TEST_HOST)";
+				"TEST_HOST" = "$(BUILT_PRODUCTS_DIR)/TipStroke.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/TipStroke";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-O";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"SWIFT_COMPILATION_MODE" = "wholemodule";
+			};
+			"name" = "Release";
+		};
+		"D12A8808E6A69989FC513024" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = ("3CD89298FE505B38345C1824", "D84EDE9C7F1046F51679EDDD", "4D147ECFB9FFAFFBE9E85A02");
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Release";
+		};
+		"6921661357E7DA17E808327C" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ("F1FC6B90E0F1E02632BE0AFB");
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"6ADC6DAC641B890A6FBD8A65" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ();
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"D3EDCC4AD345658CBA1DDD10" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ();
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"AA397D7024E3E7E4DD33019C" = {
+			"isa" = "PBXNativeTarget";
+			"buildConfigurationList" = "D12A8808E6A69989FC513024";
+			"buildPhases" = ("6921661357E7DA17E808327C", "6ADC6DAC641B890A6FBD8A65", "D3EDCC4AD345658CBA1DDD10");
+			"buildRules" = ();
+			"dependencies" = ("378D8A312184A46374200450");
+			"name" = "TipStrokeTests";
+			"productName" = "TipStrokeTests";
+			"productReference" = "198AA8EA2A3A4B5640AEA2BE";
+			"productType" = "com.apple.product-type.bundle.unit-test";
+		};
+		"DE18038B5B837FE77778C563" = {
+			"isa" = "PBXContainerItemProxy";
+			"containerPortal" = "98F54143AB4E86B28C3AFEE0";
+			"proxyType" = 1;
+			"remoteGlobalIDString" = "F75109BEB4DD8800DA6B45F8";
+			"remoteInfo" = "Runner";
+		};
+		"F02456A413FEEC30285168BA" = {
+			"isa" = "PBXTargetDependency";
+			"target" = "F75109BEB4DD8800DA6B45F8";
+			"targetProxy" = "DE18038B5B837FE77778C563";
+		};
+		"1FC3C417888CB730F1918128" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "de.khonager.tipstroke.TipStrokeUITests";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"GENERATE_INFOPLIST_FILE" = "YES";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				"TEST_TARGET_NAME" = "Runner";
+				"ONLY_ACTIVE_ARCH" = "YES";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-Onone";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf";
+				"ENABLE_TESTABILITY" = "YES";
+				"SWIFT_ACTIVE_COMPILATION_CONDITIONS" = "DEBUG";
+			};
+			"name" = "Debug";
+		};
+		"1D60659F599B532993E7E66B" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "de.khonager.tipstroke.TipStrokeUITests";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"GENERATE_INFOPLIST_FILE" = "YES";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				"TEST_TARGET_NAME" = "Runner";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-O";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"SWIFT_COMPILATION_MODE" = "wholemodule";
+				"KOTLIN_FRAMEWORK_BUILD_TYPE" = "Release";
+			};
+			"name" = "Profile";
+		};
+		"DA0D996C354AB7BB810C838D" = {
+			"isa" = "XCBuildConfiguration";
+			"buildSettings" = {
+				"PRODUCT_BUNDLE_IDENTIFIER" = "de.khonager.tipstroke.TipStrokeUITests";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"GENERATE_INFOPLIST_FILE" = "YES";
+				"CODE_SIGN_STYLE" = "Automatic";
+				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				"TEST_TARGET_NAME" = "Runner";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-O";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"SWIFT_COMPILATION_MODE" = "wholemodule";
+			};
+			"name" = "Release";
+		};
+		"66932D98BCC370DFEE09C3AB" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = ("1FC3C417888CB730F1918128", "1D60659F599B532993E7E66B", "DA0D996C354AB7BB810C838D");
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Release";
+		};
+		"270B2FF30F166E5A52BAA161" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ("777C1EE4881BFE256674AF4A");
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"0A2A8BD492081C47CADDCAA9" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ();
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"238FE6B290BFAB3D003C9823" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ();
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"3355DC99EDEE9DF66DB12416" = {
+			"isa" = "PBXNativeTarget";
+			"buildConfigurationList" = "66932D98BCC370DFEE09C3AB";
+			"buildPhases" = ("270B2FF30F166E5A52BAA161", "0A2A8BD492081C47CADDCAA9", "238FE6B290BFAB3D003C9823");
+			"buildRules" = ();
+			"dependencies" = ("F02456A413FEEC30285168BA");
+			"name" = "TipStrokeUITests";
+			"productName" = "TipStrokeUITests";
+			"productReference" = "9B7BED31F6F48AD5D908B2BC";
+			"productType" = "com.apple.product-type.bundle.ui-testing";
+		};
+		"98F54143AB4E86B28C3AFEE0" = {
+			"isa" = "PBXProject";
+			"attributes" = {
+				"LastUpgradeCheck" = "1600";
+				"TargetAttributes" = {
+					"F75109BEB4DD8800DA6B45F8" = {
+						"CreatedOnToolsVersion" = "16.0";
+					};
+				};
+			};
+			"buildConfigurationList" = "862894B703A6DEDF96A9DD6C";
+			"compatibilityVersion" = "Xcode 14.0";
+			"developmentRegion" = "en";
+			"hasScannedForEncodings" = 0;
+			"knownRegions" = ("en", "Base");
+			"mainGroup" = "870B3294C0CBD48AF6BBCC1B";
+			"packageReferences" = ();
+			"productRefGroup" = "FBDC4F23F93125BBEEAE800C";
+			"projectDirPath" = "";
+			"projectRoot" = "";
+			"targets" = ("F75109BEB4DD8800DA6B45F8", "AA397D7024E3E7E4DD33019C", "3355DC99EDEE9DF66DB12416");
+		};
+	};
+	"rootObject" = "98F54143AB4E86B28C3AFEE0";
+}

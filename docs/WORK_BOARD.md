@@ -1,13 +1,353 @@
 # TipStroke work board
 
-**Last updated 12 December 2026.** Android and iOS now launch the Flutter gallery directly. The upgrade migrates native drawings automatically. An Android API 35 in-place debug upgrade of a drawing created with the Kotlin editor preserved every painted pixel and the replay bytes. A cold restart showed one copy. The signed Android dev update was published. The iPhone simulator upgrade and cross-platform artwork checks passed. TestFlight processed build 86 for internal testers. The iPad UI check captured its blank reference before the paper appeared. Its screenshot check now waits for rendered paper.
+**Layer-aware drawing tools** · The [SVG dock](../test/svg_tip_controls_test.dart) offers editable round paths, lines, rectangles and ellipses. Paint tips ask before adding a separate paint layer. The [selection gesture](../test/direct_selection_drag_test.dart) moves objects or ink directly. [Frame tests](../test/svg_presentation_test.dart) check the old and new locations through geometry publication. Verify the handoff on touch and desktop displays.
+
+**Shared drawing tools** · [Gallery](../test/shared_svg_creation_test.dart) and [editor](../test/mixed_svg_ui_test.dart) cover drawing on both media, inline point edits, a selected transform, cancellation and opting into a paint copy. [Commands](../test/shared_svg_commands_test.dart) compare partial projections to complete page tiles through append, blank layers, PNG and native exchange. Next check mixed-media stylus shortcuts and large layered documents on hardware.
+
+**Mixed SVG layers** · [Project format](PROJECT_FORMAT.md#svg-layers-in-a-drawing) covers editable paths and independent ink. [Editor](../test/mixed_svg_ui_test.dart), [storage and PNG](../test/svg_layers_test.dart) and [package](../test/native_svg_test.dart) checks cover the shared history, cancellation, layer order and reopen path. Verify a local import and editable exchange on physical devices. Per-cel vector animation remains in the existing vector editor.
+
+**Desktop pen** · [Input tests](../test/desktop_pen_test.dart) distinguish stylus barrel signals, inverted tips, driver shortcuts and mouse clicks in the editor. Check both physical buttons and contact on each supported tablet driver.
+
+**Drawing progress** · [Playback tests](../test/progress_replay_test.dart) cover slow rendering, held frames and skipping to complete states at display time. [Export tests](../test/progress_export_test.dart) check the independent full-resolution timeline and layered edits.
+
+**Colors** · [Picker tests](../test/color_session_test.dart) cover cancellation, manual changes, the fitted recents grid, reduced motion and average display interpolation. Check pen input and system Back on a physical tablet.
+
+**Pending ink** · [Orange guide and status](BRUSH_ENGINE.md#pending-ink) follow the newest pointer position and show delayed processing in the existing Layers control. [Burst tests](../test/ink_queue_test.dart) exercise a real editor, cancelled contacts and pause/resume.
+
+**Layer picker** · The loupe follows the pointer and outlines one exact document pixel until release. [Editor tests](../test/layer_picker_test.dart) cover neighboring pixels under zoom and rotation, Android and Windows layouts, finger holds, cancellation, pinch, clipped and grouped paint, locks and blank paper. Check aiming and lift alignment with a physical pen.
+
+**Large worker comparison** · [4K scratch test](BRUSH_ENGINE.md#compare-4k-workers) checks broader worker tile access on disposable paper. Compare verified same-device pairs for lift, settling, frame tails and RSS before considering normal drawing. The 96-tile production policy remains unchanged.
+
+**Tip Studio pressure** · 4898724 aligned light stylus contact on the test pad with the canvas. Android CI passed, Development 220571089 was signed and TestFlight 366 reached internal testing.
+
+**Mask comparison** · [Development-only paired scratch test](BRUSH_ENGINE.md#temporary-mask-comparison) checks 32-position deferred-mask visits against current Viewport and a Standard reference. Host timing tails were mixed. Keep normal drawing unchanged pending matched hardware evidence.
+
+**Eight-stroke timeline** · The optional [Development diagnostic](BRUSH_ENGINE.md#optional-eight-stroke-timeline) links ordered worker jobs, sampled Flutter frames and scratch-paper readbacks. Verify physical Pad 6 tail gaps before changing worker scheduling. The existing renderer and Standard default are unchanged.
+
+**Viewport first contact** · The paired Xiaomi Pad 6 run on 220550239 measured 1558/1187 ms from last lift to commit with the previous scheduler and 144/171 ms with early dispatch. All 40 contacts committed with matching pixels. [Worker comparison](BRUSH_ENGINE.md#compare-worker-timing) retains both paths. Check sustained drawing and power on hardware before considering changes to Standard.
+
+**Texturized grain** · e515fa1 passed Android CI with 1329 tests, signed Core 220437905 and internal TestFlight 352. The [synthetic grain check](../test/procreate_grain_mode_test.dart) measured five different alpha values at one texture phase before import correction and five values of 51 afterward. All six saved tips kept their pixels and native export bytes. Verify the isolated CI run before promoting the importer. Physical-device startup timing remains open.
+
+**Viewport zoom** · 65f3764 passed 1328 tests, Android Core 220436978 and internal TestFlight 351. The watcher saw the panel 5.1 s before reading the result. A 330 ms tile pass replaced 31 already-current images. [Zoom refinement](BRUSH_ENGINE.md#viewport-zoom-during-a-backlog) reuses quick-fit scheduling for those replacements during released Viewport ink. Compare peak tile time, callback delay and main Looper gaps on the same 248 injected events. Physical device cost remains unknown.
+
+**Zoom and menu response** · 046e4cad passed Android CI with 1327 tests, signed Core 220435626 and internal TestFlight 350. One 478 ms main-thread interval crossed the pinch and menu boundary. The developer picker also waited behind queued paint. [Separate probes](BRUSH_ENGINE.md#inspecting-the-renderer-while-ink-settles) track picker availability, paint completion and zoom texture replacement. Verify these on the 1536-square watchdog before changing any camera or rendering policy. Physical display timing remains open.
+
+**Input pauses** · 98b886d passed Android CI (1324 tests), shared Apple checks, signed Core 220433570 and internal TestFlight 349. The debug emulator's 492 ms peak covered navigation too. Two earlier runs with 25 reported moves differed by 161 ms. [Eight strokes](BRUSH_ENGINE.md#eight-stroke-phase-report) separates scratch paint, queued work, image availability and handoff. Check the phase-labelled emulator result and matched private test inputs before changing the renderer.
+
+**Wet interior runs** · 795bc55 passed Android CI, Apple checks, signed Core 220428242 and internal TestFlight 348. [Paired ordered-worker tests](BRUSH_ENGINE.md#wet-hard-mix-interiors-on-the-ordered-worker) cut 17-contact median total from 1421 to 343 ms. Warm peak RSS reached 155 MiB, up from 138 MiB. Verify the full DrawingPage and release-device peaks separately. Keep Standard and the existing admission limit.
+
+**Hard Mix throughput** · Baseline c9ab5ee passed Android CI, shared Apple checks, signed Core 220414820 and internal TestFlight 347.2. [Sliced and ordered mask work](BRUSH_ENGINE.md#opaque-hard-mix-visits) kept all 49 host fixtures exact. The eight-contact wet burst fell from 2.39 to 0.89 s in the narrow host and 1.99 to 0.87 s in the wide host. Queue saturation, some frame gaps and recorder drain remain concerns. Verify the new signed builds and profile recording beside long worker bursts. No physical device result yet for this change.
+
+**Eight-contact comparison** · Android 220413538 passed the emulator watchdog. [CI](https://github.com/khonager/TipStroke/actions/runs/51880695694) observed seven commits after eight accepted contacts. Concurrent quick tests sharing one CPU reproduced a timeout at 1.8 s, even as the worker completed strokes. [The probe](BRUSH_ENGINE.md#automated-device-comparison) now bounds both inactivity and total duration, retains all eight assertions and reports incomplete timing separately. Check the next Android and Apple runs. A 64 px row filter did not reliably improve Wet Mix and stays out of the app.
+
+**Exact CPU work** · Signed Android 220410577 passed CI on 08deccb with 1314 tests. TestFlight 345 has the same app code. Xiaomi 220409632 passed 312 matched split-screen trials, with both large contacts and seven of eight shorter contacts on the worker. [Shared raster changes](BRUSH_ENGINE.md#exact-dual-mask-sampling-and-host-measurements) reduced eight-stroke host commit time by 76% for the fixed screen pair, 10% for Wet Mix and 44% for Lightpen. Long wet saturation still took 5.38 s. The recorder tail and peak sampled RSS grew in this test. Verify release CI, then isolate the cost of rebuilding evicted secondary mask history. No default change or evidence of physical ANR resolution.
+
+**Exact image stamps** · The Xiaomi split-screen report on 220409632 spent 495 of 512 ms of the two-contact worker turnaround on raster and 0.18 ms applying the result. [Image sampling](BRUSH_ENGINE.md#exact-image-stamps-and-blending) now handles linear light and glaze with the existing ordered wet and dual paths. Verify complete pixel buffers and sustained completion before considering any change to Standard.
+
+**Viewport backlog** · Android 220406920 completed 184 Stress and 64 Quick rows without pixel mismatches. The two-contact stress drain still took 1250 ms. The same user saw a queued-ink message, with no further system prompt reported. [Ordered ink](BRUSH_ENGINE.md#ordered-viewport-ink) now handles eligible complete bursts off the editor isolate. [Admission](../test/ink_admission_test.dart) distinguishes real saturation from crossing the page edge. Signed Android 220409632 and internal TestFlight 345 contain 58b8d4d. The API 35 watchdog passed in job 160376186203. The shared suite in run 51873564160 ended its report wait before the completion page. Use elapsed time for that test's asynchronous publication wait. Both local eight-contact probes committed identical pixels. Check sustained device drain and frame gaps. The physical ANR cause remains unknown.
+
+**Viewport sustained input** · Android 220404396 passed both short probes but a system hang was reported during ordinary drawing. [Contact six](BRUSH_ENGINE.md#sustained-viewport-input) forced synchronous raster work in a twelve-stroke host test. Queued dispatch now completes without committing any predecessor and matches each undo stage. The separate texture revision shipped in Android 220405750 and internal TestFlight 343. Apple checks 51866445980 were cancelled before running. Verify the Android main-thread watchdog and release tail. A physical ANR trace is still missing.
+
+**Slow strokes after lift** · The 220403425 stress report had a 31.7 ms Viewport median and 1827.4 ms worst wait. [Grain reuse](BRUSH_ENGINE.md#exact-stamp-throughput) and [bounded extra time](BRUSH_ENGINE.md#bounded-time-after-lift) improved the weave proxy, Lightpen and Wet Mix in private host trials. Wheatgrass and the huge wet dual took longer. All four sets of 184 hashes matched. Compare release p95, worst lift, next pen and tile submission costs before changing any default.
+
+**Viewport during completion** · The Xiaomi release passed all 184 single-stroke comparisons while the next gesture could still freeze the editor. [Follow-up checks](BRUSH_ENGINE.md#interaction-during-viewport-completion) measure pen and pan during drain. Three host passes reduced median second down from 94.85 to 0.56 ms, with longer completion. Keep Standard selected. Verify the release interaction report and investigate [ordered worker ownership](BRUSH_ENGINE.md#exact-worker-feasibility) for wet and dual paint.
+
+**Android report saving** · The Android 14 release completed 184/184 trials with matching pixels but a Files save showed zero bytes. [Direct Downloads](BRUSH_ENGINE.md#automated-device-comparison) checks a new pending item before publication and checks twice afterward. The picker uses the same delayed verification. A simulated post-close truncation passed the old check and now fails safely. Android 0.1.3-dev.220403425 shipped. The first API 35 instrumentation run failed before launch due to a debug certificate mismatch. Packaging both APKs with the same key fixed launch. Android CI 51863917455 passed the API 35 Downloads test including delayed full reads of two same-name files. Xiaomi Files remains unverified.
+
+**Automated rendering comparison** · [Run quick test](BRUSH_ENGINE.md#automated-device-comparison) covers all eight modes on private test papers. Standard remains the default. Flutter host runs completed 48 fresh-install, 64 imported quick and 184 extended trials with matching inputs and final pixels. The [report](../lib/ink_report.dart) keeps a local checkpoint and offers copy, save and share. Next verify the signed Android and iOS frame statistics, file provider and thermal behavior. Use one device report to guide [renderer experiments](BRUSH_ENGINE.md#rendering-research-and-next-experiments).
+
+**Row cache experiment** · [Ordered dry stamp cache](BRUSH_ENGINE.md#row-cache) lowered median CPU times for eligible synthetic 96–65536 px strokes by 10.5–35.8% on the host. Use the lab's fallback indicator on device before comparing with Sliced. The photo transform fixture now drains pending time metadata before deleting its project. Recheck Android CI after the cleanup race in run 51852918663.
+
+**Viewport experiment** · [Worker preview](BRUSH_ENGINE.md#viewport-worker) showed an initial trace in frame one and reduced paint in frame two on four large host cases. All 32 matched runs finished with identical pixels. Wet dual completion after lift took longer. Check the transition and responsiveness on one device stroke with Compare last stroke. Standard stays selected by default.
+
+**One-stroke comparison** · [Brush rendering](BRUSH_ENGINE.md#development-selector) can now compare the latest eligible pen stroke with the actual committed layer locally. [Pointer regressions](../test/ink_fidelity_test.dart) cover varying pressure, overfull queues, speed during elastic fit, replay, cancellation, undo and reopening. Ask for the copied summary from one real tablet stroke. Keep Standard as default.
+
+**Development A/B test** · [Brush rendering](BRUSH_ENGINE.md#development-selector) offers Standard, Sliced, Live preview, Visible first, Shape preview and Frame first. All 108 measured host buffers matched. A second full-screen CPU raster exceeded the host frame budget. Next check one rapid stroke in Frame first and Shape preview on hardware, including catch-up on lift. The [timeline test](../test/timeline_ui_test.dart) scrolls the expanded menu and checks that the action is tappable. Device feedback on the temporary trace and the completed line is mixed. Check final pixel counts and catch-up after lift separately.
+
+**Dry glaze import** · The long-line regression now holds peak alpha across the stroke at two pressures. Five of 41 private imports changed. Existing shelf upgrades and native Paint tests pass. Next check stylus response on mobile.
+
+**Paint starter group** · [Four native recipes](BRUSH_LIBRARY.md#paint) exercise the wet reservoir. The grouped picker, upgrade collisions and painted stripe tests pass on the Flutter host. Next check directional bristle tracks and wash opacity on release hardware.
+
+**Brush previews** · [Stamp and stroke specimens](PROCREATE_BRUSHES.md#library-preview) share settings across the dock and library. Check scale and redraw latency on mobile, including imported single stamps in narrow docks.
+
+**Local source ZIP** · [Installation and reuse](PROCREATE_BRUSHES.md#local-source-library) tested through the library picker and shelf reload. Verify file providers and available storage during replacement on both mobile hosts.
+
+**Freehand responsiveness** · [Stamp scheduling](BRUSH_ENGINE.md#cooperative-stamp-scheduling) yields inside long input segments. Check first visible ink, time to drain, and interruption by a new stroke on release hardware. The [experimental color trace](BRUSH_ENGINE.md#live-preview-and-exact-painting) and sliced modes matched all measured final buffers. Check on hardware before changing the default. Queue overflow and forced completion still block.
+
+**Wet paint** · [Contact tests](../test/wet_paint_test.dart) cover active-layer pickup, depletion, recharge, dual masks and editable replay. Check the same crossings and frame times on mobile.
+
+**Import diagnostics** · The [field inventory](PROCREATE_BRUSHES.md#field-diagnostics) distinguishes translation, estimates, inactive controls and gaps across 248 observed keys. Check asymmetric masks, pressure speed and wet crossings with controlled device exports.
+
+**Stamp transforms** · [Shape and grain tests](../test/shape_import_test.dart) cover signed rotation, count jitter, flips and rolling on both axes. Check reimports against known asymmetric masks and straight then reversing paths on device.
+
+**Light-emitting stamps** · [Linear light](PROCREATE_BRUSHES.md#stamp-blending-and-luminous-brushes) is opt-in for saved tips. Two of 41 private imports select it. Check same-layer overlaps on mobile. Only Lightpen has a photographic color reference.
+
+**Textured input** · [Host comparison](BRUSH_ENGINE.md#host-comparison-against-d2b872e) covers two alternating runs at four sizes with unchanged tile payloads. The 96 px sweeps still exceed 750 ms. Next trace batches and presentation separately on mobile and evaluate a bounded worker before adopting a new backend.
+
+**Replay** · The bottom controls share a sampling plan with full-range export. [Background GIF test](../test/export_destination_test.dart) decodes the result after seeking, changing speed and drawing again. Check mobile destinations and MP4 timing on both hosts.
+
+**Active drawing time** · The centered replay readout, optional gallery field and Year in review use local per-project counters. [Clock tests](../test/drawing_time_test.dart) cover real pen input in the editor, idle, lifecycle, reopen, duplicate and New Year attribution. Check application switching, long edits and compact header readability on Android and iOS.
+
+**Library and dock** · [Picker checks](../test/library_dock_scroll_test.dart) cover distant imported slots, unpinned tips, rapid selection, manual swipes after rotation and the saved Aa setting in both pickers. Next verify a long strip on a physical phone and tablet.
+
+**M4 · Local source libraries** · [Batch import](PROCREATE_BRUSHES.md#resolve-multiple-source-images) matches a second ZIP against both components. In 41 private ramps, 65 candidate files supplied 80 slots, two embedded images took priority and one grain still used an approximation. All 41 matched their own exchange round trips. Are the faint glaze results caused by pressure response or the masks? Next compare a fixed-pressure tap and line at a known diameter in both apps. Verify the large picker flow on Android and iOS. No external masks ship with the app.
+
+**Android comparison saves** · [Compare brushes](BRUSH_LIBRARY.md#compare-brushes-on-this-device) now verifies each saved document by reading it back. Native stream tests cover delayed and empty copies. Next confirm Save PDF on Xiaomi Android 14 in Downloads and the original provider, including cancellation and retry. The reported 0 B result has not been reproduced on hardware.
+
+**M4 · Textured sweeps** · [Image stamp tests](../test/image_stamp_test.dart) compare six sizes against the general path and exercise editable replay. The private 41 ramps and 72 [stress](BRUSH_ENGINE.md#textured-stamp-performance) snapshots retained identical pixels. How much of the 96 px release sweep still exceeds budget? Next compare the same three saved tips on one Android release, separating timeouts from measured p95.
+
+**M4 · Glaze flow** · [Transfer checks](../test/glaze_flow_test.dart) found the buildup correction for generated sources was lowering capped flow. Removing it on new imports changed nine primary flows and one mask in the 41 ramps. Previous packages retained all pixels. How does opposing pressure response compare on a real pen? Next compare matched samples with original sources before changing transfer curves.
+
+**M4 · Shared sampling** · [Filtering tests](../test/mask_sampling_test.dart) cover power-of-two and irregular repeats across negative seams. The 41 fixed gestures matched every pixel after sharing the fast sampler and skipping transparent single-tip paint. Are tablet stalls during input or at lift? Next compare one dense single and one scattered pair in the same document, recording batch p95 separately from finish time.
+
+**M4 · Secondary sampling** · [Mask tests](../test/mask_path_test.dart) cover smooth interior and border samples. The full private 41-tip ramp stayed pixel-identical. The scattered pair dropped from 92 to 63 ms on the Flutter test host. Does this hold under sustained stylus input? Next check tablet timings on the release build.
+
+**M4 · Stamp intervals and release** · [Seeded path tests](../test/mask_path_test.dart) and [archive controls](../test/procreate_import_test.dart) cover path jitter, speed, pressure, release and editable replay. Pressure drop is opt-in. How much pressure fall do mobile hosts report before lift? Next measure physical releases before considering automatic end taper on wet strokes.
+
+**M4 · Independent mask spacing** · [Path tests](../test/mask_path_test.dart) verify separate intervals, blend, segmentation, legacy pairs and replay. In the private 41-tip comparison, 35 singles stayed pixel-identical and six pairs used independent spacing. Does the bounded history suffice for sparse, scattered impressions? Next profile dense mask sampling on tablet and compare loops using supplied originals.
+
+**M4 · Native Dual brush** · [Tip Studio](BRUSH_LIBRARY.md#dual-brush) creates pairs from two local presets. [Tests](../test/dual_tip_test.dart) cover a rendered sample, replacement, removal, undo, source isolation and exchange. How readable are the controls next to a physical stylus? Next verify the saved pair on both phones and tablets.
+
+**M4 · Transfer and stylus response** · [Paint tests](../test/stamp_transfer_test.dart) cover pressure modulation, startup, active-layer pickup, editable replay and undo. On the private ZIP 41 ramps survived exchange and library reopen. Which transfer curves match the reference at equal diameters? Next compare on S25 and iPad and measure dense three-mask impressions. Roll and pen-up taper remain open.
+
+**M4 · Grain** · [Mask tests](../test/procreate_import_test.dart) cover slip, height, bounds and exchange. The private pair and grain pass changed 33 of 41 ramps from the earlier renderer. Which phase matches the original? Next measure a turn with identical source pixels.
+
+**Large tip libraries** · [Picker tests](../test/export_destination_test.dart) reopen 201, 500 and 1,000 tips at phone and tablet sizes. [Upgrade tests](../test/imported_groups_test.dart) cover duplicate drops and more than 64 groups. Six imports of a private 41-tip archive retained all 246 packages on the Flutter test host. Next measure sustained memory, scrolling and save time with large textures on Android and iPad.
+
+**Brush comparison PDF** · [Compare brushes](BRUSH_LIBRARY.md#compare-brushes-on-this-device) defaults to a PDF with timings and stroke samples. A 41-tip Flutter run fit in one 4.17 MB report. Verify Files and chat attachment on Android and iOS hardware.
+
+**M4 · Combined stamps** · [Secondary mask tests](../test/procreate_import_test.dart) cover sibling masks, exchange and reset. The private 41-tip ramp changed only the six pairs and reopened pixel-identically. How well does the shared path match independent spacing? Next compare against registered Procreate strokes with the 67 missing mask paths supplied.
+
+**Floating preview gestures** · [Canvas preview and references](INPUT.md#floating-canvas-preview-and-image-references) support pinch resize and reversible pulls from either edge. [Editor tests](../test/preview_touch_test.dart) cover maximum size, hold, resize, camera isolation and window changes. Next check edge gestures against Android Back and iOS system gestures on hardware.
+
+**Brush ZIPs and accent testing** · The library now identifies ZIP and missing-mask TXT exports separately. [Comparison tests](../test/comparison_runner_test.dart) exercise mocked Android and Apple destinations. [Color inputs](PROCREATE_BRUSHES.md#testing-accent-and-color-dynamics) cover secondary ink and stylus responses. Next verify sharing multiple ZIPs on hardware.
+
+**Brush comparison and screenshot sources** · [Library runner](BRUSH_LIBRARY.md#compare-brushes-on-this-device) measures isolated strokes and exports local files. [Screenshot workflow](PROCREATE_BRUSHES.md#screenshots-for-referenced-masks) covers named masks. Next verify file sharing and timings on phones and tablets with a real collection.
+
+**Record before creating frames** · [Selection and stroke review](INPUT.md) uses transient timed input. [Gesture tests](../test/gesture_take_test.dart) cover sampling, GIF timing, undo and reopen. [Editor checks](../test/motion_guides_test.dart) and [tablet turns](../test/tablet_panels_test.dart) exercise the real controls. Next measure recording latency and peak memory on Android and iPad with a large selection.
+
+**Brush blend and source checklist** · [Stamp blending and source resolution](PROCREATE_BRUSHES.md) cover active-layer compositing, seeded color variation and a shared image checklist. The 41-tip collection used 62 missing primary references. Next compare authorized controlled taps, actual grain sources and physical stylus strokes on both hosts.
+
+**Source bundles and spray** · [ZIP matching and coverage checks](PROCREATE_BRUSHES.md) cover supplied masks, independent filtering and spray profiles. Pending controlled reference taps and native device checks.
+
+**Import groups and cleanup** · [Phone and tablet checks](../test/imported_groups_test.dart) cover numbered imports, row selection, protected tips, confirmation and undo. Verify on hardware with system file pickers.
+
+**Procreate source matching** · [Studio and conversion tests](PROCREATE_BRUSHES.md) cover named procedural approximations, independent jitter, mask replacement and a 41-tip render check. Pending matching source PNGs and registered strokes.
+
+**Procreate brush import** · [Compatibility matrix](PROCREATE_BRUSHES.md) and [Tip Library checks](../test/export_destination_test.dart) cover editable synthetic single brushes, sets and ZIP collections on phone and tablet. A private 41-tip collection passed import and reopening. Only one tip contained both masks. Pending matched Procreate reference strokes, source images for bundled textures and Android and iPad Files and stylus checks.
+
+**Clone Stamp** · [Toolbar and sampling](INPUT.md#clone-stamp) combine designs 1 and 2. [Tests](../test/clone_stamp_test.dart) cover sampling into a blank layer, alignment, cancellation, overlap, photo persistence and undo. Check large dabs on multi-layer drawings with a physical stylus.
+
+**Placement and layer previews** · [Text gestures](../test/text_tool_test.dart) cover moving text, pinching mid-drag and rotating the lettering. [Layer tests](../test/layers_panel_test.dart) check live canvas pixels during vertical drags on phone and tablet, direct drags from Blend, catching and reversing flicks, keeping the dock open beside Layers after settling, cancellation and one undo step on tap-out. Verify thumb reach on smaller phones.
+
+**Text and Font Studio** · [Text tests](../test/text_tool_test.dart) cover preview before import, local favorites, drawing a glyph in the editor, rendering a TrueType counter, editing, undo, canvas resizing and project exchange. [Tablet tests](../test/tablet_panels_test.dart) check the text and import panels in all four rotations. [Input guide](INPUT.md#text-and-font-studio) describes the workflow and export limits. Remaining device checks on Android and iOS include the keyboard and stylus, picking third-party TTF and OTF files, saving a font through Files and reopening it in another app.
+
+**Average icon** · [Toolbar frame tests](../test/color_overlay_test.dart) check personal icon loading and press feedback during repeated source switches. The old segmented picker was replaced in `a785d505`. Check for diagonal white marks on the original tablet with a personal Average mask, a collapsed timeline, Recent set to 15 and 16, and a stylus hovering over the Average counter. The Flutter replay did not reproduce those marks.
+
+**Color and layer panels** · [Picker and layer tests](../test/artist_panels_test.dart) cover the 1–10 average color control, preference migration, Kanji positions, paint actions and mask storage. [Tablet checks](../test/tablet_panels_test.dart) cover the picker and actions menu through all four turns with large text and a centered caption. The shared editor uses the existing clipping link for editable masks. Device checks remain for stylus holds and drags, VoiceOver and TalkBack, and frame times on large photos. See [layer controls](INPUT.md#compact-layer-controls).
+
+**Tip Studio coverage** · [Paint tests](../test/even_paint_test.dart) cover pen lifts and [control tests](../test/studio_changes_test.dart) check position and changes as effects switch. On device, shade a garment with graphite, lift and retrace at the same pressure, then press harder. Check **Effects → None** and setting Undo at large text sizes. [Mixed paint coverage](BRUSH_ENGINE.md#coverage-across-pen-lifts) survives project saves and editable exchange. [Five graphite sizes](graphite-coverage.png) passed the retrace and intersection checks. Repeat after reopening on S25 and iPad.
+
+**Background tip tests** · [Runner tests](../test/brush_background_test.dart) cover hiding, reopening, frozen drafts, host cancellation and retrying an interrupted size. Check progress while drawing, switching apps and locking a physical Android device and iPhone. Verify Stop releases the Android wake lock and iOS completes or resumes within its allowance. Compare 96 px fast sweeps on a cool device in the foreground. Confirm the special-use foreground service declaration before a Play release.
+
+**Tip Studio** · [The shared editor](BRUSH_LIBRARY.md#tip-studio-in-the-shared-editor) now offers continuous lines, explicit stamps, reusable textures, in-place Advanced controls and per-tip Quick Adjust pins. [Adjustment tests](../test/studio_adjustments_test.dart) cover scroll gestures and separate histories. [Texture tests](../test/studio_texture_test.dart) cover exchange, positioning and replay. Verify Apple Pencil and Android stylus response, tight bends, pressure and frame time with wide textured strokes. Interface highlights live in [app_accents.dart](../lib/app_accents.dart).
+
+**Gallery** · [Drawing info](../test/gallery_facts_test.dart) previews optional card fields in the grid and includes a current project snapshot in Year in review. Storage and content checks run off the UI isolate on demand. Check empty, hidden and multi-page drawings. Preview ordering and grouping in the drawing grid. Dragging shows the destination with the real card. Apply saves it and Cancel restores the original order. Check [sorting](../test/gallery_exchange_sort_test.dart) and [grid gestures](../test/gallery_grid_test.dart) on narrow windows.
+
+**Animation** · [Section repeat tests](../test/repeat_section_test.dart) cover held frames, editing, export, storage and stable preview positions on narrow and wide layouts. Temporary tools open above the frames. Reorder layers in their panel and clips on their strip using real previews.
+
+**Inline editing** · Pins, order, group membership and hidden tips use the full library previews. The color history folds away and Settings opens by section. Tip Studio compares the unsaved draft directly. A pinch preserves polygon vertices. Check [the group tests](../test/tip_group_picker_test.dart) and [the Studio tests](../test/studio_workspace_test.dart) after changing picker routes.
+
+**Before release** · [Cleanup plan and route audit](LEGACY_PURGE.md) covers the editor, gallery, settings and both hosts. Full-screen Tip Studio and quick adjustments now have [rotation and stroke replay tests](../test/studio_workspace_test.dart). Drawing and erasing share the grouped library. Only groups can be pinned. Canvas actions, Layers and media imports now lead to the same bottom timeline. The original hosts are archived. Verify signed Flutter upgrades and Apple device builds after the [storage and build cleanup](NATIVE_RETIREMENT.md).
+
+**Video and audio** · [Editor route tests](../test/video_routes_test.dart) verify that clip tools return to the selected clip and moving a selection leaves other clips in place. The bottom [timeline](../README.md#video-and-audio-in-the-timeline) edits one strip at a time. [Regression tests](../test/media_lane_test.dart) cover selection, gestures, time alignment, storage, editable transfer and actual FFmpeg mixing and export on Linux. [Two-frame audio checks](../test/short_audio_test.dart) compare decoded loop samples at 12 and 60 FPS. Imported video exposes Motion guides in Frame actions. Verify short-loop sync on device. Check microphone denial and interruption, scrubbing, overlapping sounds, long clips, video keyframes and MP4 sync on Android and iOS. Check device memory for long reversed clips and latency of the first preview after an edit.
+
+**Image references** · Canvas actions can add multiple session-only image previews. [Editor tests](../test/layers_import_gesture_test.dart) cover independent colors, docking, restoration and removal. [Dock tests](../test/preview_dock_test.dart) fill both sides, rotate and resize the window, and verify that excess drops return to floating previews. Verify native photo selection and pulling several adjacent drops on both mobile hosts, including Android Back gesture navigation.
+
+**Tools → Stroke eraser** · [Recent marks](EDITABLE_STROKES.md) can be removed by touch or sweep in drawings and animations. Verify accuracy and replay latency on a physical tablet. Tap the active eraser again to open its group and use the chevron for the full library. Check migrated tip sizes on device. Longer disk-backed history remains open.
+
+**In-place controls** · Clipping uses existing layer rows. The shared [blend wheel](../lib/blend_wheel.dart) docks above the brush bar and reuses visible layer textures across drags and flicks. Check initial preview latency and frame times on large sketches on device. Layers, video clips, overlays, tip categories and drawing tips stage order changes in their existing panels. Verify clipping and arranging in a narrow split view on device.
+
+**Layer groups** · [Drag a selection](../test/drag_selected_test.dart) from a member or collapsed folder to move it in one step. [Delete](../test/delete_selected_test.dart) handles the whole selection and restores it with Undo. Swipe right on expanded or collapsed headings to toggle whole folders alongside other layers. [Merge tests](../test/merge_selected_test.dart) cover multi-folder selection, opacity, clipping, frame changes, undo and compact layouts. Check large document merge times on a physical tablet. Drag a folder heading as a unit or drop between members at the indicated line. [Tests](../test/layer_group_controls_test.dart) cover collapse, insertion, retained opacity and undo.
+
+**Android dev build** · [The signed APK build](https://github.com/khonager/TipStroke/actions/runs/50801684473) hit HTTP 429 on the Kotlin Gradle plugin 2.3.20 in audio_session. The CI init script now includes plugin buildscript repositories in the Google Central mirror configuration. Check assembly, lint, signature verification and the rolling dev release on the next unstable push.
+
+**Animation and recovery** · The timeline follows vertical drags above the brush toolbar and settles by speed or position. Tapping the chevron still animates the full transition. Landscape layouts with side rails keep the lower edge of the timeline inside the safe area. [Canvas tests](../test/editor_chrome_test.dart) check the dock and timeline during the transition. Reduced motion skips the transition. [Gesture tests](../test/timeline_gestures_test.dart) cover reversal, scrolling and playback. Expanded drawing timelines support exposure widths, temporary loops and manual frame rates with presets. Export includes a scaled preview. Save failures offer retry and editable copy. [Regression coverage](../test/animation_review_test.dart) includes a blocked write, newer manifest, unavailable tiles, GIF repeat and mixed book export. [Store checks](STORE_CHECKS.md) track outstanding physical device, native exchange, signed distribution and policy verification.
+
+**Tablet split view** · The editor recognizes the HyperOS three-dot handle in split and full-screen windows. [Resize tests](../test/split_window_header_test.dart) cover compact groups, side insets, mode changes and late responses. Confirm on a Xiaomi Pad while dragging the split divider.
+
+**Popup menus** · Frame actions and Transform options name the next action in the same row style as their neighbors. Page options keeps a trailing check on the current reading direction. Dedicated choice lists keep their existing checks. Verify the menus with TalkBack and VoiceOver.
+
+**Rotation lock** · Follow system orientation by default. Settings → Gestures and pen → Rotate in TipStroke opts in to independent sensor rotation. Canvas actions → Lock screen rotation holds the current editor layout until the drawing closes or you choose Unlock screen rotation in the same menu. The separate gesture setting still controls two-finger artwork rotation. Unlocking returns to the chosen system or independent rotation policy. Verify physical turns in split view on Android and on iPad.
+
+**Tablet controls** · The header now sits beside the full-height brush rail. [Layout tests](../test/editor_chrome_test.dart) cover a 1152 × 720 window at 1.6× text scale. Verified Back, Export, the top window handle, the bottom tool margin, opening both sliders and the placement of Drawing tools, Colors and Layers on a Xiaomi Pad 6 with ADB.
+
+**Tip groups** · Move remaining tools into the expanded picker before retiring the old shelf. Group management, pack import and export, tip sharing, Studio editing and duplication, favorites and filtered search now run directly in the expanded library. Remaining work includes eraser selection, visibility and deletion, Tip Lab, activity lists and older shortcut management. The [dock picker](BRUSH_LIBRARY.md#sort-and-hide-tips-on-this-device) slides between groups without closing, remembers pages during editing and saves each category’s selected tip. [Tests](../test/tip_group_picker_test.dart) cover selection, paging, input and persistence. Check pen and finger interaction on a physical tablet.
+
+**Image sizing** · Photo import starts at the largest allowed size. The percentage slider previews pixel dimensions before creating a drawing. Canvas and layers → Reduce resolution also accepts intermediate percentages and keeps the existing confirmation and history warning. Check a large camera photo on Android and iPad.
+
+**Image retouching** · [Blur and Pixelate](INPUT.md#blur-and-pixelate) use the drawing tip size range on paint and photos. Strength controls the blend and sampling area. Large dabs reuse a bounded scratch buffer and skip patches already covered in the stroke. [Filter tests](../test/retouch_filter_test.dart) cover selection boundaries, transparency, cancellation and photo recovery.  [Smudge and Color Push](INPUT.md#smudge-or-push-colors-on-an-image) preserve the original source. [Tests](../test/photo_retouch_test.dart) cover undo, reopening, portable exchange, moving and resetting. Check stroke latency on large, heavily reduced images on mobile.
+
+**Image transforms** · Pinches inside the image transform it. Starting outside navigates the canvas, with a floating pan control when the image nearly covers the screen. Quick fit also works behind editor panels. Move and crop reuse the image picture and a foreground picture for normal stacks with up to 512 foreground tiles. Clipping, complex blending and larger foregrounds keep the tile compositor. [Tests](../test/photo_motion_preview_test.dart) cover bottom-handle rotation, camera gestures, live opacity, cancellation, a single undo and foreground order. Next, measure drag latency on device with large imports.
+
+**CI · Mobile builds** · Android CI runs the shared tests independently of the debug build. Numbered stable releases require the test job. The rolling Android dev APK and unstable Linux channel publish independently of test results. Both still require lint and signature verification. The iPhone and iPad test jobs now build before booting the simulator. New pushes supersede older automatic simulator and codec runs on the same ref. Use a manual run for verification tied to a specific commit. TestFlight 258 uploaded but never appeared in the build list during the 40-minute check. Apple validated build 259 with the FFmpegKit camera description. The initial result had zero groups, so automatic checks now wait up to five minutes for active internal testing after validation. CI checks the signed media descriptions and reads Apple upload errors before a build appears. TestFlight keeps serialized uploads and no longer builds for test-only changes or unrelated Android resources. Check the [Android dev release](../.github/workflows/dev-release.yml), [simulator tests](../.github/workflows/flutter-lab-ios.yml) and [codec round trip](../.github/workflows/flutter-media-codecs.yml) on the next push for runner timings and results.
+
+**Animation · Tablets** rotate the header and tool dock around stationary artwork. Expanded animation frames have a dedicated row. [Tablet tests](../test/tablet_timeline_test.dart) cover all four physical orientations, portrait windows, safe insets, enlarged text, frame selection, scrubbing and Motion guides. Verify the layout with a pen on a landscape-locked Android tablet and an iPad.
+
+**Layers · Preview preferences** adds five backgrounds and a choice of whole canvas or artwork bounds. [Thumbnail tests](../test/layer_thumbnail_test.dart) cover rendered colors, sparse ink, rotation, cache reuse and saved preferences. [Panel tests](../test/layers_panel_test.dart) cover narrow layout and undo history. Check thumbnail contrast and scrolling on Android and iPad with densely painted layers.
+
+**Fill · Tip and eraser drops** share the active-layer flood boundary with ColorDrop. The brush fits a single dab or stroke to the reached area. Manga screens sample the canvas grid directly. Pixel comparisons with drawn strokes cover all six presets and a custom repeat across tile seams. [Curved outline tests](../test/fill_curves_test.dart) compare 64 px closing against a manually sealed Ink outline and verify the temporary tip-to-tip cut. Optional gap review estimates the range from local spans and stroke widths (64 px ceiling), displays reached pixels as it scans, and holds a dashed marker on screen while the user navigates. The final choice commits one edit and restores the camera. [Magic wand](../test/smart_selection_test.dart) reuses the scan for connected selections with automatic edge cleanup, exact pixel mode and tap-to-toggle regions. [Tests](../test/tip_drop_test.dart) cover dock gestures, pencil texture, dither seams, mixed decisions, cancellation and undo. [Texture tests](../test/fill_texture_test.dart) cover closed and broken curves across all 15 bundled presets and three pixel tips, including Dither turns and openings across tile seams. Gap handling joins repeating marks in the temporary boundary. Breaks that resemble the pattern can still be missed. Next, check large textured drops and review dense line art with a pen on Android and iPad.
+
+**Pen hover · Tip controls** · [Dock tests](../test/tip_dock_gesture_test.dart) cover moving pen hover during finger input and returning from Smudge or another tool by tapping any tip. On the Xiaomi Pad 6 running Android 14, ADB showed finger contacts after hover ended. During the sampled hover intervals neither the app nor the touchscreen event stream reported finger down. Check for device support for simultaneous pen and touch before further changes to Flutter gesture handling. The [pen button shortcuts](INPUT.md#shared-pen-hover) remain available.
+
+**Animation · Motion guides and frame selection** supports recording a path, moving selected paint on an editable layer, previewing drawing positions at the chosen rate and deleting multiple frames in one undo. [Motion tests](../test/motion_guides_test.dart) cover preview pixels, timing, video, held drawings, undo and persistence. [Timeline tests](../test/timeline_ui_test.dart) cover range selection and frame gestures. Next, check pen alignment and video synchronization at each speed on Android and iPad and profile large selections. Selection motion currently translates one paint layer. Rotation, scaling and multi-layer moves remain open.
+
+**Drawing progress · Playback** · [Full-screen replay](../lib/progress_replay.dart) offers Quick, Full and Custom, adjustable preview speed and a hideable transport. [Tests](../test/progress_replay_test.dart) cover seeking, timing choices and export handoff. Measure decoding on long recordings on hardware.
+
+**Drawing progress · Background export.** The editor releases the canvas while encoding a fixed range of recorded steps. A widget test draws during a delayed GIF export and decodes the result. Private session exit cancels a pending private export. Verify concurrent drawing, MP4 performance and system pickers on Android and iOS. The OS can suspend the app when it leaves the foreground.
+
+**Drawing progress · Custom duration** covers replay and gallery exports. Tests decode a 30-second GIF, inspect a 5-second PNG sequence and check both endpoints of compressed recordings. Local FFmpeg exports measured 5.000 and 30.000 seconds. Mobile codec checks now include a five-second export.
+
+**Gestures and pen · One-stroke eraser** is optional. Tests cover restoring the previous tip, cancellation and keeping the preference across sessions.
+
+**Tip Studio · [Fur and Fire](BRUSH_LIBRARY.md#fur-and-fire).** Seven configurations share two editable styles in Experimental. All groups similar factory variants, with individual entries retained in search and saved groups. Reviewed [light and dark strokes](fur-fire-tablet.webp) and narrow and wide Studio controls on Xiaomi 23043RP34G through ADB. Next, check pressure, large sizes and session edits with a physical pen on Android and iPad before promotion.
+
+**Tip Studio · Factory templates.** Create tip → Start from brush now covers the full factory shelf and custom tips. Pixel is an editable style. The four retired material presets are removed from saved shelves. Independent copies remain available. The factory Glass tip has five finishes. Tests cover upgrades and rejection of retired IDs on import. Next, verify file picking and sharing on iOS.
+
+**[Brush Lab](BRUSH_ENGINE.md#brush-lab) · S25 comparison ready.** Open Library → Experimental to try the three separate Soft Spray experiments in Brush Lab. Each remembers one independent stroke. Use Library actions → Brush Lab for a shared A/B stroke. The lab remains a permanent tool. Compare factory Soft Spray Original against CPU coverage and Shader. Repeat Curve and Sweep at 16, 96, 512 and maximum size, try a light pressure stroke on both papers and copy each result. Watch for banding, mismatched edges and first-use stalls. Production painting stays on the current path. Before adoption, measure sustained frame pacing at 60 and 120 Hz, memory, full layer compositing, pen-up, undo and replay on S25, Mi Pad and iPad.
+
+**Rendering direction.** Allow very small numerical differences where the appearance matches. Target 120 Hz on capable hardware and 60 Hz elsewhere. Start with conservative device-adaptive graphics memory budgets when scaling beyond the fixed test pad. Use lower-resolution previews only as an imperceptible last resort. Keep the shader opt-in until verified. Next, profile sustained presentation, pen-up, actual memory and undo integration on hardware.
+
+**Tip Studio · Configurations and Glass.** Compare existing brushes and saved variations before changing defaults. All presets remain available. Try Glass, Bubbles and Liquid Glass in Experimental. [Studio instructions](BRUSH_LIBRARY.md#configurations) cover saving and pinning. Next, review the candidate families below with users. Preserve IDs, custom copies, saved pins and replay compatibility if any eventually move into a restorable legacy group.
+
+| Compare | Decision to test |
+| --- | --- |
+| Round, Ink | Do stabilization, taper and pressure warrant separate defaults? |
+| Pencil, Textured Graphite, Graphite Block | Textured Graphite (formerly Jetpack Graphite) was the preferred writing sample. Use it as the visual reference when comparing grain and the point-to-side transition. |
+| Airbrush, Hard airbrush, Soft Spray, Vellum | Check repeated low-flow buildup against single-pass coverage. |
+| Calligraphy, Poster Nib, Needle Flex | Compare nib angle and pressure response. |
+| Manga dots 10%, 30%, 50%, parallel shade, hatching, crosshatching | Try density and pattern selectors with fixed canvas registration. |
+| Glass, Liquid Glass, Bubbles | Assess how closely one finish can match each silhouette and highlight. |
+| Stardust, Confetti, Embers, Snowflakes, Tea Leaves, Driving Rain | Compare scatter and shape controls while keeping distinct artwork. |
+| Split Reed, Dry Rake, Sashiko, Fishbone, Wave Screen, Diamond Mesh | Review spacing, texture and direction controls before grouping. |
+| Rain Ripples, Echo Rings, Sea Foam | Compare ring spacing, dispersion and overlap. |
+
+Keep Pixel pencil, Pixel line and Dither distinct while their drawing rules differ. Use artist feedback for individual decisions. No formal promotion checklist. Once comparisons are complete, aim to bring Bubbles and Liquid Glass together as Glass configurations. Retired tips belong in a hidden, restorable Legacy collection. The six older drawing modes have been removed from the chooser, Brush Lab and factory benchmarks. Older strokes retain their original rendering.
+
+**Samples · Built-in gallery stack.** [Eight editable projects](SAMPLE_DRAWINGS.md) open on demand. [Gallery tests](../test/sample_drawings_test.dart) cover saving copies, replacement, deletion and restoration. On mobile, verify GIF and video playback and turn both books in their respective reading directions.
+
+**Pen buttons · Xiaomi Pad 6 verified.** The owner confirmed both Smart Pen buttons and volume sizing while drawing and hovering with the sliders visible. Simultaneous finger sizing passed widget tests and needs device verification. Android now recognizes separate built-in Mi Pad page keys and legacy stylus motion bits. Other key-emitting pens can use Assign tablet button. Apple Pencil double-tap and completed Pencil Pro squeeze follow iPadOS by default, with optional local overrides. Run the [pen checklist](TESTING.md#xiaomi-pad-6--smart-pen-manual-checklist) on iPad.
+
+**Drawing progress · Storage.** Lossless replay compression and reuse of identical tiles reduced the two measured fixtures by 36% and 81%. Check device write latency on large textured work.
+
+**Drawing progress · Continuous recording.** Default recording keeps all saved steps. A 100 MB warning on Canvas actions and Replay drawing progress can be dismissed until the size doubles. Global defaults and drawing overrides support pausing at a limit or disabling capture without pruning. A [previous-version package test](../test/replay_compatibility_test.dart) checks two transfers and retry after a failed save. Check the warning, overrides and long smudge sessions under memory pressure on S25 and iPad.
+
+**[Editable strokes → progress and next task](EDITABLE_STROKES.md)** · M4 now supports a rolling session of recent strokes. On the S25, use Canvas actions → Edit strokes, identify an earlier stroke with the eye control, and check overlap, editing latency, evictions and memory pressure. Keep session data out of project files.
+
+**Gallery selection · Implemented.** Hold and release a drawing to begin selection. Duplicate and Trash share the toolbar with Select All and Export when space permits. [Gallery grid tests](../test/gallery_grid_test.dart) cover cancellation, returning after a drag, slight finger movement, stacking, reordering and both toolbar layouts. Check long presses near a scroll edge and large system text on device.
+
+**Drawings startup** · [Startup tests](../test/gallery_startup_test.dart) verify that feedback appears only after 250 ms and loading never requests native gallery preferences.
+
+**Gallery previews · Automatic refresh implemented.** The thumbnail marker records the saved artwork revision, page palette and PNG checksum. Cache misses rebuild one drawing at a time from the saved artwork. Verify a cold start with a large gallery, a rotated drawing after autosave, small stack cards and linked page colors on device. [Regression tests](../test/gallery_refresh_test.dart) cover an open gallery, unchanged timestamps, palette edits, missing files and corrupted PNGs.
+
+**Pencil and edge drawing · Device verification pending.** Start on the desk, shade across a rotated corner, leave and return. Check a short tap still dismisses controls and one Undo removes all crossings. Pencil now rejects one- and two-sample tilt spikes. On the S Pen check rapid changes around the calibrated angle and the two-sample delay when starting sideways. The temporary desk guide follows the rendered nib footprint. [Edge tests](../test/desk_stroke_test.dart) compare Ink widths across both edges at 33% on rotated paper with changing pressure. The touch regression compares desk pixels before and after a stabilized stroke ends outside the paper. Vellum, both Airbrushes and Jetpack Soft now have coverage checks across the edge. Verify thumb lift and profile long soft strokes on the phone. A thin coral processing trail shows queued input during slow strokes. Verify catch-up and lift latency on large layered paintings.
+
+**Hold Undo · Implemented.** Verify tap, sustained hold, release, cancellation and stopping at empty history with a pen and finger. Check Redo and the branch picker after several repeated undos. Taps are instant. Holding visually retracts eligible recent strokes over 145 ms at the existing 180 ms cadence. Check tight loops, scattered marks, pen-up, interruption and reduced motion on release hardware.
+
+**Fill corners and speed · Device verification pending.** Stock Ink tests cover 16 tapered shapes and gap settings, including a 10-pixel blank run at the default gap. On S25, repeat the pointed zigzag on a transparent layer at Off and 1 px, then inspect the tips at high zoom. Check a contrasting fill, thin dividers, and undo during a slow reveal. Settings runs from 0.01× to instant 1× with 0.5× as default. Check the eased handoff from the bloom at 60 and 120 Hz.
+
+**Bucket and ColorDrop · Faster preparation.** The shared editor now processes uniform runs of 32 pixels together and checks 1 px gaps directly. A small drop grows into the reveal without showing the scan order. In a Linux debug comparison with `c545aa42` on 1024 × 768 paper with a vertical soft-edged line at x = 828, the median of five timed editable fills after one warm-up fell from 271 to 29 ms at the default gap. Gaps off went from 179 to 15 ms and 3 px went from 287 to 35 ms. This measures preparation through commit, excluding display. 100 additional comparisons across 50 randomized drawings matched pixel for pixel. Next, measure tap to first visible color on the S25 with narrow enclosures, heavily textured pages and quick drops. Consider progressive exact region discovery if the longest waits remain noticeable.
+
+**[Branching undo](FLUTTER_LAB.md#undo-endings) · Implemented, device check pending.** Undo twice, draw a different ending, then hold the marked Redo arrow and switch between paths. Up to six inactive paths share the page’s existing history budget. [Tests](../test/undo_branches_test.dart) cover forks, page navigation tokens, layer and frame changes, queued saves, eviction and pressure. On the S25 check peak and retained RAM, repeated switching, process recording, and latency at the first pen lift after Undo.
+
+In three alternating Linux debug comparisons with `c35f8458`, each version drew 3,600 measured 12 px Direct round strokes per run on 256 × 256 paper with editable stroke capture. Each batch drew 180 short strokes after six forks. Baseline p95 times were 2.58, 2.67 and 2.38 ms. With six alternatives they were 2.84, 2.80 and 2.27 ms. This times complete strokes including pen lift. Compare frame timing and GC on release hardware before claiming parity.
+
+**[Tip controls](FLUTTER_LAB.md#tools-and-transform) · Implemented.** Verify the transient tip name, unobstructed imprint and numeric readout with a physical stylus. Check saved size and opacity stops on both dock orientations, across tip switches and after restart. Validate the snap radius for fine adjustments.
+
+**Brush performance watchlist · S25 Stress v2.2 before soft-dab changes.** At 96 px, Tilt shader, Jetpack Soft, Jetpack Stamp, Aurora, Dry Rake and Split Reed each timed out on at least one path. Vellum reached 26.26 ms on the sweep. At 512 px and up, watch Airbrush, Hard airbrush, both built-in graphite tips, Pencil, Jetpack Graphite and the glass effects. Bubbles and Liquid Glass can time out during warm-up before a measured frame. Some oversized scattered tips leave no mark. Treat that as a coverage question, never a speed win. [Local soft-dab tests](PERFORMANCE.md#soft-brush-sweeps-over-alternating-colors) cover four tips. Next, rerun on S25 with the same settings. If Jetpack Soft still misses budget, compare its overlapping particles with a batched rendering prototype before changing brush appearance or retiring a preset.
+
+**[Brush stress tests](BRUSH_ENGINE.md#brush-stress-tests)** · S25 Android release Stress v2.2 reported 13 timeouts for Tilt shader, 12 for Sketch pencil and two for Pencil. At 96 px the Tilt shader side sweep timed out after 25 of 48 frames. Sketch pencil took 13.44 ms and Pencil took 13.70 ms on that path. The built-in graphite tips now reuse exact mixed-color blends. Repeat the same test and check actual pen latency on shaded artwork. Next, profile Jetpack Soft at 96 px, Airbrush and Pencil at 512 px and oversized glass marks. Check GPU load and sustained temperature separately.
+
+On Linux in Flutter debug, a short Pencil comparison against `9f917812` used 26 moves of (30, 4) px at pressure 0.46, tilt 1.1 rad and bearing 0.3 rad on a fresh 1024 × 768 page. Median time per move fell from 11.14 to 1.86 ms at 96 px and 11.81 to 5.28 ms at 512 px. The 96 px p95 rose from 15.46 to 27.69 ms in this short run. Repeat on release hardware. In a separate local Stress v2.2 run the 96 px curve and 512 px side path exceeded 750 ms. The 96 px side p95 was 23.48 ms. Check sustained light-pressure shading, varying pressure over previous colors, time spent in a single large dab and latency on lift.
+
+The Linux debug v2.1 run covered 52 factory brushes, 303 sizes across those brushes and 606 paths. 154 paths on 30 tips exceeded 750 ms. Another 39 paths produced no mark. All six Manga presets, Chisel and Pixel Line completed at every tested size. In an alternating comparison with `1b187dd9`, the 512 px Chisel sweep fell from 22.24 to 1.81 ms p95 and the 96 px Manga dots 50% sweep fell from 24.90 to 5.91 ms. Jetpack Soft at 96 px still needed about 150 ms in that uncapped sweep. These are local debug comparisons only.
+
+**[Character creator and music video](CHARACTER_CREATOR.md)** · C1 layer workflow available in Canvas actions. Verify face and outfit swaps on the S25 after posing a copy. Next add editable pivots and linked source art. Prove audio sync and MP4 export for a recorded shot. Keep game sprites and live avatars as explicit targets.
+
+**Upgrade policy** · Preserve all Flutter projects, backups, history and settings on upgrade. Retain the single-sketch Flutter fallback. Automatic and manual legacy gallery conversion have been retired.
+
+**[Flutter root migration](NATIVE_RETIREMENT.md), 16 December 2026.** Run `flutter run` from the repository root with Flutter 3.50.1. The original editor is under `legacy/`. All 364 Kotlin tests passed after relocation. An isolated Android debug build with the host, media plugin and a minimal Dart entry point passed lint and APK checks. The local SDK has Dart 3.11.5 and Linux lacks libportal headers. [Android dev build](https://github.com/khonager/TipStroke/actions/runs/49808272751) from `e6c3cab1` installed in place on the S25 as `0.1.3-dev.219591083`. The [iPad simulator](https://github.com/khonager/TipStroke/actions/runs/49808272689/job/153458177616) passed draw/reopen, vault, PNG, GIF and editable export checks, then failed the saved project count. Check the reported paths on the next run. Both gallery projects must contain ink. Verify the pinned local shell, iOS damaged-progress staging and full-resolution export after upgrades.
 
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 
+## Shared canvas and personal brush order
+
+SVG uses the regular drawing surface, camera, header and dock. Check pen input, two-finger navigation and the file picker on mobile. Mixed raster and vector layers remain open. The drawing chooser supports sorting nibs among presets and hiding tips locally. Verify that restored tips keep their pins. Laser trails now use a single fill per gesture. Check fades during fast turns on the S25. Jetpack Soft measured 9.55 ms at 96 px on that phone and remains the only factory tip above the smooth CPU budget in that run.
+
+## Mobile CI follow-up
+
+On `628cdfef`, Maven Central rate-limited the Kotlin 2.4.20 plugin marker, the Android emulator timed out starting the attachment receiver and the iPhone disk check found ink in only one project. Use the mirror during Flutter settings evaluation, wait for Android boot broadcasts before cold launch, and wait for the gallery before terminating the iPhone app after editing the native copy. Keep both saved-ink assertions and the renamed attachment check.
+
+## Vector drawings and glass brushes
+
+[Vector drawings](FLUTTER_LAB.md#vector-drawings) support editable paths, SVG and PNG export, and pose animation. Check file pickers, save and reopen, and stylus editing on both mobile hosts. Bubbles paints a round soap film that stretches under the pen. Liquid Glass sweeps an open ribbon. Both stay in Experimental pending [default brush checks](BRUSH_ENGINE.md#release-checks-for-a-default-brush), including sharp bends and sustained pressure changes.
+
+## Replace color, 14 December
+
+Tools → Replace color hides inactive controls while keeping the canvas camera, replacement bar and shared live color picker available. Apply, Cancel and Back restore the editor. [Editor tests](../test/replace_color_test.dart) check focus, hit testing and canvas position. It edits existing paint across a frame range in one undo step. Nearby shades preserve RGB differences by default. Tap the active picker mode again to copy the color, or use the copy button beside Hex. The [animation notes](FLUTTER_PARITY.md#replace-color) describe matching and selection scope. Check stylus lasso accuracy and playback speed on physical phones with long timelines.
+
+## Release checks, 14 December
+
+The iPhone GIF share test failed when XCTest queried an offscreen Copy action. It now waits for either share sheet container and uses visible coordinates or dismissal gestures. Both simulators and all eight workflows passed on `630bad19`. The Android editor comparison workflow was retired with the native editor. Keep the native project round trip for existing drawings.
+
+## Canvas tools and pinned tips, 14 December
+
+Hand and Laser pointer are in Tools. Gallery options and Canvas actions include the [icon legend](ICON_DESIGNS.md), local drafts, PNG and ZIP sharing and release contenders. Verify the Files and share sheets on both mobile hosts. Reordering in Pinned updates the dock on each drop. Verify stylus contact, palm rejection and dragging pins on a phone and tablet.
+
+## Mobile release verification, 14 December
+
+Android dev 0.1.3-dev.219392980 and TestFlight 124.2 shipped the Tools shortcut and in-place Transform. All eight workflows passed. Direct Select drags now share the Transform preview. Smudge and Color push previews now sample existing ink. Partial eraser opacity is capped per contact. Return after an empty erase also covers margin taps and blank finger taps in navigation mode. Verify large layered selections, repeated pickups, placement, undo and tablet pressure against the full-pressure previews on hardware.
+
+## Rounded screens, 14 December
+
+The editor now fits the outside corners of its controls to reported display curves. Gallery and panel spacing account for the same geometry. Layout tests cover asymmetric radii, all four rotations, punch holes, safe areas and floating cutouts. Verify the physical edge gap on a Galaxy S25 and an iPhone with Dynamic Island. Screenshots alone omit the hardware mask.
+
+## Gallery and project handoff, 14 December
+
+Stack covers follow the front drawing’s proportions. Rear sheets lag behind fast scrolling, with more motion for taller stacks. The gallery remembers pinch size separately for each stack and Trash. A folder change publishes the new cards and zoom together after loading. Trash uses the same gradual thumbnail sizing as the main gallery. Tap a compact thumbnail to reveal Restore when captions are hidden. Trash supports confirmed bulk deletion and a 30-day recovery window. Successful shares record only the reported app or action. Android opens project attachments without depending on provider display names. The gallery transfer test exports two layers, imports a renamed copy into an empty gallery and saves another layer. Android CI also sends that export through a content URI on API 35. Check real chat attachment permissions on hardware.
+
+## Editor controls and touch selection
+
+On device, check horizontal range selection and cancellation, pulling a fitted preview back to its card, and carrying drawings over the stack back arrow. Check clip handles and decoder latency on long movies, then export a drawing-only lead-in, footage and a hand-drawn ending.
+
+Verify file drags from Files and Photos into Drawings and an open canvas on both mobile hosts and from a Linux file manager. Check PNG and editable drag-out to other apps, including cancellation, slow providers and unsupported targets. Compare native edit dates after upgrade, category headers, reverse sort and reduced-motion stack entry.
+
+Verify gallery pinch across cards versus spreading on one drawing, and stable scroll position entering Select and Reorder.
+
+Verify 100 px eraser strokes on paint and image layers, including pressure changes, undo and reopen. Check cancellation and confirmation in the gallery, pinned tips, categories, pages, layers and media tracks, including reduced motion.
+
+Check the Recent and Average slot counts independently on a tablet and turn the device with Select open. Check both compact rows with large text, Modify inside an existing selection, and dragging a completed polygon while the panel is hidden. On both mobile hosts, compare a two-finger camera gesture with adding a second finger during a selection drag. Verify continued movement with either finger, then placement and undo.
+
 ## 0.1.2 release verification
 
-The compact tip dock exposed its brush samples as images on iPhone and iPad. The active tip now exposes the Brushes button and its name. A shared widget test verifies the button role and tap action. The release checks include drawing and reopening on both simulators, TestFlight processing, the signed Android APK and both Pantheon channels.
+The compact tip dock exposed its brush samples as images on iPhone and iPad. The active tip now exposes the Brushes button and its name. Tap selects a tip and tapping the selected tip opens its replacement picker. Holding a tip or Eraser shows sliders in a single row along the bottom or a single column on the side. Check that the open controls follow tip changes, including library replacements and eraser switches, and that the selected control shows the new value. Shared widget tests cover button semantics, tap and hold behavior, and placement across phone and tablet layouts. The release checks include drawing and reopening on both simulators, TestFlight processing, the signed Android APK and both Pantheon channels.
+
+## Brush performance
+
+The [on-device brush test](BRUSH_LIBRARY.md#brush-performance-in-the-shared-editor)
+covers individual tips, filtered collections and factory defaults. On Android
+and iOS release builds, copy the default report and compare warnings with
+stylus feedback at the tested sizes. Check the same imported tip before and
+after reducing its size.
+
+The motion and dock tests now wait for pending sketch, recording and
+preference writes before removing their temporary drawings. The native
+import check uses the same pinned Maven mirror as the release build.
+
+## Opening shared projects
+
+Android View and Share and iOS document opening now feed the gallery importer. Verify tapping a real WhatsApp attachment on Android and opening from Files on iOS, both from a cold start and during editing. Android built successfully, but the connected phone rejected the debug update for insufficient storage.
 
 ## Multi-page editor
 
@@ -17,13 +357,19 @@ Multi-page projects support horizontal and vertical page turns, a thumbnail gall
 
 The shared editor keeps each page’s nearest quarter-turn through Fit, reopening, drawing progress and animation export. Regression tests cover rotated edges, unchanged tile files and pixel placement in portrait exports. On Android and iOS, verify a 16:9 sheet turned to 9:16 beside an unchanged landscape page, then check replay and an exported movie on the device.
 
+Device turns leave the gallery, paper and toolbar slots fixed while turning the controls in place. The shared regression checks button positions, zoom, pan, angle and stylus input across device turns. Verify on a phone and tablet by turning through both landscapes with a zoomed drawing, opening Colors and Layers, then returning to the gallery while still sideways.
+
+## Imported media timing
+
+The drawing timeline and clip preview use Loop, Once and Ping-pong for imported media. Animation timing offers source FPS matching. Verify a short GIF and video on both hosts, including the loop boundary and reverse playback of the video.
+
 ## Tablet comparison, 10 December
 
 | Priority | Observed difference | Change to check |
 | --- | --- | --- |
 | 1. Tip switching | Kotlin shows recognizable pinned stroke samples and opens a compact tip chooser. Flutter shows generic pin icons and opens the full management shelf to replace a pin. | Put samples beside the canvas and give pinned slots a quick searchable chooser with a path to the full library. Preserve custom tips, categories, library editing and drag ordering. |
 | 2. Canvas controls | On the landscape Xiaomi Pad 6 the Flutter favorites and colors sit below the drawing. Kotlin keeps tips at the left and colors near Layers. | Use the available tablet width. Check narrow windows, large text and access to every tool. |
-| 3. Gallery | Reorder, import, preview size and selection take an extra menu visit in the wide Flutter gallery. | Expose the actions on wide screens and keep the compact menus. |
+| 3. Gallery | Reorder, import, preview size and selection take an extra menu visit in the wide Flutter gallery. | The wide header exposes these actions. Preview size opens a live slider from fitting all artwork in the current gallery to a single full-width column. Intermediate sizes redistribute width across columns and reflow drawings. Shared tests cover both limits, 101 slider positions in both reading directions and reopening at the chosen size. |
 | 4. Pen feedback | Flutter repaints artwork to move the hover outline and processes successive Smudge moves before the next display frame. | Isolate cursor painting and check release, cancellation and undo when combining Smudge moves. |
 | 5. Large ink strokes | A 1032 px round brush on the installed Flutter build leaves visible gaps between displayed frames. | Measure the same diameter and path, and verify exact saved pixels after optimizing the rasterizer. |
 | 6. Large-tip hover | On the tablet the tip-size indicator is normal at 515 px, fades at 516 px and disappears at 517 px. | Check these three adjacent sizes and a tip wider than the visible paper. Keep the true diameter and a visible pen location. |
@@ -84,7 +430,7 @@ Colors can create a **New linked color layer** with a name such as Face or Jacke
 
 1. **Finish the native workflow comparisons.** Check remaining gesture, layer, selection and file-exchange cases against the original editor. [Feature checklist](FLUTTER_PARITY.md#checks-for-each-workflow)
 2. **Check pen feel on hardware.** Confirm tilt, pressure, palm rejection and perceived input latency on physical devices. S25 frame pacing also needs a hardware measurement.
-3. **Retire the original editor.** Promote the shared editor after the remaining comparisons, hardware checks and migration of existing artwork are verified. Preserve the readers needed for original files and recordings.
+3. **Verify mobile upgrades.** Check preserved Flutter data and compare signed package contents with [the retirement checks](NATIVE_RETIREMENT.md).
 
 <details>
 <summary>Recent release and regression checks</summary>
@@ -92,6 +438,8 @@ Colors can create a **New linked color layer** with a name such as Face or Jacke
 - **.44 Android verification complete.** The release branch contains the full-screen canvas, progress export speed and floating preview changes. Its shared Flutter source passed 507 tests. The Android writer re-export check ran separately before the toolbar change. The final layer change also passed 40 focused tests. Drag a timed photo or video to the upper or lower half of a paint row to place it on either side, including behind the bottom layer. A drop indicator marks the destination and Undo restores its previous position. The signed Android build passed comparisons at 1K, 2K, 4K and 8K. [Core install](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed Android build](https://github.com/khonager/TipStroke/actions/runs/47204200498) [Release candidate](https://github.com/khonager/TipStroke/tree/release/flutter44-floating-controls) · [Native file exchange](https://github.com/khonager/TipStroke/actions/runs/47204200343)
 - The shared drawing surface now extends under the top and bottom tools, side rails and system insets. Empty toolbar space passes touches through to the artwork. A rendered-pixel test paints through both toolbar rows while layout checks cover phone and tablet sizes, landscape and large text.
 - Drawing-progress export on the development branch offers 0.25×, 0.5×, 1×, 2× and 4× in the editor and gallery for GIF, MP4 and PNG sequences. The editor previews the duration. Exported GIF timing and PNG sequence timing passed in the full 505-test run, with one fixture-dependent check skipped locally. Android and iPhone encoded and decoded the slowest and fastest MP4s, verified their timing and sampled the rendered artwork. Both platforms also saved and reopened the same brush pixels. [Mobile MP4 timing](https://github.com/khonager/TipStroke/actions/runs/47204343131)
+- Tablet layout tests cover Replace color and its expanded settings, the tip dock, header and centered Android caption across all four turns in portrait and landscape windows. The previous layout reproduced a 4 dp overlap and a 24 dp unused strip in the 1152 × 720 fixture.
+- A longer pull grows the flat, canvas-colored tab into the cached preview. Holding over trash fills the circle with artwork and tilts the lid. Only release dismisses the overlay. Widget tests check continuity on both edges, the circular target, dragging away and pointer cancellation. Xiaomi Pad 6 still intercepts swipes from the outermost pixels, but Android Back now keeps the drawing open. Use the editor arrow to leave.
 - The floating canvas preview now reuses a moving photo across frames, including photos between paint layers. It releases its two cached source images when tucked, replaced or warned about memory. A test checks displayed pixels and file reads across a pose change and memory warning.
 - After splitting an animated image or video, either half can be extended to reveal the original motion keys again. A save/reopen regression checks both halves at and between keyframes. As in the original editor, each half retains its keys and they count toward the project keyframe limit.
 
@@ -135,7 +483,7 @@ After the .44 cutoff, motion exports from the editor and gallery reuse decoded p
 <details>
 <summary>Gesture decisions and hardware checks</summary>
 
-Two fingers can navigate during playback. A blocking fill and committing a photo change still block canvas touches. During a rectangular or elliptical selection, an extra finger modifies the selection. During a pen stroke, touch can modify a held shape or be ignored by palm rejection.
+Two fingers can navigate during playback. A blocking fill and committing a photo change still block canvas touches. During a stylus rectangle or ellipse drag, a finger constrains the selection. During a pen stroke, touch can modify a held shape or be ignored by palm rejection.
 
 A physical pen reported 73° reliably and 80° at peak. Pressure worked, but its effect looked subtle. The device and brush preset were unspecified. The revised Tilt shader passes pixel-width tests at 0°, 45°, 73° and 80° in both pen bearings. Its feel on hardware, palm rejection and perceived latency still need hands-on confirmation. No device check is currently assigned to you.
 

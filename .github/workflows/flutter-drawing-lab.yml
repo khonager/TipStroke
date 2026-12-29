@@ -26,8 +26,7 @@ jobs:
         with:
           flutter-version: 3.50.1
           cache: true
-      - working-directory: flutter_lab
-        run: flutter test
+      - run: flutter test
 
   build:
     runs-on: ubuntu-latest
@@ -38,7 +37,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - uses: ./.github/actions/build-flutter-aar
+      - uses: ./.github/actions/setup-flutter
       - name: Build signed TipStroke with the Flutter editor
         env:
           SIGNING_KEY: ${{ secrets.TIPSTROKE_SIGNING_KEY }}
@@ -52,8 +51,8 @@ jobs:
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
           [[ "$RELEASE_NUMBER" =~ ^[1-9][0-9]*$ ]]
           export TIPSTROKE_VERSION_NAME="0.1.0-flutter.$RELEASE_NUMBER"
-          ./gradlew :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk TipStroke-Flutter-Lab.apk
+          flutter build apk --release --no-pub
+          cp build/app/outputs/flutter-apk/app-release.apk TipStroke-Flutter-Lab.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$signer" verify --print-certs TipStroke-Flutter-Lab.apk
           python3 tools/check-flutter-apk.py TipStroke-Flutter-Lab.apk

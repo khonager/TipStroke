@@ -40,6 +40,23 @@ def groups_for(build_id):
     return {group["id"]: group["attributes"] for group in groups}
 
 
+def upload_state(app_id, version, number):
+    # Failed uploads may never appear under /builds.
+    uploads = request(f"apps/{app_id}/buildUploads", {
+        "filter[cfBundleShortVersionString]": version,
+        "filter[cfBundleVersion]": number,
+        "filter[platform]": "IOS",
+    })
+    for upload in uploads:
+        state = upload["attributes"].get("state") or {}
+        if state.get("state") == "FAILED":
+            for error in state.get("errors") or []:
+                print(f"Apple upload error {error.get('code')}: {error.get('description')}", flush=True)
+            sys.exit(f"Apple rejected the upload for TipStroke {version} ({number}).")
+        if state.get("state"):
+            print(f"Apple upload status: {state['state']}", flush=True)
+
+
 def check(bundle_id, version, number):
     app, = request("apps", {"filter[bundleId]": bundle_id})
     filters = {"filter[app]": app["id"], "filter[preReleaseVersion.version]": version}
@@ -50,6 +67,7 @@ def check(bundle_id, version, number):
         targets = {key: attrs for key, attrs in groups_for(previous["id"]).items() if attrs["isInternalGroup"]}
         auto = sum(bool(attrs.get("hasAccessToAllBuilds")) for attrs in targets.values())
         print(f"Prior build {previous_number}: {len(targets)} internal groups, {auto} with access to all builds", flush=True)
+    inspect_upload = True
     started_valid = None
     last_attempt = {}
     deadline = time.monotonic() + 40 * 60
@@ -57,6 +75,14 @@ def check(bundle_id, version, number):
         try:
             builds = request("builds", {**filters, "filter[version]": number})
             if not builds:
+                if inspect_upload:
+                    try:
+                        upload_state(app["id"], version, number)
+                    except requests.HTTPError as error:
+                        if error.response.status_code not in (400, 403, 404):
+                            raise
+                        print(f"Upload details unavailable ({error.response.status_code}). Continuing build checks.", flush=True)
+                        inspect_upload = False
                 print(f"Waiting for Apple to list TipStroke {version} ({number})", flush=True)
             else:
                 build, = builds
@@ -74,8 +100,11 @@ def check(bundle_id, version, number):
                     print(f"Internal: {beta['internalBuildState']} ({internal} linked groups)", flush=True)
                     print(f"External: {beta['externalBuildState']} ({len(groups) - internal} linked groups)", flush=True)
                     missing = targets.keys() - groups.keys()
-                    if not targets or (not missing and beta['internalBuildState'] == 'IN_BETA_TESTING'):
+                    # Apple can mark a build VALID before automatic group assignment.
+                    if internal and not missing and beta['internalBuildState'] == 'IN_BETA_TESTING':
                         return
+                    if not targets and now - started_valid >= 300:
+                        sys.exit(f"Build {number} is valid but internal testing is not active with a linked group after five minutes. Check TestFlight group access.")
                     if now - started_valid >= 120:
                         for group_id in missing:
                             if targets[group_id].get("hasAccessToAllBuilds") or now - last_attempt.get(group_id, -600) < 120:

@@ -9,7 +9,9 @@ cd "$RUNNER_TEMP/linux-publication"
 if [ "${BUILD_EXISTS:-false}" = true ]; then
   gh release download "$release" --pattern tipstroke.json --clobber
 else
-  cp "$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk" TipStroke.apk
+  apk="$GITHUB_WORKSPACE/build/app/outputs/flutter-apk/app-release.apk"
+  if [[ ! -f "$apk" ]]; then apk="$GITHUB_WORKSPACE/app/build/outputs/apk/release/app-release.apk"; fi
+  cp "$apk" TipStroke.apk
   hash="sha256-$(openssl dgst -sha256 -binary TipStroke.apk | base64 -w0)"
   jq -n --arg channel "$CHANNEL" --arg revision "$REVISION" --arg hash "$hash" \
     --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$release/TipStroke.apk" \

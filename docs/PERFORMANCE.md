@@ -1,8 +1,20 @@
 # Performance
 
+Use the [brush library meter](BRUSH_LIBRARY.md#brush-performance-in-the-shared-editor)
+to compare CPU paint time across brushes on one device. The meter uses a
+fixed 60 Hz reference even on high-refresh displays. Use the frame pacing
+checks below to measure visible updates.
+
 ## Shared editor frame pacing
 
-The embedded Android editor requests the fastest advertised refresh rate at
+**Settings → Drawing → Drawing refresh rate** shows Android's current refresh
+rate at open and the choices for the current display resolution. System default
+leaves the window preference alone. A selected rate is a temporary hint during
+input and for 400 ms after release. It persists locally across launches and
+falls back to system behavior on displays without that rate. Android can
+override it. This setting controls neither rendering quality nor frame count.
+
+In Automatic (the existing default), the embedded Android editor requests the fastest advertised refresh rate at
 the current display resolution during finger or pen contact. It restores the
 previous window preference after the release animation, when the editor closes
 or when focus leaves the window. Battery Saver and a preselected display mode
@@ -31,7 +43,7 @@ The revised tip uses the native upright point width and side-contact geometry,
 so the amount of ink covered changed. These numbers time stroke processing.
 S25 display frame pacing and physical pen latency still need measurement.
 Run `flutter test tool/pencil_contact_benchmark_test.dart -r expanded` in
-`flutter_lab` to repeat both angles.
+the repository root to repeat both angles.
 
 
 After an edit the drawing-color shelf waits for a pause, then samples visible layers on the native 72 × 72 grid. It yields between rows after about two milliseconds of work. For a detailed image a worker clusters the small color histogram, and a newer request discards any stale result. The picker and shelf use the same sampling and clustering rules.
@@ -84,7 +96,7 @@ one layer and 41 ms with four overlapping layers. Output at one-quarter width an
 height cost nearly the same because the compositor blends full tiles before
 downsampling. Texture upload, display presentation and touch delivery were
 outside this measurement. Repeat with `flutter test
-tool/opacity_preview_benchmark_test.dart -r expanded` from `flutter_lab`.
+tool/opacity_preview_benchmark_test.dart -r expanded` from the repository root.
 
 In `.13` quick-fit reuses already rendered tiles throughout the animation and
 refreshes up to four cached tile resolutions per frame after settling. Newly
@@ -182,7 +194,7 @@ could be undone and redone. With a 32 MiB host layer allowance and undo charged
 against the occupied tiles, all 32 survived. Both runs restored identical
 document bytes after redoing and reopening. The artwork occupied 33 tiles.
 Run `flutter test tool/capacity_benchmark_test.dart --plain-name 'large sparse canvas'`
-from `flutter_lab` to reproduce this shared-engine check.
+from the repository root to reproduce this shared-engine check.
 
 Gallery and timeline thumbnails check their time budget while compositing
 tiles and scanning source rows. A 2048² canvas reduced to 16² previously did
@@ -191,6 +203,8 @@ the longest uninterrupted slice changed from 57.1, 18.9 and 11.8 ms to 15.6,
 13.3 and 4.3 ms. Pixels matched in every pass. These timings include warm-up
 and scheduling on the cloud host. The repeatable probe lives in
 `tool/thumbnail_work_benchmark_test.dart`.
+
+The gallery grid uses static thumbnails. Opening a multi-frame drawing with its timeline visible builds a looping GIF in memory. The preview reads saved cels on demand, reuses the export renderer and limits the long edge to 384 pixels. It reduces resolution as the frame count grows to keep raw output frames within 16 MiB. Above 240 frames it samples intervals and combines their delays. Closing the preview stops remaining frame reads. A hidden timeline or a single frame keeps the detailed still.
 
 ## Original Android editor
 
@@ -335,7 +349,7 @@ retained mask path with a full-canvas selection measured 10.97/22.58/89.18 ms.
 This comparison includes the selection clip in the baseline; it is a rendering
 microbenchmark, not an input-to-display latency measurement. The largest brush
 still exceeds a 60 Hz frame budget. Reproduce with
-`./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.LiveEraserInstrumentedTest`.
+`legacy/gradlew -p legacy :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.LiveEraserInstrumentedTest`.
 The test writes per-device timings to `eraser-qa/update-times.txt` in connected
 test additional output and verifies sample-join continuity on real Android.
 
@@ -725,6 +739,28 @@ per-frame reconstruction. The benchmark alternated the two implementations for
 11 measured iterations after three warmups. It covers in-memory transform and
 mask metadata. Document I/O, tile inflation and painting are additional costs.
 
+## Resetting photo colors
+
+Smudge and Color Push share the original image attachment with the other
+image tools. An untouched photo has no retouch pixel buffers. Each modified
+64 × 64 source patch uses 16 KiB of RGBA data, plus bookkeeping and any
+earlier versions retained by Undo. The editor displays the existing canvas
+tiles between edits. There is no background restore task.
+
+**Reset image retouching** follows the current photo's edits back through
+Undo and reuses the original tile buffers when the entire chain is available.
+The reset itself is one undoable edit. With incomplete history, flat photos
+at native size or smaller can decode the original once and render only tiles
+overlapping edited patches. Rotated, magnified, cropped or warped photos
+use the full render if the original tiles are unavailable.
+
+A local Linux Flutter test used a 2048 × 2048 two-color PNG with three short
+smudges across the color boundary. Median reset times over five runs after
+one warmup were 255 ms for full placement, 0.065 ms with complete history and
+63 ms after reopening. These timings cover the document operation only.
+Opening the file, painting the screen, autosave and the Undo between runs
+were outside the timer. Device performance and image contents will vary.
+
 ## New drawing size
 
 The Max one-layer square uses up to two viewport areas of pixels, rounded down to
@@ -769,7 +805,7 @@ materialize the full timeline and validate the tiles before replacing the live d
 With eight 1024-square frames and 512 distinct tile files, the previous reader took a median
 122 ms and the single-worker reader took 53 ms in seven alternating, warmed Linux trials.
 This measures opening an already saved drawing with a warm filesystem cache. Run
-`flutter test tool/timeline_open_benchmark_test.dart` from `flutter_lab` to measure
+`flutter test tool/timeline_open_benchmark_test.dart` from the repository root to measure
 the current implementation and verify every saved tile's marked pixel across all eight frames.
 
 Gallery exports of paint animations can now read cels from one locked generation on disk.
@@ -836,7 +872,27 @@ recording with 2,000 manifests and 2,000 tile files opened in 36 ms, down from
 
 The recorder also accounts for shared paint tiles once across pending frames.
 A new version of a tile is charged separately until the older frame finishes
-writing. The archive keeps its existing byte limit.
+writing. When adding a snapshot would exceed the 128 MiB queue estimate,
+one replaceable latest snapshot waits for the queue to drain. One oversized
+write is allowed. These copy-on-write references are separate from undo.
+
+The replay writer compresses each step independently and compares identical
+encoded tiles on the tile worker, including across sessions. Against 7c5e82c,
+the 1024 × 1024 fixtures in `test/progress_storage_test.dart` used 73,596 vs
+118,682 bytes for 65 brush steps and 5,351 vs 28,558 bytes for 11 alternating
+solid-fill steps. Counts include completed steps and their tiles, excluding
+filesystem allocation overhead and the separate working checkpoint. Results
+depend on the artwork. Older steps stay readable in place.
+
+The shared editor keeps recorded steps by default. Storage warnings begin at
+100 MB (100,000,000 bytes) per drawing and never delete data. Dismissing a
+warning defers it until twice the current size. An explicit size cap pauses
+capture after the step that crosses it. Shared pixels count once. The existing
+128 MiB memory queue can still combine rapid edits. Older recordings with a
+`retained.json` index keep their original sequence and append new steps.
+Editable export renumbers those steps contiguously for compatibility.
+Recordings stopped under former limits resume when enabled.
+Missed steps cannot be recovered.
 
 ## Dense Smudge with repeated and changing pen contact
 
@@ -942,7 +998,7 @@ runner took a median 30.5 ms before the change and 3.0 ms afterward
 (ten batches after two warmups). This measures finding the tiles to prepare.
 The cost of compositing overlapping layers and delivering frames during a
 slider drag still needs separate measurement. Reproduce the lookup in
-`flutter_lab/tool/opacity_preview_benchmark_test.dart`.
+`tool/opacity_preview_benchmark_test.dart`.
 
 A slow stylus or a zoomed canvas can deliver many samples inside one document
 pixel. Smudge previously copied and scanned the pickup area for those movements,
@@ -990,7 +1046,7 @@ color every 20 pixels. Both retain a partly transparent top layer.
 | Flat spans, quarter-size tiles | 8.08 ms | 1.82 ms |
 
 Run `flutter test tool/opacity_preview_benchmark_test.dart --reporter expanded`
-in `flutter_lab`. Add `--dart-define=TIPSTROKE_OPACITY_RUN_LENGTH=20` for the
+in the repository root. Add `--dart-define=TIPSTROKE_OPACITY_RUN_LENGTH=20` for the
 flat pattern. The benchmark excludes presentation, input dispatch and GPU
 upload. Exact output is checked across changing alpha and color pairs in
 `layer_properties_test.dart`.
@@ -1114,7 +1170,7 @@ The .28 and .29 packages ran consecutively in the same Android 60 Hz emulator jo
 Both versions returned to the reference framing and produced RGB (175, 175, 178) at low opacity. This run showed smoother fit timing and no improvement in live opacity. Earlier runs of .28 varied. The presentation trace again supplied no app-surface timestamps. Physical S25 high-refresh frame delivery and input-to-display latency are still open.
 [Signed .29 comparison](https://github.com/khonager/TipStroke/actions/runs/47049155938)
 
-On the development branch a single normal layer retains its raw textures throughout an opacity drag, including with the timeline open on a lone frame. In a Linux Flutter test, 120 opacity updates to a fully painted 8K single layer took a median 5.14 ms total on .30 and 0.33 ms after skipping redundant tile invalidation. The benchmark times only updating the document. It excludes drawing the slider, GPU rasterization and display presentation. A separate screen test checks the displayed color after each adjustment. Run `flutter test tool/opacity_preview_benchmark_test.dart --plain-name '120 single-layer'` from `flutter_lab`.
+On the development branch a single normal layer retains its raw textures throughout an opacity drag, including with the timeline open on a lone frame. In a Linux Flutter test, 120 opacity updates to a fully painted 8K single layer took a median 5.14 ms total on .30 and 0.33 ms after skipping redundant tile invalidation. The benchmark times only updating the document. It excludes drawing the slider, GPU rasterization and display presentation. A separate screen test checks the displayed color after each adjustment. Run `flutter test tool/opacity_preview_benchmark_test.dart --plain-name '120 single-layer'` from the repository root.
 
 ### Signed .30 comparison
 
@@ -1140,7 +1196,7 @@ Three alternating runs compared .31 with this change on the same Linux Flutter r
 | 512 px fixed | 143.9 ms | 84.1 ms |
 | 512 px changing pressure and position | 226.6 ms | 178.8 ms |
 
-All three stroke outputs retained their reference pixel digests. These measurements cover CPU processing, including stroke start and commit. S25 and Apple Pencil input-to-display latency are still unmeasured. To repeat, run `flutter test tool/large_brush_benchmark_test.dart --plain-name 'large smudge over fully painted'` in `flutter_lab`.
+All three stroke outputs retained their reference pixel digests. These measurements cover CPU processing, including stroke start and commit. S25 and Apple Pencil input-to-display latency are still unmeasured. To repeat, run `flutter test tool/large_brush_benchmark_test.dart --plain-name 'large smudge over fully painted'` in the repository root.
 
 ### Signed Android two-layer gestures, .30 and .31
 
@@ -1163,7 +1219,7 @@ The signed .31/.32 repeat used the same two overlapping paint layers. Quick-fit 
 
 On an opaque background with two normal paint layers, the shared display renderer can prepare each overlapping tile with the top layer at 0% and 100%. Moving the top layer's slider then draws those textures at the requested mix. Filtering both endpoints before drawing also preserves subpixel coverage in a fitted view. This transient cache prepares at most two pairs per paint and retains at most 64 pairs (8 MiB at full resolution). Finishing or cancelling the drag releases it. Other blends, translucent paper, masks and media keep the ordinary compositor. Saved artwork and undo use the document compositor.
 
-Two alternating Linux widget-test runs per revision sent 128 pointer moves through the actual Layers slider over a 512 × 512 drawing with 16 overlapping, partially transparent tiles. After 20 warm-up moves, the prior renderer uploaded 2,000 textures per run and the revised renderer uploaded zero. The median wall time per move, calculated from eight 32-move batches, fell from 24.1 to 7.2 ms. The harness waited for pending image decodes. These times measure a cloud widget interaction, not display presentation or S25 input latency. At three intermediate opacities, sampled overview pixels differed from the committed render by at most two levels per 8-bit channel, including intermediate alpha rounding. Run `flutter test tool/opacity_drag_benchmark_test.dart -r expanded` from `flutter_lab`.
+Two alternating Linux widget-test runs per revision sent 128 pointer moves through the actual Layers slider over a 512 × 512 drawing with 16 overlapping, partially transparent tiles. After 20 warm-up moves, the prior renderer uploaded 2,000 textures per run and the revised renderer uploaded zero. The median wall time per move, calculated from eight 32-move batches, fell from 24.1 to 7.2 ms. The harness waited for pending image decodes. These times measure a cloud widget interaction, not display presentation or S25 input latency. At three intermediate opacities, sampled overview pixels differed from the committed render by at most two levels per 8-bit channel, including intermediate alpha rounding. Run `flutter test tool/opacity_drag_benchmark_test.dart -r expanded` from the repository root.
 
 The same preview now covers the bottom, middle and top of a stack of normal paint layers, including hidden rows. Changing which layer is adjusted invalidates the endpoints. With six densely painted layers, two runs dragging the middle slider over the same 16 tiles recorded 2,000 uploads per run before reuse and zero after warm-up with reuse. Eight batches of 32 pointer moves had median times of 38.8 and 7.7 ms per move, respectively. A four-layer display regression compares reduced-resolution previews to committed artwork when adjusting each visible layer. To run the six-layer case, add `--dart-define=TIPSTROKE_BENCHMARK_LAYERS=6` to the slider benchmark.
 
@@ -1171,7 +1227,7 @@ The same preview now covers the bottom, middle and top of a stack of normal pain
 
 Changing brushes or finishing a size adjustment saves the shared brush preferences. The editor snapshots the settings and reuses the encoded shape and grain for unchanged textures. A worker encodes the JSON and writes it atomically. Saves targeting the same file finish in request order, including across editor instances. Reopening waits for outstanding saves before a worker reads the library and decodes its textures.
 
-The cloud Flutter benchmark uses 24 custom brushes with separate 128 × 128 shape and grain masks, adjusts one brush 15 times, and measures the time until the save call returns. Median caller time fell from 9.48 ms to 0.65 ms on the same runner. The benchmark waits for the file write between samples and excludes that wait from caller time. Run `flutter test tool/brush_preferences_benchmark_test.dart` in `flutter_lab`.
+The cloud Flutter benchmark uses 24 custom brushes with separate 128 × 128 shape and grain masks, adjusts one brush 15 times, and measures the time until the save call returns. Median caller time fell from 9.48 ms to 0.65 ms on the same runner. The benchmark waits for the file write between samples and excludes that wait from caller time. Run `flutter test tool/brush_preferences_benchmark_test.dart` in the repository root.
 
 Duplicating a saved animation frame, a video cel or a layer keeps untouched compressed paint shared until an edit needs its pixels. The duplicate keeps its own tile map. The layer and frame regression checks that writing to the copy preserves both the original layer and the previous frame.
 
@@ -1241,7 +1297,7 @@ whole stroke. The baseline uses development commit `283580e8`.
 | 1032 px | 182.2 | 41.2 |
 
 Run `flutter test tool/large_brush_benchmark_test.dart --plain-name 'wide Jetpack Round across tile boundaries'`
-in `flutter_lab`. On the Xiaomi Pad 6 with Flutter .44, three 700 ms
+in the repository root. On the Xiaomi Pad 6 with Flutter .44, three 700 ms
 ADB stylus swipes at 1032 px yielded SurfaceFlinger p95 presentation gaps of
 55.7, 62.6 and 76.5 ms. The display period was 6.94 ms. These measurements
 include presentation and exclude physical pen sensing.
@@ -1282,3 +1338,62 @@ On the same Pad 6, the 1032 px stock Ink release candidate showed 56 advances at
 The Pad 6 also imported a 1024 × 1024 editable package from Downloads with 48 painted cels at 24 fps. Each cel moves an opaque vertical mark to a known horizontal position. During 14 seconds of steady playback, screen recording captured 336 distinct updates (23.96/s). The median interval was 42.0 ms, p95 was 53.0 ms and the longest was 62.4 ms. This case exercises raster playback with the timeline visible.
 
 Linked-color paint uploads derive premultiplied texture samples directly from tile coverage and the layer RGB. Overlapping layers apply the linked RGB in the compositing pass. The display paths avoid a separate full-tile recolor before each upload or blend.
+
+### Eraser spans
+
+On unrestricted paint, erasers skip empty runs and update a touched tile once per changed scanline span. Solid round erasers clear the interior in runs and evaluate the antialiased edge separately. Photo masks record those runs even over transparent pixels. Reference layers, linked paint and constrained coverage retain their per-pixel rules.
+
+## Tilt shader and Sketch pencil on mixed colors
+
+The two built-in graphite tips reuse 256 source alpha values for constant
+pressure and pigment. For wider contacts, a 4,096-entry table also checks
+the entire destination pixel before reusing a blend. A collision recomputes
+the pixel. The stroke owns at most 34 KiB of lookup arrays, down from
+128 KiB for the previous wide-contact cache. Edge pixels still evaluate
+the rotated ellipse. The library Pencil has its own coverage model.
+
+Run `flutter test tool/graphite_benchmark_test.dart -r expanded`. This local
+Linux Flutter debug comparison against `cf2521fa` uses a 1024 × 768 canvas,
+a tilted sweep with changing pressure and alternating pigments, a separate
+16 px warm-up run for each tip and four measured passes of 12 frames each.
+Each frame includes two input samples. The benchmark completes every sweep
+without the phone test's 750 ms timeout. All eight final checksums matched.
+
+| Diameter | Tilt shader p95 before → after | Sketch pencil p95 before → after |
+| --- | --- | --- |
+| 16 px | 21.03 → 10.62 ms | 11.70 → 4.15 ms |
+| 96 px | 70.18 → 34.50 ms | 31.19 → 14.61 ms |
+| 512 px | 286.99 → 109.07 ms | 114.89 → 43.98 ms |
+| 65536 px | 165.22 → 15.87 ms | 150.06 → 21.41 ms |
+
+At maximum size the same grain covers nearly the whole canvas repeatedly,
+which favors reuse. Moving partial coverage at 512 px remains expensive.
+Repeat Stress v2.2 in Android release mode on the S25 to measure device impact.
+
+## Soft brush sweeps over alternating colors
+
+The shared painter clips airbrush work that would round to zero for radii of
+64 px or larger. Inside the solid part of a wide tip it skips the square root.
+Jetpack Soft uses squared distance for Gaussian buildup and still computes
+the edge at full precision. Smaller airbrush contacts keep the original
+distance and blending calculation. A trial applying the changes at every
+radius increased p95 for both 96 px airbrushes.
+
+Run `flutter test tool/spray_benchmark_test.dart -r expanded` and add
+`--dart-define=REPEAT_96=true` to repeat the smaller size. Linux Flutter
+debug p95 in ms compared with `924982ac` follows. The test warms each brush,
+then draws four alternating passes on 1024 × 768 and times the last three
+at two points per frame. The 96 px result is the median of three p95s.
+The 512 px result is one full sweep trial without the phone timeout.
+The final checksums matched at both sizes for all four brushes.
+
+| Brush | 96 px before → after | 512 px before → after |
+| --- | --- | --- |
+| Jetpack Soft | 103.72 → 69.36 | 528.19 → 346.58 |
+| Airbrush | 12.86 → 14.82 | 81.40 → 65.74 |
+| Hard airbrush | 7.14 → 7.51 | 30.10 → 26.48 |
+| Vellum | 14.25 → 15.16 | 85.85 → 68.80 |
+
+Device impact remains open. Jetpack Soft still has to build up overlapping
+particles. Check the S25 release sweep at 96 px before considering any
+change to particle spacing or brush appearance.

@@ -3,8 +3,14 @@ on:
   push:
     branches: [unstable]
     paths:
-      - 'flutter_lab/**'
-      - 'tools/configure-flutter-android.sh'
+      - 'pubspec.*'
+      - 'lib/**'
+      - 'plugins/**'
+      - 'assets/**'
+      - 'test/**'
+      - 'tool/**'
+      - 'android/**'
+      - 'ios/**'
       - 'tools/check-flutter-codec.sh'
       - '.github/workflows/flutter-media-codecs.yml'
   workflow_dispatch:
@@ -19,6 +25,12 @@ env:
 
 permissions:
   contents: read
+
+# Only automatic checks on the same ref supersede each other. Manual runs
+# may be pinned to a specific commit for verification.
+concurrency:
+  group: mobile-codecs-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   motion-fixture:
@@ -53,17 +65,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.50.1
-          cache: true
       - uses: gradle/actions/setup-gradle@v4
+      - uses: ./.github/actions/setup-flutter
       - name: Build the codec round trip
-        working-directory: flutter_lab
-        run: |
-          flutter pub get
-          bash ../tools/configure-flutter-android.sh
-          flutter build apk --debug --target=tool/media_codec_smoke.dart --dart-define=TIPSTROKE_EPISODE_EXPORT="$TIPSTROKE_EPISODE_EXPORT"
+        run: flutter build apk --debug --target=tool/media_codec_smoke.dart --dart-define=TIPSTROKE_EPISODE_EXPORT="$TIPSTROKE_EPISODE_EXPORT"
       - run: sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -84,7 +89,7 @@ jobs:
       result-artifact: ${{ steps.result.outputs.artifact-id }}
     if: ${{ !cancelled() && !failure() }}
     runs-on: xcode-27
-    timeout-minutes: ${{ inputs.episode_export && 120 || 35 }}
+    timeout-minutes: ${{ inputs.episode_export && 120 || 60 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -97,7 +102,6 @@ jobs:
           flutter-version: 3.50.1
           cache: true
       - name: Build the iPhone codec round trip
-        working-directory: flutter_lab
         run: |
           flutter pub get
           flutter build ios --simulator --debug --target=tool/media_codec_smoke.dart --dart-define=TIPSTROKE_EPISODE_EXPORT="$TIPSTROKE_EPISODE_EXPORT"

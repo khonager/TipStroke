@@ -1,0 +1,7 @@
+{
+  "entries": [
+    {"icon":"laser","file":"light-pen.png","name":"Light pen","credit":"Starter design","update":"Round 1"},
+    {"icon":"duplicate","file":"twin-pages.png","name":"Twin pages","credit":"Starter design","update":"Round 1"}
+  ],
+  "final": {}
+}

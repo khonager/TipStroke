@@ -1,11 +1,48 @@
 # Native project format
 
-## Automatic gallery upgrade
+## SVG layers in a drawing
 
-On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device. The gallery stages each project under a temporary directory, then publishes it under its stable native source ID. A pending layout marker allows an interrupted stack assignment to resume. After every project succeeds, a completion file in `flutter-ink-lab` ends the migration.
+Choose **Layers → Import SVG** in a regular drawing to fit the file to the page without stretching. **Add SVG layer** starts empty. **New → Vector · SVG** opens the same editor with an empty path layer above a paint layer. Layer options include **Transform SVG**, **Edit paths** and **Export SVG**.
 
+On a path layer the pen draws editable round strokes with the current size and opacity. **Select → Points** exposes points and straight, rectangular and elliptical shapes. Drag a point or move a path. A marquee selects whole touched objects for copy, removal, uniform scale, flip, rotation and move. Bucket fill recolors objects and closed outlines. Lasso fill adds a polygon. The eraser removes touched objects. Each completed gesture shares the drawing's undo stack. Canceling a pointer discards the current draft.
 
-The current local representation is a versioned directory package, not a serialized Kotlin object graph:
+Texture brushes, wet paint, smudging and other pixel effects require paint. **Make paint copy** hides the original, preserves its paths and creates an independently editable paint copy at document resolution. Undo restores the original. Dependent layer stacks can require unlinking first. Text remains a separate lettering layer. The input limits below still apply. This is a finite drawing.
+
+[Layer capabilities](../lib/layer_content.dart) separate source editing from paint access. Stack order, clipping, visibility, opacity, picking, thumbnails and blending use the ordinary layer compositor. A path layer in a timeline spans all frames. Existing SVG-only projects retain their independent vector frames and original editor.
+
+The [source](../lib/vector_source.dart) stores the supported geometry in document coordinates as canonical SVG paths, including cubic controls and fills. Paths preserve separate fill and stroke alpha. Empty layers retain an empty canonical SVG. Simple paths, lines, polygons, rectangles, circles and ellipses with solid colors are supported. Convert text to outlines and flatten group transforms before import. Scripts, external images, styles, gradients, filters and unsupported attributes are rejected. The input limit is 4 MB, 2,000 marks and 100,000 points. Export SVG writes the selected geometry. Export PNG renders the composited page including layer appearance. Use editable exchange to keep both sources and layer settings.
+
+Only mixed documents use local `tipstroke.tiles` version 2. Each `vectorFile` points to an immutable sibling `.svg` blob under the same generation retention rules as paint. A paint-only edit reuses that blob. The document-resolution sparse tile cache supplies previews and progress stills. Missing or malformed geometry cannot be opened as editable paint. Geometry changes regenerate affected layer tiles from the source. The projection grid stays anchored to the page so partial and full path projections use the same antialiasing boundaries. Pre-existing drawings and progress stills retain version 1.
+
+In a `.tipstroke` archive, a raster-compatible layer with `vectorAttachment: true` has one source at `layers/<id>/artwork.svg`. A current importer reprojects the source regardless of the compatibility PNGs. Older readers may display only those PNGs and lose editability on re-export. Use current versions on both devices.
+
+## Editable text angle
+
+A layer’s optional `lettering.rotation` is a clockwise angle in radians around the text centre. Missing or invalid angles default to zero. Both the local drawing and editable exchange keep this value and the rotated raster tiles. Resizing the canvas translates the centre without changing the angle.
+
+## Paint coverage
+
+When buildup is off, a mixed pixel may need its undercolour and the last applied pigment with alpha. Clear single-colour layers already store coverage in their pixels. Older files open without additional data. Their previous colour mixtures cannot be separated retrospectively.
+
+The local layer manifest can contain `paintCoverage` keyed by frame ID and then by raster tile index. The empty frame ID identifies the current or shared raster. Each referenced `.coat` file belongs to the same immutable generation as its paint tile. Autosave reuses unchanged files, recovery validates them and previews skip them. The in-memory document codec stores the current raster's tile entries as base64.
+
+[The codec](../lib/paint_coverage.dart) compresses up to 64 ordered blocks per 128 × 128 tile with zlib. Each 16 × 16 block starts with a one-byte block index followed by eight 256-byte planes, first the underlying ARGB word and then the applied ARGB word, least significant byte first. Zero ink means no entry. Decoding bounds both input and expanded size and rejects duplicate or out-of-range indices.
+
+Editable `.tipstroke` exchange stores the same compressed bytes as base64 in optional PNG text entries named `TipStroke.coverage.1.X.Y`. X and Y are quadrant offsets of 0 or 128 inside a 256 × 256 native tile. Readers can display the ordinary RGBA independently. Import reads straight channel values to keep translucent edges exact. A flattened image export omits the coverage information.
+
+## Opening shared projects
+
+Animation metadata can contain a `repeats` array. Each entry references the inclusive first and last frame IDs (`first`, `last`) and a total `passes` count from 2 through 99. Without this field, each source frame plays once per traversal. Sections do not overlap. Audio keeps its absolute timing.
+
+Opening a `.tipstroke` attachment imports an independent editable copy through the gallery’s existing package reader. Android accepts View and Share content URIs. Chat apps can report a generic binary or ZIP type and hide the filename in the URI, so Android may also offer TipStroke for unrelated files. The host checks the display name when available and Flutter validates the package. iOS registers the `dev.tipstroke.project` document type and handles file URLs on scene launch and resume.
+
+The host stages a temporary file off the UI thread when the gallery is ready. If another drawing is open, return to Drawings to finish importing. A single imported project opens immediately. If a chat app omits the system chooser, save the attachment and use **Drawings → Import → TipStroke project**.
+
+## Gallery upgrades and package layout
+
+[Flutter upgrades](NATIVE_RETIREMENT.md) preserve previous Flutter drawings and settings. The gallery never scans another editor's files. Earlier native formats below describe the historical package schema. Current Flutter exchange retains supported data and recording sidecars. Native-only Android recording commands require the archived renderer.
+
+The editable package has a versioned directory layout.
 
 ```text
 manifest.json
@@ -22,7 +59,7 @@ The app-private `drawings/` root also contains `gallery.json`, a separate versio
 
 `manifest.json` begins with `schemaVersion`, stable document/layer IDs, canvas dimensions, ordered typed layer records, transforms, opacity, visibility, and modification time. It also stores a gallery-preview orientation as zero through three quarter-turns; this is snapped from the editor camera on save and never rotates the underlying artwork. Raster layer records also carry optional color-usage weights for the editor's most-used-color shortcuts; the raster tiles remain the artwork source of truth. Image layers may carry sparse mask tiles in original image coordinates; absence means the source is fully visible. The transient editor selection is not persisted. Version 2 adds image masks and still reads version 1 projects. Projects without usage metadata infer an approximate palette from sparse raster tiles on the project I/O thread while loading. Unsupported schema versions produce a clear load error. Color-space metadata remains migration work. Portable archives retain the project files and their unknown fields verbatim, except for the document ID assigned on import.
 
-Layer records may also carry an optional `groupId`. Layers with the same ID form a contiguous organizational group in painter order. Group membership does not affect pixels or opacity, so older version-3 readers can safely ignore this field. Ungrouped layers omit it. Moving a layer out of a group clears its ID; groups with one member dissolve.
+Layer records may also carry an optional `groupId`. Layers with the same ID form a contiguous organizational group in painter order. A group defaults to visible at full opacity. When adjusted, each member stores an optional `groupAppearance` object containing group `visible` and `opacity`, plus `memberVisible` and `memberOpacity` for the layer’s own controls. The ordinary layer fields store the combined visibility and multiplied opacity for existing version-3 readers and raster export. Live slider previews never enter saved metadata. Ungrouped layers omit it. Moving a layer out of a group clears its ID; groups with one member dissolve.
 
 Version 3 adds an optional `animation` object to the manifest and still reads versions 1 and 2. It stores ordered stable frame IDs, per-frame exposure counts, selected frame, FPS, playback mode, onion settings, shared background layer IDs, and image transforms keyed by layer and frame ID. An animated raster layer's sparse cel tiles live under `animation/cels/`; its ordinary `layers/.../tiles/` directory remains empty. Shared raster layers keep their ordinary tile path and are never copied into every frame. Image source bytes and erase masks remain shared by the image layer, while frame transforms are metadata. Deleting a frame removes its cel references when the next atomic save replaces the project directory.
 
@@ -246,10 +283,16 @@ Android project archives can include `process-portable.tsr`. It carries the same
 
 The iOS exporter includes its native journal in `ios-progress/` and, when it fits the Android recording limits, exports visual steps in the Android recording format. After importing an iOS recording, the Android recorder can start a new native recording from the current drawing.
 
+**Drawing progress duration** · In the replay or gallery export, choose Playback → Custom duration for 1–3,600 whole seconds per drawing. The exporter maps the ordered steps onto 30 frames per second, sampling both endpoints for shorter clips and holding frames for longer clips. GIF delays use cumulative centisecond rounding. MP4 and numbered PNG sequences use the same frame totals. The saved steps have no reliable wall-clock timeline. This export option adds no recording work or metadata.
+
+Local shared-editor progress files keep their frame names and can contain either legacy UTF-8 JSON or independently zlib-compressed JSON. The writer also packs the current replay checkpoint. Ordinary editable sketch files are unchanged. Repeated raster tiles use a content-derived filename and require an exact encoded-byte match for reuse. Package export expands local manifests to plain JSON for earlier readers and lets ZIP compress them.
+
 Flutter editable packages can include `flutter-progress-v1/` in each drawing. It contains completed `frame-NNNNNN.json` steps, referenced tile and photo files under `current.tiles/`, and an optional `stopped.txt`. A blob referenced by several frames is stored once. On import Flutter rebuilds the writable checkpoint from the last completed frame, so the owner can continue recording. Original Apple and Android recordings keep their existing paths.
 
 
 The standard image-layer mask represents the current frame when exporting an iOS drawing. Optional `ios-photo-masks/` retains distinct native masks by layer and frame. Android saves preserve these files and `ios-layer-settings.json` for subsequent transfer. Shared Android masks initialize the corresponding native frame masks during import.
+
+Smudge and Color Push store sparse 64 × 64 RGBA color tiles in source coordinates. Each painted entry replaces RGB while keeping the original alpha, before masking, warping and cropping. The shared editor uses optional `photoRetouches` sets with a base entry and per-pose `retouchRef` references. Tiles share the attachment store with masks. Portable projects keep the unchanged source and add a sibling `mask-retouch/<index>.rgba` directory beside the layer mask folder. For frame overrides the directory is `ios-photo-masks/<layer>/<frame>-retouch`. Older readers can omit these edits.
 
 Cropped photos use package schema 13 and native iOS schema 8. A photo pose can carry four crop corners in normalized coordinates after mesh deformation and before affine placement. Import places the entire image. Crop image takes the bounds of a canvas selection and replaces the crop window in one undoable edit. The original bytes, mesh and source-space erase mask remain editable. Uncropped documents continue to use their previous schemas.
 
@@ -268,10 +311,24 @@ A gesture changes the camera while fingers move. Finishing in a different quarte
 
 ### Flutter editable copies
 
-Opening a native drawing in Flutter creates a separate project. Layer and frame IDs, the selected cel, exposure, shared backgrounds, image transforms, and page orientation survive editable package exchange. A one-frame animation retains its timing. Flutter reads the selected raster cel from its frame directory, with a fallback to ordinary layer tiles for older exchange writers.
+Importing an editable package in Flutter creates a separate project. Layer and frame IDs, the selected cel, exposure, shared backgrounds, image transforms, and page orientation survive editable package exchange. A one-frame animation retains its timing. Flutter reads the selected raster cel from its frame directory, with a fallback to ordinary layer tiles for older exchange writers.
 
 Native drawing-process recordings and undo history stay with the original project. Flutter starts a new recording from the imported artwork. Exporting the edited copy as `.tipstroke` carries the artwork and timeline. Use drawing-progress video or frame-sequence export to share a Flutter recording.
 
 ### Linked animation colors
 
 A shared raster layer may carry an opaque ARGB integer in `linkedColor`. Each cel stores its own sparse paint coverage, including brush opacity and antialiasing. The compositor uses the layer's RGB for every covered pixel. Editing this value is one undoable layer edit and does not materialize inactive cels. Layers without the field keep their stored pixel colors. Editable package export also writes the resolved RGB into the native PNG tiles so readers can display the drawing without interpreting the optional field.
+
+## Local gallery history
+
+Individual project package imports preserve a valid native modifiedAtMillis as the initial sketch modification time. Kotlin had no separate creation timestamp, so that edit is the earliest known date for these imports. A local created marker keeps that initial time across later edits. Existing drawings without this marker fall back to the earlier of the name file and artwork timestamps. The opened marker tracks entry into the editor separately. Duplication starts a fresh history. Sort direction, field and category grouping are optional organization.json fields and leave the manual order intact.
+
+## Media and drawing timing
+
+A video edit may contain gapsUs, a map from sequence clip ID to the empty time before that clip in microseconds. Missing entries mean contiguous playback. An incoming crossfade and a positive gap are mutually exclusive. Overlay starts stay absolute. The optional drawingEndUs keeps the timeline and exports long enough for drawing frames after the final clip. Both fields travel in editable projects and the working sketch. Earlier versions that ignore these fields may close gaps or truncate playback.
+
+### Motion guides in shared editor projects
+
+The optional timeline field `motionGuides` holds ordered takes. Each stores the source duration, placement (`at`), trim interval (`begin` inclusive and `end` exclusive), color, opacity, visibility, display style and samples. Times are integer microseconds. A sample is `[sourceTime, x, y, startsStroke]` in document coordinates. Interpolation stops at pen lifts. Trimming and repositioning preserve the source samples. Current contact, review cursor and uncommitted edits are transient.
+
+Generated drawings use existing frame IDs for existing boundaries, new IDs for inserted boundaries and shared cel data when splitting held artwork. Video drawings use media timestamps. Ordinary drawings use project ticks and exposures. Guides are editor overlays and never enter raster composition or frame exports.

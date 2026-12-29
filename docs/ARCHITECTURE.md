@@ -2,7 +2,17 @@
 
 ## Shared editor
 
-`flutter_lab` contains the mobile gallery, brush engine, editable document and drawing surface. Android and iOS embed it and supply system pickers, storage and media integration. Linux runs the Android APK. [Platform boundaries](MULTIPLATFORM.md)
+The repository root is a Flutter application. [lib/main.dart](../lib/main.dart) opens the gallery and editor. Run `flutter run` from the root with Flutter 3.50.1. The Linux runner uses GTK. Android and iOS supply stylus, storage, media and system integration through [plugins](../plugins).
+
+The Android app uses Flutter’s Gradle plugin directly. It compiles the historical replay reader, bounded diagnostics and common Kotlin sources from `legacy/core`. The original native editor and its C++ eraser are isolated in the separate legacy Gradle build. On iOS the Runner scheme builds the TipStroke product, registers plugins through CocoaPods and uses the legacy Apple framework for old documents. [Platform boundaries](MULTIPLATFORM.md)
+
+### Drawing backgrounds
+
+Layers and Canvas settings open the same artist picker on a private color draft. Apply swaps tint, opacity and material in one undo command. Only the editor paints transparency checks behind the clipped result, after background-aware blend tiles have replaced the backdrop.
+
+SketchStore and editable `.tipstroke` manifests carry an optional `paperSurface` name alongside `backgroundColor` and `backgroundOpacity`. Missing or unknown surfaces use solid color with the original alpha. The compact Sketch codec carries the optional name in its first metadata record, preserving the existing binary header. Transparent paper has zero effective alpha.
+
+Each [material](../lib/paper_surface.dart) defines a periodic 128 × 128 channel offset field in document coordinates. The editor and surface samples draw visible repeats in one atlas batch. Each cached texture wraps the grain into a three-pixel margin. One pixel overlaps the next repeat, one supplies the linear filter and one keeps sampling away from the outer image boundary. Overlaps replace pixels so translucent material keeps its original alpha. CPU sampling, compositing, previews and exports use the same offsets, including sparse regions with no paint tiles. The pattern is part of the drawing format. Preserve existing algorithms when adding new materials.
 
 ## Historical native architecture
 
@@ -247,7 +257,7 @@ compatibility needs a lossless migration/import design before it can be enabled.
 
 ## Source directories
 
-Shared core/UI code and portable tests live under `src/commonMain/kotlin` and `src/commonTest/kotlin`. Android entry points still use `src/main/kotlin` and `src/test/kotlin`. The `core/bin/` and `desktop/bin/` directories are IDE-generated copies, ignored by Git and not Gradle source roots.
+Shared core/UI code and portable tests live under `src/commonMain/kotlin` and `src/commonTest/kotlin`. Android entry points still use `src/main/kotlin` and `src/test/kotlin`. The `legacy/core/bin/` and `desktop/bin/` directories are IDE-generated copies, ignored by Git and not Gradle source roots.
 
 ## Media canvases (Android)
 
@@ -432,3 +442,26 @@ Apple schema 3 stores frame tiles separately and undo entries identify their fra
 Inactive Apple frames currently stay resident within the global tile limit; Android's
 disk-backed cels, media engine and non-destructive image/mesh adapters remain separate
 migration work. See `IOS.md` for exact implemented and missing workflows.
+
+### Clip audio in the shared editor
+
+The optional timeline field `sounds` stores a list of independent timed clips
+with a project-local asset, source edit and absolute start in microseconds.
+`mix` stores speed, direction, volume, mute and fade lengths. Missing settings
+play forward at the original rate and volume. Source offsets count from the
+playback edge at the chosen rate. The drawing clock remains independent.
+Extracting sound reuses the source file and mutes the video in one undo step.
+Editable archives carry the source files in `assets/sounds` and reference
+them from the animation manifest.
+
+`media_lane.dart` handles selection, zoom, trim and movement. A gesture commits
+one snapshot. Sequence gaps are rebuilt from absolute positions. Only explicitly
+selected clips move. `soundtrack.dart` uses one mix graph for preview and MP4.
+For whole loops up to ten seconds the preview trims or pads one cycle to the
+drawing or video duration at 44.1 kHz. Short cycles repeat inside a PCM file
+of at least four seconds. The player loops that file to avoid seeking on
+every frame wrap. Ping-pong skips both endpoints on the return leg. Longer
+cycles, range playback, a single pass and extended audio auditions use AAC.
+Scrubs play brief samples. The audio strip can audition a longer take
+past the last drawing without creating frames. The export cuts audio at the
+animation boundary. Progress recordings, GIF and PNG exports stay silent.

@@ -6,12 +6,6 @@ workflows:
     environment:
       flutter: 3.50.1
       xcode: "27.0"
-      java: 17
-    cache:
-      cache_paths:
-        - ~/.gradle/caches
-        - ~/.gradle/wrapper
-        - ~/.konan
     triggering:
       events:
         - push
@@ -28,16 +22,13 @@ workflows:
       - name: Verify generated Xcode project
         script: |
           python3 tools/generate-ios-project.py
-          git diff --exit-code -- ios/TipStroke.xcodeproj
-      - name: Test shared Kotlin on Apple Silicon
-        script: |
-          ./gradlew -Ptipstroke.appleOnly=true :core:iosSimulatorArm64Test
+          git diff --exit-code -- ios/Runner.xcodeproj
       - name: Test on iPhone and iPad
         script: ./tipstroke ios-test
       - name: Build unsigned device app
         script: |
           xcodebuild build \
-            -workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke \
+            -workspace ios/Runner.xcworkspace -scheme Runner \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath build/ios/Device \
             CODE_SIGNING_ALLOWED=NO
@@ -61,7 +52,6 @@ workflows:
     environment:
       flutter: 3.50.1
       xcode: "27.0"
-      java: 17
       ios_signing:
         distribution_type: app_store
         bundle_identifier: de.khonager.tipstroke
@@ -69,19 +59,16 @@ workflows:
       - name: Verify generated Xcode project
         script: |
           python3 tools/generate-ios-project.py
-          git diff --exit-code -- ios/TipStroke.xcodeproj
-      - name: Test shared Kotlin on Apple Silicon
-        script: |
-          ./gradlew -Ptipstroke.appleOnly=true :core:iosSimulatorArm64Test
+          git diff --exit-code -- ios/Runner.xcodeproj
       - name: Test on iPhone and iPad
         script: ./tipstroke ios-test
       - name: Apply signing profiles
-        script: xcode-project use-profiles --project ios/TipStrokeFlutter.xcodeproj
+        script: xcode-project use-profiles --project ios/Runner.xcodeproj
       - name: Build signed IPA
         script: |
           xcode-project build-ipa \
-            --workspace ios/TipStrokeFlutter.xcworkspace \
-            --scheme TipStroke \
+            --workspace ios/Runner.xcworkspace \
+            --scheme Runner \
             --archive-xcargs "CURRENT_PROJECT_VERSION=$BUILD_NUMBER"
     artifacts:
       - build/ios/ipa/*.ipa

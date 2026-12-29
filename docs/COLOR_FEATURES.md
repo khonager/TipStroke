@@ -15,11 +15,15 @@ The handbook lists Normal plus these families. Its current version distinguishes
 | Difference | Difference, Exclusion | Subtract, Divide |
 | Color | Hue, Saturation, Color, Luminosity | — |
 
-Open a layer's controls and select **Blend** above opacity. Scroll the inline list to preview each centered mode immediately on the canvas; it snaps to a row when released. Tap a row to center it, then tap **Done** (or close the layer controls) to keep the result. A comparison session creates one undo step, and returning to the original mode creates none. Modes apply to raster and image layers, persist through save/load and duplication, and participate in undo/redo, image/animation exports, frame thumbnails, process replay, and composite color sampling. Layer thumbnails show the layer's own content without a backdrop. Opacity retains its existing control.
+Drag **Blend** in a layer’s controls or tap it to open the [docked wheel](INPUT.md#blend-mode-comparisons). Flick to scroll and touch to stop. Layers returns when the wheel settles. The wheel stays open with the draft selected. Drag it again to compare more modes, then tap outside to keep your choice. Modes apply to raster and image layers, persist through save/load and duplication, and participate in undo/redo, image/animation exports, frame thumbnails, process replay, and composite color sampling. Layer thumbnails show the layer's own content without a backdrop. Opacity retains its existing control.
+
+The samples in Layers and the wheel show two opaque circles on transparency. The lower circle stays coral (`#ED6A5A`) and the upper circle stays blue (`#75A7FF`) outside their overlap. Only the overlap uses the selected mode, with blue over coral. For Color Burn it becomes `#D81B5A`. The sample stays the same across themes and document backgrounds. The live canvas preview includes the drawing’s actual layers and background.
 
 The 17 implemented modes use Android's native compositor (API 29+). The remaining modes need a dedicated compositor with bounded tile caching and matching export behavior. In particular, Shade is not silently mapped to Darken. No bitmap scans or canvas-sized painting copies are added to pointer handling. Non-normal ink previews use the existing native raster preview path so they are composited with their layer.
 
 ## Color selection and filling
+
+The shared Colors and Canvas background pickers show Wheel, Classic, Values and Harmony as adjacent icons. Tap an icon to switch modes. The accent fill marks the selected mode. Long press an icon to see its name.
 
 Procreate's selection/fill features include Disc, Classic, Harmony, Value and Palettes interfaces; primary and secondary colors; previous-color switching; ten-color history; a detachable Color Companion; eyedropper sampling; ColorDrop and SwatchDrop; fill threshold, Continue Filling/Recolor, and selection color filling. [Color interface](https://help.procreate.com/procreate/handbook/colors/colors-interface).
 
@@ -31,7 +35,9 @@ TipStroke already supplies wheel/classic/value pickers, HSV/RGB/hex input, ten-c
 
 Procreate has compact/card views, named swatches, create/replace/delete/reorder swatches, a palette library, active/default palettes, create/rename/duplicate/delete/reorder palettes, palette creation from camera/photos/files, and palette import/export/sharing. [Palette reference](https://help.procreate.com/procreate/handbook/colors/colors-palettes).
 
-TipStroke currently has one bounded local saved shelf (64 colors), recent colors and palettes extracted from the drawing. Named multiple palettes, card views, camera extraction and palette file interchange remain unimplemented.
+In **Colors → Palettes**, **Import palette** reads GIMP GPL, Adobe ASE 1.0 with RGB swatches, and UTF-8 TXT or HEX lists of six-digit RGB values with optional # prefixes, separated by whitespace or commas. Files can contain up to 64 distinct colors and must fit within 256 KiB. Duplicate colors are combined in file order. Other formats, including Procreate .swatches, are unsupported.
+
+**From image** opens the preferred photo picker. Drag the handles to sample a region or keep the full frame. **Generate** ranks similar colors by alpha-weighted frequency on a scaled first frame, skipping nearly transparent pixels and close matches. Preview up to eight by default and adjust up to sixteen when available. Both flows let you rename the palette and tap swatches to exclude or restore them. **Save palette** adds a new active collection without changing the selected ink or any existing collection. Processing stays on device.
 
 ## Color adjustments and profiles
 

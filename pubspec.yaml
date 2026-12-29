@@ -1,0 +1,70 @@
+name: ink_lab
+description: TipStroke's local-first drawing app.
+version: 0.1.3+3
+publish_to: none
+environment:
+  sdk: '>=3.13.0 <4.0.0'
+  flutter: '>=3.47.0'
+dependencies:
+  archive: ^4.7.1
+  file_picker: ^13.4.1
+  flutter:
+    sdk: flutter
+  tipstroke_media:
+    path: plugins/tipstroke_media
+  flutter_quick_video_encoder: ^1.7.2
+  image: ^4.13.1
+  pdf: ^3.11.3
+  path_provider: ^2.1.5
+  video_player: ^2.14.1
+  share_plus: ^13.3.1
+  plist_parser: ^0.3.0
+  crypto: ^3.0.8
+  cryptography: ^2.9.0
+  path_parsing: ^1.1.0
+  xml: 7.1.0
+  ffmpeg_kit_flutter_new_min: ^5.0.0
+  record: ^6.1.2
+  just_audio: ^0.10.6
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  shaders:
+    - shaders/soft_lab.frag
+  config:
+    enable-swift-package-manager: false
+  uses-material-design: true
+  assets:
+    - assets/privacy.txt
+    - assets/icons/
+    - assets/samples/
+    - assets/samples/covers/
+    - assets/brushes/android_presets.json
+    - assets/brushes/Experimental.tipbrushpack
+    - assets/brushes/new_tip_templates.json
+    - assets/fonts/Nunito-OFL.txt
+    - assets/fonts/LayerNumerals-OFL.txt
+    - assets/fonts/BebasNeue-OFL.txt
+    - assets/fonts/SpaceMono-OFL.txt
+    - assets/fonts/Caveat-OFL.txt
+    - assets/fonts/Fraunces-OFL.txt
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito.ttf
+    - family: LayerNumerals
+      fonts:
+        - asset: assets/fonts/LayerNumerals.otf
+    - family: Fraunces
+      fonts:
+        - asset: assets/fonts/Fraunces.ttf
+    - family: Caveat
+      fonts:
+        - asset: assets/fonts/Caveat.ttf
+    - family: SpaceMono
+      fonts:
+        - asset: assets/fonts/SpaceMono.ttf
+    - family: BebasNeue
+      fonts:
+        - asset: assets/fonts/BebasNeue.ttf

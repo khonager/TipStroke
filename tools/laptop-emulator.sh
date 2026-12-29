@@ -152,7 +152,7 @@ run_app() {
   done
 
   ./tipstroke build
-  "$ADB" -s "$SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
+  "$ADB" -s "$SERIAL" install -r build/app/outputs/flutter-apk/app-debug.apk
   if [ "$EMULATOR_WINDOW" = dynamic ]; then
     printf 'Opening TipStroke in a dynamically resizable Android window.\n'
     # Keep app content alive on the main display when the window closes, so the

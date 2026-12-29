@@ -5,7 +5,7 @@ out=build/codec-check
 mkdir -p "$out"
 case "$1" in
     android)
-        apk=$(find flutter_lab/build -name 'app-debug.apk' -print -quit)
+        apk=build/app/outputs/flutter-apk/app-debug.apk
         [ -f "$apk" ]
         adb install -r "$apk"
         aapt=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
@@ -22,6 +22,11 @@ case "$1" in
         adb shell am start -W -n "$pkg/$activity"
         texture_ready() { adb shell run-as "$pkg" test -f files/texture-preview-ready; }
         capture_texture() {
+            # Consume exactly one request before delivering its atomic PNG.
+            adb shell run-as "$pkg" rm files/texture-preview-ready
+            if [[ -f "$out/texture-preview.png" ]]; then
+                cp "$out/texture-preview.png" "$out/texture-before-$i.png"
+            fi
             # A stalled Pixel Launcher can cover the running editor on cold API 35
             # emulators. Dismiss only its system Wait dialog, never an app ANR.
             if adb shell dumpsys window windows | grep -E 'mCurrentFocus=.*(nexuslauncher|Pixel Launcher)' >/dev/null; then
@@ -43,14 +48,30 @@ PYTHON
         }
         read_report() { adb exec-out run-as "$pkg" cat files/codec-smoke.txt 2>/dev/null; }
         read_scene() {
-            # Pull the binary through adb sync and propagate errors from the device.
-            adb shell -T "run-as '$pkg' cat files/brush-scene.argb > /data/local/tmp/tipstroke-brush-scene.argb"
-            adb pull /data/local/tmp/tipstroke-brush-scene.argb "$out/brush-scene.argb"
+            # A transient adb error here must not lose a completed codec run.
+            # Verify the exact scene size before passing it on to comparison.
+            local remote=/data/local/tmp/tipstroke-brush-scene.argb
+            local partial="$out/brush-scene.argb.partial"
+            local attempt
+            rm -f "$out/brush-scene.argb" "$partial"
+            for attempt in 1 2 3; do
+                rm -f "$partial"
+                if adb shell -T "run-as '$pkg' cat files/brush-scene.argb > '$remote'" &&
+                    adb pull "$remote" "$partial" &&
+                    [[ $(wc -c < "$partial") -eq $((256 * 416 * 4)) ]]; then
+                    mv "$partial" "$out/brush-scene.argb" || return 1
+                    return 0
+                fi
+                echo "Android brush scene transfer failed (attempt $attempt/3)." >&2
+                if [[ "$attempt" != 3 ]]; then sleep 1; fi
+            done
+            rm -f "$partial"
+            return 1
         }
         diagnostics() { adb logcat -d -s AndroidRuntime:E flutter:I MediaCodec:E > "$out/runtime.log"; }
         ;;
     ios)
-        app=$(find flutter_lab/build/ios/iphonesimulator -maxdepth 1 -name '*.app' -print -quit)
+        app=$(find build/ios/iphonesimulator -maxdepth 1 -name '*.app' -print -quit)
         [ -d "$app" ]
         pkg=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
         device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone") and d["isAvailable"]))')
@@ -75,7 +96,9 @@ PYTHON
         # before launching so screenshot delivery does not wait on that command.
         (
             until texture_ready; do sleep .25; done
+            echo "Texture capture requested at $(date -u)"
             capture_texture
+            echo "Texture delivered at $(date -u)"
         ) &
         screenshot_pid=$!
         trap 'kill "$screenshot_pid" 2>/dev/null || true' EXIT
@@ -90,10 +113,10 @@ captured=
 saved_movie=
 report_polls=90
 # Allow the iOS app to finish its screenshot wait and write the pixel report.
-if [[ "$1" == ios ]]; then report_polls=330; fi
+if [[ "$1" == ios ]]; then report_polls=900; fi
 if [[ "${TIPSTROKE_EPISODE_EXPORT:-false}" == true ]]; then report_polls=6000; fi
 for ((i=0; i<report_polls; i++)); do
-    if [[ "$1" == android && -z "$captured" ]] && texture_ready; then
+    if [[ "$1" == android ]] && texture_ready; then
         capture_texture
         captured=yes
     fi
@@ -128,8 +151,11 @@ for node in ET.parse(sys.stdin).iter("node"):
             adb exec-out cat "$movie_path" > "$out/exported.mp4"
             cmp "$out/source.mp4" "$out/exported.mp4"
         fi
-        read_scene
-        test "$(wc -c < "$out/brush-scene.argb")" -eq $((256 * 416 * 4))
+        if ! read_scene || [[ $(wc -c < "$out/brush-scene.argb") -ne $((256 * 416 * 4)) ]]; then
+            echo "Unable to retrieve a complete $1 brush scene." >&2
+            diagnostics || true
+            exit 1
+        fi
         cat "$out/report.txt"
         exit 0
     fi

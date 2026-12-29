@@ -2,31 +2,55 @@
 
 TipStroke is a local-first raster drawing app. Android, iPhone, iPad and native Linux use one Flutter gallery and editor. See the [migration build and device checks](docs/FLUTTER_LAB.md).
 
-[Open the current Flutter migration work board](docs/WORK_BOARD.md)
+[Work board](docs/WORK_BOARD.md) · [Editable strokes progress and next task](docs/EDITABLE_STROKES.md)
 
 [![Get it on Obtainium](https://img.shields.io/badge/Get_it_on-Obtainium-5c2d91?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/khonager/TipStroke)
 
 The current milestone is a local drawing library with editable layered canvases. Stylus input draws on the selected paint layer; configurable finger gestures can navigate, smudge, pick color, undo, redo, or do nothing. Image layers retain their original source pixels while scale, opacity, and a non-destructive erase mask remain editable. Rectangular selections can constrain drawing or erasing on either layer type.
 
+## Run from the repository root
+
+Use Flutter 3.50.1. On NixOS, enter `nix develop` first for Flutter, JDK 17 and Linux build dependencies.
+
+```sh
+flutter pub get
+flutter run
+```
+
+Use `flutter devices` and `flutter run -d <device-id>` to choose a target. Run `flutter test` for the shared suite. The entry point is [lib/main.dart](lib/main.dart). [Original editor sources](legacy/README.md) are archived separately.
+
 ## Install
 
-To try the shared editor on Android, open **TipStroke → Development → Other versions → App versions** in Core and choose a Flutter version. On iPhone or iPad, existing testers can select the migration build in TestFlight.
+For tablet testing, use the signed [Android dev build](https://github.com/khonager/TipStroke/releases/tag/dev) or the current TestFlight build on iOS.
 
 Tap **Get it on Obtainium** above on an Android device to add TipStroke from its [GitHub releases](https://github.com/khonager/TipStroke/releases). Obtainium will then install new signed APKs as releases are published. You can also download the latest APK directly from the releases page.
 
+## Try a sample
+
+Open the **Samples** stack in Drawings to try [all eight editable projects](docs/SAMPLE_DRAWINGS.md). Adjust manga screentones, edit an SVG path, or animate a paper plane over real ISS footage. Samples can change with app updates. Choose **Save a copy** from a drawing’s menu to keep it and your edits.
+
 ## Editing an existing drawing
 
-On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.
+Flutter updates preserve existing projects, including previously converted copies in Drawings, Trash and the vault. To import an editable file, use **Import → TipStroke project**. The app leaves earlier native installations' drawings untouched. Playback of historical Android recordings available only as `.tsr` has been retired.
 
 An editable `.tipstroke` export from the selection toolbar preserves the selected drawings' organization, including stack names and drawing order.
 
-Use **Import → Photo** to start a canvas with a paint layer above the photo. **GIF or video** starts a canvas with the clip attached. **Gallery options → Gestures and pen** opens the same controls you can use while drawing.
+Use **Import → Photo** to start a canvas with a paint layer above the photo. **GIF or video** starts a canvas with the clip attached. **Settings → Gestures and pen** opens the same controls you can use while drawing.
 
 To reposition a selection, drag it, lift, and try another position. Tap the canvas, tap **Select** again, or choose another drawing tool to place it. One undo restores the entire move. [Shared editor controls and migration notes](docs/FLUTTER_LAB.md)
 
+## Tip Studio
+
+Open **Library → Create tip** to start with a continuous line, or choose
+**Duplicate and edit** on an existing tip. Draw on the test pad while you
+adjust the brush. **Advanced** reveals more settings. **Advanced only**
+shows just those controls. Pin the sliders you use most to Quick Adjust.
+See [Tip Studio](docs/BRUSH_LIBRARY.md#tip-studio-in-the-shared-editor)
+for texture placement, saving variants and [brush examples](docs/BRUSH_ENGINE.md).
+
 ## Linux
 
-Run `nix develop` and then `./tipstroke linux` for the native Flutter app. To launch with Flutter directly, run `flutter run -d linux` from `flutter_lab/`. Tablet pen buttons and express keys can be assigned in **Settings → Gestures and pen**.
+Run `nix develop` and then `./tipstroke linux` for the native Flutter app. To launch with Flutter directly, run `flutter run -d linux` at the repository root. Tablet pen buttons and express keys can be assigned in **Settings → Gestures and pen**.
 
 ### Pantheon
 
@@ -47,33 +71,34 @@ The GitHub Actions embedded-editor workflow runs the app on an iPhone simulator 
 
 ## Build
 
-Install Flutter 3.50.1 and JDK 17. For Android, set `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or create a local `local.properties` containing `sdk.dir=/path/to/Android/Sdk`. The native pixel library uses NDK `28.2.13676358` and CMake `3.22.1`. Accept the SDK licenses so Gradle can install missing components.
+Install Flutter 3.50.1 and JDK 17. For Android, set `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or create `android/local.properties` containing `sdk.dir=/path/to/Android/Sdk`. The [reference editor](docs/NATIVE_RETIREMENT.md) uses NDK `28.2.13676358` and CMake `3.22.1` for native eraser tests. Accept the SDK licenses so Gradle can install missing components.
 
 ```sh
 ./tipstroke build           # Android debug APK with the shared editor
 ./tipstroke install         # install it on a connected Android device
 ./tipstroke emulator-setup  # create the Android tablet emulator once
 ./tipstroke laptop          # build and run the APK in the emulator
-./tipstroke test            # shared Flutter and native tests
+./tipstroke test            # shared Flutter tests
+./tipstroke legacy-test     # isolated Kotlin compatibility tests
 ./tipstroke check           # tests, lint and Android build
 ./tipstroke brushes         # native brush comparisons on a connected device
 ./tipstroke ios             # macOS simulator build with the shared editor
 ./tipstroke ios-test        # macOS tests on iPhone and iPad simulators
 ```
 
-For a USB install, enable USB debugging and confirm the device appears in `adb devices`. Debug builds use `dev.tipstroke.app.debug` and have their own local gallery. The built APK is at `app/build/outputs/apk/debug/app-debug.apk`.
+For a USB install, enable USB debugging and confirm the device appears in `adb devices`. Debug builds use `dev.tipstroke.app.debug` and have their own local gallery. The built APK is at `build/app/outputs/flutter-apk/app-debug.apk`.
 
 The laptop launcher runs the same Android app in a resizable scrcpy window. Set `TIPSTROKE_EMULATOR_WINDOW=tablet` to use the emulator's own window. Pen pressure and tilt depend on what the host and emulator pass to Android.
 
-The iOS commands use Xcode, CocoaPods and the generated `ios/TipStrokeFlutter.xcworkspace` on macOS. [Shared-editor architecture](docs/MULTIPLATFORM.md)
+The iOS commands use Xcode, CocoaPods and `ios/Runner.xcworkspace` on macOS. [Shared-editor architecture](docs/MULTIPLATFORM.md)
 
 ### GitHub releases
 
-Pull requests and pushes to `stable` are tested by GitHub Actions, with a debug APK attached to each successful CI run. Every push to `unstable` also tests, lints, and publishes a signed `TipStroke-dev.apk` to the rolling [dev prerelease](https://github.com/khonager/TipStroke/releases/tag/dev). Dev builds need no version edit or tag. They use the same signing key and package ID as stable builds, with an automatically increasing internal Android version code.
+Android CI runs Flutter tests separately from the debug APK build on pull requests and pushes to `stable` and `unstable`. Numbered stable releases require the shared test suite to pass. Development builds can ship with failing tests. Check Android CI for results. Each push to `unstable` independently builds, lints, verifies and publishes a signed `TipStroke-dev.apk` to the rolling [dev prerelease](https://github.com/khonager/TipStroke/releases/tag/dev). Dev builds need no version edit or tag. They use the same signing key and package ID as stable builds, with an automatically increasing internal Android version code.
 
 To publish a numbered stable release from `stable`:
 
-1. Update `versionName` in `app/build.gradle.kts`.
+1. Update the version before the `+` in `pubspec.yaml`.
 2. Create a signed Android keystore and add these GitHub Actions repository secrets: `TIPSTROKE_SIGNING_KEY` (the keystore encoded with `base64 -w 0`), `TIPSTROKE_KEYSTORE_PASSWORD`, `TIPSTROKE_KEY_ALIAS`, and `TIPSTROKE_KEY_PASSWORD`.
 3. Push a tag on `stable` matching the version name, such as `v0.1.0`.
 
@@ -103,9 +128,17 @@ for the controls and supported features. iOS integration follows separately.
 
 TipStroke starts in **Your drawings**. Create a named canvas up to 8192×8192, or reopen a local project with its paint tiles, image sources, transforms, layer ordering, and opacity intact. Projects autosave every 30 seconds, when the app backgrounds, and before returning to the gallery.
 
+In **Gallery options → Drawing info**, select the fields shown on your cards. Name and date start on. Content, file size, layer count, dimensions and frame or page count are optional. **Empty** means the saved project has no artwork or media on any page or frame. **Hidden artwork** flags paint or photos on hidden layers, even when the preview looks blank. Unreadable projects are marked **Unknown**. File size includes project media, backups and progress files. Choose **Sort and group → File size** to put the largest projects first.
+
+**Year in review → Artwork → Project details** shows the current size, layers and empty project count for drawings created in the selected year. Tip strokes are counted locally by year. The gallery collects no new stroke history or session timing.
+
+While dragging in **Reorder**, the cards move aside to show the landing position. The checkmark saves the new order. Cancel restores the original.
+
 Long-press a drawing or stack and drag it to reorder the gallery. Drop a drawing in the center of another drawing to create a stack, or in the center of an existing stack to add it. Open a stack to reorder its drawings, rename it, move drawings back out, or unstack everything. Gallery organization is local metadata and never rewrites the drawing packages.
 
 Use **Export** in the editor to save PNG, JPEG, or WebP at canvas size, 50%, or 25%. PNG and WebP can preserve a transparent background; JPEG always composites onto white.
+
+Screen orientation follows the device settings by default. Turn on **Settings → Gestures and pen → Rotate in TipStroke** to rotate the editor controls even when system auto-rotate is off. **Canvas actions → Lock screen rotation** temporarily holds the current view. The two-finger canvas rotation setting is independent.
 
 Open **Settings** from the gallery to assign one-finger drag/hold and two-/three-finger taps. One-finger actions include canvas navigation, tile-local smudging, and color picking; tap actions include undo, redo, or disabled. Hold delay, smudge strength, and canvas rotation lock are configurable and stored locally.
 
@@ -151,31 +184,35 @@ Half-size dimensions need roughly a quarter of the raster pixels and increase th
 canvas's layer allowance (up to 64). This permanently removes pixel detail and
 clears undo history; export a `.tipstroke` copy first to keep the original.
 Image/video source files retain their quality. Tablet playback/export performance
-still depends on the artwork and device; MP4 exports currently have no audio.
+still depends on the artwork and device.
 
-### Single-track video editing (Android)
+### Video and audio in the timeline
 
-Open **Animation → Add photo / video** on a blank canvas, or import a video from
-the gallery and choose **Edit clips & keyframes**. Use **+ Media** to combine
-photos, GIFs, and video clips on one track. Photos start at five seconds; change
-that with **Trim / duration**. Timeline actions use icons; hover with a stylus or
-mouse, or hold an icon, to see its action name.
+To repeat a section of a drawn animation, hold the first frame, then hold the last. Tap **Repeat** above the frames, choose the total number of passes and confirm. Choose one pass to clear it. A section plays its original frames with their holds, so editing one changes every pass. Audio stays in place. Source-timed video keeps its own timing.
 
-Select a clip, scrub or use **Go to time**, then **Split here**. Split twice and
-**Delete clip** to remove a middle section. **Move earlier/later** reorders
-sections; **Duplicate clip** repeats one. Edits close gaps automatically. Video
-trim handles refer to the original source, so trimmed footage can be restored
-after saving and reopening.
+**Canvas actions → Video clips** opens the bottom timeline or imports the first clip. Tap a clip in **Layers** to select it in the timeline. Tap the waveform to switch between **Drawing
+frames**, **Video clips** and **Audio clips**. Use **Record audio** or **Import
+audio** to add a sound at the playhead. On narrow screens these actions are also
+in the three-dot menu. Recording continues past the last drawing until you stop.
+Changing a drawing hold keeps sound at its original time.
 
-Use **Keyframe here** at two different times to animate position, scale, rotation,
-and opacity, with Linear, Smooth, or Hold interpolation. Tap a diamond to edit or
-delete a keyframe. **Transition** sets a crossfade into the selected clip; zero
-means a cut. **Undo edit / Redo edit** retain the last 50 timeline edits during
-the session. Drawing overlays keep their positions on the overall timeline when
-clips move; they do not follow clips.
+Tap a clip, scrub to the cut and tap **Split**. Drag an edge to trim. Hold the
+middle and drag to move, or hold and release to select more clips by tapping.
+Pinch to zoom. The number at the playhead lets you choose between overlapping
+clips. A checkmark or a finger tap on the canvas returns to drawing.
+
+The clip menu includes volume, fades, speed, reverse, mute, replacement and
+reset. **Extract audio** makes the sound independent and mutes the original
+video. Video clips on the main track need a free interval to move into.
+Separate sounds can overlap freely. To fine-tune a video cut, pause mid-drag and move ten logical pixels per source frame. Pull away from the handle to reduce sensitivity. **Append drawing after media** adds time at the end. In **Drawing frames**, tap the FPS number to match the video rate and tap a drawing to reveal its hold handle.
+
+Choose **Import and keyframes** to add media or edit the selected clip.
+Use **Set transform key** at two different times to animate position, scale,
+rotation and opacity. Tap a key to edit it. Use **Crossfade** to blend adjacent
+clips. Drawing overlays keep their times when clips move.
 
 Saves and `.tipstroke` packages include the sources, cuts, keyframes, and
-transitions. MP4, GIF, and PNG-sequence export use the edited timeline. MP4 is
-silent. The shared editor uses the same clip timeline on Android and iOS. Edited
+transitions. Animation MP4 exports include unmuted sound within the animation.
+GIF, PNG sequences and drawing progress exports remain silent. The shared editor uses the same clip timeline on Android and iOS. Edited
 previews decode on a worker and may drop frames on slower devices without
 changing timeline speed or exported timing.
