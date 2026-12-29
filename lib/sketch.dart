@@ -12,7 +12,7 @@ import 'dart:isolate';
 import 'dart:developer' show Timeline;
 import 'dart:collection' show MapBase;
 import 'dart:convert';
-import 'dart:io' show File, Directory;
+import 'dart:io' show File, Directory, ZLibEncoder;
 import 'video_edit.dart';
 export 'video_edit.dart';
 import 'dart:math' as math;
@@ -41,6 +41,7 @@ import 'cel_tiles.dart';
 import 'paint_coverage.dart';
 part 'selection_edits.dart';
 part 'layer_actions.dart';
+part 'merge_storage.dart';
 part 'text_layers.dart';
 part 'layer_content.dart';
 part 'path_commands.dart';
@@ -5389,10 +5390,25 @@ class Sketch {
     return _mergeLayers(_selectedLayers);
   }
 
-  // Sources are always in paint order. Keep the lowest ID for references,
-  // and prepare every output cel before changing the stack or its links.
   bool _mergeLayers(List<_Layer> sources) {
     cancel();
+    final plan = _planMerge(sources, compact: false);
+    final flattened = plan.flattened;
+    for (final entry in plan.keysByFrame.entries) {
+      for (final key in entry.value) {
+        final output = _mergedTile(plan, entry.key, key);
+        if (output == null) continue;
+        final dest = flattened.backgroundTiles ??
+            flattened.cels.putIfAbsent(entry.key, () => {});
+        dest[key] = output;
+      }
+    }
+    return _installMerge(plan, plan.weight);
+  }
+
+  // Build both variants in paint order and use the same clipping, group
+  // opacity, hidden paint and per-frame rules for every output tile.
+  _MergePlan _planMerge(List<_Layer> sources, {required bool compact}) {
     final lower = sources.first;
     final original = List.of(_layers);
     final remaining = original.where((l) => !sources.contains(l)).toList();
@@ -5423,7 +5439,7 @@ class Sketch {
     final shared = sources.every(constantAcrossFrames);
     if (shared) flattened.backgroundTiles = {};
     final frames = shared ? [lower.frameId] : _frames.map((f) => f.id);
-    final budget = undoBudgetTiles;
+    final budget = compact ? null : undoBudgetTiles;
     const bytes = tilePixels * 4;
     final images = Set<Uint8List>.identity();
     var weight = 0;
@@ -5447,48 +5463,54 @@ class Sketch {
           ...?(layer.backgroundTiles ?? layer.cels[frame])?.keys,
       };
       weight += keys.length;
-      if (weight > budget) {
-        throw const FormatException('Merge exceeds the undo budget.');
+      if (budget != null && weight > budget) {
+        throw const MergeNeedsStorage();
       }
       if (keys.isNotEmpty) keysByFrame[frame] = keys;
     }
-    for (final entry in keysByFrame.entries) {
-      final frame = entry.key;
-      for (final key in entry.value) {
-        final output = Uint32List(tilePixels);
-        for (final layer in sources) {
-          final opacity = local ? layer.opacity : layer.strength;
-          // An entirely hidden selection stays hidden, with recoverable paint.
-          final visible = local ? layer.visible : layer.shown;
-          final photo = layer.backgroundTiles != null
-              ? layer.photo : layer.photoPoses[frame] ?? layer.photo;
-          if ((!visible && flattened.visible) || opacity <= 0 ||
-              photo?.coverageOnly == true) {
-            continue;
-          }
-          final tile = _framePreviewTile(layer, frame, key);
-          if (tile == null) continue;
-          final masks = layer.clipSourceId == null
-              ? null : _maskTiles(layer, key, frame: frame);
-          if (layer.clipSourceId != null && masks == null) continue;
-          for (var pixel = 0; pixel < tilePixels; pixel++) {
-            final source = layer.paintPixel(tile[pixel]);
-            if (source >>> 24 != 0) {
-              output[pixel] = _composite(
-                layer, output[pixel], source, pixel, masks,
-                opacityOverride: opacity,
-              );
-            }
-          }
-        }
-        if (output.any((pixel) => pixel >>> 24 != 0)) {
-          final dest = flattened.backgroundTiles ??
-              flattened.cels.putIfAbsent(frame, () => {});
-          dest[key] = output;
+    return (sources: sources, original: original, remaining: remaining,
+      flattened: flattened, local: local, removed: removed,
+      keysByFrame: keysByFrame, weight: weight);
+  }
+
+  Uint32List? _mergedTile(_MergePlan plan, String frame, int key, [Uint32List? workspace]) {
+    final local = plan.local, flattened = plan.flattened;
+    final sources = plan.sources;
+    final output = workspace ?? Uint32List(tilePixels);
+    workspace?.fillRange(0, tilePixels, 0);
+    for (final layer in sources) {
+      final opacity = local ? layer.opacity : layer.strength;
+      // An entirely hidden selection stays hidden, with recoverable paint.
+      final visible = local ? layer.visible : layer.shown;
+      final photo = layer.backgroundTiles != null
+          ? layer.photo : layer.photoPoses[frame] ?? layer.photo;
+      if ((!visible && flattened.visible) || opacity <= 0 ||
+          photo?.coverageOnly == true) {
+        continue;
+      }
+      final tile = _framePreviewTile(layer, frame, key);
+      if (tile == null) continue;
+      final masks = layer.clipSourceId == null
+          ? null : _maskTiles(layer, key, frame: frame);
+      if (layer.clipSourceId != null && masks == null) continue;
+      for (var pixel = 0; pixel < tilePixels; pixel++) {
+        final source = layer.paintPixel(tile[pixel]);
+        if (source >>> 24 != 0) {
+          output[pixel] = _composite(
+            layer, output[pixel], source, pixel, masks,
+            opacityOverride: opacity,
+          );
         }
       }
     }
+    return output.any((pixel) => pixel >>> 24 != 0) ? output : null;
+  }
 
+  bool _installMerge(_MergePlan plan, int weight, {_MergeStorage? compact}) {
+    final sources = plan.sources, original = plan.original;
+    final lower = sources.first, group = lower.group;
+    final local = plan.local, remaining = plan.remaining;
+    final flattened = plan.flattened, removed = plan.removed;
     var at = original.indexOf(lower);
     // Keep an unrelated result outside a partially selected folder.
     if (!local && group != null && at < remaining.length && remaining[at].group == group) {
@@ -5517,6 +5539,7 @@ class Sketch {
     void toggle() {
       _touchDisplay();
       final undo = _layers.contains(flattened);
+      compact?.switchTo(undo);
       _layers
         ..clear()
         ..addAll(undo ? original : merged);
