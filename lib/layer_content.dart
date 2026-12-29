@@ -114,11 +114,31 @@ extension LayerContent on Sketch {
     bool appended = false,
     String name = 'SVG',
     bool Function()? stillOpen,
+  }) => _commitVector(
+    source,
+    replace: replace,
+    appended: appended,
+    name: name,
+    stillOpen: stillOpen,
+  );
+
+  Future<bool> _commitVector(
+    VectorSource source, {
+    int? replace,
+    bool appended = false,
+    String name = 'SVG',
+    bool Function()? stillOpen,
+    _SelectionEdit? floating,
   }) async {
+    // A floating placement owns its own preview. Every other edit still
+    // waits until the preview has been placed or cancelled.
+    bool blocked() => floating == null
+        ? hasFloatingMove
+        : !identical(floating, _selectionEdit);
     if (source.size != documentSize ||
         vectorFrames != null ||
         _before != null ||
-        hasFloatingMove ||
+        blocked() ||
         liveRecording ||
         (replace == null
             ? layerCount >= Sketch.maxLayers
@@ -150,7 +170,7 @@ extension LayerContent on Sketch {
         geometry != generation ||
         frame != selectedFrame ||
         _before != null ||
-        hasFloatingMove ||
+        blocked() ||
         liveRecording ||
         !_validLayer(replace ?? activeLayer) ||
         !identical(_layers[replace ?? activeLayer], target) ||
@@ -173,6 +193,8 @@ extension LayerContent on Sketch {
       proof,
       (layer) => layer.vectorSource!,
       (layer, value) => layer.vectorSource = value,
+      selectedBefore: floating?.original,
+      selectedAfter: floating?.original.transformed(floating.pose, _canvasRect),
       extra: math.max(
         _sourceWeight(source),
         _sourceWeight(target.vectorSource!),
@@ -209,6 +231,8 @@ extension LayerContent on Sketch {
     T Function(_Layer) get,
     void Function(_Layer, T) set, {
     int extra = 0,
+    PixelSelection? selectedBefore,
+    PixelSelection? selectedAfter,
   }) {
     cancel();
     var other = proof;
@@ -228,7 +252,12 @@ extension LayerContent on Sketch {
     }
 
     swap();
-    _remember(math.max(other.length, proof.length) + extra, swap);
+    _remember(
+      math.max(other.length, proof.length) + extra,
+      swap,
+      selectedBefore: selectedBefore,
+      selectedAfter: selectedAfter,
+    );
     return true;
   }
 }

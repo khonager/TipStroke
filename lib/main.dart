@@ -117,6 +117,7 @@ import 'layer_thumbnail.dart';
 
 part 'ink_device.dart';
 part 'vector_layer_actions.dart';
+part 'svg_tip_controls.dart';
 
 void main() => runApp(const InkLab());
 
@@ -292,15 +293,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _canvasContacts = <int>{};
 
   bool _tipControlsOpen = false;
+  PathBrushKind _pathPen = PathBrushKind.pen;
   bool get _tipDockAvailable =>
       ready && !_controlsHidden && !_transformingPhoto && _strokeViewport == null;
 
   // Keep the user's choice while a tool without adjustments is active.
   Object? get _adjustingTip {
     if (!_tipControlsOpen || !ready) return null;
-    if (_drawingTipSelected) return _drawingTipId ?? 'current-tip';
+    if (_drawingTipSelected) return doc.onPathLayer ? _pathPen : _drawingTipId ?? 'current-tip';
     if (_eraserSelected) return DrawingTool.eraser;
     final tray = _activeTrayTool;
+    if (doc.onPathLayer && tray != TrayTool.lassoFill) return null;
     return tray != null && tray.adjustsTip ? tray : null;
   }
   late final _tipDrag = TipPanelDrag(
@@ -581,7 +584,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 ? 'Sketch pencil' : penNibLabels[doc.nib])
         : null;
     if (_tipName.value != null && doc.vectorSource(doc.activeLayer) != null) {
-      _tipName.value = _eraserSelected ? 'SVG · Erase whole paths' : 'SVG · Round pen';
+      _tipName.value = _eraserSelected ? 'SVG · Erase whole paths' : _pathLabel;
     }
     if (_tipName.value != null) {
       _hideTipName = Timer(const Duration(milliseconds: 900), () => _tipName.value = null);
@@ -616,7 +619,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       colorAction = previous.colorAction;
       if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
         lastDrawingTip = doc.tool;
-      doc.size = doc.preferredSize;
+      doc.restorePaintSize();
       brushPrefs?.penNib = doc.nib.name;
       brushPrefs?.penId = doc.libraryBrush?.id;
       brushPrefs?.eraserId = doc.usePixelEraser ? null : doc.eraserBrush?.id;
@@ -995,6 +998,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       case PenShortcut.none:
         return;
       case PenShortcut.nextTip:
+        if (doc.onPathLayer) {
+          final pens = _pathPens.keys.toList();
+          await _selectPathPen(pens[(pens.indexOf(_pathPen) + 1) % pens.length]);
+          return;
+        }
         final groups = brushPrefs?.toolbarGroups.entries.toList();
         if (groups == null || groups.isEmpty || doc.hasFloatingMove) return;
         var current = groups.indexWhere((e) => e.key == _activeCategory);
@@ -1068,7 +1076,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     doc.usePixelEraser = prefs.eraserId == null;
     doc.eraserBrush = prefs.eraserForPen(doc.libraryBrush);
-    doc.size = doc.preferredSize;
+    doc.restorePaintSize();
   }
 
   Future<void> _readBrushPreferences() async {
@@ -1093,7 +1101,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             InkNib.values.where((n) => n.name == result.penNib).firstOrNull ??
             InkNib.direct;
         if (widget.iconDraft) _prepareIconTip();
-        doc.size = doc.preferredSize;
+        doc.restorePaintSize();
         finger = result.finger;
         doc.smudgeStrength = result.gestures.smudge;
       });
@@ -1187,9 +1195,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _delayedAdjustments[size] = change;
     if (scheduled) return;
     final tip = doc.activeBrush;
+    final paths = doc.onPathLayer;
     _afterInk().then((valid) {
       final apply = _delayedAdjustments.remove(size);
-      if (valid && identical(tip, doc.activeBrush)) {
+      if (valid && paths == doc.onPathLayer && identical(tip, doc.activeBrush)) {
         apply?.call();
         _finishTipAdjustment();
       }
@@ -1198,7 +1207,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   void _finishTipAdjustment() {
     _previewTipValue(null);
-    if (doc.tool == DrawingTool.pen) brushPrefs?.sharePixelControls(doc.activeBrush);
+    if (doc.tool == DrawingTool.pen && !doc.onPathLayer) brushPrefs?.sharePixelControls(doc.activeBrush);
     _saveBrushPreferences();
   }
 
@@ -1221,6 +1230,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (!mounted) return;
     final prefs = brushPrefs;
     if (prefs == null) return;
+    if (doc.onPathLayer) {
+      await _paintTipsForSvg();
+      return;
+    }
     _libraryTip = fromLibrary && !erasing ? brush.id : null;
     _revealedSlot = null;
     if (!erasing) {
@@ -1244,7 +1257,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         doc.libraryBrush = brush;
         doc.eraserBrush = prefs.eraserForPen(brush);
       }
-      doc.size = doc.preferredSize;
+      doc.restorePaintSize();
     });
     _saveBrushPreferences();
   }
@@ -1641,6 +1654,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   List<String> _usageKeys() {
     if (drawingAction case final action?) return ['tool:${action.label}'];
     final erasing = doc.tool == DrawingTool.eraser;
+    if (doc.onPathLayer) return [erasing ? 'tool:SVG eraser' : 'tool:SVG paths'];
     final Object? tip = switch (doc.tool) {
       DrawingTool.pen => doc.activeBrush ?? doc.activePixelTip ?? doc.nib,
       DrawingTool.eraser => doc.activeBrush ?? doc.activePixelTip ?? DrawingTool.eraser,
@@ -2055,6 +2069,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _changed({bool refreshControls = true}) {
+    if (doc.onPathLayer && _openGroup != null) {
+      _openGroup = null;
+      _expandedTips = false;
+    }
     if (widget.pageHistory case final history? when !identical(_lastStep,doc.undoToken)) {
       _lastStep=doc.undoToken;
       history.remember(widget.book!.currentId,_lastStep);
@@ -2190,6 +2208,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (anchor != null && !anchor.mounted) return;
     _finishTransform();
     final active = _activeTrayTool;
+    if (doc.onPathLayer) {
+      if (!_drawingTipSelected && !_eraserSelected && active != TrayTool.lassoFill) return;
+      _clearTipPreview();
+      if (fromRail) {
+        await TipControls.showSheet(context, doc: doc, anchor: anchor,
+            onPreview: _previewTipValue, onChanged: _tipAdjusted, onFinished: _finishTipAdjustment);
+      } else if (_tipDockAvailable) {
+        setState(() => _tipControlsOpen = true);
+      }
+      return;
+    }
     // Only non-library tools use the inline fallback controls.
     final inlineTip = _tipDockAvailable &&
         (_drawingTipSelected || _eraserSelected) && doc.activeBrush == null;
@@ -2509,7 +2538,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _finishModification();
       if (value == DrawingTool.pen || value == DrawingTool.pencil)
         lastDrawingTip = value;
-      doc.size = doc.preferredSize;
+      doc.restorePaintSize();
     });
     return true;
   }
@@ -3077,7 +3106,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
 
     Widget? picker;
-    final prefs = brushPrefs;
+    final pathTips = doc.onPathLayer;
+    final prefs = pathTips ? null : brushPrefs;
     final visible = <String, LibraryBrush>{
       if (prefs != null)
         for (final b in prefs.brushes)
@@ -3205,7 +3235,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   doc.usePixelEraser = true;
                   doc.eraserBrush = prefs.eraserForPen(doc.libraryBrush);
                 }
-                doc.size = doc.preferredSize;
+                doc.restorePaintSize();
                 _saveBrushPreferences();
               }
               final lostSlot = removed || category != null &&
@@ -3226,7 +3256,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             final removedEraser=doc.eraserBrush!=null && !prefs.brushes.any((b)=>b.id==doc.eraserBrush!.id);
             if(removedPen)doc.libraryBrush=prefs.editorPen;
             if(removedEraser)doc.eraserBrush=prefs.eraserForPen(doc.libraryBrush);
-            if(removedPen || removedEraser)doc.size=doc.preferredSize;
+            if(removedPen || removedEraser)doc.restorePaintSize();
             // Keep the expanded picker mounted even if its old slot disappears.
             setState(() {
               if (erasing) return;
@@ -3255,7 +3285,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       );
     }
 
-    if (_openGroup == 'eraser' && _eraserSelected) {
+    if (!pathTips && _openGroup == 'eraser' && _eraserSelected) {
       buildPicker(id: (doc.usePixelEraser ? doc.pixelTip?.id : null) ??
           doc.eraserBrush?.id ?? 'jetpack-round-v1', anchor: _eraserButton, erasing: true);
     }
@@ -3382,12 +3412,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         lastDrawingTip == DrawingTool.pencil || doc.pixelTip != null
         ? null
         : doc.libraryBrush;
-    final shortcuts = <Widget>[
+    final shortcuts = pathTips ? _pathButtons(tablet: tablet) : <Widget>[
       if (activeCategory == null) groupButton(currentBrush),
       for (final e in groups.entries) groupButton(e.value, category: e.key),
     ];
     void revealSlot() {
-      if (_libraryTip == null) return;
+      if (pathTips || _libraryTip == null) return;
       final index = activeCategory == null ? 0 : groups.keys.toList().indexOf(activeCategory);
       if (index >= 0) _revealLibraryTip(index, slotExtent);
     }
@@ -3407,8 +3437,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             return false;
           },
           child: ListView(
-            key: const ValueKey('brush-shortcuts'),
-            controller: _shortcutScroll,
+            key: ValueKey(pathTips ? 'svg-brush-shortcuts' : 'brush-shortcuts'),
+            controller: pathTips ? null : _shortcutScroll,
             itemExtent: slotExtent,
             padding: verticalStrip
                 ? const EdgeInsets.symmetric(vertical: _stripInset)
@@ -3454,7 +3484,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         onFinish: _tipDrag.finish,
         value: _tipValue,
       ),
-      brushName: doc.vectorSource(doc.activeLayer) != null ? 'SVG · Round pen' : doc.pixelTip?.label ?? (lastDrawingTip == DrawingTool.pencil
+      brushName: pathTips ? _pathLabel : doc.pixelTip?.label ?? (lastDrawingTip == DrawingTool.pencil
           ? 'Sketch pencil' : doc.libraryBrush?.name ?? penNibLabels[doc.nib]!),
       onSelect: (tool) async {
         if (_openGroup != null && !(tool == DrawingTool.eraser && _eraserSelected)) _dismissGroup();
@@ -3463,6 +3493,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           _select(lastDrawingTip);
         } else if (tool == DrawingTool.eraser && _eraserSelected) {
           _clearTipPreview();
+          if (pathTips) {
+            setState(() => _tipControlsOpen = !_tipControlsOpen);
+            return;
+          }
           if (_openGroup == 'eraser') return _dismissGroup();
           setState(() {
             if (_openGroup == null) _expandedTips = false;
@@ -3516,6 +3550,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             doc: doc,
             vertical: landscapeRails || tabletRails,
             drag: _tipDrag,
+            pathFill: pathTips && drawingAction == DrawingAction.lassoFill,
             colorPush: doc.tool.retouches,
             onPreview: _previewTipValue,
             onChanged: _tipAdjusted,
@@ -3524,7 +3559,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (defaultTargetPlatform == TargetPlatform.android) {
       stylusHost.setSizeRailVisible(tipControls != null);
     }
-    final tiltStatus = tipControls != null &&
+    final tiltStatus = tipControls != null && !pathTips &&
             (doc.activeBrush?.pencil == true ||
                 (doc.tool == DrawingTool.pen &&
                     doc.libraryBrush == null &&
@@ -3614,6 +3649,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final drawingSurface = vector != null || ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
+            pathPen: _pathPen,
             pathDetail: doc.tool == DrawingTool.select && _transform == null ? _pathDetail : null,
             board: route is PrototypeDrawingRoute && _replay == null &&
                 !_replacing && _transform == null && _photoSession == null &&
@@ -4486,7 +4522,9 @@ class _Paper extends StatefulWidget {
   final bool turnView;
   final Future<void> Function()? returnToBoard;
   final PathDetail? pathDetail;
+  final PathBrushKind pathPen;
   const _Paper({
+    this.pathPen = PathBrushKind.pen,
     this.pathDetail,
     this.board,
     this.returnToBoard,
@@ -4732,7 +4770,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         if (mounted) _pathNotice(error is FormatException ? error.message : 'Could not update paths.');
       } finally {
         if (identical(_pathWork, job)) _pathWork = null;
-        if (mounted && command is AddPath) _paths.published(command);
+        if (mounted) _paths.published(command);
       }
     });
     _pathWork = job;
@@ -4778,7 +4816,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       PathDetail.ellipse => PathBrushKind.ellipse,
       null => operation == LayerOperation.erase ? PathBrushKind.eraser
           : operation == LayerOperation.lassoFill ? PathBrushKind.polygon
-          : doc.activePixelTip == PixelTip.line ? PathBrushKind.line : PathBrushKind.pen,
+          : widget.pathPen,
     };
     _paths.begin(doc, at, base * zoom, kind);
     if (_paths.drawing && !doc.aids.hasRuler) {
@@ -5307,7 +5345,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (delta.distance * base * zoom < slop) return;
       if (!widget.doc.hasFloatingMove && !widget.doc.beginFloatingMove())
         return;
-      _movePreview ??= SelectionTransform(widget.doc, floating: true);
+      _movePreview ??= SelectionTransform(
+        widget.doc, floating: true, pathIndices: widget.doc.floatingPaths,
+      );
       moveDragged = true;
       widget.onSelection();
     }
@@ -5343,20 +5383,29 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     // Keep fractional movement under the pointer. Snap a translation only
     // when placing it, so a plain move preserves exact pixel colors.
     final pose = widget.doc.floatingPose!;
-    if (pose.translationOnly) widget.doc.previewFloatingMove(pose.offset);
-    if (widget.doc.floatingPhotos) {
+    final paths = widget.doc.floatingPaths != null;
+    if (!paths && pose.translationOnly) widget.doc.previewFloatingMove(pose.offset);
+    var changed = false;
+    if (paths || widget.doc.floatingPhotos) {
       placingMove = true;
       widget.onPlacingPhotos(true);
       try {
-        if (!await widget.doc.renderFloatingPhotos() || !mounted) return false;
+        if (paths) {
+          final doc = widget.doc;
+          changed = await doc.commitFloatingPaths(
+            stillOpen: () => mounted && identical(widget.doc, doc),
+          );
+          if (!mounted || !identical(widget.doc, doc) || doc.hasFloatingMove) return false;
+          if (changed && _movePreview != null) holdPathPreview(_movePreview!);
+        } else if (!await widget.doc.renderFloatingPhotos() || !mounted) {
+          return false;
+        }
       } catch (_) {
         if (mounted)
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Could not place the image. Retry or cancel the move.',
-              ),
-            ),
+            SnackBar(content: Text(paths
+                ? 'Could not place the SVG. Retry or cancel the move.'
+                : 'Could not place the image. Retry or cancel the move.')),
           );
         return false;
       } finally {
@@ -5365,7 +5414,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
     }
     _releaseMovePreview();
-    final changed = widget.doc.commitFloatingMove();
+    if (!paths) changed = widget.doc.commitFloatingMove();
     widget.doc.selection = null;
     moving = false;
     if (changed)
@@ -5908,6 +5957,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       _clearLayerPick();
     }
     if (old.doc != widget.doc || generation != widget.doc.generation) {
+      _clearPathPreview();
       _paths.reset();
       if (old.doc != widget.doc) _inkTrials = null;
       _inkTrials?.cancel();
@@ -6414,7 +6464,48 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
   }
 
-  void _endTilePaint() {
+  ui.Picture? _pathPreview;
+  int? _pathRevision;
+
+  void holdPathPreview(SelectionTransform tool) {
+    _clearPathPreview();
+    if (syncImagesSupported && pending.isEmpty) return;
+    _pathPreview = tool.pathPreview();
+    _pathRevision = widget.doc.artworkRevision;
+  }
+
+  void _clearPathPreview() {
+    _pathPreview?.dispose();
+    _pathPreview = null;
+    _pathRevision = null;
+  }
+
+  void _finishPathTiles(Canvas canvas, ui.Picture preview) {
+    final doc = widget.doc;
+    Path? stale;
+    if (_pathRevision == doc.artworkRevision) {
+      const side = Sketch.tileSize * 1.0;
+      for (final i in pending) {
+        if (versions[i] == doc.revisions[i]) continue;
+        (stale ??= Path()).addRect(Rect.fromLTWH(
+          i % doc.columns * side, i ~/ doc.columns * side, side, side,
+        ));
+      }
+    }
+    if (stale == null) {
+      _clearPathPreview();
+      return;
+    }
+    // Only cover old textures. Painting the preview again over a newly
+    // uploaded, semitransparent path would darken the destination.
+    canvas.save();
+    canvas.clipPath(stale, doAntiAlias: false);
+    canvas.drawPicture(preview);
+    canvas.restore();
+  }
+
+  void _endTilePaint(Canvas canvas) {
+    if (_pathPreview case final preview?) _finishPathTiles(canvas, preview);
     if (kDebugMode && _zoomSample != null) {
       _zoomSample!.painted(_processing.queueLength, pending.length);
       _zoomSample = _fitTilesDeferred ? _ZoomSample() : null;
@@ -6454,6 +6545,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _processing.discardFollowing();
     _processing.clear();
     _syncProgress();
+    _clearPathPreview();
     _paths.dispose();
     _laser.dispose();
     fingerSample.dispose();
@@ -8278,7 +8370,8 @@ class _CanvasPainter extends CustomPainter {
   final (ui.Image, ui.Image)? Function(int, int) opacityTexturesFor;
   final bool Function(Canvas) paintBlendPreview;
   final int? Function(int) rawImageLayer;
-  final VoidCallback beginTilePaint, endTilePaint;
+  final VoidCallback beginTilePaint;
+  final void Function(Canvas) endTilePaint;
   final Offset origin;
   final double scale, devicePixelRatio, rotation;
   final Path? selection;
@@ -8429,7 +8522,7 @@ class _CanvasPainter extends CustomPainter {
 
     beginTilePaint();
     if (!paintBlendPreview(canvas)) drawTiles();
-    endTilePaint();
+    endTilePaint(canvas);
     if (!nativeVideo && doc.displayBackground >>> 24 < 255) {
       drawChecks(canvas, paper, scale: 1 / scale, mode: BlendMode.dstOver);
     }

@@ -222,16 +222,24 @@ extension _VectorLayerActions on _DrawingPageState {
     }
     final pose = tool.transform, drawing = doc, index = doc.activeLayer;
     final indices = tool.pathIndices;
-    _finishTransform(cancel: true);
+    if (committingLayer) return;
+    // The projection is asynchronous. Keep the moved artwork on the paper
+    // until its replacement has actually reached the document.
+    bool current() => mounted && identical(drawing, doc) && identical(_transform, tool);
     unawaited(
-      _writePaths(
-        () => drawing.transformVector(
+      _writePaths(() async {
+        final changed = await drawing.transformVector(
           index,
           pose,
           objects: indices,
-          stillOpen: () => mounted && identical(drawing, doc),
-        ),
-      ),
+          stillOpen: current,
+        );
+        if (changed && current()) {
+          surface.currentState?.holdPathPreview(tool);
+          _finishTransform(cancel: true);
+        }
+        return changed;
+      }),
     );
   }
 }
