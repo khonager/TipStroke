@@ -30,8 +30,17 @@ extension ResolutionReduction on Sketch {
     final oldUndo = _undo.lastOrNull, oldRedo = _redo.lastOrNull;
     final stores = <Map<int, Uint32List>, Map<int, Uint32List>>{};
     final poses = <_Layer, (PhotoLayer, Map<String, PhotoLayer>)>{};
+    final vectors = <_Layer, VectorSource>{};
     final yieldTimer = Stopwatch()..start();
-    for (final layer in _layers) {
+    for (final layer in List.of(_layers)) {
+      if (layer.vectorSource case final source?) {
+        final next = source.transformed(
+          (point) => point * scale, scale, Size(w.toDouble(), h.toDouble()),
+        );
+        vectors[layer] = next;
+        stores[layer.backgroundTiles!] = await _vectorProjection(next);
+        continue;
+      }
       final photo = layer.photo;
       if (photo != null) {
         final reduced = <PhotoLayer, PhotoLayer>{};
@@ -87,6 +96,9 @@ extension ResolutionReduction on Sketch {
         !identical(_redo.lastOrNull, oldRedo) ||
         !canReduceToPercent(percent))
       return false;
+    for (final e in vectors.entries) {
+      e.key.vectorSource = e.value;
+    }
     for (final e in poses.entries) {
       e.key.photo = e.value.$1;
       e.key.photoPoses

@@ -1,0 +1,175 @@
+part of 'sketch.dart';
+
+/// What can be edited without discarding this layer's source. Appearance,
+/// stacking, clipping and history belong to the layer for every medium.
+enum LayerMedium { paint, image, lettering, paths, adjustment }
+
+class LayerCapabilities {
+  const LayerCapabilities._(this.medium, this._editable, this._available);
+  final LayerMedium medium;
+  final bool _editable, _available;
+  // Adjustment layers can still paint their existing pixel masks.
+  bool get canPaint =>
+      _editable &&
+      _available &&
+      (medium == LayerMedium.paint || medium == LayerMedium.adjustment);
+  bool get canEditPaths => _editable && medium == LayerMedium.paths;
+  bool get canTransform =>
+      _editable &&
+      _available &&
+      (medium == LayerMedium.paint ||
+          medium == LayerMedium.image ||
+          medium == LayerMedium.paths);
+  bool get sharedSource =>
+      medium == LayerMedium.paths || medium == LayerMedium.lettering;
+}
+
+extension LayerContent on Sketch {
+  LayerCapabilities layerCapabilities(int i) {
+    final l = _layers[i];
+    final medium = l.vectorSource != null
+        ? LayerMedium.paths
+        : l.lettering != null
+        ? LayerMedium.lettering
+        : l.photo != null
+        ? LayerMedium.image
+        : l.filter != null
+        ? LayerMedium.adjustment
+        : LayerMedium.paint;
+    return LayerCapabilities._(
+      medium,
+      !l.userLocked,
+      l.shown && (mediaDrawingActive || l.backgroundTiles != null),
+    );
+  }
+
+  VectorSource? vectorSource(int i) => _layers[i].vectorSource;
+
+  Future<bool> importSvg(String svg, {String name = 'SVG'}) async =>
+      commitVector(VectorSource.importSvg(svg, documentSize), name: name);
+
+  Future<bool> transformVector(
+    int index,
+    PixelTransform pose, {
+    bool Function()? stillOpen,
+  }) async {
+    if (!_validLayer(index) ||
+        !layerCapabilities(index).canTransform ||
+        !pose.valid ||
+        pose.mesh != null ||
+        pose.scaleX != pose.scaleY)
+      return false;
+    final source = vectorSource(index);
+    if (source == null) return false;
+    return commitVector(
+      source.transformed(pose.forward, pose.scale * pose.scaleX, documentSize),
+      replace: index,
+      stillOpen: stillOpen,
+    );
+  }
+
+  /// Stop stale async projections at the command boundary. Geometry is the
+  /// editable source; the sparse ARGB projection is shared by all raster
+  /// consumers (eyedropper, layer picker, filters, thumbnails, PNG and replay).
+  Future<bool> commitVector(
+    VectorSource source, {
+    int? replace,
+    String name = 'SVG',
+    bool Function()? stillOpen,
+  }) async {
+    if (source.size != documentSize ||
+        vectorFrames != null ||
+        _before != null ||
+        hasFloatingMove ||
+        liveRecording ||
+        (replace == null
+            ? layerCount >= Sketch.maxLayers
+            : !_validLayer(replace) ||
+                  !layerCapabilities(replace).canEditPaths ||
+                  vectorSource(replace)!.metadata == source.metadata))
+      return false;
+    final revision = artworkRevision,
+        geometry = generation,
+        frame = selectedFrame;
+    final target = _layers[replace ?? activeLayer];
+    final proof = await _vectorProjection(source);
+    if (revision != artworkRevision ||
+        geometry != generation ||
+        frame != selectedFrame ||
+        _before != null ||
+        hasFloatingMove ||
+        liveRecording ||
+        !_validLayer(replace ?? activeLayer) ||
+        !identical(_layers[replace ?? activeLayer], target) ||
+        stillOpen?.call() == false)
+      return false;
+    if (proof.isEmpty)
+      throw const FormatException('No visible paths on the canvas.');
+    if (replace == null) {
+      return _insertLayer(
+        _Layer(name: name.trim().isEmpty ? 'SVG' : name.trim())
+          ..vectorSource = source
+          ..backgroundTiles = proof,
+        extraHistoryTiles: _sourceWeight(source),
+      );
+    }
+    if (!layerCapabilities(replace).canEditPaths) return false;
+    return _replaceSource<VectorSource>(
+      target,
+      source,
+      proof,
+      (layer) => layer.vectorSource!,
+      (layer, value) => layer.vectorSource = value,
+      extra: math.max(
+        _sourceWeight(source),
+        _sourceWeight(target.vectorSource!),
+      ),
+    );
+  }
+
+  int _sourceWeight(VectorSource source) =>
+      (source.metadata.length * 2 + Sketch.tilePixels * 4 - 1) ~/
+      (Sketch.tilePixels * 4);
+
+  Future<Map<int, Uint32List>> _vectorProjection(VectorSource source) async {
+    final proof = await source.rasterize(maxTiles: undoBudgetTiles);
+    final cols =
+        (source.size.width.ceil() + Sketch.tileSize - 1) ~/ Sketch.tileSize;
+    return {
+      for (final e in proof.entries)
+        (e.key ~/ cols) * Sketch._stride + e.key % cols: e.value,
+    };
+  }
+
+  /// One edit and one exchange of tile ownership for a source-backed layer.
+  /// Do not invalidate the order or replace the layer's identity and links.
+  bool _replaceSource<T>(
+    _Layer layer,
+    T next,
+    Map<int, Uint32List> proof,
+    T Function(_Layer) get,
+    void Function(_Layer, T) set, {
+    int extra = 0,
+  }) {
+    cancel();
+    var other = proof;
+    var recipe = next;
+    void swap() {
+      _touchLayerAppearance(layer);
+      final previous = get(layer), old = layer.tiles;
+      if (layer.backgroundTiles != null) {
+        layer.backgroundTiles = other;
+      } else {
+        layer.cels[layer.frameId] = other;
+      }
+      set(layer, recipe);
+      other = old;
+      recipe = previous;
+      _touchLayerAppearance(layer);
+    }
+
+    swap();
+    _remember(math.max(other.length, proof.length) + extra, swap);
+    return true;
+  }
+}

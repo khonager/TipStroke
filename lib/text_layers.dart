@@ -42,25 +42,8 @@ extension TextLayers on Sketch {
     if (!_validLayer(replace)) return false;
     final layer = _layers[replace];
     if (layer.lettering == null || layer.userLocked) return false;
-    cancel();
-    var other = tiles;
-    var recipe = value;
-    void swap() {
-      _touchLayerAppearance(layer);
-      final previous = layer.lettering!, old = layer.tiles;
-      if (layer.backgroundTiles != null) {
-        layer.backgroundTiles = other;
-      } else {
-        layer.cels[layer.frameId] = other;
-      }
-      layer.lettering = recipe;
-      other = old;
-      recipe = previous;
-      _touchLayerAppearance(layer);
-    }
-
-    swap();
-    _remember(math.max(other.length, tiles.length), swap);
-    return true;
+    return _replaceSource<Lettering>(
+      layer, value, tiles, (l) => l.lettering!, (l, v) => l.lettering = v,
+    );
   }
 }

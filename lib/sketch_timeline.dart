@@ -106,7 +106,7 @@ extension SketchTimeline on Sketch {
   bool setTimelineBackground(int index, bool enabled) {
     if (index < 0 ||
         index >= _layers.length ||
-        (!enabled && _layers[index].lettering != null) ||
+        (!enabled && layerCapabilities(index).sharedSource) ||
         isTimelineBackground(index) == enabled)
       return false;
     cancel();
@@ -563,7 +563,7 @@ extension SketchTimeline on Sketch {
   bool copyCelToLayer({bool move = false}) {
     if (layerCount >= Sketch.maxLayers || !mediaDrawingActive) return false;
     final src = _layers[_active];
-    if (src.photo != null || move && src.locked) return false;
+    if (src.photo != null || src.vectorSource != null || move && src.locked) return false;
     cancel();
     final frame = frameId(_selectedFrame);
     final background = src.backgroundTiles != null;
@@ -660,7 +660,7 @@ extension SketchTimeline on Sketch {
         _onionBefore != 1 ||
         _onionAfter != 1 ||
         _onionOpacity != .3 ||
-        _layers.any((l) => l.backgroundTiles != null);
+        _layers.any((l) => l.backgroundTiles != null && l.vectorSource == null);
   }
 
   List<Map<String,dynamic>> get _savedRepeats {

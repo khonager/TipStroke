@@ -2,6 +2,7 @@ import 'ink_mode.dart';
 import 'paper_surface.dart';
 export 'paper_surface.dart';
 import 'lettering.dart';
+import 'vector_source.dart';
 import 'tip_studio_settings.dart';
 
 import 'dart:async' show Timer;
@@ -39,6 +40,7 @@ import 'paint_coverage.dart';
 part 'selection_edits.dart';
 part 'layer_actions.dart';
 part 'text_layers.dart';
+part 'layer_content.dart';
 part 'character.dart';
 part 'shadow_pull.dart';
 part 'wet_paint.dart';
@@ -121,8 +123,9 @@ class _Layer {
   LayerBlendMode blendMode = LayerBlendMode.normal;
   bool alphaLocked = false;
   Lettering? lettering;
+  VectorSource? vectorSource;
   bool userLocked = false;
-  bool get locked => userLocked || lettering != null;
+  bool get locked => userLocked || lettering != null || vectorSource != null;
   set locked(bool value) => userLocked = value;
   bool reference = false;
   PhotoLayer? photo;
@@ -195,6 +198,7 @@ class _Layer {
       'alphaLocked': alphaLocked,
       'locked': userLocked,
       if (lettering != null) 'lettering': lettering!.metadata,
+      if (!rasterPreview && vectorSource != null) 'vectorSource': vectorSource!.metadata,
       'reference': reference,
       if (!rasterPreview && photo != null) 'photo': photo!.metadata,
       if (!rasterPreview && photoPoses.isNotEmpty)
@@ -250,6 +254,7 @@ class _Layer {
       throw const FormatException('Invalid layer links');
     linkedColor = _readLinkedColor(values['linkedColor']);
     lettering = Lettering.read(values['lettering']);
+    vectorSource = VectorSource.read(values['vectorSource']);
     pageColorId = values['pageColorId'] as String?;
     id = priorId as String? ?? '';
     clipSourceId = clip as String?;
@@ -301,6 +306,12 @@ class _Layer {
     alphaLocked = lock;
     locked = values['locked'] as bool? ?? false;
     reference = values['reference'] as bool? ?? false;
+    if (vectorSource != null && (lettering != null || photo != null ||
+        filter != null || filterSourceId != null || colorize != null ||
+        alphaLocked || linkedColor != null || pageColorId != null ||
+        backgroundTiles == null)) {
+      throw const FormatException('Invalid SVG layer configuration.');
+    }
   }
 
   PhotoLayer? get activePhoto =>
@@ -678,6 +689,10 @@ class Sketch {
           photoBytes: saved.photoBytes,
           maskBytes: saved.maskBytes,
         );
+      if (layer.vectorSource case final source?) {
+        if (source.size != Size(image.width.toDouble(), image.height.toDouble()) ||
+            saved.cels.isNotEmpty) throw const FormatException('Invalid SVG layer geometry.');
+      }
       layer.frameId = timeline.frameId(timeline.selectedFrame);
       if (saved.cels.keys.any(
         (id) =>
@@ -807,6 +822,7 @@ class Sketch {
           remaining -= photo.original.length;
         }
       }
+      if (layer.vectorSource case final source?) remaining -= source.metadata.length * 2;
       chargePhoto(layer.photo);
       for (final pose in layer.photoPoses.values) {
         chargePhoto(pose);
@@ -5324,6 +5340,7 @@ class Sketch {
       index > 0 &&
       _validLayer(index) &&
       !hasAnimationTimeline &&
+      _layers[index].vectorSource == null &&
       !_layers[index - 1].locked;
 
   /// Flatten the two layers into the lower layer's slot on a still drawing.
@@ -6023,7 +6040,8 @@ class Sketch {
     return true;
   }
 
-  bool setAlphaLocked(int i, bool locked) => _changeLayer(
+  bool setAlphaLocked(int i, bool locked) =>
+      _validLayer(i) && _layers[i].vectorSource == null && _changeLayer(
     i,
     locked,
     (l) => l.alphaLocked,
@@ -6260,6 +6278,7 @@ class Sketch {
     Object? sourceId, [
     Object? linkedColor,
     Object? lettering,
+    Object? vectorSource,
   ]) {
     if ((filter != null && filter is! Map<String, dynamic>) ||
         (sourceId != null && sourceId is! String)) {
@@ -6269,6 +6288,15 @@ class Sketch {
     layer.id = id;
     layer.linkedColor = _readLinkedColor(linkedColor);
     layer.lettering = Lettering.read(lettering);
+    if (vectorSource != null) {
+      final paths = VectorSource.read(vectorSource)!;
+      if (paths.size != documentSize || filter != null || sourceId != null ||
+          lettering != null || linkedColor != null) {
+        throw const FormatException('Conflicting SVG layer sources.');
+      }
+      layer.vectorSource = paths;
+      layer.backgroundTiles = {};
+    }
     layer.filter = filter == null
         ? null
         : readFilter(filter as Map<String, dynamic>);
@@ -6351,7 +6379,19 @@ class Sketch {
         (w == width && h == height && offsetX == 0 && offsetY == 0))
       return false;
     final photoTiles = <Map<int, Uint32List>, Map<int, Uint32List>>{};
-    final initialGeneration = generation;
+    final initialGeneration = generation, revision = artworkRevision;
+    final sources = <_Layer, VectorSource>{};
+    for (final layer in List.of(_layers)) {
+      if (layer.vectorSource case final source?) {
+        final shifted = source.transformed(
+          (p) => p + Offset(offsetX.toDouble(), offsetY.toDouble()), 1,
+          Size(w.toDouble(), h.toDouble()),
+        );
+        sources[layer] = shifted;
+        photoTiles[layer.backgroundTiles!] = await _vectorProjection(shifted);
+        if (revision != artworkRevision || initialGeneration != generation) return false;
+      }
+    }
     if (offsetX > 0 ||
         offsetY > 0 ||
         w - offsetX > width ||
@@ -6387,8 +6427,8 @@ class Sketch {
         }
       }
     }
-    if (initialGeneration != generation) return false;
-    return _resizeCanvas(w, h, offsetX, offsetY, photoTiles);
+    if (initialGeneration != generation || revision != artworkRevision) return false;
+    return _resizeCanvas(w, h, offsetX, offsetY, photoTiles, sources);
   }
 
   bool _resizeCanvas(
@@ -6396,8 +6436,12 @@ class Sketch {
     int h,
     int dx,
     int dy,
-    Map<Map<int, Uint32List>, Map<int, Uint32List>> photoTiles,
-  ) {
+    Map<Map<int, Uint32List>, Map<int, Uint32List>> photoTiles, [
+    Map<_Layer, VectorSource>? paths,
+  ]) {
+    // The synchronous pixel-only API cannot reveal off-page geometry.
+    // Use resizeArtwork to rebuild source-backed layers before the swap.
+    if (paths == null && _layers.any((l) => l.vectorSource != null)) return false;
     if (!_validSize(w, h) ||
         w < 16 ||
         h < 16 ||
@@ -6435,6 +6479,11 @@ class Sketch {
     }
     var nextWidth = w, nextHeight = h;
     void resize() {
+      paths?.updateAll((layer, next) {
+        final old = layer.vectorSource!;
+        layer.vectorSource = next;
+        return old;
+      });
       for (final layer in titles.keys.toList()) {
         final previous = layer.lettering!;
         layer.lettering = titles[layer];
@@ -6458,7 +6507,8 @@ class Sketch {
 
     resize();
     _remember(
-      changes.values.fold(0, (n, s) => n + s.length) + poses.length + titles.length,
+      changes.values.fold(0, (n, s) => n + s.length) + poses.length + titles.length +
+          (paths?.values.fold<int>(0, (n, svg) => n + _sourceWeight(svg)) ?? 0),
       resize,
     );
     return true;

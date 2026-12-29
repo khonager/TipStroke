@@ -94,7 +94,7 @@ class _Artwork {
   void read(File file) {
     final path = file.existsSync() ? file : File('${file.path}.previous');
     final data = jsonDecode(path.readAsStringSync()) as Map;
-    if (data['format'] != 'tipstroke.tiles' || data['version'] != 1)
+    if (data['format'] != 'tipstroke.tiles' || !const {1, 2}.contains(data['version']))
       throw const FormatException();
     final list = data['layers'] as List;
     final w = data['width'] as int, h = data['height'] as int;

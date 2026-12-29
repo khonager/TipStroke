@@ -83,7 +83,9 @@ class SelectionControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final selected = doc.region != null;
     final photo = doc.layerPhoto(doc.activeLayer) != null;
-    final canTransform = doc.canTransformSelection();
+    final content = doc.layerCapabilities(doc.activeLayer);
+    final vector = content.medium == LayerMedium.paths;
+    final canTransform = vector ? content.canTransform : doc.canTransformSelection();
     final unlocked = !doc.isLayerLocked(doc.activeLayer);
     void change(VoidCallback action) {
       closeDraft();
@@ -158,7 +160,7 @@ class SelectionControls extends StatelessWidget {
               enabled: unlocked,
               child: const Text('Crop image'),
             ),
-          if (canTransform) ...[
+          if (!vector && canTransform) ...[
             PopupMenuItem(
               value: _Extra.cut,
               enabled: doc.canCopySelection,
@@ -179,7 +181,7 @@ class SelectionControls extends StatelessWidget {
               ],
             ),
           ),
-          if (canTransform) ...[
+          if (!vector && canTransform) ...[
             const PopupMenuDivider(),
             const PopupMenuItem(
               value: _Extra.erase,
@@ -266,10 +268,10 @@ class SelectionControls extends StatelessWidget {
               }, chevron: true),
               action(
                 'Transform',
-                photo ? 'Transform image' : 'Transform selection',
+                photo ? 'Transform image' : vector ? 'Transform entire SVG layer' : 'Transform selection',
                 (photo ? unlocked : canTransform) ? transform : null,
               ),
-              if (!photo)
+              if (!photo && !vector)
                 action(
                   'Copy',
                   'Copy to layer',

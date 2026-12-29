@@ -8,6 +8,7 @@ import 'package:image/image.dart' as img;
 import 'package:flutter/foundation.dart' show compute;
 
 import 'sketch.dart';
+import 'vector_source.dart' show VectorSource;
 import 'cel_tiles.dart';
 import 'paint_coverage.dart';
 import 'photo_layer.dart';
@@ -27,6 +28,21 @@ Future<Map<String, dynamic>> _readJson(File f) async {
   if (value is! Map<String, dynamic>)
     throw const FormatException('Invalid native project metadata.');
   return value;
+}
+
+// Only the validated layer ID selects an attachment. No paths, URIs or
+// external resources supplied in metadata are opened.
+Future<String> _readVectorSource(Directory directory, String id) async {
+  final source = File('${directory.path}/layers/$id/artwork.svg');
+  if (await FileSystemEntity.type(source.path, followLinks: false) !=
+      FileSystemEntityType.file) {
+    throw const FormatException('Missing SVG layer source.');
+  }
+  final length = await source.length();
+  if (length < 1 || length > VectorSource.maxLength) {
+    throw const FormatException('Invalid SVG layer size.');
+  }
+  return utf8.decode(await source.readAsBytes());
 }
 
 /// Read editable artwork and retain any native replay alongside its source.
@@ -101,6 +117,7 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       surface: PaperSurface.parse(manifest['paperSurface']));
   final ids = <String>{};
   final clips = <int, String>{};
+  final vectorIds = <String>{};
   int selected = 0;
   for (var i = 0; i < layers.length; i++) {
     final layer = layers[i];
@@ -134,6 +151,25 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
     final blend = layer['blendMode'] ?? 'NORMAL';
     if (blend is! String)
       throw const FormatException('Invalid layer blend mode.');
+    String? vectorSource;
+    if (layer.containsKey('vectorSource')) {
+      throw const FormatException('Expected an SVG attachment.');
+    }
+    if (layer.containsKey('vectorAttachment')) {
+      if (layer['vectorAttachment'] != true ||
+          layer['kind'] != 'raster' ||
+          alphaLocked ||
+          layer['pageColorId'] != null ||
+          layer['colorizeMask'] != null ||
+          (animation != null &&
+              !(animation['backgroundLayerIds'] is List &&
+                  (animation['backgroundLayerIds'] as List).contains(id))) ||
+          await Directory('${directory.path}/animation/cels/$id').exists()) {
+        throw const FormatException('Conflicting SVG layer contents.');
+      }
+      vectorSource = await _readVectorSource(directory, id);
+      vectorIds.add(id);
+    }
     if (i != 0) sketch.addLayer();
     sketch.restoreImportedLayerIdentity(
       i,
@@ -142,6 +178,7 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       layer['filterSourceId'],
       layer['linkedColor'],
       layer['lettering'],
+      vectorSource,
     );
     sketch.renameLayer(i, label);
     sketch.setLayerLocked(i, locked);
@@ -165,7 +202,12 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       await sketch.placePhoto(i, photo, importing: true);
       continue;
     }
-    if (animation == null ||
+    if (sketch.vectorSource(i) case final paths?) {
+      // An external archive can have missing or stale compatibility PNGs.
+      // Only the validated geometry determines the appearance of a path layer.
+      final tiles = await paths.rasterize(maxTiles: sketch.undoBudgetTiles);
+      sketch.addImportedTiles(i, tiles);
+    } else if (animation == null ||
         (animation['backgroundLayerIds'] as List? ?? []).contains(id)) {
       await _readTiles(
         Directory('${directory.path}/layers/$id/tiles'),
@@ -196,7 +238,9 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
     final poses = <String, Map<String, Map<String, dynamic>>>{};
     for (final l in (animation['imageCels'] as List? ?? [])) {
       final layerId = l['layerId'];
-      if (!ids.contains(layerId) || poses.containsKey(layerId))
+      if (!ids.contains(layerId) ||
+          vectorIds.contains(layerId) ||
+          poses.containsKey(layerId))
         throw const FormatException('Invalid image timeline.');
       poses[layerId as String] = {
         for (final f in l['frames'] as List)

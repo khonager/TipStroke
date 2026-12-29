@@ -16,6 +16,9 @@ import 'sketch.dart';
 import 'sketch_store.dart';
 import 'tip_icon.dart';
 import 'vector_art.dart';
+import 'vector_source.dart';
+
+part 'vector_draft.dart';
 
 enum _Tool {
   select('Select and edit points', Icons.near_me_outlined),
@@ -83,13 +86,16 @@ class VectorTools extends StatefulWidget {
   const VectorTools({
     super.key,
     required this.builder,
-    required this.store,
-    required this.doc,
+    required SketchStore this.store,
+    required Sketch this.doc,
     required this.title,
-  });
+  }) : draftSource = null;
+  const VectorTools._draft(this.draftSource, this.builder)
+      : store = null, doc = null, title = '';
   final Widget Function(VectorToolsState state) builder;
-  final SketchStore store;
-  final Sketch doc;
+  final SketchStore? store;
+  final Sketch? doc;
+  final VectorSource? draftSource;
   final String title;
   @override
   State<VectorTools> createState() => VectorToolsState();
@@ -121,9 +127,14 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    if (widget.draftSource case final source?) {
+      tool = _Tool.select;
+      frames = [source.frame()];
+      return;
+    }
     WidgetsBinding.instance.addObserver(this);
     try {
-      frames = widget.doc.vectorFrames!
+      frames = widget.doc!.vectorFrames!
           .map((s) => VectorFrame.parse(s))
           .toList();
       if (frames.isEmpty) throw const FormatException('No frames');
@@ -182,10 +193,10 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
     }
     final work = () async {
       final doc = await vectorCover(sources, first);
-      await widget.store.save(doc);
+      await widget.store!.save(doc);
       saved = target;
       try {
-        await saveGalleryThumbnail(doc, widget.store.file);
+        await saveGalleryThumbnail(doc, widget.store!.file);
       } catch (e) {
         debugPrint('Vector cover: $e');
       }
@@ -200,6 +211,7 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
 
   void dirty() {
     revision++;
+    if (widget.draftSource != null) return;
     timer?.cancel();
     timer = Timer(
       const Duration(milliseconds: 700),
@@ -381,18 +393,9 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
   }
 
   Future<void> importSvg() async {
-    final file = await FilePicker.pickFile(type: FileType.any);
-    if (file == null) return;
-    final buf = BytesBuilder(copy: false);
-    await for (final part in file.readAsByteStream()) {
-      if (buf.length + part.length > 4000000)
-        throw const FormatException('Choose an SVG up to 4 MB.');
-      buf.add(part);
-    }
-    final added = VectorFrame.parse(
-      utf8.decode(buf.takeBytes()),
-      fit: frame.size,
-    );
+    final picked = await pickSvgFile();
+    if (picked == null) return;
+    final added = VectorFrame.parse(picked.svg, fit: frame.size);
     if (added.marks.isEmpty)
       throw const FormatException('No paths in this SVG.');
     if (!mounted) return;
@@ -609,7 +612,7 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
           const SizedBox(width: 14),
         ],
       ),
-      SingleChildScrollView(
+      if (widget.draftSource == null) SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
