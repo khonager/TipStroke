@@ -218,30 +218,28 @@ void main() {
       await editor.open(const Size(390, 844));
       final doc = editor.doc;
       final original = doc.vectorSource(1)!.metadata;
-      final surface = find.byKey(const ValueKey('svg-path-surface'));
-
-      Future<void> draftLine() async {
-        await editor.svgOptions();
-        await editor.tap(find.text('Edit paths'));
-        await editor.button('Line');
-        final area = t.getRect(surface);
-        await t.dragFrom(
-          area.center - const Offset(45, 0),
-          const Offset(90, 20),
+      await editor.svgOptions();
+      await editor.tap(find.text('Edit paths'));
+      await editor.button('Line');
+      expect(find.byKey(const ValueKey('svg-input')), findsOneWidget);
+      expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dock-tools')), findsOneWidget);
+      final start = editor.view.screen(33, 80);
+      Future<TestGesture> line() async {
+        final contact = await t.startGesture(
+          start,
+          kind: PointerDeviceKind.stylus,
         );
-        await t.pumpAndSettle();
+        await contact.moveTo(editor.view.screen(92, 91));
+        await t.pump();
         expect(doc.vectorSource(1)!.metadata, original);
-        expect(doc.undoCount, 1);
+        return contact;
       }
 
-      await draftLine();
-      await editor.button('Cancel path editing');
-      expect(surface, findsNothing);
-      expect(doc.vectorSource(1)!.metadata, original);
+      await (await line()).cancel();
+      await t.pumpAndSettle();
       expect(doc.undoCount, 1);
-
-      await draftLine();
-      await t.tap(find.text('Apply paths'));
+      await (await line()).up();
       await waitFor(t, () => doc.undoCount == 2);
       await t.pumpAndSettle();
       final edited = doc.vectorSource(1)!;
@@ -254,6 +252,8 @@ void main() {
       expect(doc.vectorSource(1)!.metadata, edited.metadata);
 
       await editor.svgOptions();
+      await t.ensureVisible(find.text('Lock layer'));
+      await t.pumpAndSettle();
       await editor.tap(find.text('Lock layer'));
       expect(doc.isUserLocked(1), isTrue);
       await editor.button('Options for ${doc.layerName(1)}');
@@ -266,6 +266,132 @@ void main() {
       await editor.button('Close layer actions');
       await editor.button('Close layers');
       await editor.view.close();
+    },
+  );
+  testWidgets(
+    'canvas pen, eraser, bucket and selected object share one history',
+    (t) async {
+      final e = _Editor(t, PointerDeviceKind.mouse);
+      await e.open(const Size(1120, 810));
+      final d = e.doc, v = e.view;
+      expect(d.activeLayer, 1);
+      d
+        ..size = 4
+        ..tipOpacity = .65
+        ..color = 0xff4eaf54;
+      Future<void> stroke(double y) async {
+        final pen = await t.startGesture(
+          v.screen(28, y),
+          kind: PointerDeviceKind.stylus,
+        );
+        for (var x = 30.0; x < 87; x += 5) {
+          await pen.moveTo(v.screen(x, y + math.sin(x / 9) * 3));
+        }
+        await pen.up();
+      }
+
+      Future<void> ready(int count) async {
+        await waitFor(t, () => d.undoCount == count);
+        await t.pumpAndSettle();
+      }
+
+      await stroke(82);
+      await stroke(102);
+      await ready(3);
+      expect(d.vectorSource(1)!.length, 4);
+      expect(d.vectorSource(1)!.mark(2).stroke!.toARGB32(), 0xa64eaf54);
+      expect(d.rawPaintTile(0, 0), isNull);
+      final lines = d.vectorSource(1)!.metadata;
+      await e.tap(find.byKey(const ValueKey('dock-eraser')));
+      d.size = 5;
+      await stroke(102);
+      await ready(4);
+      expect(d.vectorSource(1)!.length, 3);
+      await e.button('Undo');
+      expect(d.vectorSource(1)!.metadata, lines);
+      await e.button('Redo');
+      await e.tap(find.byKey(const ValueKey('dock-tools')));
+      await e.tap(find.text('Bucket fill'));
+      d.color = 0xff1f3366;
+      await t.tapAt(v.screen(35, 44));
+      await ready(5);
+      expect(d.layerPixel(1, 35, 44), 0xff1f3366);
+      final old = d.vectorSource(1)!;
+      await e.tap(find.byKey(const ValueKey('dock-select')));
+      final select = await t.startGesture(
+        v.screen(20, 31),
+        kind: PointerDeviceKind.stylus,
+      );
+      await select.moveTo(v.screen(54, 65));
+      await select.up();
+      await t.pumpAndSettle();
+      expect(d.region, isNotNull);
+      await e.button('Transform selected paths');
+      await e.button('Transform options');
+      await e.tap(find.text('Rotate right 45°'));
+      await t.tap(find.byTooltip('Apply transform'));
+      await ready(6);
+      final after = d.vectorSource(1)!;
+      expect(after.mark(0).points, isNot(equals(old.mark(0).points)));
+      expect(after.mark(1).points, old.mark(1).points);
+      expect(after.mark(2).points, old.mark(2).points);
+      expect(d.rawPaintTile(0, 0), isNull);
+      await e.button('Undo');
+      expect(d.vectorSource(1)!.metadata, old.metadata);
+      await e.button('Redo');
+      expect(d.vectorSource(1)!.metadata, after.metadata);
+      await v.close();
+    },
+  );
+
+  testWidgets(
+    'move a node on the canvas, cancel then accept a pixel-only tool',
+    (t) async {
+      final e = _Editor(t, PointerDeviceKind.mouse);
+      await e.open(const Size(1120, 810));
+      final d = e.doc, v = e.view;
+      await e.tap(find.byKey(const ValueKey('dock-select')));
+      await e.button('Edit path points');
+      await t.tapAt(v.screen(35, 45), kind: PointerDeviceKind.mouse);
+      await t.pumpAndSettle();
+      final handle = await t.startGesture(
+        v.screen(24, 36),
+        kind: PointerDeviceKind.mouse,
+      );
+      await handle.moveTo(v.screen(15, 24));
+      await handle.up();
+      await waitFor(t, () => d.undoCount == 2);
+      await t.pumpAndSettle();
+      final source = d.vectorSource(1)!;
+      expect(
+        (source.mark(0).points.first - const Offset(15, 24)).distance,
+        lessThan(.01),
+      );
+      expect(source.mark(0).points[1], const Offset(52, 36));
+      await e.button('Finish editing paths');
+      Future<void> smudge() async {
+        await e.tap(find.byKey(const ValueKey('dock-tools')));
+        await e.tap(find.text('Smudge'));
+        expect(find.text('Make paint copy?'), findsOneWidget);
+      }
+
+      await smudge();
+      await e.tap(find.text('Cancel'));
+      expect(d.layerCount, 2);
+      expect(d.activeLayer, 1);
+      expect(d.undoCount, 2);
+      final original = Uint32List.fromList(d.compositeTile(0)!);
+      await smudge();
+      await e.tap(find.text('Make paint copy'));
+      expect(d.activeLayer, 2);
+      expect(d.vectorSource(2), isNull);
+      expect(d.vectorSource(1), same(source));
+      expect(d.tool, DrawingTool.smudge);
+      expect(d.compositeTile(0), orderedEquals(original));
+      await e.button('Undo');
+      expect(d.vectorSource(1)!.metadata, source.metadata);
+      expect(d.layerCount, 2);
+      await v.close();
     },
   );
 }

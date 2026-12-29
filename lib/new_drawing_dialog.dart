@@ -412,7 +412,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                     onChanged: (key) => setState(() => ratio = key!),
                   ),
                   const SizedBox(height: 12),
-                  const Text('Draw with editable paths. Choose a pixel size when exporting PNG.'),
+                  const Text('Start with an editable SVG layer above a paint layer.'),
                 ])
               : shortLandscape
               ? Row(

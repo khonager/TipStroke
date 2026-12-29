@@ -4,6 +4,12 @@ part of 'sketch.dart';
 /// stacking, clipping and history belong to the layer for every medium.
 enum LayerMedium { paint, image, lettering, paths, adjustment }
 
+/// Tool dispatch is a property of the target layer. The editor retains one
+/// set of shortcuts, controls and gesture recognizers across media.
+enum LayerOperation { draw, erase, fill, lassoFill, select, move, editPixels }
+
+enum LayerTarget { normal, geometry, paintCopy, unavailable }
+
 class LayerCapabilities {
   const LayerCapabilities._(this.medium, this._editable, this._available);
   final LayerMedium medium;
@@ -13,6 +19,16 @@ class LayerCapabilities {
       _editable &&
       _available &&
       (medium == LayerMedium.paint || medium == LayerMedium.adjustment);
+  LayerTarget target(LayerOperation operation) {
+    if (medium != LayerMedium.paths) return LayerTarget.normal;
+    if (operation == LayerOperation.select) return LayerTarget.normal;
+    if (!canInkPaths) return LayerTarget.unavailable;
+    return operation == LayerOperation.editPixels
+        ? LayerTarget.paintCopy
+        : LayerTarget.geometry;
+  }
+
+  bool get canInkPaths => canEditPaths && _available;
   bool get canEditPaths => _editable && medium == LayerMedium.paths;
   bool get canTransform =>
       _editable &&
@@ -45,12 +61,27 @@ extension LayerContent on Sketch {
 
   VectorSource? vectorSource(int i) => _layers[i].vectorSource;
 
+  bool addPathLayer() {
+    if (layerCount >= Sketch.maxLayers ||
+        vectorFrames != null ||
+        liveRecording ||
+        hasFloatingMove ||
+        _before != null)
+      return false;
+    return _insertLayer(
+      _Layer(name: 'SVG')
+        ..vectorSource = VectorSource.blank(documentSize)
+        ..backgroundTiles = {},
+    );
+  }
+
   Future<bool> importSvg(String svg, {String name = 'SVG'}) async =>
       commitVector(VectorSource.importSvg(svg, documentSize), name: name);
 
   Future<bool> transformVector(
     int index,
     PixelTransform pose, {
+    Set<int>? objects,
     bool Function()? stillOpen,
   }) async {
     if (!_validLayer(index) ||
@@ -62,7 +93,13 @@ extension LayerContent on Sketch {
     final source = vectorSource(index);
     if (source == null) return false;
     return commitVector(
-      source.transformed(pose.forward, pose.scale * pose.scaleX, documentSize),
+      objects == null
+          ? source.transformed(
+              pose.forward,
+              pose.scale * pose.scaleX,
+              documentSize,
+            )
+          : transformPaths(source, objects, pose),
       replace: index,
       stillOpen: stillOpen,
     );
@@ -74,6 +111,7 @@ extension LayerContent on Sketch {
   Future<bool> commitVector(
     VectorSource source, {
     int? replace,
+    bool appended = false,
     String name = 'SVG',
     bool Function()? stillOpen,
   }) async {
@@ -92,7 +130,22 @@ extension LayerContent on Sketch {
         geometry = generation,
         frame = selectedFrame;
     final target = _layers[replace ?? activeLayer];
-    final proof = await _vectorProjection(source);
+    // A new mark can only affect tiles under its control hull. Compose
+    // those tiles from paths in their original order, including old marks.
+    final dirty =
+        appended && replace != null && target.vectorSource!.isPrefixOf(source)
+        ? source.lastCoverage
+        : null;
+    final proof = await _vectorProjection(source, dirty: dirty);
+    if (dirty != null) {
+      if (proof.isEmpty) return false;
+      for (final entry in target.tiles.entries) {
+        proof.putIfAbsent(entry.key, () => entry.value);
+      }
+      if (proof.length > undoBudgetTiles) {
+        throw const FormatException('Not enough layer memory for this SVG.');
+      }
+    }
     if (revision != artworkRevision ||
         geometry != generation ||
         frame != selectedFrame ||
@@ -103,7 +156,7 @@ extension LayerContent on Sketch {
         !identical(_layers[replace ?? activeLayer], target) ||
         stillOpen?.call() == false)
       return false;
-    if (proof.isEmpty)
+    if (proof.isEmpty && (replace == null || !source.isEmpty))
       throw const FormatException('No visible paths on the canvas.');
     if (replace == null) {
       return _insertLayer(
@@ -131,8 +184,14 @@ extension LayerContent on Sketch {
       (source.metadata.length * 2 + Sketch.tilePixels * 4 - 1) ~/
       (Sketch.tilePixels * 4);
 
-  Future<Map<int, Uint32List>> _vectorProjection(VectorSource source) async {
-    final proof = await source.rasterize(maxTiles: undoBudgetTiles);
+  Future<Map<int, Uint32List>> _vectorProjection(
+    VectorSource source, {
+    Rect? dirty,
+  }) async {
+    final proof = await source.rasterize(
+      maxTiles: undoBudgetTiles,
+      dirty: dirty,
+    );
     final cols =
         (source.size.width.ceil() + Sketch.tileSize - 1) ~/ Sketch.tileSize;
     return {

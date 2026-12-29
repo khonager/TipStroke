@@ -164,6 +164,29 @@ void main() {
     );
     final alpha = VectorFrame.parse(_drawing, fit: size);
     alpha.marks.first.fill = const Color(0x80003344);
-    expect(() => VectorSource.fromFrame(alpha), throwsFormatException);
+    final translucent = VectorSource.fromFrame(alpha);
+    expect(
+      VectorSource.read(translucent.metadata)!
+          .frame()
+          .marks
+          .first
+          .fill!
+          .toARGB32(),
+      0x80003344,
+    );
+    expect(
+      VectorSource.importSvg(
+        translucent.metadata,
+        size,
+      ).frame().marks.first.fill!.toARGB32(),
+      0x80003344,
+    );
+    expect(
+      () => VectorSource.importSvg(
+        '<svg><path d="M0 0L4 5" fill-opacity="1.1"/></svg>',
+        size,
+      ),
+      throwsFormatException,
+    );
   });
 }

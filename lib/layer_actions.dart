@@ -14,6 +14,62 @@ extension LayerActions on Sketch {
 
   bool canEditPaint(int index) => layerCapabilities(index).canPaint;
 
+  /// The original stays in the stack. Hiding a layer that supplies another
+  /// layer's mask, adjustment or character would change the rest of the art.
+  String? paintCopyUnavailableReason(int index) {
+    if (!_validLayer(index) || _layers[index].vectorSource == null) {
+      return 'Choose an SVG layer.';
+    }
+    if (_before != null || liveRecording || hasFloatingMove) {
+      return 'Finish the current edit first.';
+    }
+    if (layerCount >= Sketch.maxLayers) return 'Free a layer slot first.';
+    final source = _layers[index];
+    if (source.userLocked) return 'Unlock this SVG first.';
+    if (!source.shown) return 'Show this SVG and its group first.';
+    if (source.existingTiles.isEmpty) return 'No visible paths to copy.';
+    if (source.reference) return 'Turn off Reference first.';
+    if (source.part != null) return 'This is a character part.';
+    for (final other in _layers) {
+      if (other.clipSourceId == source.id) return 'Used as a clipping mask.';
+      if (other.filterSourceId == source.id ||
+          other.colorize?.lineArtId == source.id ||
+          other.colorize?.hintsId == source.id) {
+        return 'Used by an adjustment layer.';
+      }
+    }
+    if (videoEdit?.clips.any((clip) => clip.abovePaintLayer == source.id) ??
+        false) {
+      return 'Move the media overlay first.';
+    }
+    return null;
+  }
+
+  /// Explicit raster alternative. Share the immutable committed buffers only
+  /// until the first paint edit replaces them. Preserve shared backgrounds in
+  /// animations without turning a still drawing into an animation.
+  bool makePaintCopy(int index) {
+    if (paintCopyUnavailableReason(index) != null) return false;
+    final source = _layers[index];
+    final paint = _Layer(name: '${source.name} paint')
+      ..frameId = frameId(selectedFrame)
+      ..group = source.group
+      ..opacity = source.opacity
+      ..blendMode = source.blendMode
+      ..clipSourceId = source.clipSourceId;
+    if (hasAnimationTimeline) paint.backgroundTiles = {};
+    paint.tiles.addAll(source.existingTiles);
+    return _insertLayers(
+      [paint],
+      index + 1,
+      0,
+      onToggle: (adding) {
+        source.visible = !adding;
+        _touchLayerAppearance(source);
+      },
+    );
+  }
+
   /// Keep an in-document copy of the current cel. Committed tiles are
   /// copy-on-write, just like duplicated frames.
   bool copyPaint(int index) {

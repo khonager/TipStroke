@@ -1,7 +1,31 @@
 part of 'main.dart';
 
 extension _VectorLayerActions on _DrawingPageState {
-  Future<void> _writePaths(Future<bool> Function() action) async {
+  Future<void> _paintPath(Offset point, int ink, {bool erase = false}) async {
+    final target = doc, index = doc.activeLayer;
+    if (target.layerCapabilities(index).target(LayerOperation.fill) !=
+        LayerTarget.geometry) {
+      _layerNotice('Choose a visible, unlocked SVG layer.');
+      return;
+    }
+    await _writePaths(() async {
+      final ok = await target.applyPathCommand(
+        index,
+        PaintPath(point, Color(ink), erase: erase, selection: target.region),
+        stillOpen: () => mounted && identical(doc, target),
+      );
+      if (ok && mounted && !erase) {
+        colors.record(ink);
+        brushPrefs?.activity.record(['tool:Fill']);
+      }
+      return ok;
+    }, unchanged: 'Tap a different path or the inside of a closed shape.');
+  }
+
+  Future<void> _writePaths(
+    Future<bool> Function() action, {
+    String unchanged = 'The layer changed. Try again.',
+  }) async {
     if (!mounted || committingLayer || exiting) return;
     if (_awaitingInk && !await _afterInk()) return;
     if (!mounted) return;
@@ -18,7 +42,7 @@ extension _VectorLayerActions on _DrawingPageState {
       if (changed) {
         _changed();
       } else {
-        _layerNotice('The layer changed. Try again.');
+        _layerNotice(unchanged);
       }
     } catch (e) {
       if (!mounted) return;
@@ -73,24 +97,58 @@ extension _VectorLayerActions on _DrawingPageState {
   });
 
   Future<void> _editPaths(int index) async {
-    if (!doc.layerCapabilities(index).canEditPaths) return;
-    final drawing = doc, source = doc.vectorSource(index)!;
-    final edited = await editLayerPaths(context, source);
-    if (edited == null || !mounted || source.metadata == edited.metadata)
-      return;
-    if (!identical(drawing, doc) ||
-        index >= doc.layerCount ||
-        !identical(source, doc.vectorSource(index))) {
-      _layerNotice('The layer changed. Try again.');
-      return;
+    if (!doc.layerCapabilities(index).canInkPaths) return;
+    doc.selectLayer(index);
+    if (!await _select(DrawingTool.select) || !mounted) return;
+    _changeDetail(PathDetail.nodes);
+  }
+
+  void _changeDetail(PathDetail? detail) {
+    surface.currentState?.abort();
+    _setLayerState(() {
+      _pathDetail = detail;
+      doc.region = null;
+      _finishModification();
+    });
+    if (detail == PathDetail.nodes)
+      _layerNotice('Tap a path, then drag it or its points');
+  }
+
+  Future<bool> _offerPaintCopy() async {
+    final drawing = doc, i = doc.activeLayer;
+    if (drawing.paintCopyUnavailableReason(i) case final reason?) {
+      _layerNotice(reason);
+      return false;
     }
-    await _writePaths(
-      () => drawing.commitVector(
-        edited,
-        replace: index,
-        stillOpen: () => mounted && identical(drawing, doc),
+    final source = drawing.vectorSource(i);
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Make paint copy?'),
+        content: const Text(
+          'This tool works on pixels. Keep the editable SVG hidden and use a separate paint layer for this effect.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Make paint copy'),
+          ),
+        ],
       ),
     );
+    if (accepted != true ||
+        !mounted ||
+        !identical(doc, drawing) ||
+        drawing.activeLayer != i ||
+        !identical(source, doc.vectorSource(i)) ||
+        !drawing.makePaintCopy(i))
+      return false;
+    _changed();
+    return true;
   }
 
   Future<void> _exportSvg(int index) async {
@@ -109,7 +167,7 @@ extension _VectorLayerActions on _DrawingPageState {
     }
   }
 
-  void _transformSvg(int index) {
+  void _transformSvg(int index, {bool useSelection = false}) {
     if (_transform != null ||
         doc.hasFloatingMove ||
         doc.liveRecording ||
@@ -117,10 +175,20 @@ extension _VectorLayerActions on _DrawingPageState {
       _layerNotice('Choose a visible, unlocked SVG layer.');
       return;
     }
+    if (useSelection && doc.selectedLayerCount > 1) {
+      _layerNotice('Choose a single SVG layer.');
+      return;
+    }
     final source = doc.vectorSource(index)!;
     surface.currentState?.abort();
-    // Transform the whole layer. A painted selection must never cut a path.
-    final r = source.bounds;
+    final indices = useSelection && doc.region != null
+        ? selectedPaths(source, doc.region)
+        : null;
+    final r = indices == null ? source.bounds : pathBounds(source, indices);
+    if (r == null || r.isEmpty) {
+      _layerNotice('No path selected');
+      return;
+    }
     final area = PixelSelection.rectangle(
       Rect.fromLTRB(
         r.left.floorToDouble(),
@@ -133,13 +201,13 @@ extension _VectorLayerActions on _DrawingPageState {
       _leaveLayerPicker();
       _finishModification();
       doc.selectLayer(index);
-      doc.region = area;
+      if (indices == null) doc.region = area;
       colorAction = null;
       drawingAction = null;
       _selectionPanelOpen = true;
-      _implicitRegion = true;
+      _implicitRegion = indices == null;
       _lastTrayTool = TrayTool.transform;
-      _transform = SelectionTransform(doc, source: area);
+      _transform = SelectionTransform(doc, source: area, pathIndices: indices);
     });
   }
 
@@ -153,12 +221,14 @@ extension _VectorLayerActions on _DrawingPageState {
       return _finishTransform(cancel: true);
     }
     final pose = tool.transform, drawing = doc, index = doc.activeLayer;
+    final indices = tool.pathIndices;
     _finishTransform(cancel: true);
     unawaited(
       _writePaths(
         () => drawing.transformVector(
           index,
           pose,
+          objects: indices,
           stillOpen: () => mounted && identical(drawing, doc),
         ),
       ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'tip_icon.dart';
+import 'path_input.dart';
 
 import 'selection_geometry.dart';
 import 'sketch.dart';
@@ -21,6 +22,9 @@ class SelectionControls extends StatelessWidget {
   const SelectionControls({
     super.key,
     required this.doc,
+    this.pathDetail,
+    this.onDetail,
+    this.onPathSelection,
     required this.selectionShape,
     required this.selectionOperation,
     required this.modifying,
@@ -37,6 +41,9 @@ class SelectionControls extends StatelessWidget {
   final Future<void> Function() onTransformPhoto;
   final VoidCallback onTransform;
   final Sketch doc;
+  final PathDetail? pathDetail;
+  final ValueChanged<PathDetail?>? onDetail;
+  final ValueChanged<bool>? onPathSelection;
   final SelectionShape selectionShape;
   final SelectionOperation selectionOperation;
   final bool modifying;
@@ -218,6 +225,24 @@ class SelectionControls extends StatelessWidget {
       ),
     );
 
+    if (vector && pathDetail != null) {
+      return Wrap(
+        alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final entry in [
+            (PathDetail.nodes, Icons.near_me_outlined),
+            (PathDetail.line, Icons.show_chart),
+            (PathDetail.rectangle, Icons.crop_square),
+            (PathDetail.ellipse, Icons.circle_outlined),
+          ]) IconButton(
+            tooltip: entry.$1.label, icon: TipIcon(entry.$2, size: 21),
+            color: pathDetail == entry.$1 ? Theme.of(context).colorScheme.primary : null,
+            onPressed: () => onDetail?.call(entry.$1),
+          ),
+          action('Done','Finish editing paths', () => onDetail?.call(null)),
+        ],
+      );
+    }
     final picking = !selected || modifying;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -226,6 +251,8 @@ class SelectionControls extends StatelessWidget {
           alignment: WrapAlignment.center,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            if (vector && picking && onDetail != null)
+              action('Points', 'Edit path points', content.canInkPaths ? () => onDetail!(PathDetail.nodes) : null),
             if (picking) ...[
               _Picker<SelectionShape>(
                 tooltip: 'Selection shape',
@@ -268,9 +295,14 @@ class SelectionControls extends StatelessWidget {
               }, chevron: true),
               action(
                 'Transform',
-                photo ? 'Transform image' : vector ? 'Transform entire SVG layer' : 'Transform selection',
+                photo ? 'Transform image' : vector ? 'Transform selected paths' : 'Transform selection',
                 (photo ? unlocked : canTransform) ? transform : null,
               ),
+              if (vector && onPathSelection != null) ...[
+                action('Copy', 'Copy paths to layer', content.canInkPaths && doc.layerCount < Sketch.maxLayers ?
+                    () => onPathSelection!(true) : null),
+                action('Erase', 'Erase selected paths', content.canInkPaths ? () => onPathSelection!(false) : null),
+              ],
               if (!photo && !vector)
                 action(
                   'Copy',
