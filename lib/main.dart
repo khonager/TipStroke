@@ -99,6 +99,7 @@ import 'last_stroke_panel.dart';
 import 'character_panel.dart';
 import 'page_book.dart';
 import 'page_history.dart';
+import 'prototype_route.dart';
 import 'page_browser.dart';
 import 'page_exchange.dart';
 import 'gallery_vault.dart';
@@ -163,7 +164,7 @@ class _InkLabState extends State<InkLab> {
           : DrawingPage(
         sketchFile: project.sketchFile,
         title: project.name,
-        brushDirectory: project.directory.parent.parent,
+        brushDirectory: project.preferencesRoot ?? project.directory.parent.parent,
       ),
     );
     return IconScope(
@@ -395,6 +396,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     if (taps == 1) _timelineKey.currentState?.pausePlayback();
     if (_canvasContacts.remove(event.pointer) && _canvasContacts.isEmpty) {
+      if (_pendingTurn != null) _scheduleTurn();
       _warmLayerThumbnails();
     }
   }
@@ -622,6 +624,58 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (!current) _time?.pause();
     stylusHost.setActive(current);
     if (!current) surface.currentState?._clearStylusHover();
+    final route = ModalRoute.of(context);
+    if (route is PrototypeDrawingRoute && route.landscape != null) {
+      final next = MediaQuery.orientationOf(context);
+      if (_prototypeWindow == null) {
+        _viewTurn = route.startRotated;
+      } else if (_prototypeWindow != next && current) {
+        _pendingTurn = next;
+        _scheduleTurn();
+      }
+      _prototypeWindow = next;
+    }
+  }
+
+  Orientation? _prototypeWindow, _pendingTurn;
+  bool _viewTurn = false;
+  bool _switchingLayout = false;
+
+  // Don't re-map the coordinate system under a live pointer. Switch files
+  // through the ordinary save/exit path, and only on an actual axis change.
+  void _scheduleTurn() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || !ready || _pendingTurn == null ||
+          _canvasContacts.isNotEmpty || _switchingLayout) return;
+      final orientation = _pendingTurn!;
+      _pendingTurn = null;
+      final route = ModalRoute.of(context);
+      if (route is! PrototypeDrawingRoute || !route.isCurrent ||
+          !_canDrop || _replay != null || _replacing || _transform != null ||
+          _photoSession != null || doc.hasFloatingMove || doc.region != null ||
+          doc.liveRecording || exiting) return;
+      final turn = (orientation == Orientation.landscape) != route.landscape;
+      if (!route.hasOtherLayout) {
+        // Only the camera turns. No alternate or gallery rotation is saved.
+        route.reopenFor = orientation;
+        if (turn != _viewTurn) {
+          setState(() => _viewTurn = turn);
+          if (turn) _layerNotice('Rotated view · editing original');
+        }
+        return;
+      }
+      if (!turn) return;
+      setState(() => _switchingLayout = true);
+      try {
+        await _returnToBoard();
+        if (!route.isActive || !route.isCurrent) {
+          route.reopenFor = _pendingTurn ?? orientation;
+        }
+      } finally {
+        if (mounted && route.isCurrent) setState(() => _switchingLayout = false);
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   void _hostShortcut(String shortcut, int? timeMs) async {
@@ -1388,6 +1442,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           }
         });
       }
+      if (_pendingTurn != null) _scheduleTurn();
       final history = widget.pageHistory;
       if (history?.pendingRedo case final redo?) {
         history!.pendingRedo = null;
@@ -2598,6 +2653,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   bool exiting = false;
+  Future<void> _returnToBoard() async {
+    if (!mounted || _canvasContacts.isNotEmpty || _replay != null ||
+        animationPlaying || !ready || filling || exiting || _replacing ||
+        _transform != null || _photoSession != null || doc.hasFloatingMove ||
+        doc.region != null || ModalRoute.of(context)?.isCurrent != true) return;
+    await _exitEditor();
+  }
+
   Future<void> _exitEditor() async {
     if (_photoSession != null && !await _finishPhotoTransform()) return;
     if (surface.currentState?.cancelMove() == true) return;
@@ -2900,6 +2963,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         _changed,
         colors: colors,
         anchor: _canvasActionsButton.currentContext,
+        fixedDimensions: ModalRoute.of(context) is PrototypeDrawingRoute,
         thumbnails: layerThumbnails,
         onPreview: _redrawAppearance,
         onBlending: _showBlendWheel,
@@ -2938,7 +3002,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           builder: (tools) => _buildEditor(context, screen, tools),
         );
       }
-      return _buildEditor(context, screen);
+      final editor = _buildEditor(context, screen);
+      return _prototypeWindow == null ? editor :
+          AbsorbPointer(absorbing: _switchingLayout, child: editor);
     },
   );
 
@@ -3511,9 +3577,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     clipPlayback.sync(doc, playing: animationPlaying);
     final historyButtons = (doc.canUndo, doc.canRedo, doc.hasBranches);
+    final route = ModalRoute.of(context);
     final drawingSurface = vector != null || ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
+            board: route is PrototypeDrawingRoute && _replay == null &&
+                !_replacing && _transform == null && _photoSession == null &&
+                !filling && !animationPlaying && doc.region == null
+                ? route : null,
+            returnToBoard: _returnToBoard,
+            turnView: _viewTurn,
             replay: _replay,
             glyphGuide: widget.glyphGuide,
             showPhotoTransform: _showPhotoTransform,
@@ -3960,7 +4033,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     key: _canvasHeader,
                     edges: edges,
                     besideCamera: besideCamera,
-                    title: widget.title,
+                    title: _viewTurn ? 'Rotated view · ${widget.title}' : widget.title,
                     spanHandle: spanHandle,
                     narrowHandle: narrowHandle,
                     colors: inkControls,
@@ -4376,7 +4449,13 @@ class _Paper extends StatefulWidget {
   final Widget Function(ReplaceCamera)? replacement;
   final String? glyphGuide;
   final ValueNotifier<ui.Image?>? replay;
+  final PrototypeDrawingRoute? board;
+  final bool turnView;
+  final Future<void> Function()? returnToBoard;
   const _Paper({
+    this.board,
+    this.returnToBoard,
+    this.turnView = false,
     this.replay,
     this.glyphGuide,
     this.replacement,
@@ -5309,12 +5388,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   int fittedTurns = 0;
+  int get _viewTurns => (widget.doc.galleryRotationQuarterTurns +
+      (widget.turnView ? 1 : 0)) % 4;
   void restoreOrientation() {
-    fittedTurns = widget.doc.galleryRotationQuarterTurns;
+    fittedTurns = _viewTurns;
     rotation = fittedTurns * math.pi / 2;
   }
 
   void saveOrientation() {
+    if (widget.turnView) return;
     if (_beforeGap != null || widget.replay != null) return;
     final turns = (rotation / (math.pi / 2)).round() % 4;
     if (widget.doc.galleryRotationQuarterTurns == turns) return;
@@ -5333,7 +5415,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       )
       .clamp(.01, 256 / View.of(context).devicePixelRatio);
 
-  double get _fitAngle => widget.doc.galleryRotationQuarterTurns * math.pi / 2;
+  double get _fitAngle => _viewTurns * math.pi / 2;
 
   void _animateFit() {
     final start = fitStart;
@@ -5358,7 +5440,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   double _targetScale(bool actualPixels) => actualPixels
       ? 1 / View.of(context).devicePixelRatio
-      : _fitScale(widget.doc.galleryRotationQuarterTurns);
+      : _fitScale(_viewTurns);
 
   void _finishFit(bool actualPixels) {
     fitStart = null;
@@ -5427,6 +5509,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     final before = logical(startCenter);
     final physicalScale = base * View.of(context).devicePixelRatio;
+    if (factor != 1 && active == null && !widget.navigationOnly) {
+      widget.board?.update(zoom * factor);
+    }
     setState(() {
       zoom = (zoom * factor).clamp(.08 / physicalScale, 256 / physicalScale);
       // During Viewport release a resolution crossing can synchronously
@@ -5466,7 +5551,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           ? Offset(scroll.dy, 0)
           : scroll;
       if (keyboard.isControlPressed || keyboard.isMetaPressed) {
-        if (delta.dy != 0) _navigate(cursor, cursor, math.exp(-delta.dy / 400), 0);
+        if (delta.dy != 0) {
+          _navigate(cursor, cursor, math.exp(-delta.dy / 400), 0);
+          widget.board?.wheel(widget.returnToBoard!);
+        }
       } else {
         _navigate(cursor, cursor - delta, 1, 0);
       }
@@ -5502,6 +5590,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (trackpad?.pointer != event.pointer) return;
     trackpad = null;
     saveOrientation();
+    widget.board?.finish(widget.returnToBoard!);
   }
 
   // The preview decodes at most 1024 px per edge. Two source images retain
@@ -5677,6 +5766,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   @override
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
+    if (old.turnView != widget.turnView) {
+      _interruptFit();
+      quickFit.cancel();
+      restoreOrientation();
+      zoom = 1;
+      pan = Offset.zero;
+      _edgeInputTransform = null;
+    }
     if (_layerPickPointer != null &&
         (old.doc != widget.doc || generation != widget.doc.generation ||
             old.drawingAction != widget.drawingAction || widget.navigationOnly)) {
@@ -6428,6 +6525,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void abort({bool preservePolygon = false}) {
+    widget.board?.cancel();
     _pendingTouch = null;
     _clearLayerPick();
     if (viewportPending) {
@@ -7369,7 +7467,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     holdTimer?.cancel();
-    if (cancel) quickFit.cancel();
+    if (cancel) widget.board?.cancel();
+    if (cancel || widget.board?.pulling == true) quickFit.cancel();
     final didFit =
         !cancel &&
         navigating &&
@@ -7608,6 +7707,16 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       navigating = false;
       quickFit.cancel();
       restoreTool();
+      final board = widget.board;
+      if (board != null && board.pulling && !cancel) {
+        // The parent contact listener must also observe the final pointer up.
+        scheduleMicrotask(() {
+          if (mounted && pointers.isEmpty && widget.board == board) {
+            board.finish(widget.returnToBoard!);
+          }
+        });
+        return;
+      }
       if (!widget.navigationOnly && (tapCount == 2 || tapCount == 3))
         widget.onShortcut(
           tapCount == 2 ? widget.gestures.two : widget.gestures.three,

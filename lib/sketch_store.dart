@@ -193,6 +193,21 @@ class SketchStore {
     return map;
   }
 
+  /// Read a new page's layer template from the published index. No tile,
+  /// photo, brush, undo or replay files are opened.
+  Future<List<String>> savedLayerNames() async {
+    final index = await _manifest(file);
+    final layers = index?['layers'];
+    if (layers is! List || layers.isEmpty || layers.length > Sketch.maxLayers) {
+      throw const FormatException('Invalid page layer template.');
+    }
+    return [
+      for (final layer in layers)
+        if (layer case {'metadata': {'name': String name}}) name
+        else throw const FormatException('Invalid layer name.'),
+    ];
+  }
+
   /// The progress archive remains usable without a readable working drawing.
   /// Only read the manifest footer, even for a long animation.
   Future<int> readOrientation() async {

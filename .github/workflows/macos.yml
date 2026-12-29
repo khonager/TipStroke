@@ -8,8 +8,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VERSION: 0.1.3-dev.220666378
-  EDITOR: 9f881c87a6dce7b79b7cd141686324fc2806c177
+  VERSION: 0.1.3-dev.220673639
+  EDITOR: 0a00a36eef1d98eedff81bd6db42fd7ed6390a76
 permissions:
   contents: read
 jobs:
@@ -27,6 +27,8 @@ jobs:
       - name: Prepare locked plugins and the TipStroke icon
         run: |
           set -euo pipefail
+          uname -m
+          test "$(uname -m)" = arm64
           xcodebuild -version
           flutter config --no-enable-swift-package-manager --no-enable-macos-arm64-only
           bash tools/macos/prepare.sh
@@ -37,7 +39,7 @@ jobs:
         run: |
           ./tipstroke test --no-pub --concurrency=2 --reporter expanded \
             --dart-define="MAC_SMOKE_FILE=$RUNNER_TEMP/Smoke.tipstroke" \
-            test/{macos_desktop,desktop_pen,progress_replay,progress_export,color_session,app_launch,drawing_tools,layer_picker,ink_mode,gallery_store,artwork_export,gesture_options,sketch_store,processing_trail,stylus_input,stylus_hover,export_destination,brush_exchange,brush_preview}_test.dart
+            test/{macos_desktop,desktop_pen,progress_replay,progress_export,color_session,app_launch,drawing_tools,layer_picker,ink_mode,gallery_store,artwork_export,gesture_options,sketch_store,processing_trail,stylus_input,stylus_hover,export_destination,brush_exchange,brush_preview,gallery_multidrag,prototype_flow,prototype_board_orientation,prototype_project,prototype_links,prototype_memory,prototype_variants,prototype_play_variants}_test.dart
           test -s "$RUNNER_TEMP/Smoke.tipstroke"
       - name: Build the universal sandboxed test app
         run: |
