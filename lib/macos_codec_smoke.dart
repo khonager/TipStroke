@@ -34,7 +34,9 @@ Future<void> verifyMacCodec() async {
       timing: ReplayTiming.toolbar(recording.count, full: true, speed: 4),
     );
     final file = File('${dir.path}/Replay ü.mp4');
+    stderr.writeln('TIPSTROKE_MAC_RECORDING_READY');
     await writeClipMp4(file, source);
+    stderr.writeln('TIPSTROKE_MAC_MP4_READY');
     final probe = await FFprobeKit.executeWithArguments([
       '-v',
       'error',

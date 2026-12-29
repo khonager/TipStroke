@@ -14,8 +14,8 @@ permissions:
   contents: read
 jobs:
   package:
-    # Use the standard Intel pool. The release gate requires both CPU slices.
-    runs-on: macos-26-intel
+    # Check the extracted app on the standard Apple Silicon pool. The release gate requires both CPU slices.
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4

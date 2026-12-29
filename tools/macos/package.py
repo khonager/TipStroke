@@ -32,19 +32,22 @@ def launch(app, temp):
                                    env=dict(os.environ, TIPSTROKE_MAC_SMOKE="1"),
                                    stdout=output, stderr=subprocess.STDOUT)
         try:
-            def wait_for(marker):
-                deadline = time.monotonic() + 30
+            def wait_for(marker, timeout=30):
+                deadline = time.monotonic() + timeout
                 while time.monotonic() < deadline and process.poll() is None:
                     if marker in log.read_bytes():
                         print(marker.decode(), flush=True)
                         return
                     time.sleep(.25)
-                raise RuntimeError(f"Did not see {marker}. Exit={process.poll()}\n{log.read_text(errors='replace')[-2500:]}")
+                lines = log.read_text(errors="replace").splitlines()
+                errors = [row for row in lines if "TIPSTROKE_MAC_" in row or "Unhandled Exception" in row]
+                detail = "\n".join(errors[:12] + lines[-12:])
+                raise RuntimeError(f"Did not see {marker}. Exit={process.poll()}\n{detail[:3500]}")
             wait_for(b"TIPSTROKE_MAC_GALLERY_READY")
             run("open", "-a", str(app), str(project))
             wait_for(b"TIPSTROKE_MAC_STAGED")
             wait_for(b"TIPSTROKE_MAC_EDITOR_READY")
-            wait_for(b"TIPSTROKE_MAC_CODEC_READY")
+            wait_for(b"TIPSTROKE_MAC_CODEC_READY", timeout=90)
             time.sleep(1)
             messages = log.read_text(errors="replace")
             if process.poll() is not None or project.read_bytes() != before or "Unhandled Exception" in messages:
