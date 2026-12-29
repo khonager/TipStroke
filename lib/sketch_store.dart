@@ -143,10 +143,13 @@ class SketchStore {
   bool _needsSweep = true;
 
   // Filesystem locks serialize processes. Dart futures also serialize instances in this isolate.
-  Future<T> _exclusive<T>(Future<T> Function() operation) {
+  Future<T> _exclusive<T>(
+    Future<T> Function() operation, {
+    bool createParent = true,
+  }) {
     final key = file.absolute.path;
     final result = (_locks[key] ?? Future.value()).then((_) async {
-      await file.parent.create(recursive: true);
+      if (createParent) await file.parent.create(recursive: true);
       final lock = await File('$key.lock').open(mode: FileMode.append);
       try {
         await lock.lock(FileLock.blockingExclusive);
@@ -552,15 +555,25 @@ class SketchStore {
 
   /// Read the pixels needed for a gallery still without inflating dormant cels
   /// or reading original image sources. The editable open validates all blobs.
-  Future<void> readArtwork(Sketch doc) => _exclusive(() async {
-    if (!await file.exists() && !await _previous.exists()) return;
+  Future<void> readArtwork(Sketch doc) async {
+    // A queued cover may start after a move to Trash. Creating a directory
+    // just for its lock would block Undo and Restore with a false ID clash.
     try {
-      await _load(doc, file, preview: true);
-    } on Object {
-      if (!await _previous.exists()) rethrow;
-      await _load(doc, _previous, preview: true);
+      await _exclusive(() async {
+        if (!await file.exists() && !await _previous.exists()) return;
+        try {
+          await _load(doc, file, preview: true);
+        } on Object {
+          if (!await _previous.exists()) rethrow;
+          await _load(doc, _previous, preview: true);
+        }
+      }, createParent: false);
+    } on PathNotFoundException {
+      // Only the vanished project is benign. Keep reporting missing blobs
+      // and broken primary/backup data for any project still in place.
+      if (await file.parent.exists()) rethrow;
     }
-  });
+  }
 
   /// Keep the saved generation available throughout export. Ordinary animation
   /// cels are decoded one frame at a time, including cels held over source video.

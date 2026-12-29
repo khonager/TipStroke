@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/editor_chrome.dart' show tipStrokeTheme;
 
 import 'layers_panel_test.dart' show openLayers;
 
@@ -106,7 +107,7 @@ void main() {
   testWidgets('Back stops a pending merge without leaving Layers', (t) async {
     final doc = _largeGroup();
     final history = doc.undoCount;
-    await openLayers(t, doc, const Size(360, 680), textScale: 1.3);
+    await openLayers(t, doc, const Size(360, 680), theme: tipStrokeTheme(), textScale: 1.3);
     await t.tap(find.byTooltip('Merge selected layers'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 12));

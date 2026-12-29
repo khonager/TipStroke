@@ -239,10 +239,23 @@ Future<bool> shareExportFiles(BuildContext context, List<XFile> files) async {
 }
 
 void _reportLibrarySave(BuildContext context) {
-  if (context.mounted)
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text('Saved to $_library')));
+  if (!context.mounted) return;
+  final media = MediaQuery.of(context);
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    SnackBar(
+      content: Text('Saved to $_library', textAlign: TextAlign.center),
+      width: media.textScaler.scale(196),
+      behavior: SnackBarBehavior.floating,
+      hitTestBehavior: HitTestBehavior.deferToChild,
+      duration: const Duration(seconds: 2),
+    ),
+    snackBarAnimationStyle: media.disableAnimations
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(
+            duration: Duration(milliseconds: 160),
+            reverseDuration: Duration(milliseconds: 120),
+          ),
+  );
 }
 
 Future<bool> _offerFiles(BuildContext context, PlatformException error) async {

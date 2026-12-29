@@ -53,6 +53,12 @@ class _TrailingCheckedMenuItemState<T>
 }
 
 ThemeData tipStrokeTheme() {
+  // Use the dock's charcoal, with more opacity for text over white artwork.
+  final notice = canvasControlSurface.withAlpha(236);
+  const outline = RoundedRectangleBorder(
+    borderRadius: ChromeIsland.normal,
+    side: BorderSide(color: _edge),
+  );
   final scheme =
       ColorScheme.fromSeed(
         seedColor: canvasAccent,
@@ -80,16 +86,20 @@ ThemeData tipStrokeTheme() {
         outlineVariant: _edge,
         surfaceTint: Colors.transparent,
       );
-  return ThemeData(
+  final base = ThemeData(
     colorScheme: scheme,
     fontFamilyFallback: const ["LayerNumerals"],
     scaffoldBackgroundColor: canvasDesk,
-    popupMenuTheme: const PopupMenuThemeData(
-      color: canvasControlSurface,
+    popupMenuTheme: PopupMenuThemeData(
+      color: notice,
+      shape: outline,
+      surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
     ),
-    dialogTheme: const DialogThemeData(
-      backgroundColor: canvasControlSurface,
+    dialogTheme: DialogThemeData(
+      backgroundColor: notice,
+      shape: outline,
+      surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
     ),
     bottomSheetTheme: const BottomSheetThemeData(
@@ -97,6 +107,20 @@ ThemeData tipStrokeTheme() {
       modalBackgroundColor: canvasControlSurface,
     ),
     useMaterial3: true,
+  );
+  return base.copyWith(
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: notice,
+      contentTextStyle: base.textTheme.bodyMedium?.copyWith(color: _text),
+      actionTextColor: AppAccents.onAccentSurface,
+      closeIconColor: _text,
+      shape: outline,
+      behavior: SnackBarBehavior.floating,
+      // Keep margin hits available to the dock. The framework constrains
+      // each notice to its current Scaffold even on rotation or split view.
+      insetPadding: const EdgeInsets.fromLTRB(12, 4, 12, 76),
+      elevation: 0,
+    ),
   );
 }
 
