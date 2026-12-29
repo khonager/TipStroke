@@ -137,13 +137,14 @@ class TipControls extends StatelessWidget {
     required this.doc,
     required this.vertical,
     this.colorPush = false,
+    this.pathFill = false,
     this.drag,
     required this.onPreview,
     required this.onChanged,
     required this.onFinished,
   });
   final Sketch doc;
-  final bool vertical, colorPush;
+  final bool vertical, colorPush, pathFill;
   final TipPanelDrag? drag;
   final ValueChanged<String?> onPreview;
   final VoidCallback onChanged, onFinished;
@@ -208,6 +209,7 @@ class TipControls extends StatelessWidget {
       return _PrecisionControls(
         doc: doc,
         colorPush: colorPush,
+        pathFill: pathFill,
         dockAxis: vertical ? Axis.vertical : Axis.horizontal,
         drag: drag,
         onPreview: onPreview,
@@ -262,6 +264,7 @@ class _PrecisionControls extends StatelessWidget {
   const _PrecisionControls({
     required this.doc,
     this.dockAxis,
+    this.pathFill = false,
     this.drag,
     required this.colorPush,
     required this.onPreview,
@@ -269,7 +272,7 @@ class _PrecisionControls extends StatelessWidget {
     required this.onFinished,
   });
   final Sketch doc;
-  final bool colorPush;
+  final bool colorPush, pathFill;
   final Axis? dockAxis;
   final TipPanelDrag? drag;
   final ValueChanged<String?> onPreview;
@@ -285,7 +288,7 @@ class _PrecisionControls extends StatelessWidget {
     ).distance;
     final maxSize = math.max(
       doc.size,
-      doc.activePixelTip != null
+      !doc.onPathLayer && doc.activePixelTip != null
           ? 32.0
           : doc.tool == DrawingTool.smudge
           ? 192.0
@@ -346,6 +349,9 @@ class _PrecisionControls extends StatelessWidget {
       },
       onFinished: onFinished,
     );
+    // SVG erasing removes complete objects, with a real hit diameter and
+    // no opacity channel. Leave the entire rail available for precision.
+    if (doc.onPathLayer && doc.tool == DrawingTool.eraser) return size;
     final minimum = doc.tool.filtersPixels ? 0 : 5;
     final range = 100 - minimum;
     final opacity = _PrecisionSlider(
@@ -376,6 +382,8 @@ class _PrecisionControls extends StatelessWidget {
       },
       onFinished: onFinished,
     );
+    // A closed SVG lasso is a solid fill with no outline.
+    if (pathFill) return opacity;
     final adjust = drag?.onAdjust;
     final separator = adjust == null ? null : SizedBox.square(
       dimension: 44,

@@ -36,12 +36,19 @@ class PathInput extends ChangeNotifier {
   final _publishing = <AddPath>{};
   bool get active => _down != null;
   bool get drawing => _brush?.kind == PathBrushKind.pen;
-  void published(AddPath path) {
-    if (_publishing.remove(path)) notifyListeners();
+  MovePathNode? _moving;
+  void published(PathCommand path) {
+    if (identical(_moving, path)) {
+      _moving = null;
+      notifyListeners();
+    } else if (path is AddPath && _publishing.remove(path)) {
+      notifyListeners();
+    }
   }
 
   void reset() {
     _publishing.clear();
+    _moving = null;
     _source = null;
     _mark = null;
     _index = null;
@@ -127,7 +134,7 @@ class PathInput extends ChangeNotifier {
       update(at);
       if (_editing) {
         if (_index == null || _down == at) return null;
-        return MovePathNode(_source!, _index!, _node, at - _down!);
+        return _moving = MovePathNode(_source!, _index!, _node, at - _down!);
       }
       final brush = _brush!;
       if (brush.kind == PathBrushKind.eraser) {
@@ -163,10 +170,15 @@ class PathInput extends ChangeNotifier {
     }
     if (!handles || !identical(_source, source) || _mark == null) return;
     final mark = _mark!.copy();
-    if (_editing) {
-      final delta = _latest! - _down!;
+    final pending = _moving;
+    final waiting = pending != null &&
+        identical(source, pending.source) &&
+        pending.index == _index;
+    if (_editing || waiting) {
+      final delta = _editing ? _latest! - _down! : pending!.delta;
+      final node = _editing ? _node : pending!.point;
       for (int i = 0; i < mark.points.length; i++) {
-        if (_node == null || i == _node) mark.points[i] += delta;
+        if (node == null || i == node) mark.points[i] += delta;
       }
     }
     final pen = Paint()

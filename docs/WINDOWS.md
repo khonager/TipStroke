@@ -1,7 +1,7 @@
 # TipStroke Development on Windows x64
 
-The windows-development branch packages the shared editor from b391b5f4,
-the source for Android Development 0.1.3-dev.220711036. It retains the
+The windows-development branch packages the shared editor from cdbc1ee0,
+the source for Android Development 0.1.3-dev.220715342. It retains the
 Windows preview's executable name, publisher string and gallery location.
 The release is unsigned. Extract the entire TipStroke-Windows-x64.zip and
 open tipstroke.exe. Keep the DLLs, data and media folders beside the executable.

@@ -491,13 +491,22 @@ class TipAdjustmentPreview extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          TipAdjustmentStamp(
-            doc: doc,
-            center: center,
-            canvasScale: canvasScale,
-            viewport: viewport,
-            angle: angle,
-          ),
+          if (doc.onPathLayer)
+            CustomPaint(
+              painter: _PathDiameter(
+                radius,
+                Color(doc.color).withAlpha((doc.tipOpacity * 255).round()),
+                doc.tool == DrawingTool.eraser,
+              ),
+            )
+          else
+            TipAdjustmentStamp(
+              doc: doc,
+              center: center,
+              canvasScale: canvasScale,
+              viewport: viewport,
+              angle: angle,
+            ),
           Center(
             child: UprightControl(
               rotateLayout: true,
@@ -519,7 +528,9 @@ class TipAdjustmentPreview extends StatelessWidget {
                       vertical: 4,
                     ),
                     child: Text(
-                      '${doc.size.round()} $unit  ·  ${(doc.tipOpacity * 100).round()}%',
+                      doc.onPathLayer && doc.tool == DrawingTool.eraser
+                          ? '${doc.size.round()} $unit'
+                          : '${doc.size.round()} $unit  ·  ${(doc.tipOpacity * 100).round()}%',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
@@ -535,4 +546,29 @@ class TipAdjustmentPreview extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// A path pen has a uniform circular width, regardless of the raster brush.
+final class _PathDiameter extends CustomPainter {
+  const _PathDiameter(this.radius, this.color, this.eraser);
+  final double radius;
+  final Color color;
+  final bool eraser;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    canvas.drawCircle(center, radius, Paint()..color = eraser ? const Color(0x50000000) : color);
+    if (eraser) {
+      canvas.drawCircle(center, radius, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0
+        ..color = Colors.white);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PathDiameter old) =>
+      old.radius != radius || old.color != color || old.eraser != eraser;
 }

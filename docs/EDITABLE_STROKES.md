@@ -1,5 +1,7 @@
 # Editable strokes
 
+**Selection and SVG input** · On a path layer the dock chooses a real path command. Width, opacity and eraser radius stay separate from raster presets. Dragging inside a completed selection picks up intersecting whole paths or the selected paint. Modify still edits the boundary. Place commits once through the shared history, Cancel discards the pose. Keep the preview over stale textures only until the derived tiles are ready. No project format or ink-sampling change.
+
 **Path layers** · The [editor](../lib/path_input.dart) routes admitted contacts to [object commands](../lib/path_commands.dart) on SVG layers. Round paths retain geometry, width and solid color with opacity. Existing raster brushes keep their sampling and pigment model. [Tests](../test/mixed_svg_ui_test.dart) cover rapid contacts and selected edits. The compositing projection still uses page resolution. Investigate bounded screen previews and region export separately before changing painting or storage.
 
 **Pending pen input** · The pointer guide is a transient overlay. The recorded path retains its original stabilized positions, pressure, tilt, speed and seed. Large guided contacts wait in order when earlier ink is unfinished. [Mode switch tests](../test/ink_fidelity_test.dart) check the saved layer, replay and undo after the queue drains.

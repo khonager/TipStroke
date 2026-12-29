@@ -1640,7 +1640,24 @@ class Sketch {
     _remember(1, swap);
     return true;
   }
-  double size = 10;
+  // Path widths and opacity are shared editor preferences, independent of
+  // any equipped raster preset. A layer switch must never retune that preset.
+  bool get onPathLayer => _layers[_active].vectorSource != null;
+  String get _pathTipKey =>
+      tool == DrawingTool.eraser ? 'svg.eraser' : 'svg.pen';
+  double _paintSize = 10;
+  double get size => onPathLayer
+      ? tips.sizes[_pathTipKey] ?? (tool == DrawingTool.eraser ? 34 : 10)
+      : _paintSize;
+  set size(double value) {
+    if (onPathLayer) {
+      tips.sizes[_pathTipKey] = value;
+    } else {
+      _paintSize = value;
+    }
+  }
+
+  void restorePaintSize() => _paintSize = _preferredPaintSize;
   double _strokeDiameter = 10, _strokeScale = 1;
 
   void _resizeStroke(double diameter) {
@@ -1659,7 +1676,7 @@ class Sketch {
     final diameter = supportsScreenSize && tips.useScreenSize
       ? size / logicalPixelsPerDocumentPixel.clamp(.0001, double.infinity)
       : size;
-    return activePixelTip == null ? diameter : diameter.roundToDouble().clamp(1, 32);
+    return onPathLayer || activePixelTip == null ? diameter : diameter.roundToDouble().clamp(1, 32);
   }
   final cloneStamp = CloneStamp();
   TipAdjustments tips = TipAdjustments();
@@ -1668,9 +1685,10 @@ class Sketch {
   String get _tipKey => tool == DrawingTool.smudge && colorPushTip
       ? 'colorPush'
       : tool == DrawingTool.pen ? 'pen.${nib.name}' : tool.name;
-  String get adjustmentId =>
+  String get adjustmentId => onPathLayer ? _pathTipKey :
       '${tool.name}:${activeBrush?.id ?? activePixelTip?.id ?? _tipKey}';
-  double get preferredSize => _sharedPixel
+  double get preferredSize => onPathLayer ? size : _preferredPaintSize;
+  double get _preferredPaintSize => _sharedPixel
       ? (tool == DrawingTool.eraser ? tips.sizes[_pixelEraserKey] : null) ??
             _pixelSize
       : activeBrush?.size ??
@@ -1683,6 +1701,10 @@ class Sketch {
               _ => 10,
             };
   void changeTipSize(double value) {
+    if (onPathLayer) {
+      size = value;
+      return;
+    }
     if (activePixelTip != null) value = value.roundToDouble().clamp(1, 32);
     size = value;
     if (wetStroke) _resizeStroke(diameterAtScale(_strokeScale));
@@ -1701,11 +1723,17 @@ class Sketch {
     }
   }
 
-  double get tipOpacity => _sharedPixel
+  double get tipOpacity => onPathLayer
+      ? tips.opacities[_pathTipKey] ?? 1
+      : _sharedPixel
       ? (tool == DrawingTool.eraser ? tips.opacities[_pixelEraserKey] : null) ??
             _pixelOpacity
       : activeBrush?.opacity ?? tips.opacities[_tipKey] ?? 1;
   set tipOpacity(double value) {
+    if (onPathLayer) {
+      tips.opacities[_pathTipKey] = value.clamp(0, 1);
+      return;
+    }
     if (_sharedPixel) {
       if (tool == DrawingTool.eraser) {
         tips.opacities[_pixelEraserKey] = value.clamp(0, 1);

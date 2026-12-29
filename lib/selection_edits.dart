@@ -17,6 +17,8 @@ class _SelectionEdit {
   final PixelSelection source;
   final String frame;
   final bool floating;
+  // Path objects are immutable. Never partition or transform their proof tiles.
+  Set<int>? paths;
   final paintLayers = <_Layer>[];
   final renderedPhotos = <_Layer, Map<int, Uint32List>>{};
   final pixels = <_Layer, _SelectionPixels>{};
@@ -38,7 +40,15 @@ class _SelectionEdit {
 extension SelectionEdits on Sketch {
   bool selectionContains(int x, int y) => region?.contains(x, y) ?? true;
 
-  bool get canMoveSelection =>
+  bool get _canFloatPaths =>
+      region != null &&
+      selectedLayerCount == 1 &&
+      !liveRecording &&
+      layerCapabilities(activeLayer).target(LayerOperation.move) == LayerTarget.geometry;
+
+  bool get canMoveSelection => _canFloatPaths || _canMovePixels;
+
+  bool get _canMovePixels =>
       region != null &&
       _selectedLayers.every(
         (l) =>
@@ -66,7 +76,7 @@ extension SelectionEdits on Sketch {
   }
 
   bool canTransformSelection() =>
-      canMoveSelection && _selectedLayers.every((l) => l.photo == null);
+      _canMovePixels && _selectedLayers.every((l) => l.photo == null);
 
   Rect get _canvasRect =>
       Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
@@ -243,6 +253,7 @@ extension SelectionEdits on Sketch {
 
   bool get hasFloatingMove => _selectionEdit?.floating == true;
   bool get floatingPhotos => _selectionEdit?.photos.isNotEmpty == true;
+  Set<int>? get floatingPaths => _selectionEdit?.paths;
   PixelTransform? get floatingPose => hasFloatingMove ? _selectionEdit!.pose : null;
   Offset get floatingMoveOffset => floatingPose?.offset ?? Offset.zero;
 
@@ -251,6 +262,18 @@ extension SelectionEdits on Sketch {
     PixelSelection? source,
   }) {
     if (!(floating ? canMoveSelection : canTransformSelection())) return null;
+    if (floating && _canFloatPaths) {
+      final geometry = vectorSource(activeLayer)!;
+      final chosen = selectedPaths(geometry, region);
+      final bounds = pathBounds(geometry, chosen)?.intersect(_canvasRect);
+      if (bounds == null || bounds.isEmpty) return null;
+      final box = PixelSelection.rectangle(Rect.fromLTRB(
+        bounds.left.floorToDouble(), bounds.top.floorToDouble(),
+        bounds.right.ceilToDouble(), bounds.bottom.ceilToDouble(),
+      ));
+      return _SelectionEdit(region!, box, frameId(selectedFrame), true)
+        ..paths = Set.unmodifiable(chosen);
+    }
     source ??= transformRegion();
     if (source == null) return null;
     final edit = _SelectionEdit(region!, source, frameId(selectedFrame), floating);
@@ -302,6 +325,7 @@ extension SelectionEdits on Sketch {
   void previewFloatingPose(PixelTransform pose) {
     final edit = _selectionEdit;
     if (edit == null || !edit.floating || !pose.valid) return;
+    if (edit.paths != null && (pose.mesh != null || pose.scaleX != pose.scaleY)) return;
     final old = edit.pose;
     if (old.offset == pose.offset && old.scale == pose.scale &&
         old.degrees == pose.degrees) return;
@@ -350,6 +374,27 @@ extension SelectionEdits on Sketch {
     edit.renderedPhotos.addAll(exact);
     edit.renderedPose = requested;
     return true;
+  }
+
+  /// Keep showing the floating geometry until the exact vector projection
+  /// is ready. Cancellation or a new gesture invalidates the pending swap.
+  Future<bool> commitFloatingPaths({bool Function()? stillOpen}) async {
+    final edit = _selectionEdit, indices = edit?.paths;
+    if (edit == null || indices == null || !_canFloatPaths) return false;
+    final layer = activeLayer, pose = edit.pose;
+    final source = vectorSource(layer)!;
+    final next = transformPaths(source, indices, pose);
+    if (next.metadata == source.metadata) {
+      cancelFloatingMove();
+      return false;
+    }
+    return _commitVector(
+      next,
+      replace: layer,
+      floating: edit,
+      stillOpen: () => identical(edit.pose, pose) && identical(region, edit.original) &&
+          activeLayer == layer && _canFloatPaths && stillOpen?.call() != false,
+    );
   }
 
   bool commitFloatingMove() => hasFloatingMove && commitSelectionPreview();
@@ -550,7 +595,7 @@ extension SelectionEdits on Sketch {
 
   bool commitSelectionPreview({bool keepSelection = true}) {
     final edit = _selectionEdit;
-    if (edit == null) return false;
+    if (edit == null || edit.paths != null) return false;
     if (edit.photos.isNotEmpty &&
         !edit.unchanged &&
         edit.renderedPose != edit.pose)

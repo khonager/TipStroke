@@ -433,6 +433,20 @@ class SelectionTransform extends ChangeNotifier {
   void paint(Canvas canvas, double scale) {
     if (_disposed || !current) return;
     _scale = scale;
+    _paintContent(canvas);
+  }
+
+  // A floating placement has already left the selection when its projection
+  // is installed. Retain the last artwork (never its handles) just for tiles
+  // still decoding on asynchronous backends. This allocates no page bitmap.
+  ui.Picture? pathPreview() {
+    if (paths == null || !changed || !previewReady) return null;
+    final recorder = ui.PictureRecorder();
+    _paintContent(Canvas(recorder));
+    return recorder.endRecording();
+  }
+
+  void _paintContent(Canvas canvas) {
     final ink = _ink, base = _base;
     if (changed && ink != null && base != null) {
       final w = ink.width.toDouble(), h = ink.height.toDouble();
