@@ -23,6 +23,7 @@ def tap(node):
 
 def await_ui(name, click=False):
     end = time.monotonic() + 70
+    seen = None
     while time.monotonic() < end:
         try:
             adb('shell', 'uiautomator', 'dump', '/sdcard/stable-smoke.xml')
@@ -30,17 +31,22 @@ def await_ui(name, click=False):
         except (ElementTree.ParseError, subprocess.CalledProcessError):
             time.sleep(1)
             continue
+        current = [(node.get('package'), sorted(labels(node))) for node in tree.iter('node') if labels(node)]
+        if seen != current:
+            print('Waiting for', name, current[:18], flush=True)
+            seen = current
         for node in tree.iter('node'):
             owner = node.get('package')
             # Acknowledge only the emulator's first-use immersive tutorial.
             if owner in ('android', 'com.android.systemui') and node.get('text') in ('Got it', 'GOT IT'):
                 tap(node)
                 break
-            if owner == APP and name in labels(node):
+            if owner == APP and (name in labels(node) or node.get('tooltipText') == name):
                 if click:
                     tap(node)
                 return
         time.sleep(.4)
+    print(adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'flutter:E')[-1800:], flush=True)
     raise RuntimeError(f'Missing {name} on disposable emulator')
 
 
@@ -67,6 +73,10 @@ if __name__ == '__main__':
         raise SystemExit('Requires a disposable GitHub Actions emulator')
     adb('shell', 'wm', 'dismiss-keyguard')
     adb('shell', 'am', 'wait-for-broadcast-idle')
+    # v0.1.2 only exposes the text of New drawing above 410 logical
+    # pixels. The default emulator uses a 320px icon-only layout.
+    adb('shell', 'wm', 'size', '900x1280')
+    adb('shell', 'wm', 'density', '160')
     previous = 0
     for package, version in [('v0.1.2', '0.1.2'), ('dev', '0.1.3-dev.220715342'), ('v0.1.3', '0.1.3')]:
         print('Installing', package, flush=True)
@@ -75,17 +85,20 @@ if __name__ == '__main__':
         code = int(re.search(r'versionCode=(\d+)', info)[1])
         if code <= previous or re.search(r'versionName=([^\s]+)', info)[1] != version:
             raise RuntimeError('Incompatible version')
-        adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.MAIN',
+        result = adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.MAIN',
             '-c', 'android.intent.category.LAUNCHER', '-n', APP+'/.MainActivity')
+        print(result, flush=True)
+        if 'Status: ok' not in result:
+            raise RuntimeError('Activity failed to start')
         if not previous:
             await_ui('New drawing', True)
             await_ui('Create', True)
-            await_ui('Canvas actions')
+            await_ui('Brushes')
             w, h = map(int, re.findall(r'(\d+)x(\d+)', adb('shell', 'wm', 'size'))[-1])
             adb('shell', 'input', 'stylus', 'swipe', str(w//3), str(h//2), str(2*w//3), str(h//2), '400')
         else:
             await_ui('Untitled', True)
-            await_ui('Canvas actions')
+            await_ui('Brushes')
         visible_ink()
         adb('shell', 'input', 'keyevent', 'BACK')
         await_ui('Untitled')
