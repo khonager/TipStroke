@@ -15,14 +15,15 @@ import 'display_edges.dart';
 import 'gallery_inspection.dart';
 import 'gallery_vault.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/physics.dart';
 import 'tip_icon.dart';
 import 'studio_icon.dart';
-import 'package:flutter/gestures.dart' show DragStartBehavior, HitTestResult, kLongPressTimeout;
+import 'package:flutter/gestures.dart' show DragStartBehavior, GestureBinding, HitTestResult, PointerScrollEvent, PointerSignalEvent, kLongPressTimeout;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
 
-import 'package:flutter/services.dart' show MethodChannel, PlatformException, SystemNavigator;
+import 'package:flutter/services.dart' show HardwareKeyboard, MethodChannel, PlatformException, SystemNavigator;
 import 'gallery_store.dart';
 import 'sample_drawings.dart';
 import 'page_book.dart';
@@ -273,23 +274,89 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   Future<void> _endZoom(bool cancelled) async {
     final next = _previewSizeDraft;
     setState(() {
-      if (!cancelled && next != null) {
-        if (trash) {
-          layout.trashPreviewSize = next;
-        } else if (stack case final id?) {
-          layout.stackPreviewSizes[id] = next;
-        } else {
-          layout.previewSize = next;
-        }
-      }
+      if (!cancelled && next != null) _storePreviewSize(next);
       _previewSizeDraft = null;
     });
     if (cancelled || next == null) return;
+    await _savePreviewSize();
+  }
+
+  void _storePreviewSize(double size) {
+    if (trash) {
+      layout.trashPreviewSize = size;
+    } else if (stack case final id?) {
+      layout.stackPreviewSizes[id] = size;
+    } else {
+      layout.previewSize = size;
+    }
+  }
+
+  Future<void> _savePreviewSize() async {
     try {
       await layout.save();
     } catch (e) {
       if (mounted) setState(() => error = _message(e));
     }
+  }
+
+  // Wheel bursts share the pinch anchor and sizing preference. Only the
+  // grid listens to animation ticks, and only the final size goes to disk.
+  late final _wheel = AnimationController(vsync: this);
+  final _gridContacts = <int>{};
+  double? _wheelTarget;
+  Offset? _wheelFocus;
+
+  void _finishWheel({bool interrupted = false}) {
+    final target = _wheelTarget;
+    if (target == null) return;
+    _wheel.stop();
+    _wheelTarget = null;
+    _wheelFocus = null;
+    if (interrupted) {
+      _zoomAnchor = null;
+      _gridScroll.resolveOffset = null;
+    }
+    _storePreviewSize(interrupted ? _wheel.value : target);
+    _savePreviewSize();
+  }
+
+  void _wheelSignal(GalleryMasonryDelegate grid, PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final keys = HardwareKeyboard.instance;
+    if (event.kind != ui.PointerDeviceKind.mouse || !keys.isControlPressed ||
+        keys.isShiftPressed || keys.isAltPressed || keys.isMetaPressed ||
+        event.scrollDelta.dy == 0 || !event.scrollDelta.dy.isFinite) {
+      _finishWheel(interrupted: true);
+      return;
+    }
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      event.respond(allowPlatformDefault: false);
+      if (!mounted || !_gridScroll.hasClients || busy || selecting || reordering ||
+          editingView || _gridContacts.isNotEmpty || _carried != null ||
+          _dragLayout != null || _previewSizeDraft != null) return;
+      final current = _wheelTarget ?? grid.previewSize;
+      final next = (current - event.scrollDelta.dy / 1400).clamp(0.0, 1.0);
+      if (next == current) return;
+      if (_wheelTarget == null) _wheel.value = current;
+      if (_wheelFocus != event.localPosition) {
+        _wheelFocus = event.localPosition;
+        final anchor = grid.anchorAt(event.localPosition, _gridScroll.offset);
+        _zoomAnchor = anchor == null ? null : (
+          index: anchor.index,
+          fraction: anchor.fraction.clamp(0.0, 1.0),
+          y: anchor.y,
+        );
+      }
+      _wheelTarget = next;
+      _wheel.animateTo(
+        next,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero : const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
+      ).then((_) {
+        if (mounted && !_wheel.isAnimating && _wheelTarget == next) _finishWheel();
+      });
+    });
   }
 
   final inspectionCache = InspectionCache();
@@ -322,6 +389,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     _entrance.dispose();
     _previous?.dispose();
     _stackMotion.dispose();
+    _finishWheel();
+    _wheel.dispose();
     _gridScroll.dispose();
     _dropHighlight.dispose();
     super.dispose();
@@ -397,7 +466,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       if (busy) setState(() {});
     });
     _saved = SketchStore.saves.asyncMap(_refreshCovers).listen(null);
-    _lifecycle = AppLifecycleListener(onResume: () {
+    _lifecycle = AppLifecycleListener(onHide: _finishWheel, onResume: () {
       _expireTrash();
       _refreshCovers();
     });
@@ -499,6 +568,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     bool? destinationTrash,
   }) async {
     if (busy) return;
+    _finishWheel(interrupted: true);
     setState(() {
       busy = true;
       error = null;
@@ -1135,6 +1205,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   }, reloadGallery: false);
 
   void _back() {
+    _finishWheel(interrupted: true);
     if (editingView) {
       setState(() {
         _sortDraft = null;

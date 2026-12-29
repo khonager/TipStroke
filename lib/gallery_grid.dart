@@ -166,7 +166,7 @@ extension _GalleryGrid on _GalleryPageState {
     Map<String, GalleryProject> byId,
     DisplayEdges edges,
   ) => ListenableBuilder(
-    listenable: _dropHighlight,
+    listenable: Listenable.merge([_dropHighlight, _wheel]),
     builder: (context, _) => _drawingGrid(ids, byId, edges),
   );
 
@@ -271,7 +271,7 @@ extension _GalleryGrid on _GalleryPageState {
           if (inSamples) return samples.opened[id]?.aspectRatio ?? samples.entries[id]!.ratio;
           return byId[id]?.aspectRatio ?? piles[id]?.first.aspectRatio ?? 1.4;
         }),
-        previewSize: _previewSizeDraft ?? (trash
+        previewSize: _previewSizeDraft ?? (_wheelTarget != null ? _wheel.value : trash
             ? layout.trashPreviewSize
             : stack == null
                 ? layout.previewSize ?? (showSamples && ids.isEmpty ? 0.0 : null)
@@ -282,7 +282,7 @@ extension _GalleryGrid on _GalleryPageState {
       if (_zoomAnchor != null) {
         final anchor = _zoomAnchor!;
         _gridScroll.resolveOffset = () => masonry.offsetFor(anchor);
-        if (_previewSizeDraft == null) _zoomAnchor = null;
+        if (_previewSizeDraft == null && !_wheel.isAnimating) _zoomAnchor = null;
       }
       final grid = GridView.builder(
         controller: _gridScroll,
@@ -835,6 +835,22 @@ extension _GalleryGrid on _GalleryPageState {
               onNotification: piles.isEmpty && !showSamples ? null : _scrollStacks,
               child: pinch,
             ),
+            // Register before the GridView's Scrollable. A childless
+            // translucent listener also hit-tests the cards below, so all
+            // unclaimed signals and gestures retain their normal behavior.
+            if (defaultTargetPlatform == TargetPlatform.windows ||
+                defaultTargetPlatform == TargetPlatform.linux ||
+                defaultTargetPlatform == TargetPlatform.macOS)
+              Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (e) {
+                  _finishWheel(interrupted: true);
+                  _gridContacts.add(e.pointer);
+                },
+                onPointerUp: (e) => _gridContacts.remove(e.pointer),
+                onPointerCancel: (e) => _gridContacts.remove(e.pointer),
+                onPointerSignal: (e) => _wheelSignal(masonry, e),
+              ),
           ]),
         ),
       );
