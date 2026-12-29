@@ -32,12 +32,38 @@ Future<void> until(WidgetTester t, bool Function() done, String detail) async {
 
 Finder key(String name) => find.byKey(ValueKey('prototype-$name'));
 
+// Disposing the board can leave thumbnail reads awaiting an I/O completion.
+// A single long runAsync sleep cannot run their fake-clock continuations.
+// Drain those between real I/O turns. Windows rejects deletion of open files.
+Future<void> _disposeFixture(WidgetTester t, Directory support) async {
+  await t.pumpWidget(const SizedBox.shrink());
+  for (var attempt = 0; ; attempt++) {
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await t.pump(const Duration(milliseconds: 16));
+    try {
+      support.deleteSync(recursive: true);
+      break;
+    } on FileSystemException catch (error) {
+      if (!Platform.isWindows ||
+          error.osError?.errorCode != 32 ||
+          attempt >= 79) {
+        rethrow;
+      }
+    }
+  }
+  expect(support.existsSync(), isFalse);
+}
+
 void main() {
   testWidgets(
     'Create, draw, link, play three screens and reopen from Drawings',
     (t) async {
       final support = Directory.systemTemp.createTempSync('prototype-flow-');
-      addTearDown(() => support.deleteSync(recursive: true));
+      addTearDown(() {
+        if (support.existsSync()) support.deleteSync(recursive: true);
+      });
       final root = Directory('${support.path}/flutter-ink-lab');
       await t.binding.setSurfaceSize(const Size(992, 742));
       addTearDown(() => t.binding.setSurfaceSize(null));
@@ -315,10 +341,7 @@ void main() {
       await t.runAsync(() async {
         expect(await GalleryStore(root).list(), isEmpty);
       });
-      await t.pumpWidget(const SizedBox.shrink());
-      await t.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
+      await _disposeFixture(t, support);
     },
   );
 
@@ -326,7 +349,9 @@ void main() {
     'Board pans, zooms, repositions and edits independently of page ink on a phone',
     (t) async {
       final support = Directory.systemTemp.createTempSync('prototype-layout-');
-      addTearDown(() => support.deleteSync(recursive: true));
+      addTearDown(() {
+        if (support.existsSync()) support.deleteSync(recursive: true);
+      });
       await t.binding.setSurfaceSize(const Size(360, 680));
       addTearDown(() => t.binding.setSurfaceSize(null));
       final book = (await t.runAsync(() async {
@@ -425,10 +450,7 @@ void main() {
       await t.binding.setSurfaceSize(const Size(900, 450));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
-      await t.pumpWidget(const SizedBox.shrink());
-      await t.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
+      await _disposeFixture(t, support);
     },
   );
 }
