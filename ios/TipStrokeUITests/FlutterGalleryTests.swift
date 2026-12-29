@@ -256,6 +256,84 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [batchSaved], timeout: 40), .completed, app.debugDescription)
     }
 
+    #if targetEnvironment(simulator)
+    // Use the actual Flutter editor, PhotoKit and Files provider. The Dart
+    // tests separately exercise denied authorization, cancellation and alpha.
+    func testHybridPngToPhotosAndFiles() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        func item(_ label: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(
+                NSPredicate(format: "label == %@ OR identifier == %@ OR value == %@", label, label, label)
+            ).firstMatch
+        }
+        func ready(_ button: XCUIElement, timeout: TimeInterval = 25) {
+            let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                button.exists && button.isEnabled && button.isHittable
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: timeout), .completed, app.debugDescription)
+        }
+        func tap(_ label: String) {
+            let button = item(label)
+            ready(button)
+            button.tap()
+        }
+        tap("New drawing")
+        let layout = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'Single canvas' OR value == 'Single canvas' OR label == 'Page layout'")
+        ).firstMatch
+        ready(layout)
+        layout.tap()
+        tap("Hybrid · open canvas")
+        tap("Create")
+        tap("Watercolor Wash")
+        let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: 0.5))
+        a.press(forDuration: 0.12, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.5)))
+        ready(item("Undo"))
+        tap("Export visible canvas")
+        tap("4×")
+        let recompute = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'Recompute watercolor'")
+        ).firstMatch
+        ready(recompute)
+        recompute.tap()
+        let save = item("Save PNG")
+        tap("Save PNG")
+        tap("Photos")
+        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        let deadline = Date().addingTimeInterval(120)
+        while save.exists && Date() < deadline {
+            if permission.exists {
+                let allow = permission.buttons.matching(
+                    NSPredicate(format: "label BEGINSWITH[c] 'Allow' OR label BEGINSWITH[c] 'Add'")
+                ).firstMatch
+                if allow.exists && allow.isHittable { allow.tap() }
+            }
+            if item("Could not save to Photos").exists { XCTFail(app.debugDescription); return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        }
+        XCTAssertFalse(save.exists, app.debugDescription)
+        ready(item("Undo"))
+        tap("Export visible canvas")
+        tap("Save PNG")
+        tap("Files")
+        let filesSave = app.buttons["Save"].firstMatch
+        XCTAssertTrue(filesSave.waitForExistence(timeout: 90), app.debugDescription)
+        if !filesSave.isEnabled {
+            let location = item(app.frame.width < 600 ? "On My iPhone" : "On My iPad")
+            if location.exists && location.isHittable { location.tap() }
+        }
+        ready(filesSave)
+        keep(app.screenshot(), "Hybrid PNG in Files")
+        filesSave.tap()
+        XCTAssertTrue(filesSave.waitForNonExistence(timeout: 90), app.debugDescription)
+        XCTAssertTrue(save.waitForNonExistence(timeout: 30), app.debugDescription)
+        ready(item("Undo"))
+    }
+    #endif
+
     func testGallerySettingsReadDeviceLog() {
         let app = XCUIApplication()
         app.launch()

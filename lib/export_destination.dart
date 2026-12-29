@@ -177,7 +177,11 @@ Future<bool> deliverExportFile(
     'path': file.path,
     'name': name,
     'mime': mime,
-    if (verifyAndroidBytes != null) 'verifyBytes': verifyAndroidBytes,
+    // Photos and Files both decode a string-only dictionary on iOS. Even
+    // an unused numeric key makes Swift reject the entire file descriptor.
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        verifyAndroidBytes != null)
+      'verifyBytes': verifyAndroidBytes,
   };
   if (destination == ExportDestination.share) {
     return shareExportFiles(context, [XFile(file.path, mimeType: mime)]);

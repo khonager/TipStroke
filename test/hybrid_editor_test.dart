@@ -1,10 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart'
+    show MethodCall, MethodChannel, PlatformException;
 import 'package:image/image.dart' as img;
 
 import 'dart:ui' as ui;
@@ -75,8 +77,8 @@ class _Editor {
   WorldBook get book => pad.book;
   Offset get center => t.getCenter(canvas);
 
-  Future<void> wait(bool Function() done) async {
-    for (var i = 0; i < 1500; i++) {
+  Future<void> wait(bool Function() done, {int attempts = 1500}) async {
+    for (var i = 0; i < attempts; i++) {
       await t.pump(const Duration(milliseconds: 14));
       if (done()) return;
       await t.runAsync(
@@ -335,4 +337,162 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'iOS Hybrid preserves the finalized PNG for Photos, Files and cancellation',
+    (t) async {
+      final e = await _Editor.mount(t, const Size(762, 1390));
+      const media = MethodChannel('dev.tipstroke/media');
+      final messenger = t.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      var reply = Completer<Object?>();
+      messenger.setMockMethodCallHandler(media, (call) {
+        calls.add(call);
+        return reply.future;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+      await e.open();
+      // Reproduce the fractional-height visible camera in the iPad report.
+      final chrome = 1390 - e.state.visibleArea.height;
+      t.view.devicePixelRatio = 2;
+      t.view.physicalSize = Size(1524, 2537 + 2 * chrome);
+      await t.pumpAndSettle();
+      expect(e.state.visibleArea.size, const Size(762, 1268.5));
+      await e.draw(const Offset(-40, -30), const Offset(40, -30));
+      await e.press('Watercolor Wash');
+      await e.draw(const Offset(-60, 25), const Offset(60, 25));
+      final version = e.book.revision;
+      final wet = await t.runAsync(() => e.book.readPixel(0, 25));
+      expect(wet, greaterThan(0));
+
+      Future<void> save(int scale, String destination) async {
+        await e.press('Export visible canvas');
+        if (scale == 4) {
+          await t.tap(find.text('4×'));
+          await t.pumpAndSettle();
+          await t.tap(find.text('Recompute watercolor'));
+          await t.pumpAndSettle();
+          expect(find.text('3048 × 5074 px · PNG'), findsOneWidget);
+          expect(find.textContaining('Remixes at export size'), findsOneWidget);
+        }
+        await t.tap(find.byKey(const ValueKey('hybrid-save-png')));
+        await e.wait(() => find.text(destination).evaluate().isNotEmpty);
+        await t.pump(const Duration(milliseconds: 450));
+        await t.tap(find.text(destination));
+      }
+
+      Future<File> staged(String method) async {
+        await e.wait(() => calls.isNotEmpty, attempts: 7500);
+        final call = calls.removeAt(0);
+        expect(call.method, method);
+        // Swift casts the whole dictionary to [String: String] on both paths.
+        final args = call.arguments as Map;
+        expect(args.keys, unorderedEquals(['name', 'mime', 'path']));
+        expect(args.values, everyElement(isA<String>()));
+        expect(args['mime'], 'image/png');
+        expect(args['name'], endsWith('.png'));
+        final file = File(args['path'] as String);
+        expect(file.lengthSync(), greaterThan(0));
+        expect(file.path, endsWith('.png'));
+        await t.pump(const Duration(seconds: 2));
+        expect(file.existsSync(), isTrue);
+        return file;
+      }
+
+      void complete(Object? value) {
+        final pending = reply;
+        reply = Completer<Object?>();
+        pending.complete(value);
+      }
+
+      Future<void> cleaned(File file) async {
+        await e.wait(
+          () =>
+              !file.parent.existsSync() &&
+              find.byType(LinearProgressIndicator).evaluate().isEmpty,
+        );
+        await t.pumpAndSettle();
+        expect(e.book.revision, version);
+        expect(await t.runAsync(() => e.book.readPixel(0, 25)), wet);
+      }
+
+      await save(1, 'Photos');
+      final photo = await staged('saveToLibrary');
+      await t.runAsync(() => _checkHybridPng(photo, 1));
+      complete(null);
+      await cleaned(photo);
+      expect(find.text('Export visible canvas'), findsNothing);
+      await t.pump(const Duration(seconds: 5));
+      await t.pumpAndSettle();
+
+      await save(4, 'Photos');
+      final full = await staged('saveToLibrary');
+      await t.runAsync(() => _checkHybridPng(full, 4));
+      final rejected = reply;
+      reply = Completer<Object?>();
+      rejected.completeError(
+        PlatformException(code: 'permission', message: 'Photos access denied'),
+      );
+      await e.wait(() => find.text('Save to Files').evaluate().isNotEmpty);
+      await t.pump(const Duration(milliseconds: 450));
+      expect(find.text('Photos access denied'), findsOneWidget);
+      await t.tap(find.text('Save to Files'));
+      expect((await staged('saveFileFromPath')).path, full.path);
+      complete(true);
+      await cleaned(full);
+      expect(find.text('Export visible canvas'), findsNothing);
+
+      await save(1, 'Files');
+      final cancelled = await staged('saveFileFromPath');
+      complete(false);
+      await cleaned(cancelled);
+      expect(find.text('Save PNG').hitTestable(), findsOneWidget);
+      expect(find.textContaining('Could not save'), findsNothing);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      await e.close();
+      await e.open();
+      expect(await t.runAsync(() => e.book.readPixel(0, 25)), wet);
+      await e.close();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+}
+
+// Verify the RGBA samples without allocating a 15-megapixel test bitmap.
+// The streaming world encoder emits PNG filter 0 on each scanline.
+Future<void> _checkHybridPng(File png, int scale) async {
+  final width = 762 * scale, height = (1268.5 * scale).ceil();
+  final bytes = await png.readAsBytes();
+  final data = ByteData.sublistView(bytes);
+  expect([data.getUint32(16), data.getUint32(20)], [width, height]);
+  expect([bytes[24], bytes[25]], [8, 6]);
+  Stream<List<int>> payload() async* {
+    for (int i = 8; i < bytes.length;) {
+      final n = data.getUint32(i);
+      if (data.getUint32(i + 4) == 0x49444154) {
+        yield Uint8List.sublistView(bytes, i + 8, i + 8 + n);
+      }
+      i += 12 + n;
+    }
+  }
+
+  final stride = width * 4 + 1;
+  int index(int y) =>
+      ((634.25 + y) * scale).floor() * stride + 381 * scale * 4 + 4;
+  final alpha = <int, int>{};
+  var cursor = 0;
+  await for (final row in zlib.decoder.bind(payload())) {
+    for (final y in [-80, -30, 25]) {
+      final p = index(y) - cursor;
+      if (p >= 0 && p < row.length) alpha[y] = row[p];
+    }
+    cursor += row.length;
+  }
+  expect(cursor, stride * height);
+  expect(alpha[-80], 0);
+  expect(alpha[-30], greaterThan(0));
+  expect(alpha[25], inInclusiveRange(1, 254));
+  print(
+    'Verified iOS bridge PNG ${width}x$height with ${bytes.length} bytes and alpha $alpha',
+  );
 }
