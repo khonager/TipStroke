@@ -26,8 +26,12 @@ class _Recording extends ProgressRecording {
   final frames = List.generate(3, (_) => Completer<Sketch>());
   @override
   int get count => frames.length;
+  final requested = <int>[];
   @override
-  Future<Sketch> frame(int index) => frames[index].future;
+  Future<Sketch> frame(int index) {
+    requested.add(index);
+    return frames[index].future;
+  }
 }
 
 void main() {
@@ -123,6 +127,73 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('4 px'), findsOneWidget);
   });
+
+  for (final full in [true, false]) {
+    testWidgets('slow ${full ? "Full" : "Quick"} decode catches up on the presentation clock', (t) async {
+      final r = _Recording()..frames.addAll(List.generate(297, (_) => Completer<Sketch>()));
+      Sketch state() => Sketch(width: 8, height: 8);
+      r.frames.first.complete(state());
+      await t.pumpWidget(MaterialApp(home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => showDrawingProgress(context, r, 'Replay'),
+          child: const Text('Open'),
+        ),
+      )));
+      await t.tap(find.text('Open'));
+      Future<void> until(bool Function() ready) async {
+        for (var i = 0; i < 100 && !ready(); i++) {
+          await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+          await t.pump();
+        }
+        expect(ready(), isTrue);
+      }
+      String elapsed() => t.widget<Text>(find.byKey(const ValueKey('replay-elapsed'))).data!;
+      bool shown(int n) => find.text('$n / 300 steps · 1.0 KiB').evaluate().isNotEmpty;
+      await until(() => shown(1));
+      if (full) {
+        await t.tap(find.byTooltip('Replay length'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Full · all steps'));
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('Playback speed'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('4×'));
+        await t.pumpAndSettle();
+      }
+      await t.tap(find.byTooltip('Play'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 1500));
+      // Only one decode in progress, clock cannot claim an unseen edit.
+      expect(r.requested, [0, 1]);
+      expect(shown(1), isTrue);
+      expect(elapsed(), full ? '00:00.02' : '00:00.06');
+      r.frames[1].complete(state());
+      await until(() => r.requested.length == 3);
+      final catchUp = r.requested.last;
+      expect(catchUp, full ? 72 : 30);
+      r.frames[catchUp].complete(state());
+      await until(() => shown(catchUp + 1));
+      expect(elapsed(), '00:01.50');
+      await t.tap(find.byTooltip('Pause'));
+      await t.pump();
+      final pending = r.requested.last;
+      r.frames[pending].complete(state());
+      await t.pump(const Duration(seconds: 5));
+      expect(shown(catchUp + 1), isTrue);
+      expect(elapsed(), '00:01.50');
+      await t.tap(find.byTooltip('Play'));
+      await t.pump();
+      await t.pump(const Duration(seconds: 20));
+      await until(() => r.requested.last == 299);
+      r.frames.last.complete(state());
+      await until(() => shown(300));
+      expect(elapsed(), full ? '00:06.25' : '00:15.00');
+      expect(find.byTooltip('Play'), findsOneWidget);
+      await t.tap(find.byTooltip('Close'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets('recording options are reachable with large text on a phone', (t) async {
     await t.binding.setSurfaceSize(const Size(360, 720));

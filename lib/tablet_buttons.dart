@@ -1,6 +1,8 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
 import 'gesture_options.dart';
@@ -8,6 +10,39 @@ import 'gesture_options.dart';
 /// GTK tablet-pad events and standard keys emitted by tablet drivers share the
 /// same binding list. Only the focused app receives these events.
 class TabletButtons {
+  static bool get desktop =>
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.linux ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+
+  // Flutter's bit values overlap between mouse and stylus devices. A
+  // driver-emulated click is indistinguishable from the same mouse button.
+  static const primary = 'Primary stylus button';
+  static const secondary = 'Secondary stylus button';
+  static const eraserEnd = 'Eraser end';
+  static const mouse = {
+    kSecondaryMouseButton: 'Mouse right',
+    kMiddleMouseButton: 'Mouse middle',
+    kBackMouseButton: 'Mouse back',
+    kForwardMouseButton: 'Mouse forward',
+  };
+
+  static String? signal(PointerEvent event) {
+    if (!desktop) return null;
+    switch (event.kind) {
+      case PointerDeviceKind.invertedStylus:
+        return event.buttons & kStylusContact != 0 ? eraserEnd : null;
+      case PointerDeviceKind.stylus:
+        if (event.buttons & kPrimaryStylusButton != 0) return primary;
+        if (event.buttons & kSecondaryStylusButton != 0) return secondary;
+        return null;
+      case PointerDeviceKind.mouse:
+        return mouse[event.buttons];
+      default:
+        return null;
+    }
+  }
+
   static final _pad = StreamController<String>.broadcast();
   static const _channel = BasicMessageChannel<Object?>(
     'dev.tipstroke/pad',
@@ -23,8 +58,17 @@ class TabletButtons {
     return _pad.stream;
   }
 
-  static String? chord(KeyEvent event) {
-    final key = event.logicalKey;
+  static String? chord(KeyEvent event) => _chord(event.logicalKey);
+
+  // Some tablet drivers keep their synthetic key down while also sending a
+  // normal pen contact. Only a learned, currently held shortcut owns that tap.
+  static bool holdingShortcut(GestureOptions options) =>
+      options.tabletButtons.isNotEmpty &&
+      HardwareKeyboard.instance.logicalKeysPressed.any(
+        (key) => options.tabletButtons.containsKey(_chord(key)),
+      );
+
+  static String? _chord(LogicalKeyboardKey key) {
     if (const [
           LogicalKeyboardKey.controlLeft,
           LogicalKeyboardKey.controlRight,
@@ -66,6 +110,11 @@ class _TabletButtonPromptState extends State<TabletButtonPrompt> {
     subscription = TabletButtons.presses.listen(capture);
   }
 
+  void pointer(PointerEvent event) {
+    final signal = TabletButtons.signal(event);
+    if (signal != null) capture(signal);
+  }
+
   void capture(String button) {
     if (captured || ModalRoute.isCurrentOf(context) != true) return;
     captured = true;
@@ -89,9 +138,28 @@ class _TabletButtonPromptState extends State<TabletButtonPrompt> {
         if (event is KeyDownEvent) capture(key);
         return KeyEventResult.handled;
       },
-      child: const Text(
-        'Press the pen or tablet button that sends a keyboard shortcut.',
-      ),
+      child: TabletButtons.desktop
+          ? Listener(
+              key: const ValueKey('tablet-button-pad'),
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: pointer,
+              onPointerMove: pointer,
+              onPointerHover: pointer,
+              child: ColoredBox(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text(
+                    'Hold a pen button and tap here, use the eraser end, or press a driver shortcut. '
+                    'Right, middle and side clicks also bind the same mouse button on the canvas. '
+                    'If nothing registers, assign a distinct key in the tablet driver.',
+                  ),
+                ),
+              ),
+            )
+          : const Text(
+              'Press the pen or tablet button that sends a keyboard shortcut.',
+            ),
     ),
     actions: [
       TextButton(
@@ -111,6 +179,23 @@ Future<void> addTabletButton(
     builder: (_) => const TabletButtonPrompt(),
   );
   if (key == null || !context.mounted) return;
+  if (key == TabletButtons.eraserEnd) {
+    final end = await showDialog<PenEnd>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(key),
+        children: [
+          for (final value in PenEnd.values)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, value),
+              child: Text(value.label),
+            ),
+        ],
+      ),
+    );
+    if (end != null) gestures.penEnd = end;
+    return;
+  }
   final action = await showDialog<PenShortcut>(
     context: context,
     builder: (context) => SimpleDialog(
@@ -125,7 +210,11 @@ Future<void> addTabletButton(
     ),
   );
   if (action == null) return;
-  if (action == PenShortcut.none) {
+  if (key == TabletButtons.primary) {
+    gestures.primary = action;
+  } else if (key == TabletButtons.secondary) {
+    gestures.secondary = action;
+  } else if (action == PenShortcut.none) {
     gestures.tabletButtons.remove(key);
   } else {
     gestures.tabletButtons[key] = action;

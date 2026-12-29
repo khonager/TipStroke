@@ -8,8 +8,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VERSION: 0.1.3-dev.220653198
-  EDITOR: 55a0a3ab8a43b122a97546ce96f1194a3f92ad71
+  VERSION: 0.1.3-dev.220666378
+  EDITOR: 9f881c87a6dce7b79b7cd141686324fc2806c177
 permissions:
   contents: read
 jobs:
@@ -37,7 +37,7 @@ jobs:
         run: |
           ./tipstroke test --no-pub --concurrency=2 --reporter expanded \
             --dart-define="MAC_SMOKE_FILE=$RUNNER_TEMP/Smoke.tipstroke" \
-            test/{macos_desktop,app_launch,drawing_tools,layer_picker,ink_mode,gallery_store,artwork_export,gesture_options,sketch_store,processing_trail,stylus_input,stylus_hover,export_destination,brush_exchange,brush_preview}_test.dart
+            test/{macos_desktop,desktop_pen,progress_replay,progress_export,color_session,app_launch,drawing_tools,layer_picker,ink_mode,gallery_store,artwork_export,gesture_options,sketch_store,processing_trail,stylus_input,stylus_hover,export_destination,brush_exchange,brush_preview}_test.dart
           test -s "$RUNNER_TEMP/Smoke.tipstroke"
       - name: Build the universal sandboxed test app
         run: |
@@ -46,7 +46,7 @@ jobs:
           export FFMPEG_KIT_MACOS_URL="file://$RUNNER_TEMP/kit.zip"
           flutter build macos --release --no-pub --dart-define=TIPSTROKE_INK_EXPERIMENTS=true \
             --build-name="${VERSION%%-*}" --build-number="${VERSION##*.}"
-      - name: Verify architecture, signature and Finder open from extracted zip
+      - name: Verify universal app, signature, Finder open and 48 fps MP4 from extracted zip
         run: python3 tools/macos/package.py
       - uses: actions/upload-artifact@v4
         with:

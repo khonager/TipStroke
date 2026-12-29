@@ -2,6 +2,12 @@
 
 **Mac Development** · [Build and test the sandboxed macOS preview](MACOS.md) with the shared drawing editor. Check external tablet pressure and file panels on a physical Mac.
 
+**Desktop pen** · [Input tests](../test/desktop_pen_test.dart) distinguish stylus barrel signals, inverted tips, driver shortcuts and mouse clicks in the editor. Check both physical buttons and contact on each supported tablet driver.
+
+**Drawing progress** · [Playback tests](../test/progress_replay_test.dart) cover slow rendering, held frames and skipping to complete states at display time. [Export tests](../test/progress_export_test.dart) check the independent full-resolution timeline and layered edits.
+
+**Colors** · [Picker tests](../test/color_session_test.dart) cover cancellation, manual changes, the fitted recents grid, reduced motion and average display interpolation. Check pen input and system Back on a physical tablet.
+
 **Pending ink** · [Orange guide and status](BRUSH_ENGINE.md#pending-ink) follow the newest pointer position and show delayed processing in the existing Layers control. [Burst tests](../test/ink_queue_test.dart) exercise a real editor, cancelled contacts and pause/resume.
 
 **Layer picker** · The loupe follows the pointer and outlines one exact document pixel until release. [Editor tests](../test/layer_picker_test.dart) cover neighboring pixels under zoom and rotation, Android and Windows layouts, finger holds, cancellation, pinch, clipped and grouped paint, locks and blank paper. Check aiming and lift alignment with a physical pen.

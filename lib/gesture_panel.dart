@@ -94,6 +94,8 @@ Future<void> showGestureSettings(
           PenShortcut current,
           void Function(PenShortcut) change,
         ) => DropdownButtonFormField<PenShortcut>(
+          key: ValueKey((title, current)),
+          isExpanded: TabletButtons.desktop,
           initialValue: current,
           decoration: InputDecoration(labelText: title),
           items: [
@@ -245,7 +247,7 @@ Future<void> showGestureSettings(
                 value: g.systemPencilActions,
                 onChanged: (v) => setState(() => g.systemPencilActions = v),
               ),
-            if (!apple || !g.systemPencilActions) ...[
+            if (defaultTargetPlatform != TargetPlatform.macOS && (!apple || !g.systemPencilActions)) ...[
               action(
                 apple ? 'Apple Pencil double-tap' : 'Primary stylus button',
                 g.primary,
@@ -257,8 +259,19 @@ Future<void> showGestureSettings(
                 (v) => g.secondary = v,
               ),
             ],
-            if (mac ||
-                defaultTargetPlatform == TargetPlatform.linux ||
+            if (TabletButtons.desktop && defaultTargetPlatform != TargetPlatform.macOS)
+              DropdownButtonFormField<PenEnd>(
+                key: ValueKey(g.penEnd),
+                isExpanded: true,
+                initialValue: g.penEnd,
+                decoration: const InputDecoration(labelText: TabletButtons.eraserEnd),
+                items: [
+                  for (final value in PenEnd.values)
+                    DropdownMenuItem(value: value, child: Text(value.label)),
+                ],
+                onChanged: (v) => setState(() => g.penEnd = v!),
+              ),
+            if (TabletButtons.desktop ||
                 defaultTargetPlatform == TargetPlatform.android) ...[
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -267,7 +280,9 @@ Future<void> showGestureSettings(
                     ? const Text(
                         'For pens that send keyboard keys instead of standard pen buttons.',
                       )
-                    : null,
+                    : Text(defaultTargetPlatform == TargetPlatform.windows
+                        ? 'Windows Ink may report the second button as an eraser signal. Learn a pen, mouse or keyboard shortcut here.'
+                        : 'Learn a tablet button, mouse click or keyboard shortcut.'),
                 leading: const TipIcon(Icons.keyboard),
                 onTap: () async {
                   await addTabletButton(context, g);

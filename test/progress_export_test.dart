@@ -41,6 +41,13 @@ void main() {
     expect(held.micros(7), 18000000);
     expect(held.step(0), 0);
     expect(held.step(6), 6);
+    for (final plan in [held, quick, full]) {
+      for (var i = 0; i < plan.count; i++) {
+        expect(plan.indexAt(plan.micros(i)), i);
+        expect(plan.indexAt(plan.micros(i + 1) - 1), i);
+      }
+      expect(plan.indexAt(plan.micros(plan.count)), plan.count - 1);
+    }
   });
   late Directory dir;
   setUp(
@@ -48,6 +55,31 @@ void main() {
         dir = await Directory.systemTemp.createTemp('tipstroke-capture'),
   );
   tearDown(() => dir.delete(recursive: true));
+  test('long layered playback jumps keep all edits and leave full export untouched', () async {
+    final doc = Sketch(width: 288, height: 160);
+    final r = ProgressRecording(dir);
+    await r.open(doc);
+    for (var layer = 0; layer < 4; layer++) {
+      if (layer != 0) doc.addLayer();
+      for (var i = 0; i < 24; i++) {
+        dab(doc, 0xff002233 + (layer << 20) + i, x: 3.0 + layer * 70 + i * 2.7);
+        r.capture(doc);
+        if (i % 8 == 7) await r.drained;
+      }
+    }
+    expect(r.count, 97);
+    final clip = progressSource(r, doc.width, doc.height,
+        timing: ReplayTiming.toolbar(r.count, full: true, speed: 4));
+    expect(clip.fps, 48);
+    expect(clip.count, 97);
+    for (final index in [0, 24, 73, 74, 13, 96]) {
+      final original = await renderProgressFrame(r, index, 144, 80);
+      expect(await renderProgressFrame(r, index, 144, 80, preview: true), original);
+    }
+    await r.closePlayback();
+    expect(await clip.renderVideo!(96, 288, 160), await renderClipFrame(doc, 288, 160));
+  });
+
   test('custom progress holds steps or samples both endpoints to exact time', () async {
     final doc = Sketch(width: 16, height: 16);
     final recording = ProgressRecording(dir);

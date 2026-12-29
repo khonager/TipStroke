@@ -44,6 +44,7 @@ def launch(app, temp):
             run("open", "-a", str(app), str(project))
             wait_for(b"TIPSTROKE_MAC_STAGED")
             wait_for(b"TIPSTROKE_MAC_EDITOR_READY")
+            wait_for(b"TIPSTROKE_MAC_CODEC_READY")
             time.sleep(1)
             messages = log.read_text(errors="replace")
             if process.poll() is not None or project.read_bytes() != before or "Unhandled Exception" in messages:
