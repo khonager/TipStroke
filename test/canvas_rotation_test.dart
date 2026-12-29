@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/drawing_time.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
@@ -26,6 +27,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         final dir = Directory.systemTemp.createTempSync('tipstroke-rotate');
         addTearDown(() => dir.deleteSync(recursive: true));
+        final clock = DrawingTime(dir);
         final file = File('${dir.path}/sketch');
         File('${dir.path}/brushes.json').writeAsStringSync(
           jsonEncode({
@@ -34,7 +36,7 @@ void main() {
         );
         await tester.pumpWidget(
           MaterialApp(
-            home: DrawingPage(sketchFile: file, brushDirectory: dir),
+            home: DrawingPage(sketchFile: file, brushDirectory: dir, drawingTime: clock),
           ),
         );
         final surface = find.byKey(const ValueKey('drawing-surface'));
@@ -88,6 +90,15 @@ void main() {
         expect(restored.read(locked ? 384 : 484, locked ? 612 : 512), isNot(0));
         expect(restored.read(locked ? 484 : 384, locked ? 512 : 612), 0);
         await tester.pumpWidget(const SizedBox.shrink());
+        // Disposing the editor starts the last time checkpoint. Wait for the
+        // real handles to close before the Windows fixture is removed.
+        await finishIO(tester, Future.wait<void>([
+          clock.pause(),
+          if (editor.writing case final Future<void> save) save,
+          editor.preferenceWrite as Future<void>,
+          if (editor.recording != null) editor.recording.drained as Future<void>,
+          if (editor.brushPrefs != null) editor.brushPrefs.drained as Future<void>,
+        ]).then<void>((_) {}));
         await tester.pumpAndSettle();
       },
     );
