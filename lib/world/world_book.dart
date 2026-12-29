@@ -1,0 +1,540 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui';
+
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:flutter/foundation.dart' show ChangeNotifier;
+
+import '../brush_catalog.dart';
+import '../paint_presets.dart';
+import '../sketch.dart' show RevealPoint, Sketch, PathCommand;
+import '../vector_source.dart';
+import 'paint_patch.dart';
+import 'paint_stream.dart';
+import 'png_writer.dart';
+import 'world_index.dart';
+
+part 'world_view.dart';
+part 'world_store.dart';
+part 'world_geometry.dart';
+part 'world_proof.dart';
+
+enum WorldGrade {
+  scalable('Scalable · redraw geometry at export size'),
+  hybrid('Hybrid · native ink at 1 sample per world unit'),
+  rasterOnly('Paint document only');
+
+  const WorldGrade(this.explanation);
+  final String explanation;
+}
+
+/// This prototype only promises the exact native recipes exercised in
+/// comparative tests. A name, preset id or style alone is not a guarantee.
+String _fingerprint(LibraryBrush b) => jsonEncode(
+  // Both are explicit per-contact overrides in WorldStroke.
+  LibraryBrush.fromPackage(jsonDecode(jsonEncode(b.package()))).package()
+    ..remove('size')
+    ..remove('opacity'),
+);
+final _validated = {
+  for (final tip in paintPresets())
+    if (const {'paint-wash-v1', 'paint-flat-bristle-v1'}.contains(tip.id))
+      _fingerprint(tip),
+};
+
+WorldGrade gradeOf(LibraryBrush? tip) => tip == null
+    ? WorldGrade.scalable
+    : _validated.contains(_fingerprint(tip))
+    ? WorldGrade.hybrid
+    : WorldGrade.rasterOnly;
+
+typedef _Cell = (int, int);
+const _side = Sketch.tileSize;
+int _pixel(Map<_Cell, Uint32List> map, int x, int y) =>
+    map[((x / _side).floor(), (y / _side).floor())]?[(y % _side) * _side +
+        x % _side] ??
+    0;
+
+class _PaintJob {
+  _PaintJob(this.command, this.base);
+  final WorldStroke command;
+  final Map<_Cell, Uint32List> base;
+  WorldPaintPatch run() => command.bake(backdrop: (x, y) => _pixel(base, x, y));
+}
+
+class _Paint {
+  final tiles = <_Cell, Uint32List>{};
+  final cells = <_Cell>[];
+  final index = WorldIndex();
+  Future<Rect> apply(WorldStroke command) async {
+    final job = _PaintJob(command, {
+      for (final id in index.query(command.bounds))
+        cells[id]: tiles[cells[id]]!,
+    });
+    // Send only the dependency tiles, never all earlier gestures or artwork.
+    final patch = await Isolate.run(job.run);
+    final r = patch.bounds;
+    if (r.isEmpty) return r;
+    for (var y = r.top.toInt(); y < r.bottom; y++) {
+      final ty = (y / _side).floor();
+      for (var x = r.left.toInt(); x < r.right;) {
+        final tx = (x / _side).floor(),
+            to = math.min((tx + 1) * _side, r.right.toInt());
+        final key = (tx, ty);
+        var tile = tiles[key];
+        for (; x < to; x++) {
+          final v = patch.pixel(x, y);
+          if (tile == null) {
+            if (v == 0) continue;
+            final area = Rect.fromLTWH(
+              tx * _side.toDouble(),
+              ty * _side.toDouble(),
+              _side.toDouble(),
+              _side.toDouble(),
+            );
+            index.add(cells.length, area);
+            cells.add(key);
+            tiles[key] = tile = Uint32List(Sketch.tilePixels);
+          }
+          tile[(y % _side) * _side + x % _side] = v;
+        }
+      }
+    }
+    return r;
+  }
+}
+
+class _Line implements _Geometry {
+  _Line(List<RevealPoint> input, this.color, this.width)
+    : samples = List.unmodifiable(input) {
+    if (samples.isEmpty ||
+        width <= 0 ||
+        !width.isFinite ||
+        samples.any((s) => !s.point.isFinite || !s.pressure.isFinite))
+      throw ArgumentError('Invalid pen contact');
+    var r = Rect.fromPoints(samples.first.point, samples.first.point);
+    for (final s in samples.skip(1)) {
+      r = r.expandToInclude(Rect.fromPoints(s.point, s.point));
+    }
+    bounds = r.inflate(width / 2);
+  }
+  final List<RevealPoint> samples;
+  final int color;
+  final double width;
+  late final Rect bounds;
+  // Build the outline at the requested density. Subtract the camera's
+  // origin in double precision *before* passing anything to the GPU.
+  void draw(Canvas canvas, Offset origin, double density) {
+    final outline = Path();
+    Offset? from;
+    var prior = 0.0;
+    for (final s in samples) {
+      final p = (s.point - origin) * density;
+      final radius =
+          width * density * (.2 + .8 * s.pressure.clamp(0.0, 1.0)) / 2;
+      if (from != null && from != p) {
+        final d = p - from;
+        final n = Offset(-d.dy, d.dx) / d.distance;
+        final a = from + n * prior,
+            b = from - n * prior,
+            c = p - n * radius,
+            e = p + n * radius;
+        outline
+          ..moveTo(a.dx, a.dy)
+          ..lineTo(b.dx, b.dy)
+          ..lineTo(c.dx, c.dy)
+          ..lineTo(e.dx, e.dy)
+          ..close();
+      }
+      outline.addOval(Rect.fromCircle(center: p, radius: radius));
+      prior = radius;
+      from = p;
+    }
+    canvas.drawPath(outline, Paint()..color = Color(color));
+  }
+}
+
+/// Two independent planes: editable pressure pen above native-density
+/// watercolour. The wet reservoir samples pigment, never the pen overlay.
+/// No dimensions, empty canvas allocation or page-sized undo bitmaps.
+class WorldBook extends ChangeNotifier {
+  WorldBook() : _disk = null;
+  WorldBook._(this._disk);
+  final _Disk? _disk;
+
+  /// Each successfully completed edit has already been flushed to a local
+  /// checkpoint. This private format has no association with gallery files.
+  static Future<WorldBook> open(
+    Directory directory, {
+    int tileCapacity = 32,
+    void Function(String point)? onStage,
+  }) async {
+    final disk = await _Disk.open(directory, tileCapacity, onStage);
+    final book = WorldBook._(disk);
+    try {
+      disk.mount(book);
+      return book;
+    } catch (_) {
+      await disk.release();
+      rethrow;
+    }
+  }
+
+  int get revision => _revision;
+  bool get isClosed => _closed;
+  bool get persistent => _disk != null;
+  int get paintedCells => _disk?.refs.length ?? _paint.tiles.length;
+  int get revisionCount => _disk?.records.length ?? _commands.length;
+  int get residentCommands => _commands.length;
+  int get sampleCachePeak => _disk?.peak ?? _paint.tiles.length;
+  int get generation => _disk?.generation ?? _revision;
+  String? get recoveredFrom => _disk?.warning;
+  bool get canRedo => length < revisionCount;
+  Future<Uint32List?> _read(_Cell c) async =>
+      _disk == null ? _paint.tiles[c] : await _disk.read(c);
+  Future<Uint32List?> readTile(int tx, int ty) async {
+    final src = await _read((tx, ty));
+    return src == null ? null : Uint32List.fromList(src);
+  }
+
+  Future<int> readPixel(int x, int y) async =>
+      (await _read((
+        (x / _side).floor(),
+        (y / _side).floor(),
+      )))?[(y % _side) * _side + x % _side] ??
+      0;
+  Future<VectorSource?> readLogo(String id) async =>
+      _disk == null ? _logos[id]?.source : (await _disk.logo(id))?.source;
+  int _epoch = 0, _editing = 0;
+  bool _closing = false;
+  Future<void>? _release;
+  Directory? _proofScratch;
+
+  /// Invalidates active and already queued contacts up to the publication
+  /// point. A new gesture captures the next epoch and can still commit.
+  void cancelPending() {
+    if (_disk != null) _epoch++;
+  }
+
+  void _guard() {
+    if (_closed || _editing != _epoch) throw const WorldCancelled();
+  }
+
+  Future<void> close() async {
+    _closing = true;
+    await _tail;
+    if (!_closed) dispose();
+    await _release;
+  }
+
+  /// Only run by explicit local diagnostics after a suspected damaged cache.
+  /// Rebuild from signed world coordinates and recorded inputs, verifying
+  /// each resulting tile digest against its original keyframe.
+  Future<void> repairPigment() => _schedule(() async {
+    if (_disk == null) throw StateError('Requires a stored document');
+    await _disk.repair(_guard);
+    _revision++;
+    for (final img in _native.values) {
+      img.dispose();
+    }
+    _native.clear();
+  });
+
+  final _commands = <Object>[];
+  final _projection = _Projection();
+  final _logos = <String, _Logo>{};
+  _Geometry _at(int i) {
+    final slot = _commands[i] as _Geometry;
+    return slot is _Logo ? _logos[slot.id]! : slot;
+  }
+
+  final _index = WorldIndex();
+  _Paint _paint = _Paint();
+  final _native = LinkedHashMap<_Cell, Image>();
+  final _cache = LinkedHashMap<_Key, Image>();
+  int _position = 0, _pending = 0, _revision = 0;
+  bool _closed = false;
+  Future<void> _tail = Future.value();
+  int get length => _position;
+  Offset? get lastEditCenter => _disk != null && length > 0
+      ? _disk.records[length - 1].bounds.center
+      : null;
+  int get paintBytes =>
+      (_disk?.cache.length ?? _paint.tiles.length) * Sketch.tilePixels * 4;
+  int nativePixel(int x, int y) {
+    if (persistent) throw StateError('Use readPixel for a paged document');
+    return _pixel(_paint.tiles, x, y);
+  }
+
+  int get cacheBytes =>
+      _projection.bytes +
+      (_cache.length * (_out + 4) * (_out + 4) +
+              _native.length * Sketch.tilePixels) *
+          4;
+  int get cachedTiles => _cache.length;
+  int preparedTiles = 0;
+  bool get busy => _pending > 0;
+  Future<void> get settled => _tail;
+  Future<void> _schedule(Future<void> Function() edit) {
+    if (_closed || _closing) throw StateError('Closed canvas');
+    final epoch = _epoch;
+    _pending++;
+    final work = _tail.then((_) async {
+      try {
+        _editing = epoch;
+        if (persistent) _guard();
+        if (!_closed) await edit();
+      } finally {
+        _pending--;
+        if (!_closed) notifyListeners();
+      }
+    });
+    _tail = work.catchError((Object _) {});
+    return work;
+  }
+
+  Future<void> pen(
+    List<RevealPoint> samples, {
+    required int color,
+    required double width,
+  }) {
+    final line = _Line(samples, color, width);
+    return _schedule(() => _append(line));
+  }
+
+  Future<void> wash(WorldStroke command) {
+    if (gradeOf(command.brush) != WorldGrade.hybrid)
+      throw UnsupportedError('Unverified recipe. Open a paint drawing.');
+    return _schedule(() => _append(command));
+  }
+
+  Future<void> _append(Object command, {bool redo = false}) async {
+    if (_disk != null) {
+      await _disk.commit(this, command);
+      return;
+    }
+    final dirty = switch (command) {
+      _Geometry item => item.bounds,
+      _EditLogo edit => edit.after.bounds,
+      WorldStroke stroke => await _paint.apply(stroke),
+      _ => throw UnsupportedError('Invalid command'),
+    };
+    if (_closed) return;
+    if (!redo) {
+      _commands.removeRange(_position, _commands.length);
+      _commands.add(command);
+    }
+    if (command is _Geometry) _index.add(_position, dirty);
+    if (command is _Logo) _logos[command.id] = command;
+    if (command is _EditLogo) _logos[command.after.id] = command.after;
+    _position++;
+    _invalidate(dirty, wet: command is WorldStroke);
+  }
+
+  Future<void> undo() => _schedule(() async {
+    if (_position == 0) return;
+    if (_disk != null) {
+      await _disk.seek(this, false);
+      return;
+    }
+    final last = _commands[_position - 1];
+    if (last is _EditLogo) {
+      _logos[last.before.id] = last.before;
+      _position--;
+      _invalidate(last.before.bounds);
+    } else if (last is _Geometry) {
+      if (last is _Logo) _logos.remove(last.id);
+      _index.remove(_position - 1);
+      _position--;
+      _invalidate(last.bounds);
+    } else {
+      // Slow but bounded history: replay earlier paint in contact order.
+      // Publish atomically, preserving pickup through every crossing.
+      final previous = _Paint();
+      for (final cmd
+          in _commands.take(_position - 1).whereType<WorldStroke>()) {
+        await previous.apply(cmd);
+      }
+      if (_closed) return;
+      _paint = previous;
+      _position--;
+      _invalidate((last as WorldStroke).bounds, wet: true);
+    }
+  });
+  Future<void> redo() => _schedule(() async {
+    if (_disk != null) {
+      if (canRedo) await _disk.seek(this, true);
+      return;
+    }
+    if (_position < _commands.length)
+      await _append(_commands[_position], redo: true);
+  });
+
+  void _invalidate(Rect area, {bool wet = false}) {
+    _revision++;
+    if (wet) {
+      _native.removeWhere((cell, image) {
+        final tile = Rect.fromLTWH(
+          cell.$1 * _side.toDouble(),
+          cell.$2 * _side.toDouble(),
+          _side.toDouble(),
+          _side.toDouble(),
+        );
+        if (!tile.overlaps(area)) return false;
+        image.dispose();
+        return true;
+      });
+      return;
+    }
+    _cache.removeWhere((key, image) {
+      if (!key.padded.overlaps(area)) return false;
+      image.dispose();
+      return true;
+    });
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    if (_disk != null)
+      _release = _tail.then((_) async {
+        await _disk.release();
+        await _proofScratch?.delete(recursive: true);
+      });
+    _projection.clear();
+    for (final image in _cache.values) {
+      image.dispose();
+    }
+    _cache.clear();
+    for (final image in _native.values) {
+      image.dispose();
+    }
+    _native.clear();
+    super.dispose();
+  }
+
+  Future<Picture> view(Rect area, double pixelsPerUnit) =>
+      _scene(this, area, pixelsPerUnit);
+  Future<void> export(
+    IOSink out,
+    Rect area,
+    int density, {
+    void Function()? check,
+  }) => _export(this, out, area, density, check);
+
+  /// Developer-only replay fixture. Never written into a .tipstroke file.
+  String checkpoint() {
+    if (persistent) throw StateError('This journal is already on disk');
+    if (busy) throw StateError('Await settled before checkpoint');
+    final recipes = <String, int>{};
+    List<List<num>> encode(List<RevealPoint> samples) => [
+      for (final p in samples)
+        [
+          p.point.dx,
+          p.point.dy,
+          p.pressure,
+          p.tilt,
+          p.direction,
+          p.speed,
+          p.micros,
+        ],
+    ];
+    final events = [
+      for (final item in _commands.take(_position))
+        if (item is _Line)
+          ['line', item.color, item.width, encode(item.samples)]
+        else if (item is _Logo)
+          [
+            'logo',
+            item.id,
+            item.source.metadata,
+            item.origin.dx,
+            item.origin.dy,
+            item.scale,
+          ]
+        else if (item is _EditLogo)
+          ['editLogo', item.after.id, item.after.source.metadata]
+        else if (item is WorldStroke)
+          [
+            'wash',
+            item.color,
+            item.width,
+            encode(item.samples),
+            item.seed,
+            item.opacity,
+            recipes.putIfAbsent(
+              jsonEncode(item.brush.package()),
+              () => recipes.length,
+            ),
+          ],
+    ];
+    return jsonEncode({
+      'sandboxVersion': _logos.isEmpty ? 1 : 2,
+      'recipes': recipes.keys.map(jsonDecode).toList(),
+      'contacts': events,
+    });
+  }
+
+  static Future<WorldBook> restore(String text) async {
+    final src = jsonDecode(text) as Map;
+    if (!const {1, 2}.contains(src['sandboxVersion']))
+      throw const FormatException('Unsupported experiment');
+    final doc = WorldBook();
+    try {
+      for (final e in src['contacts']) {
+        if (e[0] == 'logo') {
+          await doc.addLogo(
+            e[1],
+            VectorSource.read(e[2])!,
+            Offset(e[3], e[4]),
+            scale: e[5],
+          );
+          continue;
+        }
+        if (e[0] == 'editLogo') {
+          await doc._append(
+            _EditLogo(doc._logos[e[1]]!, VectorSource.read(e[2])!),
+          );
+          continue;
+        }
+        final samples = <RevealPoint>[
+          for (final p in e[3])
+            (
+              point: Offset(p[0], p[1]),
+              pressure: p[2],
+              tilt: p[3],
+              direction: p[4],
+              speed: p[5],
+              micros: p[6],
+            ),
+        ];
+        if (e[0] == 'line') {
+          await doc.pen(samples, color: e[1], width: e[2]);
+        } else if (e[0] == 'wash') {
+          final tip = LibraryBrush.fromPackage(src['recipes'][e[6]]);
+          await doc.wash(
+            WorldStroke(
+              brush: tip,
+              samples: samples,
+              seed: e[4],
+              color: e[1],
+              width: e[2],
+              opacity: e[5],
+            ),
+          );
+        } else {
+          throw const FormatException('Unsupported contact');
+        }
+      }
+      return doc;
+    } catch (_) {
+      doc.dispose();
+      rethrow;
+    }
+  }
+}

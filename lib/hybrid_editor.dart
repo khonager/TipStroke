@@ -1,0 +1,505 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'color_tools.dart';
+import 'editor_chrome.dart';
+import 'fine_slider.dart';
+import 'hybrid_export.dart';
+import 'tip_icon.dart';
+import 'world/world_book.dart';
+import 'world/world_pad.dart';
+
+enum _Tool {
+  pen('Round pen', Icons.edit_outlined, 4, WorldGrade.scalable),
+  rectangle('Rectangle', Icons.crop_square, 4, WorldGrade.scalable),
+  wash('Watercolor Wash', Icons.water_drop_outlined, 54, WorldGrade.hybrid);
+
+  const _Tool(this.label, this.icon, this.width, this.grade);
+  final String label;
+  final IconData icon;
+  final double width;
+  final WorldGrade grade;
+}
+
+/// One drawing, with geometry above a native-density pigment surface.
+/// The camera is independent of the checkpointed artwork and its history.
+class HybridEditor extends StatefulWidget {
+  const HybridEditor({super.key, required this.directory, required this.title});
+  final Directory directory;
+  final String title;
+
+  @override
+  State<HybridEditor> createState() => _HybridEditorState();
+}
+
+class _HybridEditorState extends State<HybridEditor>
+    with WidgetsBindingObserver {
+  final _surface = GlobalKey<WorldPadState>();
+  final _colors = ArtistColors();
+  final _swatch = GlobalKey();
+  final _zoomPercent = ValueNotifier(100);
+  final _widths = {for (final t in _Tool.values) t: t.width};
+  _Tool _tool = _Tool.pen;
+  var _ink = 0xff25232b;
+  Offset _center = Offset.zero;
+  double _zoom = 1;
+  WorldBook? _book;
+  String? _openError;
+  bool _busy = false, _loading = false, _failed = false;
+  Timer? _saveLater;
+  int _errors = 0;
+  Future<void> _viewSave = Future.value();
+
+  File _file(String name) => File('${widget.directory.path}/$name');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_open());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _saveLater?.cancel();
+    _zoomPercent.dispose();
+    final book = _book;
+    if (book != null && !book.isClosed) unawaited(book.close());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted || _book == null || _book!.isClosed) return;
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _surface.currentState?.interrupt();
+      if (!_busy && state == AppLifecycleState.hidden)
+        unawaited(_rememberView());
+    }
+  }
+
+  Future<void> _open() async {
+    final WorldBook book;
+    try {
+      book = await WorldBook.open(widget.directory);
+    } catch (e) {
+      if (mounted)
+        setState(() => _openError = 'Could not open this canvas.\n$e');
+      return;
+    }
+    // A damaged preference must never prevent access to the drawing.
+    String? warning = book.recoveredFrom;
+    _center = book.lastEditCenter ?? Offset.zero;
+    try {
+      await _colors.load(widget.directory);
+      final file = _file('view.json');
+      if (await file.exists()) {
+        final data = jsonDecode(await file.readAsString()) as Map;
+        final camera = Offset(
+          (data['x'] as num).toDouble(),
+          (data['y'] as num).toDouble(),
+        );
+        final zoom = (data['zoom'] as num).toDouble();
+        if (camera.isFinite && zoom >= 1 / 4096 && zoom <= 4096) {
+          _center = camera;
+          _zoom = zoom;
+        }
+        if (data['color'] case final int color) _ink = color | 0xff000000;
+        for (final tool in _Tool.values) {
+          if (data['tool'] == tool.name) _tool = tool;
+          if (data[tool.name] case final num size
+              when size >= .25 && size <= 65536) {
+            _widths[tool] = size.toDouble();
+          }
+        }
+      }
+    } catch (_) {
+      warning ??= 'Could not restore all view preferences.';
+    }
+    if (!mounted) {
+      await book.close();
+      return;
+    }
+    _zoomPercent.value = (_zoom * 100).round();
+    setState(() {
+      _book = book;
+      _loading = book.length > 0;
+    });
+    if (warning != null) _notice(warning);
+  }
+
+  void _notice(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _onError(Object error) {
+    if (!mounted) return;
+    if (_loading) setState(() => _failed = true);
+    _errors++;
+    _notice('Could not finish this canvas operation. $error');
+  }
+
+  void _cameraChanged() {
+    final pad = _surface.currentState!;
+    _center = pad.center;
+    _zoom = pad.zoom;
+    _zoomPercent.value = (_zoom * 100).round();
+    _saveLater?.cancel();
+    _saveLater = Timer(const Duration(milliseconds: 750), () {
+      if (mounted && !_busy && _book?.isClosed == false)
+        unawaited(_rememberView());
+    });
+  }
+
+  Future<void> _rememberView() {
+    _saveLater?.cancel();
+    final data = jsonEncode({
+      'x': _center.dx,
+      'y': _center.dy,
+      'zoom': _zoom,
+      'color': _ink,
+      'tool': _tool.name,
+      for (final e in _widths.entries) e.key.name: e.value,
+    });
+    return _viewSave = _viewSave
+        .then((_) async {
+          final temp = _file('view.tmp');
+          await temp.writeAsString(data, flush: true);
+          await temp.rename(_file('view.json').path);
+        })
+        .catchError((Object _) {
+          _notice(
+            'Could not save the current view. Drawing checkpoints are separate.',
+          );
+        });
+  }
+
+  // Never regenerate artwork on close just to make a gallery thumbnail.
+  Future<void> _cover() async {
+    try {
+      final cover = _file('cover.png');
+      final png = await _surface.currentState?.thumbnail();
+      if (png == null) {
+        if (_book?.length == 0 && await cover.exists()) await cover.delete();
+        return;
+      }
+      final temp = _file('cover.tmp');
+      await temp.writeAsBytes(png, flush: true);
+      await temp.rename(cover.path);
+    } on Object {
+      // The gallery can always use its project icon.
+    }
+  }
+
+  /// A command takes a place after all lifted strokes. If a pending stroke
+  /// failed, leave its warning visible instead of undoing an older edit.
+  Future<void> _run(
+    Future<void> Function(WorldBook, WorldPadState) action,
+  ) async {
+    final book = _book, pad = _surface.currentState;
+    if (_busy || book == null || pad == null || book.isClosed) return;
+    if (pad.drawing) {
+      pad.cancelContact();
+      return;
+    }
+    final errors = _errors;
+    setState(() => _busy = true);
+    try {
+      await book.settled;
+      if (mounted && _errors == errors) await action(book, pad);
+    } catch (e) {
+      _onError(e);
+    } finally {
+      if (mounted &&
+          (!book.isClosed || ModalRoute.isCurrentOf(context) == true))
+        setState(() => _busy = false);
+    }
+  }
+
+  void _exit() {
+    if (_busy) return;
+    if (_book == null || _book!.isClosed) {
+      Navigator.pop(context);
+      return;
+    }
+    _run((book, pad) async {
+      await Future.wait([_rememberView(), _colors.flush(), _cover()]);
+      if (!mounted) return;
+      await book.close();
+      if (mounted) Navigator.pop(context);
+    });
+  }
+
+  void _undo() => _run((book, _) => book.undo());
+  void _redo() => _run((book, _) => book.redo());
+  void _export() => _run((book, pad) async {
+    final bounds = pad.visibleArea;
+    if (bounds.isFinite && !bounds.isEmpty) {
+      await exportHybridRegion(context, book, bounds);
+    }
+  });
+
+  Future<void> _pick() async {
+    if (_busy) return;
+    final selected = await chooseArtistColor(
+      context,
+      _ink,
+      _colors,
+      anchor: _swatch.currentContext,
+    );
+    if (selected != null && mounted && selected != _ink) {
+      _colors.recordSelection(_ink);
+      setState(() => _ink = selected);
+    }
+  }
+
+  void _info() {
+    showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Hybrid canvas'),
+        content: const SingleChildScrollView(
+          child: Text(
+            'Pinch to pan and zoom. With a mouse, scroll to zoom and drag with the right button to pan.\n\n'
+            'Scalable · Round pen and rectangles redraw at export size. They always sit above watercolor.\n\n'
+            'Hybrid · Watercolor Wash mixes with other washes at one pigment sample per canvas unit. A larger export can preserve the pigment or recompute it with a different result.\n\n'
+            'Other paint tips are available in regular drawings. Completed strokes save locally. Export captures the visible canvas only.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _header(WorldBook book) => ListenableBuilder(
+    listenable: book,
+    builder: (context, _) => CanvasHeader(
+      title: widget.title,
+      exit: _exit,
+      zoomPercent: _zoomPercent,
+      layerName: '',
+      layerControl: IconButton(
+        tooltip: 'Reset view',
+        onPressed: () => _surface.currentState?.resetView(),
+        icon: const TipIcon(Icons.center_focus_strong),
+      ),
+      exportMenu: (_) => IconButton(
+        key: const ValueKey('hybrid-export'),
+        tooltip: 'Export visible canvas',
+        onPressed: _export,
+        icon: const TipIcon(Icons.ios_share),
+      ),
+      colors: IconButton(
+        tooltip: 'Colors',
+        key: _swatch,
+        onPressed: _pick,
+        icon: Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: Color(_ink),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 2),
+          ),
+        ),
+      ),
+      undo: book.length > 0 ? _undo : null,
+      redo: book.canRedo ? _redo : null,
+      more: PopupMenuButton<String>(
+        tooltip: 'More',
+        icon: const TipIcon(Icons.more_horiz),
+        onSelected: (choice) => choice == 'export' ? _export() : _info(),
+        itemBuilder: (c) => const [
+          PopupMenuItem(value: 'export', child: Text('Export visible canvas')),
+          PopupMenuItem(value: 'info', child: Text('Hybrid canvas help')),
+        ],
+      ),
+    ),
+  );
+
+  Widget _dock() {
+    final width = _widths[_tool]!;
+    final rating = _tool.grade == WorldGrade.scalable ? 'Scalable' : 'Hybrid';
+    final label = width.toStringAsFixed(width < 10 ? 1 : 0);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: ChromeIsland(
+          child: Row(
+            children: [
+              for (final tool in _Tool.values)
+                Semantics(
+                  selected: tool == _tool,
+                  child: IconButton(
+                    key: ValueKey('hybrid-${tool.name}'),
+                    tooltip: tool.label,
+                    onPressed: () => setState(() => _tool = tool),
+                    color: _tool == tool ? canvasAccent : null,
+                    icon: TipIcon(tool.icon, size: 22),
+                  ),
+                ),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 6, 10, 0),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${_tool.label} · $rating · $label',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Semantics(
+                      label: 'Brush width',
+                      child: SizedBox(
+                        height: 38,
+                        child: FineSlider(
+                          key: const ValueKey('hybrid-width'),
+                          min: math.log(.25),
+                          max: math.log(65536),
+                          value: math.log(width),
+                          semanticFormatterCallback: (v) =>
+                              math.exp(v).toStringAsFixed(1),
+                          onChanged: (v) =>
+                              setState(() => _widths[_tool] = math.exp(v)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final book = _book;
+    if (book == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.title)),
+        body: Center(
+          child: _openError == null
+              ? const CircularProgressIndicator()
+              : Text(_openError!),
+        ),
+      );
+    }
+    return PopScope<void>(
+      canPop: false,
+      onPopInvokedWithResult: (pop, _) {
+        if (!pop) _exit();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: CallbackShortcuts(
+            bindings: {
+              for (final ctrl in [true, false]) ...{
+                SingleActivator(
+                  LogicalKeyboardKey.keyZ,
+                  control: ctrl,
+                  meta: !ctrl,
+                ): _undo,
+                SingleActivator(
+                  LogicalKeyboardKey.keyZ,
+                  shift: true,
+                  control: ctrl,
+                  meta: !ctrl,
+                ): _redo,
+              },
+              const SingleActivator(LogicalKeyboardKey.keyY, control: true):
+                  _redo,
+              const SingleActivator(LogicalKeyboardKey.escape): () =>
+                  _surface.currentState?.cancelContact(),
+            },
+            child: Focus(
+              autofocus: true,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  AbsorbPointer(
+                    absorbing: _busy,
+                    child: Column(
+                      key: const ValueKey('hybrid-ready'),
+                      children: [
+                        _header(book),
+                        Expanded(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              WorldPad(
+                                key: _surface,
+                                onFirstView: () {
+                                  if (_loading && mounted)
+                                    setState(() => _loading = false);
+                                },
+                                book: book,
+                                initialCenter: _center,
+                                initialZoom: _zoom,
+                                onCamera: _cameraChanged,
+                                wash: _tool == _Tool.wash,
+                                rectangle: _tool == _Tool.rectangle,
+                                width: _widths[_tool]!,
+                                color: _ink,
+                                onError: _onError,
+                              ),
+                              if (_loading)
+                                ColoredBox(
+                                  color: canvasDesk,
+                                  child: Center(
+                                    child: _failed
+                                        ? const Text(
+                                            'Could not load the canvas. Close and reopen this project.',
+                                          )
+                                        : const CircularProgressIndicator(
+                                            semanticsLabel: 'Loading canvas',
+                                          ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        _dock(),
+                      ],
+                    ),
+                  ),
+                  if (_busy && ModalRoute.isCurrentOf(context) == true)
+                    const Align(
+                      alignment: Alignment.topCenter,
+                      child: LinearProgressIndicator(minHeight: 2),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

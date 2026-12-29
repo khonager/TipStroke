@@ -1,5 +1,7 @@
 # Editable strokes
 
+**Hybrid canvas in Development** · The [world store](../lib/world/world_store.dart) keeps per-contact commands, brush recipes, seeds and native pigment deltas separate from editable raster documents. The [gallery tests](../test/hybrid_gallery_test.dart) and [editor tests](../test/hybrid_editor_test.dart) cover save/reopen, undo/redo and scaled region export. Check long wet gestures and restart on a physical tablet before extending the supported recipes. See [project format](PROJECT_FORMAT.md#experimental-hybrid-canvas).
+
 **Selection and SVG input** · On a path layer the dock chooses a real path command. Width, opacity and eraser radius stay separate from raster presets. Dragging inside a completed selection picks up intersecting whole paths or the selected paint. Modify still edits the boundary. Place commits once through the shared history, Cancel discards the pose. Keep the preview over stale textures only until the derived tiles are ready. No project format or ink-sampling change.
 
 **Path layers** · The [editor](../lib/path_input.dart) routes admitted contacts to [object commands](../lib/path_commands.dart) on SVG layers. Round paths retain geometry, width and solid color with opacity. Existing raster brushes keep their sampling and pigment model. [Tests](../test/mixed_svg_ui_test.dart) cover rapid contacts and selected edits. The compositing projection still uses page resolution. Investigate bounded screen previews and region export separately before changing painting or storage.

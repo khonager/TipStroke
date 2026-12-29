@@ -26,6 +26,9 @@ import 'package:flutter/services.dart' show MethodChannel, PlatformException, Sy
 import 'gallery_store.dart';
 import 'sample_drawings.dart';
 import 'page_book.dart';
+import 'hybrid_editor.dart';
+import 'ink_mode.dart' show showInkExperiments;
+import 'hybrid_projects.dart';
 import 'prototype_project.dart';
 import 'prototype_board.dart';
 import 'gallery_masonry.dart';
@@ -42,6 +45,7 @@ import 'native_import.dart';
 import 'native_package_picker.dart';
 import 'sketch_store.dart';
 part 'gallery_grid.dart';
+part 'hybrid_gallery.dart';
 
 class GalleryPage extends StatefulWidget {
   const GalleryPage({
@@ -342,7 +346,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       final List<GalleryProject> next;
       if (file == null) {
         next = await store.list(trash: trash);
-        if (!trash) await _refreshPrototypes();
+        if (!trash) await _refreshGroups();
       } else {
         final index = before.indexWhere((p) => p.sketchFile.path == file);
         if (index < 0) return;
@@ -432,7 +436,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       await _forgetRemoved();
       projects = await store.list();
       await _index.prepare(projects, layout.view);
-      await _refreshPrototypes();
+      await _refreshGroups();
       initialized = true;
     } catch (e) {
       error = _message(e);
@@ -587,6 +591,14 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   Directory get _prototypes => Directory('${store.root.path}/prototypes');
 
+  List<HybridProject> _canvases = const [];
+  late final _hybrids = HybridProjects(store.root);
+
+  Future<void> _refreshGroups() => Future.wait([
+    _refreshPrototypes(),
+    if (showInkExperiments) _refreshHybrids(),
+  ]);
+
   List<PrototypeSummary> _boards = const [];
   bool get _showBoards =>
       initialized && stack == null && !trash && !selecting && !reordering;
@@ -640,6 +652,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     final choice = await showNewDrawingDialog(
       context, store.root, fromImage: _createFromPhoto,
       fromPrototype: stack == null ? _showPrototypes : null,
+      fromHybrid: showInkExperiments && stack == null ? _createHybrid : null,
+      hybridTitle: HybridProjects.nextTitle(_canvases),
       fromVector: (drawing) async {
         final project = await store.create(drawing.name, initializeDrawing: (file) async {
           final doc = Sketch(width: drawing.width, height: drawing.height)

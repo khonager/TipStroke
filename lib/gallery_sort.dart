@@ -38,6 +38,7 @@ enum GalleryCategory {
   image('Image imports'),
   video('Video imports'),
   gif('GIF imports'),
+  hybrid('Hybrid'),
   stack('Stacks');
 
   const GalleryCategory(this.label);

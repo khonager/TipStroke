@@ -1,0 +1,222 @@
+import 'dart:io';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
+import 'package:file_picker/file_picker.dart';
+
+import 'export_destination.dart';
+import 'world/world_book.dart';
+import 'world/world_export_file.dart';
+
+/// The chosen world rectangle is frozen before the sheet or picker can resize
+/// the window. No thumbnail, temporary guide or low-detail display tile is read.
+Future<void> exportHybridRegion(
+  BuildContext context,
+  WorldBook book,
+  Rect bounds,
+) async {
+  final result = await showDialog<String>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _RegionDialog(book, bounds),
+  );
+  if (context.mounted && result != null) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
+  }
+}
+
+class _RegionDialog extends StatefulWidget {
+  const _RegionDialog(this.book, this.area);
+  final WorldBook book;
+  final Rect area;
+  @override
+  State<_RegionDialog> createState() => _RegionState();
+}
+
+class _Cancelled implements Exception {}
+
+class _RegionState extends State<_RegionDialog> {
+  int _scale = 1;
+  bool _repaint = false;
+  bool _busy = false, _cancel = false, _rendering = false;
+  String? _error;
+  int get _w => (widget.area.width * _scale).ceil();
+  int get _h => (widget.area.height * _scale).ceil();
+  bool get _newMix => _scale != 1 && _repaint && widget.book.paintedCells > 0;
+  void _check() {
+    if (_cancel || !mounted) throw _Cancelled();
+  }
+
+  Future<void> _save() async {
+    if (_busy) return;
+    setState(() {
+      _error = null;
+      _busy = true;
+      _cancel = false;
+    });
+    String? receipt;
+    File? stage;
+    try {
+      const mime = 'image/png';
+      final desktop =
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux;
+      final Directory folder;
+      final ExportDestination destination;
+      if (desktop) {
+        final path = await FilePicker.pickDirectory(
+          dialogTitle: 'Save visible canvas to folder',
+        );
+        if (path == null) return;
+        folder = Directory.fromUri(path);
+        destination = ExportDestination.files;
+      } else {
+        final choice = await chooseExportDestination(context, mime);
+        if (choice == null) return;
+        destination = choice;
+        folder = Directory.systemTemp;
+      }
+      _check();
+      setState(() => _rendering = true);
+      stage = await widget.book.exportRegion(
+        folder,
+        widget.area,
+        _scale,
+        mode: _newMix
+            ? WorldExportMode.recomputeWatercolor
+            : WorldExportMode.keepPigment,
+        check: _check,
+      );
+      _check();
+      setState(() => _rendering = false);
+      final name = 'TipStroke-${DateTime.now().microsecondsSinceEpoch}.png';
+      if (desktop) {
+        // Stage in the selected directory so the PNG can be published in one
+        // rename. The desktop file picker otherwise requires all PNG bytes.
+        final target = File.fromUri(folder.uri.resolve(name));
+        if (FileSystemEntity.typeSync(target.path, followLinks: false) !=
+            FileSystemEntityType.notFound) {
+          throw FileSystemException('File already exists', name);
+        }
+        stage.renameSync(target.path);
+        receipt = 'Saved $name';
+      } else {
+        final length = await stage.length();
+        if (!mounted ||
+            !await deliverExportFile(
+              context,
+              destination,
+              stage,
+              name,
+              mime,
+              verifyAndroidBytes: length,
+            ))
+          return;
+        if (destination == ExportDestination.files) receipt = 'PNG saved';
+      }
+      if (mounted) Navigator.pop(context, receipt);
+    } on _Cancelled {
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      _error = 'Could not save this PNG. $e';
+    } finally {
+      if (stage != null) {
+        try {
+          if (await stage.exists()) await stage.delete();
+          await stage.parent.delete();
+        } on FileSystemException {
+          // Never recursively delete the chosen folder or unrelated files.
+        }
+      }
+      if (mounted) setState(() => _busy = _rendering = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final huge = _w * _h > 64000000;
+    return PopScope(
+      canPop: !_busy,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _rendering) setState(() => _cancel = true);
+      },
+      child: AlertDialog(
+        title: const Text('Export visible canvas'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$_w × $_h px · PNG'),
+            const Text(
+              'Transparent background. Pen and shapes redraw at the selected size.',
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final scale in [1, 2, 4])
+                  ChoiceChip(
+                    label: Text('$scale×'),
+                    selected: scale == _scale,
+                    onSelected: _busy
+                        ? null
+                        : (_) => setState(() {
+                            _scale = scale;
+                            _error = null;
+                          }),
+                  ),
+              ],
+            ),
+            if (_scale > 1 && widget.book.paintedCells > 0)
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Recompute watercolor'),
+                subtitle: Text(
+                  _newMix
+                      ? 'Remixes at export size. Grain, color and edges may change.'
+                      : 'Keep the original wash at its saved resolution.',
+                ),
+                value: _repaint,
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() => _repaint = value),
+              ),
+            if (huge)
+              const Text(
+                'Large export. Zoom in to capture a smaller area or allow extra time and disk space.',
+              ),
+            if (_error != null)
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            if (_busy) ...[
+              const SizedBox(height: 12),
+              LinearProgressIndicator(
+                semanticsLabel: _cancel ? 'Stopping export' : 'Preparing PNG',
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: !_busy
+                ? () => Navigator.pop(context)
+                : _rendering && !_cancel
+                ? () => setState(() => _cancel = true)
+                : null,
+            child: Text(_cancel ? 'Stopping…' : 'Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('hybrid-save-png'),
+            onPressed: _busy ? null : _save,
+            child: const Text('Save PNG'),
+          ),
+        ],
+      ),
+    );
+  }
+}

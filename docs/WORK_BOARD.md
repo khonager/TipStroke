@@ -4,6 +4,8 @@
 
 **Shared drawing tools** · [Gallery](../test/shared_svg_creation_test.dart) and [editor](../test/mixed_svg_ui_test.dart) cover drawing on both media, inline point edits, a selected transform, cancellation and opting into a paint copy. [Commands](../test/shared_svg_commands_test.dart) compare partial projections to complete page tiles through append, blank layers, PNG and native exchange. Next check mixed-media stylus shortcuts and large layered documents on hardware.
 
+**Development gallery** · [Hybrid](PROJECT_FORMAT.md#experimental-hybrid-canvas) opens from the regular gallery with a separate versioned store. Validate native file delivery and first paint on hardware. [Desktop picker tests](../test/tip_popup_priority_test.dart) cover outside-click priority. [Toolbar tests](../test/tip_toolbar_labels_test.dart) cover Aa and the distinction between group shortcuts and brush tiles.
+
 **Mixed SVG layers** · [Project format](PROJECT_FORMAT.md#svg-layers-in-a-drawing) covers editable paths and independent ink. [Editor](../test/mixed_svg_ui_test.dart), [storage and PNG](../test/svg_layers_test.dart) and [package](../test/native_svg_test.dart) checks cover the shared history, cancellation, layer order and reopen path. Verify a local import and editable exchange on physical devices. Per-cel vector animation remains in the existing vector editor.
 
 **Desktop pen** · [Input tests](../test/desktop_pen_test.dart) distinguish stylus barrel signals, inverted tips, driver shortcuts and mouse clicks in the editor. Check both physical buttons and contact on each supported tablet driver.
