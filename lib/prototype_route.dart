@@ -8,15 +8,27 @@ import 'display_rotation.dart';
 /// thumbnail-only route. A new editor waits for this route's disposal.
 class PrototypeDrawingRoute extends PageRouteBuilder<void>
     implements DrawingSurfaceRoute {
-  PrototypeDrawingRoute({required WidgetBuilder builder, required this.anchor})
-    : super(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 230),
-        reverseTransitionDuration: const Duration(milliseconds: 190),
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            StationaryViewport(child: builder(context)),
-      );
+  PrototypeDrawingRoute({
+    required WidgetBuilder builder,
+    required this.anchor,
+    required this.landscape,
+    required this.hasOtherLayout,
+    this.startRotated = false,
+  }) : super(
+         opaque: false,
+         transitionDuration: const Duration(milliseconds: 230),
+         reverseTransitionDuration: const Duration(milliseconds: 190),
+         pageBuilder: (context, animation, secondaryAnimation) =>
+             StationaryViewport(child: UprightPanel(child: builder(context))),
+       );
   final Alignment anchor;
+
+  // The selected file keeps its own axes. A physical turn can request a
+  // different existing file only after a successful editor checkpoint.
+  final bool? landscape;
+  final bool hasOtherLayout;
+  final bool startRotated;
+  Orientation? reopenFor;
   final _reveal = ValueNotifier<double>(0);
   Timer? _wheel;
   bool _closing = false;

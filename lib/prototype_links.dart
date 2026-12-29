@@ -17,12 +17,14 @@ class PrototypeLinks extends StatefulWidget {
     required this.pageId,
     this.play = false,
     this.alternate = false,
+    this.turnedEditor = false,
   });
 
   final PrototypeProject project;
   final String pageId;
   final bool play;
   final bool alternate;
+  final bool turnedEditor;
 
   @override
   State<PrototypeLinks> createState() => _PrototypeLinksState();
@@ -56,6 +58,39 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
   void initState() {
     super.initState();
     if (widget.play || !_missingLayout) _load();
+  }
+
+  Orientation? _window;
+  late bool _turnedEditor = widget.turnedEditor;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.project.width == widget.project.height) return;
+    // Honour the board's explicit selection at launch. A subsequent turn
+    // follows the new window orientation even after manual preview rotation.
+    final next = MediaQuery.orientationOf(context);
+    final last = _window;
+    _window = next;
+    if (last == null || next == last) return;
+    final alternate =
+        (next == Orientation.landscape) !=
+        (widget.project.width > widget.project.height);
+    if (!widget.play) {
+      // Keep the destination of an in-flight edit stable. Rotate the entire
+      // editor for a missing variant so resize handles and ink stay together.
+      if (_busy || _drag != null || _missingLayout) return;
+      _selected = null;
+      if (!widget.project.hasAlternate(_id)) {
+        _turnedEditor = alternate;
+        return;
+      }
+    }
+    // Back should stay on the device's current axis after a physical turn.
+    for (var i = 0; i < _history.length; i++) {
+      _history[i] = (id: _history[i].id, alternate: alternate);
+    }
+    if (_alternate != alternate) _show(_id, alternate);
   }
 
   @override
@@ -351,7 +386,7 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
           : image.width / image.height,
       child: LayoutBuilder(
         // Retire any held gesture when the same pixels turn under a finger.
-        key: ValueKey((_id, _alternate)),
+        key: ValueKey((_id, _alternate, _turnedEditor)),
         builder: (context, constraints) {
           final size = constraints.biggest;
           final alternate = _alternate;
@@ -505,6 +540,11 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
                 'Rotated preview',
                 style: TextStyle(color: canvasAccent),
               ),
+            if (!widget.play && _turnedEditor)
+              const Text(
+                'Rotated view · editing original',
+                style: TextStyle(color: canvasAccent),
+              ),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(8),
@@ -522,7 +562,11 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
                       )
                     : _image == null
                     ? const Center(child: CircularProgressIndicator())
-                    : _artwork(_image!),
+                    : RotatedBox(
+                        // Rotate both the drawing and the complete gesture surface.
+                        quarterTurns: !widget.play && _turnedEditor ? 1 : 0,
+                        child: _artwork(_image!),
+                      ),
               ),
             ),
             if (!widget.play) _tools(),

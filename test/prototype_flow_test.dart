@@ -57,6 +57,145 @@ Future<void> _disposeFixture(WidgetTester t, Directory support) async {
 }
 
 void main() {
+  for (final authored in [false, true]) {
+    testWidgets(
+      'Drawing turns with the phone, preserving ${authored ? "both authored layouts" : "the original file"}',
+      (t) async {
+        const portrait = Size(460, 920), landscape = Size(920, 460);
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = portrait;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+        final support = Directory.systemTemp.createTempSync('turn-screen-');
+        addTearDown(() {
+          if (support.existsSync()) support.deleteSync(recursive: true);
+        });
+        final book = (await t.runAsync(() async {
+          final book = await PrototypeProject.create(
+            support,
+            'Tour',
+            width: 240,
+            height: 400,
+          );
+          if (authored) await book.addAlternate(book.start);
+          return book;
+        }))!;
+        final home = book.start;
+        final file = book.artwork(home);
+        await t.pumpWidget(
+          MaterialApp(
+            theme: tipStrokeTheme(),
+            home: PrototypeBoard(
+              preferencesRoot: support,
+              project: book,
+              editor: (p) => DrawingPage(
+                sketchFile: p.sketchFile,
+                brushDirectory: support,
+                title: p.name,
+              ),
+            ),
+          ),
+        );
+        await t.tap(find.text('Draw'));
+        final surface = find.byKey(const ValueKey('drawing-surface'));
+        dynamic editor() => t.state(find.byType(DrawingPage));
+        dynamic paper() => editor().surface.currentState;
+        Future<void> check({required bool turned}) async {
+          final target = book.artwork(home, alternate: turned && authored);
+          final turns = turned && !authored ? 1 : 0;
+          await until(
+            t,
+            () =>
+                surface.evaluate().length == 1 &&
+                t
+                        .widget<DrawingPage>(find.byType(DrawingPage))
+                        .sketchFile!
+                        .path ==
+                    target.path &&
+                paper().fittedTurns == turns,
+            'orientation $turned',
+          );
+          expect((
+            editor().doc.width,
+            editor().doc.height,
+          ), turned && authored ? (400, 240) : (240, 400));
+          expect(editor().doc.galleryRotationQuarterTurns, 0);
+          final p = paper();
+          final scale = p.base * p.zoom as double;
+          final view = t.getSize(surface);
+          final coords = <Offset>[];
+          for (final x in [0.0, editor().doc.width.toDouble() as double]) {
+            for (final y in [0.0, editor().doc.height.toDouble() as double]) {
+              final point =
+                  (p.origin as Offset) +
+                  (p.rotate(Offset(x, y) * scale, p.rotation) as Offset);
+              expect(
+                (Offset.zero & view).inflate(.001).contains(point),
+                isTrue,
+              );
+              expect(
+                ((p.logical(point) as Offset) - Offset(x, y)).distance,
+                lessThan(.0001),
+              );
+              coords.add(point);
+            }
+          }
+          final bounds = Rect.fromPoints(coords.first, coords.last);
+          expect(
+            bounds.size.aspectRatio,
+            closeTo(turned ? 400 / 240 : 240 / 400, .0001),
+          );
+        }
+
+        await check(turned: false);
+        await t.dragFrom(
+          t.getCenter(surface) - const Offset(14, 0),
+          const Offset(28, 0),
+        );
+        await t.pump();
+        expect(editor().doc.tiles, isNotEmpty);
+        t.view.physicalSize = landscape;
+        await check(turned: true);
+        if (authored) expect(editor().doc.tiles, isEmpty);
+        await t.dragFrom(
+          t.getCenter(surface) + const Offset(0, 25),
+          const Offset(16, 0),
+        );
+        await t.pump();
+        expect(editor().doc.tiles, isNotEmpty);
+        t.view.physicalSize = portrait;
+        await check(turned: false);
+        expect(editor().doc.tiles, isNotEmpty);
+        await t.binding.handlePopRoute();
+        await until(
+          t,
+          () =>
+              find.byType(DrawingPage).evaluate().isEmpty &&
+              t.widget<IconButton>(key('layout')).onPressed != null,
+          'final checkpoint',
+        );
+        expect(book.hasAlternate(home), authored);
+        await t.runAsync(() async {
+          final original = Sketch();
+          expect(await SketchStore(file).open(original), isTrue);
+          expect(original.galleryRotationQuarterTurns, 0);
+          expect(original.tiles, isNotEmpty);
+          if (authored) {
+            final other = Sketch();
+            expect(
+              await SketchStore(book.artwork(home, alternate: true))
+                  .open(other),
+              isTrue,
+            );
+            expect((other.width, other.height), (400, 240));
+            expect(other.tiles, isNotEmpty);
+          }
+        });
+        await _disposeFixture(t, support);
+      },
+    );
+  }
+
   testWidgets(
     'Create, draw, link, play three screens and reopen from Drawings',
     (t) async {

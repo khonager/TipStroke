@@ -396,6 +396,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     if (taps == 1) _timelineKey.currentState?.pausePlayback();
     if (_canvasContacts.remove(event.pointer) && _canvasContacts.isEmpty) {
+      if (_pendingTurn != null) _scheduleTurn();
       _warmLayerThumbnails();
     }
   }
@@ -623,6 +624,58 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (!current) _time?.pause();
     stylusHost.setActive(current);
     if (!current) surface.currentState?._clearStylusHover();
+    final route = ModalRoute.of(context);
+    if (route is PrototypeDrawingRoute && route.landscape != null) {
+      final next = MediaQuery.orientationOf(context);
+      if (_prototypeWindow == null) {
+        _viewTurn = route.startRotated;
+      } else if (_prototypeWindow != next && current) {
+        _pendingTurn = next;
+        _scheduleTurn();
+      }
+      _prototypeWindow = next;
+    }
+  }
+
+  Orientation? _prototypeWindow, _pendingTurn;
+  bool _viewTurn = false;
+  bool _switchingLayout = false;
+
+  // Don't re-map the coordinate system under a live pointer. Switch files
+  // through the ordinary save/exit path, and only on an actual axis change.
+  void _scheduleTurn() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || !ready || _pendingTurn == null ||
+          _canvasContacts.isNotEmpty || _switchingLayout) return;
+      final orientation = _pendingTurn!;
+      _pendingTurn = null;
+      final route = ModalRoute.of(context);
+      if (route is! PrototypeDrawingRoute || !route.isCurrent ||
+          !_canDrop || _replay != null || _replacing || _transform != null ||
+          _photoSession != null || doc.hasFloatingMove || doc.region != null ||
+          doc.liveRecording || exiting) return;
+      final turn = (orientation == Orientation.landscape) != route.landscape;
+      if (!route.hasOtherLayout) {
+        // Only the camera turns. No alternate or gallery rotation is saved.
+        route.reopenFor = orientation;
+        if (turn != _viewTurn) {
+          setState(() => _viewTurn = turn);
+          if (turn) _layerNotice('Rotated view · editing original');
+        }
+        return;
+      }
+      if (!turn) return;
+      setState(() => _switchingLayout = true);
+      try {
+        await _returnToBoard();
+        if (!route.isActive || !route.isCurrent) {
+          route.reopenFor = _pendingTurn ?? orientation;
+        }
+      } finally {
+        if (mounted && route.isCurrent) setState(() => _switchingLayout = false);
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   void _hostShortcut(String shortcut, int? timeMs) async {
@@ -1380,6 +1433,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     if (mounted) {
       setState(() => ready = true);
+      if (_pendingTurn != null) _scheduleTurn();
       final history = widget.pageHistory;
       if (history?.pendingRedo case final redo?) {
         history!.pendingRedo = null;
@@ -2929,7 +2983,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           builder: (tools) => _buildEditor(context, screen, tools),
         );
       }
-      return _buildEditor(context, screen);
+      final editor = _buildEditor(context, screen);
+      return _prototypeWindow == null ? editor :
+          AbsorbPointer(absorbing: _switchingLayout, child: editor);
     },
   );
 
@@ -3511,6 +3567,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 !filling && !animationPlaying && doc.region == null
                 ? route : null,
             returnToBoard: _returnToBoard,
+            turnView: _viewTurn,
             replay: _replay,
             glyphGuide: widget.glyphGuide,
             showPhotoTransform: _showPhotoTransform,
@@ -3957,7 +4014,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     key: _canvasHeader,
                     edges: edges,
                     besideCamera: besideCamera,
-                    title: widget.title,
+                    title: _viewTurn ? 'Rotated view · ${widget.title}' : widget.title,
                     spanHandle: spanHandle,
                     narrowHandle: narrowHandle,
                     colors: inkControls,
@@ -4373,10 +4430,12 @@ class _Paper extends StatefulWidget {
   final String? glyphGuide;
   final ValueNotifier<ui.Image?>? replay;
   final PrototypeDrawingRoute? board;
+  final bool turnView;
   final Future<void> Function()? returnToBoard;
   const _Paper({
     this.board,
     this.returnToBoard,
+    this.turnView = false,
     this.replay,
     this.glyphGuide,
     this.replacement,
@@ -5309,12 +5368,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   int fittedTurns = 0;
+  int get _viewTurns => (widget.doc.galleryRotationQuarterTurns +
+      (widget.turnView ? 1 : 0)) % 4;
   void restoreOrientation() {
-    fittedTurns = widget.doc.galleryRotationQuarterTurns;
+    fittedTurns = _viewTurns;
     rotation = fittedTurns * math.pi / 2;
   }
 
   void saveOrientation() {
+    if (widget.turnView) return;
     if (_beforeGap != null || widget.replay != null) return;
     final turns = (rotation / (math.pi / 2)).round() % 4;
     if (widget.doc.galleryRotationQuarterTurns == turns) return;
@@ -5333,7 +5395,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       )
       .clamp(.01, 256 / View.of(context).devicePixelRatio);
 
-  double get _fitAngle => widget.doc.galleryRotationQuarterTurns * math.pi / 2;
+  double get _fitAngle => _viewTurns * math.pi / 2;
 
   void _animateFit() {
     final start = fitStart;
@@ -5358,7 +5420,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   double _targetScale(bool actualPixels) => actualPixels
       ? 1 / View.of(context).devicePixelRatio
-      : _fitScale(widget.doc.galleryRotationQuarterTurns);
+      : _fitScale(_viewTurns);
 
   void _finishFit(bool actualPixels) {
     fitStart = null;
@@ -5684,6 +5746,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   @override
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
+    if (old.turnView != widget.turnView) {
+      _interruptFit();
+      quickFit.cancel();
+      restoreOrientation();
+      zoom = 1;
+      pan = Offset.zero;
+      _edgeInputTransform = null;
+    }
     if (_layerPickPointer != null &&
         (old.doc != widget.doc || generation != widget.doc.generation ||
             old.drawingAction != widget.drawingAction || widget.navigationOnly)) {
