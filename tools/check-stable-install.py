@@ -100,7 +100,7 @@ if __name__ == '__main__':
             await_ui('Untitled', True)
             await_ui('Canvas actions')
         visible_ink()
-        adb('shell', 'input', 'keyevent', 'BACK')
+        await_ui('Back', True)
         await_ui('New drawing')
         await_ui('Untitled')
         adb('shell', 'am', 'force-stop', APP)
