@@ -4283,7 +4283,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       child: Focus(
         autofocus: true,
         skipTraversal: true,
-        onKeyEvent: defaultTargetPlatform == TargetPlatform.linux ||
+        onKeyEvent: TabletButtons.desktop ||
             defaultTargetPlatform == TargetPlatform.android ? (_, event) {
           if (event is KeyUpEvent ||
               FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) {
@@ -4618,6 +4618,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   );
 
   int barrel = 0;
+  final _shortcutContacts = <int>{};
   final hoverPoint = ValueNotifier<Offset?>(null);
   late final _laser = LaserPointer(this);
   int? _laserPointer, _layerPickPointer;
@@ -4781,11 +4782,16 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     )).closed.then((_) => _capacityWarning = false);
   }
 
+  bool _drawWithPenEnd(PointerEvent e) =>
+      e.kind == PointerDeviceKind.invertedStylus && TabletButtons.desktop &&
+      widget.gestures.penEnd == PenEnd.draw;
+
   bool _bufferPenDown(PointerEvent e) {
     final doc = widget.doc;
     // Barrel shortcuts have already had first refusal. A held or unassigned
     // button does not make an ordinary tip contact a different paint tool.
     final drawing = switch (e.kind) {
+      PointerDeviceKind.invertedStylus when _drawWithPenEnd(e) => e.buttons & kStylusContact != 0,
       PointerDeviceKind.stylus => e.buttons == 0 || e.buttons & kStylusContact != 0,
       PointerDeviceKind.mouse => e.buttons & kPrimaryMouseButton != 0,
       PointerDeviceKind.touch => widget.gestures.drag == FingerDrag.draw,
@@ -4930,6 +4936,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (!pen(e)) return false;
     lastPenEvent = e;
     lastPenPoint = logical(e.localPosition);
+    // Win32 can set PEN_FLAG_ERASER (Flutter's secondary button) and
+    // PEN_FLAG_INVERTED together. The end must never also invoke Undo.
+    if (TabletButtons.desktop && e.kind == PointerDeviceKind.invertedStylus) {
+      barrel = 0;
+      return false;
+    }
     final pressed = e.buttons & (kPrimaryStylusButton | kSecondaryStylusButton);
     final fresh = pressed & ~barrel;
     barrel = pressed;
@@ -4948,6 +4960,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             timeMs: e.timeStamp.inMilliseconds,
           ) ||
           consumed;
+    // A desktop pen may report a held shortcut before tip contact. Keep
+    // that entire contact out of the brush, even if the action only switches
+    // tools. Unassigned buttons continue to allow normal contact.
+    if (TabletButtons.desktop && (e is PointerDownEvent || active == null)) {
+      if ((pressed & kPrimaryStylusButton != 0 && widget.gestures.primary != PenShortcut.none) ||
+          (pressed & kSecondaryStylusButton != 0 && widget.gestures.secondary != PenShortcut.none)) {
+        return true;
+      }
+    }
     return consumed;
   }
 
@@ -6681,7 +6702,24 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final camera = viewportDraining && (mousePan || _cameraTouch(e));
     if (!viewportPending) flushReleasedInk();
     if (_finishingErase) return;
-    if (defaultTargetPlatform == TargetPlatform.linux && pen(e) && e.buttons & kStylusContact == 0) {
+    if (TabletButtons.desktop && !widget.navigationOnly) {
+      if ((e.kind == PointerDeviceKind.invertedStylus && widget.gestures.penEnd == PenEnd.disabled) ||
+          (pen(e) && TabletButtons.holdingShortcut(widget.gestures))) {
+        _shortcutContacts.add(e.pointer);
+        return;
+      }
+      if (e.kind == PointerDeviceKind.mouse) {
+        final button = TabletButtons.signal(e);
+        final action = button == null ? null : widget.gestures.tabletButtons[button];
+        if (action != null && action != PenShortcut.none) {
+          _shortcutContacts.add(e.pointer);
+          if (pointers.isEmpty) widget.onShortcut(action, logical(e.localPosition));
+          return;
+        }
+        if (!mousePan && e.buttons & kPrimaryMouseButton == 0) return;
+      }
+    }
+    if (TabletButtons.desktop && pen(e) && e.buttons & kStylusContact == 0) {
       _hoverButtonPointer = e.pointer;
       if (!widget.navigationOnly) barrelAction(e);
       return;
@@ -6720,7 +6758,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       navigating = false;
     }
     _clearStylusHover();
-    if (!widget.navigationOnly && barrelAction(e)) return;
+    if (!widget.navigationOnly && barrelAction(e)) {
+      if (TabletButtons.desktop) _shortcutContacts.add(e.pointer);
+      return;
+    }
     var buffered = false;
     if (viewportPending && !camera && !widget.navigationOnly && !_hand && !_pointing && !_pickingLayer) {
       // Desk-only taps have no paint transaction. Decide admission on the
@@ -6729,7 +6770,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         if (!_bufferPenDown(e)) return;
         buffered = true;
       } else if (e.kind == PointerDeviceKind.touch ||
-          e.kind == PointerDeviceKind.invertedStylus || widget.drawingAction != null ||
+          (e.kind == PointerDeviceKind.invertedStylus && !_drawWithPenEnd(e)) || widget.drawingAction != null ||
           widget.onColorPoint != null || widget.vector != null ||
           widget.doc.aids.placing != null || widget.doc.hasFloatingMove) {
         return;
@@ -6855,7 +6896,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (!widget.doc.hasFloatingMove && !canvasBounds.contains(p)) {
       // Preserve desk taps, including those within a wide tip of the edge.
       if (widget.onColorPoint == null && widget.drawingAction == null &&
-          shadow == null && e.kind != PointerDeviceKind.invertedStylus &&
+          shadow == null && (e.kind != PointerDeviceKind.invertedStylus || _drawWithPenEnd(e)) &&
           (widget.doc.tool == DrawingTool.pen || widget.doc.tool == DrawingTool.pencil)) {
         _deskDown = e;
         _lastTilt = _contactTilt(penAngles(e).tilt, start: true);
@@ -6879,6 +6920,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     if (e.kind == PointerDeviceKind.invertedStylus &&
+        (!TabletButtons.desktop || widget.gestures.penEnd == PenEnd.erase) &&
         widget.drawingAction == null &&
         (widget.doc.tool == DrawingTool.pen ||
             widget.doc.tool == DrawingTool.pencil)) {
@@ -7052,6 +7094,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void drag(PointerMoveEvent e) {
+    if (_shortcutContacts.contains(e.pointer)) return;
     if (_processing.releasing) _processing.noteInteraction();
     if (_pendingTouch?.event.pointer == e.pointer) _startPendingTouch();
     if (_hoverButtonPointer == e.pointer) {
@@ -7063,7 +7106,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       return;
     }
-    if (defaultTargetPlatform == TargetPlatform.linux && pen(e) && e.buttons & kStylusContact == 0 && pointers.containsKey(e.pointer)) {
+    if (TabletButtons.desktop && pen(e) && e.buttons & kStylusContact == 0 && pointers.containsKey(e.pointer)) {
       end(e);
       _hoverButtonPointer = e.pointer;
       return;
@@ -7268,6 +7311,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void end(PointerEvent e, {bool cancel = false, bool implicitLift = false}) {
+    if (_shortcutContacts.remove(e.pointer)) {
+      if (pen(e)) {
+        barrel = cancel ? 0 : e.buttons & (kPrimaryStylusButton | kSecondaryStylusButton);
+        if (lastPenEvent?.pointer == e.pointer) lastPenEvent = null;
+      }
+      return;
+    }
     if (_pendingTouch?.event.pointer == e.pointer) {
       if (cancel) {
         _pendingTouch = null;

@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Desktop pen** · [Input tests](../test/desktop_pen_test.dart) distinguish stylus barrel signals, inverted tips, driver shortcuts and mouse clicks in the editor. Check both physical buttons and contact on each supported tablet driver.
+
 **Drawing progress** · [Playback tests](../test/progress_replay_test.dart) cover slow rendering, held frames and skipping to complete states at display time. [Export tests](../test/progress_export_test.dart) check the independent full-resolution timeline and layered edits.
 
 **Colors** · [Picker tests](../test/color_session_test.dart) cover cancellation, manual changes, the fitted recents grid, reduced motion and average display interpolation. Check pen input and system Back on a physical tablet.

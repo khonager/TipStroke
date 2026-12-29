@@ -14,6 +14,15 @@ enum FingerDrag {
   final String label;
 }
 
+enum PenEnd {
+  erase('Temporary eraser'),
+  draw('Use the selected tool'),
+  disabled('Ignore contact');
+
+  const PenEnd(this.label);
+  final String label;
+}
+
 enum PenShortcut {
   none('Disabled'),
   undo('Undo'),
@@ -41,6 +50,7 @@ class GestureOptions {
       three = PenShortcut.redo,
       primary = PenShortcut.eraser,
       secondary = PenShortcut.undo;
+  PenEnd penEnd = PenEnd.erase;
   final tabletButtons = <String, PenShortcut>{};
   int holdMs = 420, fillAnimationMs = 500;
   // Keep the persisted duration compatible with existing and native settings.
@@ -73,6 +83,7 @@ class GestureOptions {
     'systemPencilActions': systemPencilActions,
     'primary': primary.name,
     'secondary': secondary.name,
+    if (penEnd != PenEnd.erase) 'penEnd': penEnd.name,
     'holdMs': holdMs,
     'fillAnimationMs': fillAnimationMs,
     'smudge': smudge,
@@ -108,6 +119,7 @@ class GestureOptions {
     }
     primary = readEnum(PenShortcut.values, 'primary', primary);
     secondary = readEnum(PenShortcut.values, 'secondary', secondary);
+    penEnd = readEnum(PenEnd.values, 'penEnd', penEnd);
     if (json['holdMs'] case final int v) holdMs = v.clamp(150, 1500);
     if (json['fillAnimationMs'] case final int v) {
       fillAnimationMs = v.clamp(0, 25000);
