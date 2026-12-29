@@ -12,6 +12,8 @@ import 'sketch_store.dart';
 import 'vector_art.dart';
 import 'vector_editor.dart';
 
+part 'sample_visibility.dart';
+
 const _assets = 'assets/samples/';
 
 enum SampleDrawing {
@@ -84,25 +86,42 @@ class SampleLibrary {
 
   Future<void> load() async {
     visible = !await _removed.exists();
+    entries
+      ..clear()
+      ..addEntries(SampleDrawing.values.map((s) => MapEntry(s.id, s)));
     opened.clear();
-    if (!await _root.exists()) return;
-    if (!visible) {
-      await _root.delete(recursive: true);
-      return;
-    }
-    await for (final entry in _root.list(followLinks: false)) {
-      if (entry is! Directory) continue;
-      final id = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
-      if (entries.containsKey(id)) {
+    if (await _root.exists()) {
+      await for (final entry in _root.list(followLinks: false)) {
+        if (entry is! Directory) continue;
+        final id = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+        // Older builds allowed editing the bundled examples in place.
+        // Unlisted revisions may contain irreplaceable work.
+        if (!entries.containsKey(id)) continue;
         try {
           opened[id] = await store.readProject(entry);
         } on Exception catch (error) {
           debugPrint('Could not read sample $id: $error');
         }
-      } else if (id.startsWith('.creating-') || id.startsWith('sample-')) {
-        await entry.delete(recursive: true);
       }
     }
+    await loadSampleVisibility();
+  }
+
+  /// Never give a writable editor the original cached sample. For fresh
+  /// examples unpack once into the session, bypassing the cache entirely.
+  Future<GalleryProject?> edit(
+    SampleDrawing sample,
+    Future<void> Function(GalleryProject) show,
+  ) async {
+    final cache = Directory('${_root.path}/${sample.id}');
+    final source = await cache.exists() ? await open(sample) : null;
+    return SampleEdit.run(
+      store,
+      sample.title,
+      show,
+      cached: source,
+      initialize: sample.initialize,
+    );
   }
 
   Future<GalleryProject> open(SampleDrawing sample) async {
@@ -132,12 +151,13 @@ class SampleLibrary {
   }
 
   Future<void> remove() async {
-    await _removed.create();
+    await hideSampleStack();
     await load();
   }
 
   Future<void> restore() async {
     if (await _removed.exists()) await _removed.delete();
+    await restoreSampleVisibility();
     await load();
   }
 }

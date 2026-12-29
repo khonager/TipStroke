@@ -1,10 +1,15 @@
 import 'drawing_time.dart';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'page_book.dart';
 import 'gallery_manifest.dart';
+import 'sketch.dart' show Sketch;
+import 'sketch_store.dart';
+
+part 'sample_edit.dart';
 
 class GalleryProject {
   GalleryProject(
@@ -77,9 +82,9 @@ class GalleryStore {
 
   Future<GalleryProject> refresh(GalleryProject project) => readProject(project.directory);
 
-  Future<GalleryProject> readProject(Directory dir) async {
+  Future<GalleryProject> readProject(Directory dir, {String? previewTitle}) async {
     final name = File('${dir.path}/name.txt');
-    final title = await name.readAsString();
+    final title = previewTitle ?? await name.readAsString();
     final header = File('${dir.path}/pages.json');
     final book = await header.exists() ? await PageBook.open(dir) : null;
     final manifest = book?.artwork(book.currentId) ?? File('${dir.path}/sketch.bin');
@@ -128,8 +133,13 @@ class GalleryStore {
   Future<List<GalleryProject>> _listDirectory(Directory directory) async {
     final results = <GalleryProject>[];
     final batch = <Directory>[];
-    Future<GalleryProject?> summary(Directory dir) async =>
-        await File('${dir.path}/name.txt').exists() ? await readProject(dir) : null;
+    Future<GalleryProject?> summary(Directory dir) async {
+      if (await File('${dir.path}/name.txt').exists()) return readProject(dir);
+      if (directory.path == _projects.path && await SampleEdit._recover(dir)) {
+        return readProject(dir);
+      }
+      return null;
+    }
     Future<void> collect() async {
       results.addAll(
         (await Future.wait(batch.map(summary))).whereType<GalleryProject>(),
@@ -138,7 +148,7 @@ class GalleryStore {
     }
 
     await for (final entry in directory.list(followLinks: false)) {
-      if (entry is! Directory || entry.path.split('/').last.startsWith('.'))
+      if (entry is! Directory || entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty).startsWith('.'))
         continue;
       batch.add(entry);
       if (batch.length == 16) await collect();

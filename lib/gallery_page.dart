@@ -70,15 +70,13 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   late GalleryLayout layout;
   late SampleLibrary samples;
   bool get inSamples => stack == SampleLibrary.stackId;
-  bool get showSamples => initialized && !trash && !selecting &&
+  bool get showSamples => initialized && !trash &&
       !reordering && stack == null && samples.visible;
 
   Future<void> _openSample(SampleDrawing sample) => _perform(() async {
-    final project = await samples.open(sample);
-    await _open(project);
-    await galleryThumbnail(project).evict();
-    samples.opened[sample.id] = await store.refresh(project);
-  }, reloadGallery: false);
+    final copy = await samples.edit(sample, _open);
+    if (copy != null && mounted) stack = null;
+  });
 
   Future<void> _saveSample(SampleDrawing sample) => _perform(() async {
     final copy = await samples.saveCopy(sample);
@@ -93,7 +91,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete Samples?'),
-        content: const Text('This removes the stack and permanently deletes its working files and edits. Copies saved in Drawings are safe.'),
+        content: const Text('Remove this stack from the gallery? You can restore Samples from Gallery options. Your drawings stay in place.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
@@ -671,7 +669,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   List<PrototypeSummary> _boards = const [];
   bool get _showBoards =>
-      initialized && stack == null && !trash && !selecting && !reordering;
+      initialized && stack == null && !trash && !reordering;
 
   Future<void> _refreshPrototypes() async {
     try {
@@ -1026,15 +1024,45 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     });
   }
 
+  List<SampleDrawing> get _selectedSamples => [
+    for (final sample in samples.entries.values)
+      if (samples.visible && selected.contains(sample.id)) sample,
+  ];
+
+  Future<void> _exportSelection() async {
+    final chosen = projects.where((p) => selected.contains(p.id)).toList();
+    final bundled = _selectedSamples;
+    if (bundled.isEmpty) {
+      return exportGallerySelection(context, chosen, layout: layout);
+    }
+    // Build the virtual stack only in the export. Never put asset IDs into
+    // organization.json or the ordinary move / reorder commands.
+    await _perform(() async {
+      final exportLayout = GalleryLayout(layout.root)
+        ..order.addAll(layout.order)
+        ..stacks.addAll(layout.stacks)
+        ..membership.addAll(layout.membership);
+      if (!inSamples) exportLayout.stacks[SampleLibrary.stackId] = 'Samples';
+      for (final sample in bundled) {
+        final project = await samples.open(sample);
+        chosen.add(project);
+        if (!inSamples) exportLayout.move(project.id, SampleLibrary.stackId);
+      }
+      if (mounted) await exportGallerySelection(context, chosen, layout: exportLayout);
+    }, reloadGallery: false);
+  }
+
   Future<void> _changeSelection({required bool duplicate}) async {
     final chosen = projects.where((p) => selected.contains(p.id)).toList();
-    if (busy || chosen.isEmpty) return;
+    final bundled = _selectedSamples;
+    final count = chosen.length + bundled.length;
+    if (busy || count == 0) return;
     if (!duplicate) {
       final proceed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(
-            'Move ${chosen.length} selected ${chosen.length == 1 ? 'drawing' : 'drawings'} to Trash?',
+            'Move $count selected ${count == 1 ? 'drawing' : 'drawings'} to Trash?',
           ),
           actions: [
             TextButton(
@@ -1064,7 +1092,22 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           firstError ??= e;
         }
       }
+      for (final sample in bundled) {
+        try {
+          if (duplicate) {
+            await samples.saveCopy(sample);
+          } else {
+            await samples.trashSample(sample);
+          }
+          selected.remove(sample.id);
+        } catch (e) {
+          firstError ??= e;
+        }
+      }
       selecting = selected.isNotEmpty;
+      if (inSamples && (!samples.visible || (duplicate && !selecting))) {
+        stack = null;
+      }
       if (firstError != null) throw firstError;
     });
   }
@@ -1117,7 +1160,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   Widget _sweepSelection(List<String> ids, Widget child) {
     if (!selecting || busy) return Listener(child: GestureDetector(child: child));
-    Iterable<String> members(String id) => layout.stacks.containsKey(id)
+    Iterable<String> members(String id) => id == SampleLibrary.stackId
+        ? samples.entries.keys : layout.stacks.containsKey(id)
         ? layout.visibleIds(projects, id) : [id];
 
     void extend() {
@@ -1155,7 +1199,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       dragStartBehavior: DragStartBehavior.down,
       onHorizontalDragStart: (details) {
         final id = _selectionAt(details.globalPosition);
-        if (id == null) return;
+        if (id == null || !ids.contains(id)) return;
         _stopDragScroll();
         _sweep = (start: ids.indexOf(id), before: Set.of(selected),
             add: !members(id).every(selected.contains));
@@ -1273,7 +1317,9 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
         : inSamples
         ? samples.entries.keys.toList()
         : _draftOrder ?? _sorted(stack, byId);
-    final visibleDrawings = stack == null ? byId.keys : ids;
+    final visibleDrawings = stack == null
+        ? [...byId.keys, if (showSamples) ...samples.entries.keys]
+        : ids;
     final allSelected =
         visibleDrawings.isNotEmpty && visibleDrawings.every(selected.contains);
     return PopScope<void>(
@@ -1334,7 +1380,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           actions: editingView ? [
             TextButton(onPressed: busy ? null : _infoDraft != null ? _applyInfo : _applySort, child: const Text('Apply')),
           ] : [
-            if (inSamples)
+            if (inSamples && !selecting)
               IconButton(
                 tooltip: 'Delete Samples',
                 onPressed: busy ? null : _deleteSamples,
@@ -1434,11 +1480,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                 icon: const TipIcon(Icons.ios_share),
                 onPressed: busy || selected.isEmpty
                     ? null
-                    : () => exportGallerySelection(
-                        context,
-                        projects.where((p) => selected.contains(p.id)).toList(),
-                        layout: layout,
-                      ),
+                    : _exportSelection,
               ),
               if (inlineSelection) ...[
                 IconButton(
@@ -1471,7 +1513,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                   ],
                 ),
             ],
-            if (initialized && !trash && !selecting && !reordering && !inSamples)
+            if (initialized && !trash && !selecting && !reordering)
               PopupMenuButton<String>(
                 tooltip: 'Gallery options',
                 enabled: !busy,
@@ -1498,7 +1540,9 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     _toggleTrash();
                   }
                 },
-                itemBuilder: (_) => [
+                itemBuilder: (_) => inSamples ? const [
+                  PopupMenuItem(value: 'select', child: Text('Select drawings')),
+                ] : [
                   if (stack != null) ...[
                     const PopupMenuItem(value: 'rename', child: Text('Rename stack')),
                     const PopupMenuItem(value: 'unstack', child: Text('Unstack')),
@@ -1515,7 +1559,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                   ),
                   if (widget.openIcons != null)
                     const PopupMenuItem(value: 'icons', child: Text('Icon legend')),
-                  if (stack == null && !samples.visible)
+                  if (stack == null && samples.canRestoreSamples)
                     const PopupMenuItem(value: 'restoreSamples', child: Text('Restore Samples')),
                   if (stack == null)
                     const PopupMenuItem(value: 'review', child: Text('Year in review')),
@@ -1565,7 +1609,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
               if (inSamples)
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Text('Samples can change with app updates. Choose Save a copy from a drawing’s menu to keep it and your edits.'),
+                  child: Text('Your first edit saves a separate drawing in Drawings. The sample stays here.'),
                 ),
               if (trash && projects.isNotEmpty)
                 Padding(

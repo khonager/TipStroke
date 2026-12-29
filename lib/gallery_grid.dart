@@ -267,7 +267,7 @@ extension _GalleryGrid on _GalleryPageState {
         artworkRatios: cells.map((id) {
           if (id == _prototypeGroup || _isHybridCell(id)) return 1.35;
           if (boards[id] case final board?) return board.ratio;
-          if (id == SampleLibrary.stackId) return SampleDrawing.values.first.ratio;
+          if (id == SampleLibrary.stackId) return samples.entries.values.first.ratio;
           if (inSamples) return samples.opened[id]?.aspectRatio ?? samples.entries[id]!.ratio;
           return byId[id]?.aspectRatio ?? piles[id]?.first.aspectRatio ?? 1.4;
         }),
@@ -304,7 +304,7 @@ extension _GalleryGrid on _GalleryPageState {
               final hybrid = group == GalleryCategory.hybrid;
               return InkWell(
                 key: ValueKey(hybrid ? _hybridGroup : _prototypeGroup),
-                onTap: busy || editingView ? null : hybrid ? _openHybrids : _openPrototypes,
+                onTap: busy || editingView || selecting ? null : hybrid ? _openHybrids : _openPrototypes,
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: masonry.gap),
                   child: Row(children: [
@@ -338,7 +338,7 @@ extension _GalleryGrid on _GalleryPageState {
                 : board?.pageCount ?? (count == 0
                     ? (empty ? 'Link screens' : 'New prototype')
                     : count == 1 ? '1 prototype' : '$count prototypes');
-            final VoidCallback? open = busy || editingView ? null
+            final VoidCallback? open = busy || editingView || selecting ? null
                 : canvas != null ? () => _openHybrid(canvas)
                 : hybrid ? (empty ? _newHybrid : _openHybrids)
                 : board != null ? () => _openBoard(board)
@@ -387,7 +387,9 @@ extension _GalleryGrid on _GalleryPageState {
               project = byId[id],
               name = sampleStack ? 'Samples' : sample?.title ?? project?.name ?? layout.stacks[id]!;
           final members = piles[id] ?? const <GalleryProject>[];
-          final group = project != null
+          final group = sampleStack
+              ? samples.entries.keys.toList()
+              : project != null || sample != null
               ? [id]
               : members.map((p) => p.id).toList();
           final checked = group.isNotEmpty && group.every(selected.contains);
@@ -635,11 +637,15 @@ extension _GalleryGrid on _GalleryPageState {
           if (editingView) return IgnorePointer(child: card);
           // A drag to the pinned last card still moves a drawing to the end
           // of the user's list. Samples can never receive a personal drawing.
-          if (sampleStack && ids.isNotEmpty && layout.view == manualView) {
-            return MetaData(metaData: _GalleryCardId(ids.last, end: true),
-                behavior: HitTestBehavior.opaque, child: card);
+          if (sampleStack || sample != null) {
+            final last = sampleStack && !selecting && ids.isNotEmpty && layout.view == manualView;
+            return MetaData(
+              key: ValueKey('drop-$id'),
+              metaData: _GalleryCardId(last ? ids.last : id, end: last),
+              behavior: HitTestBehavior.opaque,
+              child: card,
+            );
           }
-          if (sampleStack || sample != null) return card;
           Widget indicator(Widget child) => DecoratedBox(
             key: ValueKey('drop-indicator-$id'),
             position: DecorationPosition.foreground,
@@ -652,7 +658,8 @@ extension _GalleryGrid on _GalleryPageState {
           );
           // A short sweep still selects a range. Only a held, checked drawing
           // in a multi-selection takes over the native single-file drag.
-          final batch = selecting && project != null && checked && selected.length > 1;
+          final batch = selecting && project != null && checked && selected.length > 1 &&
+              !selected.any(samples.entries.containsKey);
           if (busy || trash || (selecting && !batch)) {
             if (selecting && !trash && !busy) {
               if (project != null) card = FileDrag(project: project, child: card);
@@ -810,7 +817,7 @@ extension _GalleryGrid on _GalleryPageState {
         onStart: (focus) => _startZoom(masonry, focus),
         onScale: _scaleGrid,
         onEnd: _endZoom,
-        child: _sweepSelection(ids, dropTarget),
+        child: _sweepSelection([for (final id in displayed) if (!_isSpecialCell(id)) id], dropTarget),
       );
       return RepaintBoundary(
         key: _gridKey,
@@ -916,7 +923,7 @@ class _StackCover extends StatelessWidget {
       child: boards != null && i < count
           ? _boardCover(boards![i])
           : samples != null && i < count
-          ? artworkImage(SampleDrawing.values[i].cover, fit: BoxFit.cover)
+          ? artworkImage(samples!.entries.values.elementAt(i).cover, fit: BoxFit.cover)
           : i < members.length
           ? artworkImage(
               galleryThumbnail(members[i], maxEdge: thumbnailEdge),
@@ -935,7 +942,7 @@ class _StackCover extends StatelessWidget {
         final ratio = boards != null && i < count
             ? boards![i].ratio.clamp(.5, 3.2)
             : samples != null && i < count
-            ? SampleDrawing.values[i].ratio
+            ? samples!.entries.values.elementAt(i).ratio
             : i < members.length
             ? members[i].aspectRatio.clamp(.5, 3.2)
             : w / h;

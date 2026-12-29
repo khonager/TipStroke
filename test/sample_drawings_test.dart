@@ -119,13 +119,20 @@ void main() {
       '${cache.path}/sample-lake-v0',
     );
     await samples.load();
-    expect(await retired.exists(), isFalse);
+    expect(await retired.exists(), isTrue);
+    Future<void> checkRetired() async {
+      final preserved = Sketch();
+      expect(await SketchStore(File('${retired.path}/sketch.bin')).open(preserved), isTrue);
+      expect(preserved.layerName(0), 'My sunset');
+    }
+    await checkRetired();
     final fresh = await samples.open(sample);
     final updated = Sketch();
     await SketchStore(fresh.sketchFile).open(updated);
     expect(updated.layerName(0), 'Sunset');
     await samples.remove();
-    expect(await cache.exists(), isFalse);
+    await checkRetired();
+    expect(await File('${root.path}/samples.removed').exists(), isFalse);
     final next = SampleLibrary(store);
     await next.load();
     expect(next.visible, isFalse);
@@ -135,7 +142,7 @@ void main() {
     expect(kept.layerName(0), 'My sunset');
     await next.restore();
     expect(next.visible, isTrue);
-    expect(await cache.exists(), isFalse);
+    await checkRetired();
   });
   for (final sample in SampleDrawing.values) {
     test('Reopen ${sample.title} from the gallery', () async {
