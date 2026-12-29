@@ -171,6 +171,7 @@ Future<bool> deliverExportFile(
   String name,
   String mime, {
   int? verifyAndroidBytes,
+  void Function(int reportedBytes)? onSizeConflict,
 }) async {
   const media = MethodChannel('dev.tipstroke/media');
   final args = {
@@ -197,7 +198,16 @@ Future<bool> deliverExportFile(
   }
   if (defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS) {
-    return await media.invokeMethod<bool>('saveFileFromPath', args) ?? false;
+    final result = await media.invokeMethod<Object?>('saveFileFromPath', args);
+    if (result is Map && defaultTargetPlatform == TargetPlatform.android &&
+        verifyAndroidBytes != null && verifyAndroidBytes > 0 &&
+        result['verifiedBytes'] == verifyAndroidBytes &&
+        result['reportedBytes'] is int && result['reportedBytes'] >= 0 &&
+        result['reportedBytes'] != verifyAndroidBytes) {
+      onSizeConflict?.call(result['reportedBytes'] as int);
+      return true;
+    }
+    return result == true;
   }
   return await FilePicker.saveFile(
         fileName: name,

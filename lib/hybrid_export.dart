@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:file_picker/file_picker.dart';
 
 import 'export_destination.dart';
@@ -47,6 +48,42 @@ class _RegionState extends State<_RegionDialog> {
   bool get _newMix => _scale != 1 && _repaint && widget.book.paintedCells > 0;
   void _check() {
     if (_cancel || !mounted) throw _Cancelled();
+  }
+
+  // Keep the finalized PNG alive during recovery. Never write the picker URI
+  // twice. Downloads allocates and verifies a separate MediaStore item.
+  Future<String?> _recoverAndroidFile(
+    File stage,
+    String name,
+    int length,
+    int? reported,
+  ) async {
+    final copy = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(
+          reported == null ? 'Could not verify the PNG' : 'File size differs',
+        ),
+        content: Text(
+          reported == null
+              ? 'The selected file may be incomplete or unreadable. Save a new copy in Downloads/TipStroke?'
+              : 'All $length bytes matched on three reads, but Files reports $reported bytes. You can save a separate copy in Downloads/TipStroke.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(reported == null ? 'Cancel' : 'Close'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Save to Downloads'),
+          ),
+        ],
+      ),
+    );
+    if (copy != true || !mounted) return null;
+    final saved = await saveVerifiedDownload(stage, name, 'image/png', length);
+    return 'Saved to Downloads/TipStroke/${saved.name}';
   }
 
   Future<void> _save() async {
@@ -104,17 +141,33 @@ class _RegionState extends State<_RegionDialog> {
         receipt = 'Saved $name';
       } else {
         final length = await stage.length();
-        if (!mounted ||
-            !await deliverExportFile(
-              context,
-              destination,
-              stage,
-              name,
-              mime,
-              verifyAndroidBytes: length,
-            ))
-          return;
-        if (destination == ExportDestination.files) receipt = 'PNG saved';
+        if (!mounted) return;
+        int? reported;
+        bool failedVerification = false;
+        try {
+          final delivered = await deliverExportFile(
+            context,
+            destination,
+            stage,
+            name,
+            mime,
+            verifyAndroidBytes: length,
+            onSizeConflict: (size) => reported = size,
+          );
+          if (!delivered) return;
+        } on PlatformException catch (e) {
+          if (defaultTargetPlatform != TargetPlatform.android ||
+              e.code != 'export_file')
+            rethrow;
+          failedVerification = true;
+        }
+        if (!mounted) return;
+        if (reported != null || failedVerification) {
+          receipt = await _recoverAndroidFile(stage, name, length, reported);
+          if (receipt == null && failedVerification) return;
+        } else if (destination == ExportDestination.files) {
+          receipt = 'PNG saved';
+        }
       }
       if (mounted) Navigator.pop(context, receipt);
     } on _Cancelled {

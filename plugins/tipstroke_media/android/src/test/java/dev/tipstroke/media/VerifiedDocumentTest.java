@@ -105,6 +105,59 @@ public class VerifiedDocumentTest {
         assertArrayEquals(report, Files.readAllBytes(source.toPath()));
     }
 
+    @Test public void pickerStreamOutranksPersistentlyStaleSizeOnlyAfterRechecks() throws Exception {
+        File source = temp.newFile();
+        byte[] png = new byte[173119];
+        new Random(4).nextBytes(png);
+        Files.write(source.toPath(), png);
+        for (long size : new long[]{0, 7, png.length + 1L}) {
+            Provider provider = new Provider() {
+                @Override public long size() { return size; }
+            };
+            VerifiedDocument.copy(source, png.length, provider);
+            assertEquals(1, provider.writes);
+            assertEquals(3, provider.reads);
+            assertArrayEquals(png, provider.published);
+        }
+    }
+
+    @Test public void emptyPickerStreamWithZeroSizeNeverSucceeds() throws Exception {
+        File source = temp.newFile();
+        Files.write(source.toPath(), new byte[]{1, 2, 3});
+        Provider empty = new Provider() {
+            @Override public long size() { return 0; }
+        };
+        empty.published = new byte[0];
+        assertThrows(IOException.class, () -> VerifiedDocument.copy(source, 3, empty));
+        assertEquals(1, empty.writes);
+        assertEquals(5, empty.reads);
+    }
+
+    @Test public void stalePickerSizeDoesNotHideDelayedCorruptionOrPermissionLoss() throws Exception {
+        File source = temp.newFile();
+        Files.write(source.toPath(), new byte[]{1, 2, 3});
+        Provider damaged = new Provider() {
+            @Override public long size() { return 0; }
+            @Override public InputStream read() {
+                InputStream bytes = super.read();
+                if (reads == 2) published = new byte[]{1, 2, 4};
+                return bytes;
+            }
+        };
+        assertThrows(IOException.class, () -> VerifiedDocument.copy(source, 3, damaged));
+        assertEquals(1, damaged.writes);
+        Provider denied = new Provider() {
+            @Override public long size() { return 0; }
+            @Override public InputStream read() {
+                if (reads == 1) throw new SecurityException("Read access revoked");
+                return super.read();
+            }
+        };
+        assertThrows(SecurityException.class, () -> VerifiedDocument.copy(source, 3, denied));
+        assertEquals(1, denied.writes);
+        assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(source.toPath()));
+    }
+
     static class Download extends Provider implements VerifiedDocument.Pending {
         boolean synced, visible, discarded;
         @Override public void sync(OutputStream out) throws IOException {

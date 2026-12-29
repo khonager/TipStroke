@@ -456,12 +456,144 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+
+  testWidgets(
+    'Android Hybrid reuses the verified PNG if Files has a stale size or a short copy',
+    (t) async {
+      final e = await _Editor.mount(t, const Size(1152, 650));
+      const media = MethodChannel('dev.tipstroke/media');
+      final messenger = t.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      var reply = Completer<Object?>();
+      messenger.setMockMethodCallHandler(media, (call) {
+        calls.add(call);
+        return reply.future;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+      await e.open();
+      const area = Size(1152, 553);
+      t.view.physicalSize = Size(
+        1152,
+        650 - e.state.visibleArea.height + area.height,
+      );
+      await t.pumpAndSettle();
+      expect(e.state.visibleArea.size, area);
+      await e.draw(const Offset(-40, -30), const Offset(40, -30));
+      await e.press('Watercolor Wash');
+      await e.draw(const Offset(-60, 25), const Offset(60, 25));
+      final revision = e.book.revision;
+      final wet = await t.runAsync(() => e.book.readPixel(0, 25));
+      expect(wet, greaterThan(0));
+
+      void complete(Object value) {
+        final pending = reply;
+        reply = Completer<Object?>();
+        if (value is PlatformException) {
+          pending.completeError(value);
+        } else {
+          pending.complete(value);
+        }
+      }
+
+      for (final scale in [1, 2, 4]) {
+        await e.press('Export visible canvas');
+        if (scale > 1) {
+          await t.tap(find.text('$scale×'));
+          await t.pumpAndSettle();
+          await t.tap(find.text('Recompute watercolor'));
+          await t.pumpAndSettle();
+          expect(find.textContaining('Remixes at export size'), findsOneWidget);
+        }
+        expect(
+          find.text('${1152 * scale} × ${553 * scale} px · PNG'),
+          findsOneWidget,
+        );
+        await t.tap(find.byKey(const ValueKey('hybrid-save-png')));
+        await e.wait(() => find.text('Files').evaluate().isNotEmpty);
+        await t.pump(const Duration(milliseconds: 350));
+        await t.tap(find.text('Files'));
+        await e.wait(() => calls.isNotEmpty, attempts: 7500);
+        final request = calls.removeAt(0);
+        expect(request.method, 'saveFileFromPath');
+        final file = File(request.arguments['path'] as String);
+        final length = file.lengthSync();
+        expect(request.arguments['verifyBytes'], length);
+        expect(request.arguments['mime'], 'image/png');
+        await t.runAsync(() => _checkHybridPng(file, scale, area: area));
+        if (scale == 1) {
+          complete(false);
+          await e.wait(
+            () =>
+                !file.parent.existsSync() &&
+                find.byType(LinearProgressIndicator).evaluate().isEmpty,
+          );
+          expect(find.text('Save to Downloads'), findsNothing);
+          await t.tap(find.text('Cancel'));
+        } else {
+          if (scale == 2) {
+            complete({'verifiedBytes': length, 'reportedBytes': 0});
+          } else {
+            complete(
+              PlatformException(code: 'export_file', message: 'Short read'),
+            );
+          }
+          await e.wait(
+            () => find.text('Save to Downloads').evaluate().isNotEmpty,
+          );
+          await t.pump(const Duration(milliseconds: 350));
+          expect(file.lengthSync(), length);
+          if (scale == 2) {
+            expect(
+              find.textContaining('$length bytes matched'),
+              findsOneWidget,
+            );
+            expect(
+              find.textContaining('Files reports 0 bytes'),
+              findsOneWidget,
+            );
+            await t.tap(find.text('Close'));
+          } else {
+            expect(find.text('Could not verify the PNG'), findsOneWidget);
+            final before = file.readAsBytesSync();
+            await t.tap(find.text('Save to Downloads'));
+            await e.wait(() => calls.isNotEmpty);
+            final recovery = calls.removeAt(0);
+            expect(recovery.method, 'saveDownloadFromPath');
+            expect(recovery.arguments, request.arguments);
+            expect(file.readAsBytesSync(), orderedEquals(before));
+            complete({'name': 'copy.png', 'bytes': length});
+          }
+          await e.wait(() => !file.parent.existsSync());
+        }
+        await t.pumpAndSettle();
+        expect(calls, isEmpty);
+        expect(e.book.revision, revision);
+        expect(await t.runAsync(() => e.book.readPixel(0, 25)), wet);
+        expect(find.textContaining('PNG saved'), findsNothing);
+        expect(find.textContaining('Could not save'), findsNothing);
+      }
+      expect(
+        find.text('Saved to Downloads/TipStroke/copy.png'),
+        findsOneWidget,
+      );
+      await e.close();
+      await e.open();
+      expect(await t.runAsync(() => e.book.readPixel(0, 25)), wet);
+      await e.close();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }
 
 // Verify the RGBA samples without allocating a 15-megapixel test bitmap.
 // The streaming world encoder emits PNG filter 0 on each scanline.
-Future<void> _checkHybridPng(File png, int scale) async {
-  final width = 762 * scale, height = (1268.5 * scale).ceil();
+Future<void> _checkHybridPng(
+  File png,
+  int scale, {
+  Size area = const Size(762, 1268.5),
+}) async {
+  final width = (area.width * scale).ceil(),
+      height = (area.height * scale).ceil();
   final bytes = await png.readAsBytes();
   final data = ByteData.sublistView(bytes);
   expect([data.getUint32(16), data.getUint32(20)], [width, height]);
@@ -478,7 +610,9 @@ Future<void> _checkHybridPng(File png, int scale) async {
 
   final stride = width * 4 + 1;
   int index(int y) =>
-      ((634.25 + y) * scale).floor() * stride + 381 * scale * 4 + 4;
+      ((area.height / 2 + y) * scale).floor() * stride +
+      (area.width / 2 * scale).floor() * 4 +
+      4;
   final alpha = <int, int>{};
   var cursor = 0;
   await for (final row in zlib.decoder.bind(payload())) {
@@ -493,6 +627,6 @@ Future<void> _checkHybridPng(File png, int scale) async {
   expect(alpha[-30], greaterThan(0));
   expect(alpha[25], inInclusiveRange(1, 254));
   print(
-    'Verified iOS bridge PNG ${width}x$height with ${bytes.length} bytes and alpha $alpha',
+    'Verified mobile bridge PNG ${width}x$height with ${bytes.length} bytes and alpha $alpha',
   );
 }
