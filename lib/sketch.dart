@@ -3,6 +3,8 @@ import 'paper_surface.dart';
 export 'paper_surface.dart';
 import 'lettering.dart';
 import 'vector_source.dart';
+import 'vector_art.dart';
+import 'vector_objects.dart';
 import 'tip_studio_settings.dart';
 
 import 'dart:async' show Timer;
@@ -41,6 +43,7 @@ part 'selection_edits.dart';
 part 'layer_actions.dart';
 part 'text_layers.dart';
 part 'layer_content.dart';
+part 'path_commands.dart';
 part 'character.dart';
 part 'shadow_pull.dart';
 part 'wet_paint.dart';

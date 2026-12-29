@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui';
+
 import 'package:path_parsing/path_parsing.dart';
 import 'package:xml/xml.dart';
 
@@ -123,7 +124,12 @@ class VectorMark implements PathProxy {
     String color(Color? c) => c == null
         ? 'none'
         : '#${(c.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, "0")}';
-    return '<path d="$data" fill="${color(fill)}" stroke="${color(stroke)}" stroke-width="$width" stroke-linecap="round" stroke-linejoin="round" fill-rule="${evenOdd ? "evenodd" : "nonzero"}"/>';
+    String opacity(String name, Color? c) {
+      final alpha = c == null ? 255 : c.toARGB32() >>> 24;
+      return alpha == 255 ? '' : ' $name-opacity="${alpha / 255}"';
+    }
+
+    return '<path d="$data" fill="${color(fill)}"${opacity('fill', fill)} stroke="${color(stroke)}"${opacity('stroke', stroke)} stroke-width="$width" stroke-linecap="round" stroke-linejoin="round" fill-rule="${evenOdd ? "evenodd" : "nonzero"}"/>';
   }
 }
 
@@ -220,8 +226,7 @@ class VectorFrame {
         'transform',
         'style',
         'opacity',
-        'stroke-opacity',
-        'fill-opacity',
+        if (e.name.local != 'path') ...['stroke-opacity', 'fill-opacity'],
         'clip-path',
         'mask',
         'filter',
@@ -262,9 +267,20 @@ class VectorFrame {
           'Unsupported SVG element <$type>. Convert it to paths first.',
         ),
       };
+      Color? solid(String channel, String raw) {
+        final paint = color(raw);
+        final value = e.getAttribute('$channel-opacity');
+        if (value == null) return paint;
+        final alpha = double.tryParse(value);
+        if (alpha == null || !alpha.isFinite || alpha < 0 || alpha > 1) {
+          throw const FormatException('Invalid SVG paint opacity.');
+        }
+        return paint?.withAlpha((alpha * 255).round());
+      }
+
       final m = VectorMark(
-        stroke: color(stroke),
-        fill: color(fill),
+        stroke: solid('stroke', stroke),
+        fill: solid('fill', fill),
         width: width * scale,
         evenOdd: e.getAttribute('fill-rule') == 'evenodd',
       );

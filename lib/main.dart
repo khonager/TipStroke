@@ -28,6 +28,9 @@ import 'package:path_provider/path_provider.dart';
 import 'sketch.dart';
 import 'vector_editor.dart';
 import 'vector_source.dart';
+import 'path_brush.dart';
+import 'path_input.dart';
+import 'vector_objects.dart';
 import 'video_panel.dart';
 import 'video_renderer.dart';
 import 'video_playback.dart';
@@ -554,6 +557,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _clearTipPreview();
     setState(() {
       colorAction = null;
+      _pathDetail = null;
       doc.colorPushTip = false;
       drawingAction = null;
       change();
@@ -576,6 +580,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             (_eraserSelected ? 'Round eraser' : doc.tool == DrawingTool.pencil
                 ? 'Sketch pencil' : penNibLabels[doc.nib])
         : null;
+    if (_tipName.value != null && doc.vectorSource(doc.activeLayer) != null) {
+      _tipName.value = _eraserSelected ? 'SVG · Erase whole paths' : 'SVG · Round pen';
+    }
     if (_tipName.value != null) {
       _hideTipName = Timer(const Duration(milliseconds: 900), () => _tipName.value = null);
     }
@@ -802,12 +809,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   bool finger = true;
   bool _selectionPanelOpen = true;
   SelectionTransform? _transform;
+  PathDetail? _pathDetail;
 
   bool _implicitRegion = false;
   void _startTransform({bool implicit = false, Set<String>? hiddenParts}) {
     if (_transform != null) return;
     if (doc.vectorSource(doc.activeLayer) != null) {
-      _transformSvg(doc.activeLayer);
+      _transformSvg(doc.activeLayer, useSelection: true);
       return;
     }
     if (!doc.canTransformSelection()) return;
@@ -924,10 +932,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   SelectionShape selectionShape = SelectionShape.rectangle;
   SelectionOperation selectionOperation = SelectionOperation.replace;
   final initialGestures = GestureOptions();
-  bool get _awaitingInk => surface.currentState?.viewportPending == true;
+  bool get _awaitingInk => surface.currentState?.viewportPending == true ||
+      surface.currentState?._pathWork != null;
   Future<bool> _afterInk() async {
     final paper = surface.currentState;
-    if (paper == null || !paper.viewportPending) return mounted;
+    if (paper == null) return mounted;
+    while (paper._pathWork != null) {
+      final pending = paper._pathWork!;
+      await pending;
+      if (!mounted || !identical(paper, surface.currentState)) return false;
+    }
+    if (!paper.viewportPending) return mounted;
     return await paper.whenDry() && mounted && identical(surface.currentState, paper);
   }
 
@@ -1704,7 +1719,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _hoverColor(DragTargetDetails<int> drop) {
-    if (askAboutGaps) return;
+    if (askAboutGaps || doc.vectorSource(doc.activeLayer) != null) return;
     final point = _dropPoint(drop.offset);
     if (point == null) {
       _clearFillHover(resetAttempt: false);
@@ -1736,6 +1751,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (point == null || doc.hasFloatingMove || _transform != null ||
         doc.guides.subject != null || doc.vectorFrames != null) return;
     final tip = drop.data;
+    if (doc.vectorSource(doc.activeLayer) != null) {
+      await _paintPath(point, doc.color, erase: tip.erase);
+      return;
+    }
     final reason = doc.colorDropUnavailableReason ??
         (tip.erase && doc.isAlphaLocked(doc.activeLayer) ? 'Unlock alpha to erase this area.' : null);
     if (reason != null) {
@@ -1796,6 +1815,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final x = point.dx.floor(), y = point.dy.floor();
     final canvas = surface.currentState;
     final ink = doc.color;
+    if (doc.vectorSource(doc.activeLayer) != null) {
+      prepared?.cancel();
+      await _paintPath(point, ink);
+      return;
+    }
     if (doc.colorDropUnavailableReason case final reason?) {
       prepared?.cancel();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
@@ -2286,6 +2310,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _leaveLayerPicker();
     surface.currentState?.abort();
     _finishTransform();
+    if (const {'smudge','blur','pixelate','cloneStamp','colorPush','replaceColor','colorize'}.contains(choice) &&
+        doc.layerCapabilities(doc.activeLayer).target(LayerOperation.editPixels) != LayerTarget.normal &&
+        !await _offerPaintCopy()) return;
+    if (!mounted) return;
     if (choice == 'draw') {
       if (await _select(lastDrawingTip) && mounted) {
         setState(() => _lastTrayTool = null);
@@ -2303,7 +2331,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     if (choice == 'transform') {
       if (doc.vectorSource(doc.activeLayer) != null) {
-        _transformSvg(doc.activeLayer);
+        _transformSvg(doc.activeLayer, useSelection: true);
         return;
       }
       if (doc.layerPhoto(doc.activeLayer) != null) {
@@ -3415,7 +3443,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       currentTool: doc.tool,
       vertical: landscapeRails || tabletRails,
       action: drawingAction,
-      eraserName: (doc.usePixelEraser ? doc.pixelTip?.label : null) ?? doc.eraserBrush?.name ?? 'Round eraser',
+      eraserName: doc.vectorSource(doc.activeLayer) != null ? 'SVG · Erase whole paths' : (doc.usePixelEraser ? doc.pixelTip?.label : null) ?? doc.eraserBrush?.name ?? 'Round eraser',
       eraserAdjustment: (
         onHold: () => _holdTip(
           DrawingTool.eraser,
@@ -3426,7 +3454,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         onFinish: _tipDrag.finish,
         value: _tipValue,
       ),
-      brushName: doc.pixelTip?.label ?? (lastDrawingTip == DrawingTool.pencil
+      brushName: doc.vectorSource(doc.activeLayer) != null ? 'SVG · Round pen' : doc.pixelTip?.label ?? (lastDrawingTip == DrawingTool.pencil
           ? 'Sketch pencil' : doc.libraryBrush?.name ?? penNibLabels[doc.nib]!),
       onSelect: (tool) async {
         if (_openGroup != null && !(tool == DrawingTool.eraser && _eraserSelected)) _dismissGroup();
@@ -3523,6 +3551,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           offstage: doc.hasFloatingMove,
           child: SelectionControls(
             doc: doc,
+            pathDetail: _pathDetail,
+            onDetail: _changeDetail,
+            onPathSelection: (copy) {
+              final target = doc;
+              _writePaths(() => target.editSelectedPaths(copy: copy,
+                  stillOpen: () => mounted && identical(target, doc)));
+            },
             selectionShape: selectionShape,
             selectionOperation: selectionOperation,
             closeDraft: () => surface.currentState?.abort(),
@@ -3579,6 +3614,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final drawingSurface = vector != null || ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
+            pathDetail: doc.tool == DrawingTool.select && _transform == null ? _pathDetail : null,
             board: route is PrototypeDrawingRoute && _replay == null &&
                 !_replacing && _transform == null && _photoSession == null &&
                 !filling && !animationPlaying && doc.region == null
@@ -4449,7 +4485,9 @@ class _Paper extends StatefulWidget {
   final PrototypeDrawingRoute? board;
   final bool turnView;
   final Future<void> Function()? returnToBoard;
+  final PathDetail? pathDetail;
   const _Paper({
+    this.pathDetail,
     this.board,
     this.returnToBoard,
     this.turnView = false,
@@ -4667,8 +4705,96 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     );
   }
 
+  final _paths = PathInput();
+  Future<void>? _pathWork;
+
+  // Keep gestures in contact order, even if a second pen-down beats the
+  // previous tile readback. Editing commands and saves wait at _afterInk.
+  void _publishPath(PathCommand command, {required bool erasing}) {
+    final target = widget.doc, i = target.activeLayer, id = target.layerId(target.activeLayer);
+    final previous = _pathWork;
+    bool current() => mounted && identical(widget.doc, target) &&
+        target.activeLayer == i && target.layerId(i) == id;
+    late final Future<void> job;
+    job = Future<void>.microtask(() async {
+      if (previous != null) await previous;
+      try {
+        if (!current()) return;
+        final changed = await target.applyPathCommand(i, command, stillOpen: current);
+        if (!current()) return;
+        if (changed) {
+          if (command is MovePathNode) _paths.followEdit(target.vectorSource(i)!, command);
+          widget.onChanged();
+          _schedule();
+        }
+        if (erasing) widget.onEraseEnd(changed: changed);
+      } catch (error) {
+        if (mounted) _pathNotice(error is FormatException ? error.message : 'Could not update paths.');
+      } finally {
+        if (identical(_pathWork, job)) _pathWork = null;
+        if (mounted && command is AddPath) _paths.published(command);
+      }
+    });
+    _pathWork = job;
+  }
+
+  void _pathNotice(String message) {
+    final notices = ScaffoldMessenger.of(context);
+    notices.clearSnackBars();
+    notices.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  bool _beginPathInput(PointerEvent e, Offset at) {
+    final doc = widget.doc;
+    if (doc.vectorSource(doc.activeLayer) == null) return false;
+    final action = temporaryOriginal == null ? widget.drawingAction : null;
+    final detail = doc.tool == DrawingTool.select ? widget.pathDetail : null;
+    final operation = action == DrawingAction.strokeEraser || doc.tool == DrawingTool.eraser
+        ? LayerOperation.erase
+        : action == DrawingAction.lassoFill ? LayerOperation.lassoFill
+        : doc.tool == DrawingTool.select && detail == null ? LayerOperation.select
+        : doc.tool.retouches || action == DrawingAction.colorPush ? LayerOperation.editPixels
+        : LayerOperation.draw;
+    final route = doc.layerCapabilities(doc.activeLayer).target(operation);
+    if (route == LayerTarget.normal) return false;
+    String? blocked;
+    if (route == LayerTarget.unavailable || doc.liveRecording) {
+      blocked = 'Choose a visible, unlocked SVG and stop recording.';
+    } else if (route == LayerTarget.paintCopy) {
+      blocked = 'Use Layers → Make paint copy for pixel effects.';
+    } else if (doc.region != null && operation != LayerOperation.erase) {
+      blocked = 'Deselect the paths before drawing a new one.';
+    }
+    if (blocked != null) {
+      active = null;
+      holdTimer?.cancel();
+      _pathNotice(blocked);
+      return true;
+    }
+    final kind = switch (detail) {
+      PathDetail.nodes => null,
+      PathDetail.line => PathBrushKind.line,
+      PathDetail.rectangle => PathBrushKind.rectangle,
+      PathDetail.ellipse => PathBrushKind.ellipse,
+      null => operation == LayerOperation.erase ? PathBrushKind.eraser
+          : operation == LayerOperation.lassoFill ? PathBrushKind.polygon
+          : doc.activePixelTip == PixelTip.line ? PathBrushKind.line : PathBrushKind.pen,
+    };
+    _paths.begin(doc, at, base * zoom, kind);
+    if (_paths.drawing && !doc.aids.hasRuler) {
+      shapeHold.begin(_shapeSample(at, e), e.position, base * zoom, elastic: doc.aids.elasticLine);
+    }
+    return true;
+  }
+
   late final shapeHold = ShapeHold((samples) {
-    if (!mounted || active == null || !widget.doc.wetStroke) return;
+    if (!mounted || active == null) return;
+    if (_paths.drawing) {
+      _paths.snapped(samples.map((sample) => sample.point));
+      HapticFeedback.mediumImpact();
+      return;
+    }
+    if (!widget.doc.wetStroke) return;
     _processing.clear();
     widget.doc.replaceProvisionalStroke(samples, canvasScale: base * zoom);
     HapticFeedback.mediumImpact();
@@ -4678,7 +4804,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   Offset? shapeTarget;
   void renderShapeAt(Offset pointer) {
     final preview = shapeHold.adjust(pointer);
-    if (preview == null || !widget.doc.wetStroke) return;
+    if (preview == null) return;
+    if (_paths.drawing) {
+      _paths.snapped(preview.map((sample) => sample.point));
+      return;
+    }
+    if (!widget.doc.wetStroke) return;
     _processing.clear();
     widget.doc.replaceProvisionalStroke(preview, canvasScale: base * zoom);
     _schedule();
@@ -5777,6 +5908,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       _clearLayerPick();
     }
     if (old.doc != widget.doc || generation != widget.doc.generation) {
+      _paths.reset();
       if (old.doc != widget.doc) _inkTrials = null;
       _inkTrials?.cancel();
       _notifyDry(false);
@@ -6322,6 +6454,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _processing.discardFollowing();
     _processing.clear();
     _syncProgress();
+    _paths.dispose();
     _laser.dispose();
     fingerSample.dispose();
     _layerSample.dispose();
@@ -6546,6 +6679,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _guideRevision.value++;
     _syncProgress();
     _deskStroke.clear();
+    _paths.cancel();
     widget.vector?.cancelStroke();
     _laserPointer = null;
     _laser.clear();
@@ -7064,6 +7198,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     widget.doc.strokeSpeed = 0;
+    if (_beginPathInput(e, p)) return;
     if (temporaryOriginal == null && widget.drawingAction == DrawingAction.strokeEraser) {
       holdTimer?.cancel();
       final erase = _strokeErase = widget.doc.beginStrokeErase(p, canvasScale: base * zoom);
@@ -7111,16 +7246,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         if (widget.selectionShape == SelectionShape.freehand) lasso.add(p);
       }
     } else {
-      if (widget.doc.vectorSource(widget.doc.activeLayer) != null) {
-        active = null;
-        holdTimer?.cancel();
-        final messages = ScaffoldMessenger.of(context);
-        messages.clearSnackBars();
-        messages.showSnackBar(const SnackBar(
-          content: Text('Choose a paint layer to draw, or use Layers → Edit paths.'),
-        ));
-        return;
-      }
       // Older Flutter copies can reopen directly on an image. Repair the
       // initial pen target at first contact, preserving a subsequent explicit
       // layer selection and allowing the eraser to edit image masks directly.
@@ -7365,6 +7490,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     widget.diagnostics?.sample(pressure(e), angles.tilt);
     recordTilt(e, angles.tilt);
     final raw = logical(e.localPosition);
+    if (_paths.active) {
+      if (shapeHold.fitted != null) {
+        queueShapeAt(raw);
+      } else {
+        _paths.update(_paths.drawing ? filter.sample(raw, e.timeStamp, milliseconds: smoothMs) : raw);
+        if (shapeHold.tracking) shapeHold.sampleInput(_shapeSample(raw, e), e.position);
+      }
+      return;
+    }
     if (_strokeErase case final erase?) {
       if (erase.extend(raw)) _previewErase(erase);
       return;
@@ -7620,6 +7754,16 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           final endpoint = !queuedEndpoint && smoothMs > 0 ? _shapeSample(logical(e.localPosition), e) : null;
           clearShape();
           _processing.release(_committedInk, endpoint: endpoint);
+        } else if (_paths.active) {
+          final at = logical(e.localPosition);
+          if (shapeHold.fitted != null) renderShapeAt(at);
+          clearShape();
+          try {
+            final command = _paths.release(widget.doc, at);
+            if (command != null) _publishPath(command, erasing: command is ErasePaths && temporaryOriginal == null);
+          } on FormatException catch (e) {
+            _pathNotice(e.message);
+          }
         } else if (_strokeErase case final erase?) {
           erase.extend(logical(e.localPosition));
           _finishErase(erase, temporaryOriginal == null);
@@ -7864,6 +8008,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 ),
               ),
             ),
+            if (doc.vectorSource(doc.activeLayer) case final source? when widget.replay == null && !widget.navigationOnly)
+              IgnorePointer(child: RepaintBoundary(child: CustomPaint(
+                key: const ValueKey('svg-input'),
+                size: area,
+                painter: PathInputPainter(_paths, source, origin, base * zoom, rotation, widget.pathDetail == PathDetail.nodes),
+              ))),
             if (widget.vector == null)
               IgnorePointer(child: RepaintBoundary(child: CustomPaint(
                 key: const ValueKey('pending-ink-guide'),

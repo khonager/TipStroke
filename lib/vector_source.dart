@@ -11,7 +11,44 @@ import 'vector_art.dart';
 /// keeps its path data, and the compositor gets disposable native-size tiles.
 /// No ui.Path, Picture or Image is retained across a save or isolate boundary.
 final class VectorSource {
-  VectorSource._(this.metadata, this._art, this._coverage, this.bounds);
+  VectorSource._(
+    this.metadata,
+    this._art,
+    this._coverage,
+    this.bounds, [
+    this._prefix,
+  ]);
+  final Object _token = Object();
+  final Object? _prefix;
+  bool isPrefixOf(VectorSource next) => identical(next._prefix, _token);
+  Rect get lastCoverage => _coverage.last;
+
+  VectorSource append(VectorMark mark) {
+    if (length >= 2000 ||
+        _art.marks.fold<int>(
+              mark.points.length,
+              (n, m) => n + m.points.length,
+            ) >
+            100000) {
+      throw const FormatException('Too many SVG objects or points.');
+    }
+    // Validate only the new path. Reuse the immutable geometry of every
+    // earlier path without holding a reference to the previous source.
+    final part = VectorSource.fromFrame(VectorFrame(size, [mark]));
+    final xml =
+        metadata.substring(0, metadata.length - 6) +
+        part._art.content +
+        '</svg>';
+    if (xml.length > maxLength)
+      throw const FormatException('SVG layer is too large.');
+    return VectorSource._(
+      xml,
+      VectorFrame(size, [..._art.marks, ...part._art.marks]),
+      [..._coverage, ...part._coverage],
+      isEmpty ? part.bounds : bounds.expandToInclude(part.bounds),
+      _token,
+    );
+  }
 
   static const maxLength = 4000000;
   final String metadata;
@@ -25,21 +62,25 @@ final class VectorSource {
 
   factory VectorSource.importSvg(String svg, Size canvas) {
     _canvas(canvas);
-    return VectorSource.fromFrame(_parse(svg, fit: canvas));
+    final art = _parse(svg, fit: canvas);
+    if (art.marks.isEmpty)
+      throw const FormatException('No visible paths in this SVG.');
+    return VectorSource.fromFrame(art);
   }
+
+  factory VectorSource.blank(Size canvas) =>
+      VectorSource.fromFrame(VectorFrame(canvas));
+
+  bool get isEmpty => _art.marks.isEmpty;
+  int get length => _art.marks.length;
+  VectorMark mark(int index) => _art.marks[index].copy();
 
   factory VectorSource.fromFrame(VectorFrame frame) {
     _canvas(frame.size);
-    // VectorMark.svg writes opaque hex. Never silently discard an alpha
-    // channel or write a source too complex for the reader to reopen.
+    // Never write a source too complex for the reader to reopen.
     if (frame.marks.length > 2000 ||
         frame.marks.fold<int>(0, (n, m) => n + m.points.length) > 100000) {
       throw const FormatException('Too many SVG objects or points.');
-    }
-    for (final m in frame.marks) {
-      if ((m.fill?.a ?? 1) != 1 || (m.stroke?.a ?? 1) != 1) {
-        throw const FormatException('Use solid SVG colors and layer opacity.');
-      }
     }
     // Parse the saved representation before publishing any proof. This also
     // gives the layer its own frame, independent of subsequent editor changes.
@@ -56,6 +97,9 @@ final class VectorSource {
   static VectorSource _decode(String source) {
     final art = _parse(source);
     _canvas(art.size);
+    if (art.marks.isEmpty && source == art.svg()) {
+      return VectorSource._(source, art, const [], Rect.zero);
+    }
     if (art.marks.isEmpty ||
         art.marks.length > 2000 ||
         !_canonical(art, source)) {
@@ -163,6 +207,7 @@ final class VectorSource {
           continue;
         final supported = switch (key) {
           'stroke' || 'fill' || 'stroke-width' => true,
+          'stroke-opacity' || 'fill-opacity' => e.name == 'path',
           'fill-rule' =>
             a.value == 'nonzero' ||
                 (a.value == 'evenodd' && e.name != 'g' && e.name != 'svg'),
@@ -209,21 +254,41 @@ final class VectorSource {
   /// Row-major tile keys relative to the current canvas, like LetterProof.
   /// Record the paths once and replay into bounded images with an AA gutter.
   /// A sparse layer pays for occupied tiles only, even on an 8K canvas.
-  Future<Map<int, Uint32List>> rasterize({required int maxTiles}) async {
-    const side = Sketch.tileSize, band = side * 4, span = side * 8;
+  Future<Map<int, Uint32List>> rasterize({
+    required int maxTiles,
+    Rect? dirty,
+  }) async {
+    if (isEmpty) return {};
+    const side = Sketch.tileSize, band = side * 4, span = side * 4;
     final width = size.width.toInt(), height = size.height.toInt();
     final columns = (width + side - 1) ~/ side;
-    final clipped = bounds.inflate(1).intersect(Offset.zero & size);
+    var clipped = bounds.inflate(1).intersect(Offset.zero & size);
+    if (dirty != null) {
+      // Always regenerate full boundary tiles, including the older paths
+      // outside the new stroke. Reuse all tiles outside this rectangle.
+      clipped = clipped.intersect(
+        Rect.fromLTRB(
+          (dirty.left / side).floor() * side.toDouble(),
+          (dirty.top / side).floor() * side.toDouble(),
+          (dirty.right / side).ceil() * side.toDouble(),
+          (dirty.bottom / side).ceil() * side.toDouble(),
+        ),
+      );
+    }
     final tiles = <int, Uint32List>{};
     if (clipped.isEmpty) return tiles;
     final recorder = PictureRecorder();
     paint(Canvas(recorder));
     final paths = recorder.endRecording();
     try {
-      for (var y = clipped.top.floor(); y < clipped.bottom; y += band) {
-        final bottom = math.min(y + band, clipped.bottom.ceil());
-        for (var x = clipped.left.floor(); x < clipped.right; x += span) {
-          final right = math.min(x + span, clipped.right.ceil());
+      // Anchor the projection grid to the page. Changing a Picture's origin
+      // or the clipping edges can change antialiasing of older curves.
+      final firstRow = clipped.top.floor() ~/ band * band;
+      final firstCol = clipped.left.floor() ~/ span * span;
+      for (var y = firstRow; y < clipped.bottom; y += band) {
+        final bottom = math.min(y + band, height);
+        for (var x = firstCol; x < clipped.right; x += span) {
+          final right = math.min(x + span, width);
           final block = Rect.fromLTRB(
             x.toDouble(),
             y.toDouble(),
@@ -253,10 +318,15 @@ final class VectorSource {
             picture.dispose();
           }
           if (raw == null) throw const FormatException('Could not render SVG.');
-          for (var py = y; py < bottom; py++) {
+          // Publish only the requested whole tiles even though their
+          // projection uses a fixed block and its surrounding AA gutter.
+          final fromX = math.max(x, clipped.left.floor());
+          final toX = math.min(right, clipped.right.ceil());
+          final toY = math.min(bottom, clipped.bottom.ceil());
+          for (var py = math.max(y, clipped.top.floor()); py < toY; py++) {
             final row = py ~/ side * columns;
-            var offset = ((py - y0) * w + x - x0) * 4;
-            for (var px = x; px < right; px++, offset += 4) {
+            var offset = ((py - y0) * w + fromX - x0) * 4;
+            for (var px = fromX; px < toX; px++, offset += 4) {
               final rgba = raw.getUint32(offset);
               if ((rgba & 255) == 0) continue;
               final key = row + px ~/ side;

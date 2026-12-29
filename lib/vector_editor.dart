@@ -86,16 +86,13 @@ class VectorTools extends StatefulWidget {
   const VectorTools({
     super.key,
     required this.builder,
-    required SketchStore this.store,
-    required Sketch this.doc,
+    required this.store,
+    required this.doc,
     required this.title,
-  }) : draftSource = null;
-  const VectorTools._draft(this.draftSource, this.builder)
-      : store = null, doc = null, title = '';
+  });
   final Widget Function(VectorToolsState state) builder;
-  final SketchStore? store;
-  final Sketch? doc;
-  final VectorSource? draftSource;
+  final SketchStore store;
+  final Sketch doc;
   final String title;
   @override
   State<VectorTools> createState() => VectorToolsState();
@@ -127,14 +124,9 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    if (widget.draftSource case final source?) {
-      tool = _Tool.select;
-      frames = [source.frame()];
-      return;
-    }
     WidgetsBinding.instance.addObserver(this);
     try {
-      frames = widget.doc!.vectorFrames!
+      frames = widget.doc.vectorFrames!
           .map((s) => VectorFrame.parse(s))
           .toList();
       if (frames.isEmpty) throw const FormatException('No frames');
@@ -193,10 +185,10 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
     }
     final work = () async {
       final doc = await vectorCover(sources, first);
-      await widget.store!.save(doc);
+      await widget.store.save(doc);
       saved = target;
       try {
-        await saveGalleryThumbnail(doc, widget.store!.file);
+        await saveGalleryThumbnail(doc, widget.store.file);
       } catch (e) {
         debugPrint('Vector cover: $e');
       }
@@ -211,7 +203,6 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
 
   void dirty() {
     revision++;
-    if (widget.draftSource != null) return;
     timer?.cancel();
     timer = Timer(
       const Duration(milliseconds: 700),
@@ -612,7 +603,7 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
           const SizedBox(width: 14),
         ],
       ),
-      if (widget.draftSource == null) SingleChildScrollView(
+      SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [

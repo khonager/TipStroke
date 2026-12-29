@@ -664,6 +664,13 @@ class _LayerControlsState extends State<_LayerControls>
     revealActive();
   }
 
+  void addSvg() {
+    if (!doc.addPathLayer()) return;
+    expandedLayer = editableName = null;
+    update(true);
+    revealActive();
+  }
+
   Future<void> importPhoto() async {
     if (importing) return;
     final changed = widget.onChanged;
@@ -1560,6 +1567,7 @@ class _LayerControlsState extends State<_LayerControls>
     final text = doc.lettering(i) != null;
     final svg = doc.vectorSource(i) != null;
     final capabilities = doc.layerCapabilities(i);
+    final copyBlocker = svg ? doc.paintCopyUnavailableReason(i) : null;
     final editable = !locked && doc.isLayerShown(i);
     final paint = doc.canEditPaint(i);
     final multiple = doc.isLayerSelected(i) && doc.selectedLayerCount > 1;
@@ -1684,6 +1692,13 @@ class _LayerControlsState extends State<_LayerControls>
                           Icons.polyline_outlined,
                           enabled: editable && capabilities.canEditPaths,
                         ),
+                      command(
+                        'paint-svg',
+                        'Make paint copy',
+                        Icons.brush,
+                        enabled: copyBlocker == null,
+                        hint: copyBlocker ?? 'Keeps the SVG hidden',
+                      ),
                       if (widget.onExportSvg != null)
                         command('export-svg', 'Export SVG', Icons.ios_share),
                     ],
@@ -1886,6 +1901,15 @@ class _LayerControlsState extends State<_LayerControls>
         _selectRow(i);
         Navigator.pop(context);
         await widget.onEditText!(i);
+      case 'paint-svg':
+        final reason = doc.paintCopyUnavailableReason(i);
+        if (reason != null) {
+          notice(reason);
+        } else if (doc.makePaintCopy(i)) {
+          expandedLayer = editableName = null;
+          update(true);
+          revealActive();
+        }
       case 'paint-text':
         update(doc.convertTextToPaint(i));
       case 'rename':
@@ -2256,7 +2280,8 @@ class _LayerControlsState extends State<_LayerControls>
             child: LayoutBuilder(
               builder: (_, bounds) {
                 // Keep a single row even in a narrow floating palette.
-                final icons = importSvg == null || bounds.maxWidth >= 336;
+                final icons = importSvg == null;
+                final buttonWidth = (bounds.maxWidth - 18) / 4 - 8;
                 Widget action(
                   String label,
                   IconData icon,
@@ -2283,7 +2308,20 @@ class _LayerControlsState extends State<_LayerControls>
                             TipIcon(icon, size: 16),
                             const SizedBox(width: 5),
                           ],
-                          Text(label),
+                          if (icons)
+                            Text(label)
+                          else
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: math.max(buttonWidth, 64) *
+                                    MediaQuery.textScalerOf(context).scale(1),
+                              ),
+                              child: Text(
+                                label,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -2297,6 +2335,14 @@ class _LayerControlsState extends State<_LayerControls>
                       canAdd ? add : null,
                       primary: true,
                     ),
+                    if (importSvg != null) ...[
+                      const SizedBox(width: 6),
+                      action(
+                        'Add SVG layer',
+                        Icons.polyline_outlined,
+                        canAdd ? addSvg : null,
+                      ),
+                    ],
                     const SizedBox(width: 6),
                     action(
                       'Import photo',

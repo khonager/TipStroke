@@ -10,6 +10,7 @@ import 'tip_icon.dart';
 import 'selection_geometry.dart';
 import 'sketch.dart';
 import 'vector_source.dart';
+import 'vector_objects.dart';
 
 /// The editor retains its camera and tiles. Only the transform changes while
 /// dragging. A bounded pair of textures replaces the original patch for display.
@@ -18,6 +19,7 @@ class SelectionTransform extends ChangeNotifier {
     this.doc, {
     this.floating = false,
     this.hiddenParts,
+    this.pathIndices,
     PixelSelection? source,
   })
     : original = doc.region!,
@@ -31,6 +33,9 @@ class SelectionTransform extends ChangeNotifier {
   // Paths share the camera, handles, precision controls and transforms.
   // Non-affine pixel distortion cannot be expressed by the SVG subset.
   final VectorSource? paths;
+  final Set<int>? pathIndices;
+  late final _movingPaths = pathIndices == null ? paths : copyPaths(paths!, pathIndices!);
+  late final _fixedPaths = pathIndices == null ? null : removePaths(paths!, pathIndices!);
   final bool floating;
   final Set<String>? hiddenParts;
   late final bool _wholePhotos = floating && doc.floatingPhotos;
@@ -442,13 +447,19 @@ class SelectionTransform extends ChangeNotifier {
       canvas.restore();
       final pose = transform;
       final quality = smooth ? FilterQuality.low : FilterQuality.none;
-      if (paths != null && doc.layerClip(doc.activeLayer) == null &&
-          doc.layerBlendMode(doc.activeLayer) == LayerBlendMode.normal) {
+      if (paths != null && (pathIndices != null || (doc.layerClip(doc.activeLayer) == null &&
+          doc.layerBlendMode(doc.activeLayer) == LayerBlendMode.normal))) {
         canvas.save();
-        _applyPose(canvas);
         final opacity = doc.layerOpacity(doc.activeLayer) * doc.groupOpacity(doc.activeLayer);
         if (opacity < 1) canvas.saveLayer(null, Paint()..color = Colors.white.withValues(alpha: opacity));
-        paths!.paint(canvas);
+        if (_fixedPaths case final fixed?) {
+          canvas.save();
+          canvas.clipRect(source);
+          fixed.paint(canvas);
+          canvas.restore();
+        }
+        _applyPose(canvas);
+        _movingPaths!.paint(canvas);
         if (opacity < 1) canvas.restore();
         canvas.restore();
       } else if (pose.mesh == null) {
