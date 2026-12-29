@@ -361,33 +361,38 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
         ),
       ),
     );
-    final child = Semantics(
-      label: brush.name,
-      selected: selected,
-      button: true,
-      child: Padding(
-        padding: const EdgeInsets.all(3),
-        child: !data.library.originMarks
-            ? content
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  content,
-                  Positioned(
-                    top: 4,
-                    right: 5,
-                    child: IgnorePointer(
-                      child: Icon(
-                        _originIcon(data.library.originOf(brush.id)),
-                        size: 13,
-                        semanticLabel: data.library.originOf(brush.id).label,
-                        color: Colors.white,
-                        shadows: const [Shadow(blurRadius: 3)],
+    final child = Tooltip(
+      message: brush.name,
+      excludeFromSemantics: true,
+      triggerMode: TooltipTriggerMode.manual,
+      child: Semantics(
+        label: brush.name,
+        selected: selected,
+        button: true,
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: !data.library.originMarks
+              ? content
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    content,
+                    Positioned(
+                      top: 4,
+                      right: 5,
+                      child: IgnorePointer(
+                        child: Icon(
+                          _originIcon(data.library.originOf(brush.id)),
+                          size: 13,
+                          semanticLabel: data.library.originOf(brush.id).label,
+                          color: Colors.white,
+                          shadows: const [Shadow(blurRadius: 3)],
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
+        ),
       ),
     );
     if(deleting && !data.library.custom.contains(brush.id)){

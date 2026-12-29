@@ -6,8 +6,8 @@ concurrency:
   group: windows-development
   cancel-in-progress: false
 env:
-  VERSION: 0.1.3-dev.220715342
-  EDITOR: cdbc1ee0a6b8ae97e5c6069579320cd82d696058
+  VERSION: 0.1.4-dev.220728184
+  EDITOR: d404cf255b9adf6fd3f54d51fc3464aecc2a3c8f
 permissions:
   contents: read
 jobs:
@@ -57,9 +57,9 @@ jobs:
         working-directory: .
         run: ./tools/windows/prepare.ps1 -Version $env:VERSION
       - name: Test editor
-        run: flutter test --no-pub --concurrency=2 --reporter expanded test/app_launch_test.dart test/drawing_tools_test.dart test/layer_picker_test.dart test/ink_mode_test.dart test/gallery_store_test.dart test/artwork_export_test.dart test/windows_desktop_test.dart test/gesture_options_test.dart test/sketch_store_test.dart test/progress_replay_test.dart test/color_session_test.dart test/desktop_pen_test.dart test/prototype_flow_test.dart test/prototype_links_test.dart test/prototype_memory_test.dart test/prototype_project_test.dart test/prototype_variants_test.dart test/prototype_play_variants_test.dart test/prototype_board_orientation_test.dart test/canvas_rotation_test.dart test/gallery_multidrag_test.dart test/gallery_prototypes_test.dart test/vector_art_test.dart test/vector_source_test.dart test/native_svg_test.dart test/mixed_svg_ui_test.dart test/svg_layers_test.dart test/path_brush_test.dart test/vector_objects_test.dart test/path_layer_actions_test.dart test/shared_svg_commands_test.dart test/shared_svg_creation_test.dart test/svg_tip_controls_test.dart test/svg_presentation_test.dart test/direct_selection_drag_test.dart
+        run: flutter test --no-pub --concurrency=2 --reporter expanded test/app_launch_test.dart test/drawing_tools_test.dart test/layer_picker_test.dart test/ink_mode_test.dart test/gallery_store_test.dart test/artwork_export_test.dart test/windows_desktop_test.dart test/gesture_options_test.dart test/sketch_store_test.dart test/progress_replay_test.dart test/color_session_test.dart test/desktop_pen_test.dart test/prototype_flow_test.dart test/prototype_links_test.dart test/prototype_memory_test.dart test/prototype_project_test.dart test/prototype_variants_test.dart test/prototype_play_variants_test.dart test/prototype_board_orientation_test.dart test/canvas_rotation_test.dart test/gallery_multidrag_test.dart test/gallery_prototypes_test.dart test/vector_art_test.dart test/vector_source_test.dart test/native_svg_test.dart test/mixed_svg_ui_test.dart test/svg_layers_test.dart test/path_brush_test.dart test/vector_objects_test.dart test/path_layer_actions_test.dart test/shared_svg_commands_test.dart test/shared_svg_creation_test.dart test/svg_tip_controls_test.dart test/svg_presentation_test.dart test/direct_selection_drag_test.dart test/hybrid_editor_test.dart test/hybrid_gallery_test.dart test/gallery_wheel_zoom_test.dart test/tip_popup_priority_test.dart test/tip_toolbar_labels_test.dart test/sample_edit_copy_test.dart test/sample_select_actions_test.dart
       - name: Build Windows x64
-        run: flutter build windows --release --no-pub --build-name=0.1.3 --build-number=${{ github.run_number }} --dart-define=TIPSTROKE_INK_EXPERIMENTS=true
+        run: flutter build windows --release --no-pub --build-name=0.1.4 --build-number=${{ github.run_number }} --dart-define=TIPSTROKE_INK_EXPERIMENTS=true
       - uses: actions/download-artifact@v4
         with:
           name: windows-media

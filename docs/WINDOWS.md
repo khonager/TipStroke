@@ -1,7 +1,7 @@
 # TipStroke Development on Windows x64
 
-The windows-development branch packages the shared editor from cdbc1ee0,
-the source for Android Development 0.1.3-dev.220715342. It retains the
+The windows-development branch packages the shared editor from d404cf25,
+the source for Android Development 0.1.4-dev.220728184. It retains the
 Windows preview's executable name, publisher string and gallery location.
 The release is unsigned. Extract the entire TipStroke-Windows-x64.zip and
 open tipstroke.exe. Keep the DLLs, data and media folders beside the executable.
@@ -53,10 +53,10 @@ Desktop development with C++. Enable Developer Mode for plugin symlinks.
 Run the preparation script from a clean checkout.
 
 ```powershell
-./tools/windows/prepare.ps1 -Version 0.1.3-dev.220666378
+./tools/windows/prepare.ps1 -Version 0.1.4-dev.220728184
 Set-Location build/tipstroke
 flutter test --no-pub test/windows_desktop_test.dart
-flutter build windows --release --no-pub --build-name=0.1.3 --build-number=1 --dart-define=TIPSTROKE_INK_EXPERIMENTS=true
+flutter build windows --release --no-pub --build-name=0.1.4 --build-number=1 --dart-define=TIPSTROKE_INK_EXPERIMENTS=true
 ```
 
 Build the matching media directory separately following MEDIA.md and copy it to

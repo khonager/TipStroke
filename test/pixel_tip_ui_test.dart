@@ -38,7 +38,10 @@ void main() {
       }
       await tester.pumpAndSettle();
       final library = find.bySemanticsIdentifier('editor-current-tip');
-      expect(find.byTooltip('Tips · Pixel pencil'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('editor-current-tip')).label,
+        endsWith('Pixel pencil'),
+      );
       expect(find.text('1 px'), findsNothing);
       expect(find.byKey(const ValueKey('tip-Size')), findsNothing);
       for (int i = 0; i < 80 && find.byKey(const ValueKey('tip-button-category:Pens & Pencils')).evaluate().isEmpty; i++) {
@@ -90,7 +93,10 @@ void main() {
       expect(dither, findsOneWidget);
       await tester.tap(library);
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Tips · Dither'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('editor-current-tip')).label,
+        endsWith('Dither'),
+      );
       expect(editor.doc.tool, DrawingTool.pen);
       expect(editor.doc.activePixelTip, PixelTip.dither);
       expect(editor.doc.activeBrush.id, 'pixel-dither-v1');
@@ -101,7 +107,10 @@ void main() {
       expect(find.byTooltip('Collapse library'), findsOneWidget);
       await tester.tap(library);
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Tips · Dither'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('editor-current-tip')).label,
+        endsWith('Dither'),
+      );
       final c = tester.getCenter(surface);
       // Trace document x=13..18 on row 16 at the fitted scale.
       final scale = tester.getSize(surface).shortestSide / 32;
@@ -125,7 +134,10 @@ void main() {
       await second.up();
       await tester.pumpAndSettle();
       expect(find.byTooltip('Pixel tips'), findsNothing);
-      expect(find.byTooltip('Tips · Dither'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('editor-current-tip')).label,
+        endsWith('Dither'),
+      );
       await tester.tap(library);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Open tip library'));
@@ -139,7 +151,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(library);
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Tips · Pixel pencil'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('editor-current-tip')).label,
+        endsWith('Pixel pencil'),
+      );
       await tester.tap(find.byType(BackButton));
       for (int i = 0; i < 300 && surface.evaluate().isNotEmpty; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));

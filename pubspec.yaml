@@ -1,6 +1,6 @@
 name: ink_lab
 description: TipStroke's local-first drawing app.
-version: 0.1.2+2
+version: 0.1.3+3
 publish_to: none
 environment:
   sdk: '>=3.13.0 <4.0.0'

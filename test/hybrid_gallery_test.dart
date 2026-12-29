@@ -1,0 +1,253 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/gallery_layout.dart';
+import 'package:ink_lab/gallery_page.dart';
+import 'package:ink_lab/gallery_sort.dart';
+import 'package:ink_lab/gallery_store.dart';
+import 'package:ink_lab/hybrid_editor.dart';
+import 'package:ink_lab/hybrid_projects.dart';
+import 'package:ink_lab/sample_drawings.dart';
+import 'package:ink_lab/world/world_pad.dart';
+
+import 'support/prototype_cleanup.dart';
+
+Finder _key(String name) => find.byKey(ValueKey(name));
+
+Future<void> _wait(WidgetTester t, bool Function() ready) async {
+  // Real files and writer locks need I/O turns between fake clock ticks.
+  for (var i = 0; i < 350; i++) {
+    await t.pump(const Duration(milliseconds: 25));
+    if (ready()) return;
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+  }
+  fail('Timed out waiting for the Hybrid project transition.');
+}
+
+Future<void> _ready(WidgetTester t, Finder target) async {
+  await _wait(t, () {
+    final found = target.evaluate();
+    if (found.length != 1) return false;
+    final route = ModalRoute.of(found.single);
+    return route?.isCurrent == true &&
+        route?.animation?.isCompleted == true &&
+        find.byType(LinearProgressIndicator).evaluate().isEmpty;
+  });
+  await t.pump(const Duration(milliseconds: 300));
+}
+
+Future<void> _home(WidgetTester t, Directory support, Size size) async {
+  await t.binding.setSurfaceSize(size);
+  addTearDown(() => t.binding.setSurfaceSize(null));
+  await t.pumpWidget(
+    MaterialApp(
+      home: GalleryPage(
+        supportDirectory: support,
+        editor: (_) => throw StateError('Unexpected ordinary editor'),
+      ),
+    ),
+  );
+  await _ready(t, _key('gallery-hybrid'));
+}
+
+void main() {
+  late Directory support;
+  late GalleryStore gallery;
+  late HybridProjects projects;
+
+  setUp(() {
+    support = Directory.systemTemp.createTempSync('tipstroke-hybrid-');
+    gallery = GalleryStore(Directory('${support.path}/flutter-ink-lab'));
+    projects = HybridProjects(gallery.root);
+  });
+  tearDown(() {
+    if (support.existsSync()) support.deleteSync(recursive: true);
+  });
+
+  test(
+    'separate versioned Hybrid metadata preserves drawings and unknown files',
+    () async {
+      await gallery.initialize();
+      final normal = await gallery.create(
+        'Hybrid canvas',
+        initializeDrawing: (file) async {
+          await file.writeAsBytes([11, 22, 33]);
+        },
+      );
+      expect(await projects.list(), isEmpty);
+      final a = await projects.create('');
+      final b = await projects.create('');
+      expect(a.title, 'Hybrid canvas');
+      expect(b.title, 'Hybrid canvas 2');
+      expect(a.id, isNot(b.id));
+      final ink = await File('${a.canvas.path}/ink').writeAsString('art');
+      await projects.rename(a.id, 'Folder / 旅');
+      final saved = await HybridProjects(gallery.root).open(a.id);
+      expect(saved.title, 'Folder / 旅');
+      expect(saved.canvas.path, a.canvas.path);
+      expect(await ink.readAsString(), 'art');
+      await expectLater(
+        projects.rename(a.id, 'bad\nname'),
+        throwsFormatException,
+      );
+      expect((await projects.open(a.id)).title, 'Folder / 旅');
+      await expectLater(projects.delete('../projects'), throwsFormatException);
+
+      final index = File('${b.canvas.parent.path}/project.json');
+      final future = jsonEncode({'id': b.id, 'version': 2, 'title': 'Future'});
+      await index.writeAsString(future);
+      await expectLater(projects.delete(b.id), throwsFormatException);
+      await expectLater(
+        projects.rename(b.id, 'overwrite'),
+        throwsFormatException,
+      );
+      expect(await index.readAsString(), future);
+      await index.writeAsString(
+        jsonEncode({'id': a.id, 'version': 1, 'title': 'Wrong ID'}),
+      );
+      expect((await projects.list()).single.id, a.id);
+      await index.writeAsString('{');
+      expect((await projects.list()).single.id, a.id);
+      await projects.delete(a.id);
+      expect(await projects.list(), isEmpty);
+      expect(index.existsSync(), isTrue);
+      expect(await normal.sketchFile.readAsBytes(), [11, 22, 33]);
+      expect((await gallery.list()).single.id, normal.id);
+    },
+  );
+
+  test('a linked gallery folder cannot redirect Hybrid creation', () async {
+    await gallery.initialize();
+    final target = Directory('${gallery.root.path}/projects');
+    await Link('${gallery.root.path}/hybrid-v1').create(target.path);
+    await expectLater(
+      projects.create('example'),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await target.list().toList(), isEmpty);
+  }, skip: Platform.isWindows);
+
+  testWidgets(
+    'empty phone group, new layout, draw and reopen in the real editor',
+    (t) async {
+      await t.runAsync(() async {
+        await gallery.initialize();
+        await SampleLibrary(gallery).remove();
+      });
+      await _home(t, support, const Size(390, 844));
+      await t.tap(_key('gallery-hybrid'));
+      await _ready(t, find.text('New Hybrid'));
+      await t.tap(_key('gallery-new-hybrid'));
+      final field = find.widgetWithText(TextField, 'Drawing name');
+      await _ready(t, field);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      await _wait(
+        t,
+        () =>
+            t.widget<IconButton>(_key('gallery-new-hybrid')).onPressed != null,
+      );
+      await t.binding.handlePopRoute();
+      await _ready(t, _key('gallery-hybrid'));
+      expect(await t.runAsync(() => projects.list()), isEmpty);
+      await t.tap(find.byTooltip('New drawing'));
+      await _ready(t, find.text('Single canvas'));
+      await t.tap(find.text('Single canvas'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Hybrid · open canvas').last);
+      await t.pumpAndSettle();
+      expect(find.text('Width'), findsNothing);
+      expect(t.widget<TextField>(field).controller!.text, 'Hybrid canvas');
+      await t.enterText(field, 'Line study');
+      await t.tap(find.text('Create'));
+      await _ready(t, _key('hybrid-ready'));
+      final editor = t.widget<HybridEditor>(find.byType(HybridEditor));
+      expect(editor.title, 'Line study');
+      final pad = find.byType(WorldPad);
+      final book = t.widget<WorldPad>(pad).book;
+      final start = t.getCenter(pad);
+      final pen = await t.startGesture(start, kind: PointerDeviceKind.stylus);
+      await pen.moveTo(start + const Offset(40, 36));
+      await pen.up();
+      await _wait(t, () => !book.busy && book.length == 1);
+      await t.binding.handlePopRoute();
+      await _ready(t, _key('gallery-hybrid'));
+      final item = (await t.runAsync(() => projects.list()))!.single;
+      expect(item.canvas.path, editor.directory.path);
+      expect(await t.runAsync(() => gallery.list()), isEmpty);
+      await t.tap(_key('gallery-hybrid'));
+      final card = _key('hybrid-project:${item.id}');
+      await _ready(t, card);
+      await t.tap(card);
+      await _ready(t, _key('hybrid-ready'));
+      expect(t.widget<WorldPad>(pad).book.length, 1);
+      await t.binding.handlePopRoute();
+      await _ready(t, card);
+      await disposePrototypeFixture(t, support);
+    },
+  );
+
+  testWidgets('grouped desktop cards, rename, cancel and confirm deletion', (
+    t,
+  ) async {
+    final item = (await t.runAsync(() async {
+      await gallery.initialize();
+      final layout = GalleryLayout(gallery.root);
+      layout.view = (
+        sort: GallerySort.manual,
+        descending: false,
+        grouped: true,
+      );
+      await layout.save();
+      return projects.create('Journey');
+    }))!;
+    await _home(t, support, const Size(1280, 1000));
+    const mouse = PointerDeviceKind.mouse;
+    await t.tap(_key('gallery-hybrid:${item.id}'), kind: mouse);
+    await _ready(t, _key('hybrid-ready'));
+    expect(
+      t.widget<HybridEditor>(find.byType(HybridEditor)).directory.path,
+      item.canvas.path,
+    );
+    await t.binding.handlePopRoute();
+    await _ready(t, _key('gallery-hybrid'));
+    await t.tap(_key('gallery-hybrid'), kind: mouse);
+    final menu = _key('hybrid-actions:${item.id}');
+    Future<void> select(String label) async {
+      await _wait(
+        t,
+        () =>
+            menu.evaluate().isNotEmpty &&
+            t.widget<PopupMenuButton<String>>(menu).enabled,
+      );
+      await t.pumpAndSettle();
+      await t.tap(menu, kind: mouse);
+      await t.pumpAndSettle();
+      await t.tap(find.text(label), kind: mouse);
+      await t.pumpAndSettle();
+    }
+
+    await _ready(t, menu);
+    await select('Rename');
+    await t.enterText(find.byType(TextField), 'Destination');
+    await t.tap(find.text('Rename'));
+    await _ready(t, find.text('Destination'));
+    await select('Delete');
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(item.canvas.existsSync(), isTrue);
+    await select('Delete');
+    await t.tap(find.text('Delete'));
+    await _ready(t, find.text('New Hybrid'));
+    expect(item.canvas.existsSync(), isFalse);
+    await t.binding.handlePopRoute();
+    await _ready(t, _key('gallery-new-hybrid'));
+    expect(find.text('Prototypes'), findsOneWidget);
+    await disposePrototypeFixture(t, support);
+  });
+}

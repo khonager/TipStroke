@@ -1,5 +1,15 @@
 # Native project format
 
+## Experimental Hybrid canvas
+
+In a Development build, choose **New drawing → Page layout → Hybrid · open canvas**. Each canvas has its own local directory under `hybrid-v1/h-<32 hexadecimal digits>`. The index checks the directory ID and metadata version before opening, renaming or deleting. The gallery never passes these directories to the regular drawing reader. Stable does not list them. Switching channels is an in-place app update only when the signer matches and the build number advances. Uninstalling can erase local projects.
+
+Each completed contact publishes immutable objects and a checksummed pointer to the active history. The reader checks the newest of two alternating heads and can recover a prior complete checkpoint. A single writer owns a canvas. Restart may lose an uncommitted contact. Undo/redo moves the history cursor. Object and history storage can grow over time. The gallery cover and camera are derived or optional. Neither is an artwork backup.
+
+Round pen and rectangle geometry stays above a separate pigment plane. Watercolor Wash picks up existing pigment there, at one sample per world unit. The disk reader caches up to 32 native tiles. Geometry has a separate 24-tile display cache. A large wet footprint still takes time and disk space. Two-finger pan and zoom, mouse wheel zoom and secondary-button pan change the camera.
+
+**Export visible canvas** stages and validates a transparent PNG at 1×, 2× or 4× world resolution. The default preserves the stored pigment. **Recompute watercolor** replays paint at export density and may change the mix. The PNG is a flattened region, not an editable project. This experiment offers no Hybrid interchange, SVG import, ordinary layer stack or full brush library. Keep important originals and exports separately.
+
 ## SVG layers in a drawing
 
 Choose **Layers → Import SVG** in a regular drawing to fit the file to the page without stretching. **Add SVG layer** starts empty. **New → Vector · SVG** opens the same editor with an empty path layer above a paint layer. Layer options include **Transform SVG**, **Edit paths** and **Export SVG**.

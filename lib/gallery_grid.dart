@@ -11,7 +11,11 @@ String _drawingCount(int count) => count == 1 ? '1 drawing' : '$count drawings';
 // vault, drawing selection, drag targets, or single-drawing export.
 const _prototypeGroup = 'gallery-prototypes';
 const _boardPrefix = 'gallery-prototype:';
-bool _isBoardCell(String id) => id == _prototypeGroup || id.startsWith(_boardPrefix);
+const _hybridGroup = 'gallery-hybrid';
+const _hybridPrefix = 'gallery-hybrid:';
+bool _isHybridCell(String id) => id == _hybridGroup || id.startsWith(_hybridPrefix);
+bool _isSpecialCell(String id) =>
+    id == _prototypeGroup || id.startsWith(_boardPrefix) || _isHybridCell(id);
 
 extension _GalleryGrid on _GalleryPageState {
   void _openPrototypes() => _perform(_showPrototypes, reloadGallery: false);
@@ -81,10 +85,10 @@ extension _GalleryGrid on _GalleryPageState {
       final slot = original.grid.tileBounds(anchor.index, scroll);
       if (!slot.inflate(original.grid.gap / 2).contains(point)) return null;
       final id = original.cells[anchor.index];
-      if (id.isEmpty || _isBoardCell(id)) return null;
+      if (id.isEmpty || _isSpecialCell(id)) return null;
       if (id == SampleLibrary.stackId) {
         if (!reordering && layout.view.sort != GallerySort.manual) return null;
-        final last = original.cells.lastWhere((v) => v.isNotEmpty && v != id && !_isBoardCell(v));
+        final last = original.cells.lastWhere((v) => v.isNotEmpty && v != id && !_isSpecialCell(v));
         if (layout.view.grouped && _index.category(last) != _index.category(source)) return null;
         return (id: last, group: false, after: true);
       }
@@ -162,7 +166,7 @@ extension _GalleryGrid on _GalleryPageState {
     Map<String, GalleryProject> byId,
     DisplayEdges edges,
   ) => ListenableBuilder(
-    listenable: _dropHighlight,
+    listenable: Listenable.merge([_dropHighlight, _wheel]),
     builder: (context, _) => _drawingGrid(ids, byId, edges),
   );
 
@@ -178,6 +182,7 @@ extension _GalleryGrid on _GalleryPageState {
       final order = _previewOrder(ids);
       final displayed = [...order, if (showSamples) SampleLibrary.stackId];
       final boards = <String, PrototypeSummary>{};
+      final canvases = <String, HybridProject>{};
       if (_showBoards) {
         if (_shownView.grouped) {
           for (final board in _sortedBoards()) {
@@ -193,15 +198,30 @@ extension _GalleryGrid on _GalleryPageState {
           });
           displayed.insertAll(slot < 0 ? displayed.length : slot,
               boards.isEmpty ? [_prototypeGroup] : boards.keys);
+          if (showInkExperiments) {
+            for (final canvas in _sortedHybrids()) {
+              canvases['$_hybridPrefix${canvas.id}'] = canvas;
+            }
+            final beforeStacks = displayed.indexWhere((id) =>
+                !_isSpecialCell(id) && _shownIndex.category(id) == GalleryCategory.stack);
+            // The optional entry must not push existing groups (including
+            // Samples) out of the initial desktop view before the first canvas.
+            if (canvases.isEmpty) {
+              displayed.add(_hybridGroup);
+            } else {
+              displayed.insertAll(beforeStacks < 0 ? displayed.length : beforeStacks, canvases.keys);
+            }
+          }
         } else {
           // Keep the ordinary gallery order and its pinned Samples card.
           displayed.insert(order.length, _prototypeGroup);
+          if (showInkExperiments) displayed.insert(order.length + 1, _hybridGroup);
         }
       }
       for (final id in displayed) {
         if (!trash && !inSamples && _shownView.grouped) {
-          final category = _isBoardCell(id)
-              ? GalleryCategory.prototype
+          final category = _isSpecialCell(id)
+              ? (_isHybridCell(id) ? GalleryCategory.hybrid : GalleryCategory.prototype)
               : _shownIndex.category(id);
           if (last != category) {
             last = category;
@@ -245,13 +265,13 @@ extension _GalleryGrid on _GalleryPageState {
         extraCaption: math.max(0, lines - 2) * scaler.scale(19),
         imagesOnly: fields.isEmpty,
         artworkRatios: cells.map((id) {
-          if (id == _prototypeGroup) return 1.35;
+          if (id == _prototypeGroup || _isHybridCell(id)) return 1.35;
           if (boards[id] case final board?) return board.ratio;
-          if (id == SampleLibrary.stackId) return SampleDrawing.values.first.ratio;
+          if (id == SampleLibrary.stackId) return samples.entries.values.first.ratio;
           if (inSamples) return samples.opened[id]?.aspectRatio ?? samples.entries[id]!.ratio;
           return byId[id]?.aspectRatio ?? piles[id]?.first.aspectRatio ?? 1.4;
         }),
-        previewSize: _previewSizeDraft ?? (trash
+        previewSize: _previewSizeDraft ?? (_wheelTarget != null ? _wheel.value : trash
             ? layout.trashPreviewSize
             : stack == null
                 ? layout.previewSize ?? (showSamples && ids.isEmpty ? 0.0 : null)
@@ -262,7 +282,7 @@ extension _GalleryGrid on _GalleryPageState {
       if (_zoomAnchor != null) {
         final anchor = _zoomAnchor!;
         _gridScroll.resolveOffset = () => masonry.offsetFor(anchor);
-        if (_previewSizeDraft == null) _zoomAnchor = null;
+        if (_previewSizeDraft == null && !_wheel.isAnimating) _zoomAnchor = null;
       }
       final grid = GridView.builder(
         controller: _gridScroll,
@@ -280,10 +300,11 @@ extension _GalleryGrid on _GalleryPageState {
         },
         itemBuilder: (context, index) {
           if (headers[index] case final group?) {
-            if (group == GalleryCategory.prototype) {
+            if (group == GalleryCategory.prototype || group == GalleryCategory.hybrid) {
+              final hybrid = group == GalleryCategory.hybrid;
               return InkWell(
-                key: const ValueKey(_prototypeGroup),
-                onTap: busy || editingView ? null : _openPrototypes,
+                key: ValueKey(hybrid ? _hybridGroup : _prototypeGroup),
+                onTap: busy || editingView || selecting ? null : hybrid ? _openHybrids : _openPrototypes,
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: masonry.gap),
                   child: Row(children: [
@@ -302,27 +323,38 @@ extension _GalleryGrid on _GalleryPageState {
             );
           }
           final id = cells[index];
-          if (_isBoardCell(id)) {
+          if (_isSpecialCell(id)) {
+            final hybrid = _isHybridCell(id);
             final board = boards[id];
-            final empty = board == null && _shownView.grouped;
-            final label = board?.title ?? (empty ? 'New prototype' : GalleryCategory.prototype.label);
-            final count = _boards.length;
-            final subtitle = board?.pageCount ?? (count == 0
-                ? (empty ? 'Link screens' : 'New prototype')
-                : count == 1 ? '1 prototype' : '$count prototypes');
-            final open = busy || editingView ? null : board != null
-                ? () => _openBoard(board)
+            final canvas = canvases[id];
+            final empty = board == null && canvas == null && _shownView.grouped;
+            final label = board?.title ?? canvas?.title ??
+                (hybrid ? (empty ? 'New Hybrid' : GalleryCategory.hybrid.label)
+                        : (empty ? 'New prototype' : GalleryCategory.prototype.label));
+            final count = hybrid ? _canvases.length : _boards.length;
+            final subtitle = hybrid
+                ? canvas != null || empty ? 'Open canvas'
+                  : count == 0 ? 'New Hybrid' : count == 1 ? '1 canvas' : '$count canvases'
+                : board?.pageCount ?? (count == 0
+                    ? (empty ? 'Link screens' : 'New prototype')
+                    : count == 1 ? '1 prototype' : '$count prototypes');
+            final VoidCallback? open = busy || editingView || selecting ? null
+                : canvas != null ? () => _openHybrid(canvas)
+                : hybrid ? (empty ? _newHybrid : _openHybrids)
+                : board != null ? () => _openBoard(board)
                 : empty ? _newPrototype : _openPrototypes;
-            final cover = board != null
-                ? _boardCover(board)
-                : count == 0
-                    ? const ColoredBox(
-                        color: Color(0xff292b30),
-                        child: Center(child: FittedBox(child: TipIcon(Icons.account_tree_outlined, size: 38))),
-                      )
-                    : _StackCover(const [], null, _stackMotion, masonry, index, boards: _boards);
+            final cover = hybrid
+                ? _HybridCover(canvas ?? _canvases.firstOrNull)
+                : board != null
+                    ? _boardCover(board)
+                    : count == 0
+                        ? const ColoredBox(
+                            color: Color(0xff292b30),
+                            child: Center(child: FittedBox(child: TipIcon(Icons.account_tree_outlined, size: 38))),
+                          )
+                        : _StackCover(const [], null, _stackMotion, masonry, index, boards: _boards);
             return Semantics(
-              key: ValueKey(empty ? 'gallery-new-prototype' : id),
+              key: ValueKey(empty ? (hybrid ? 'gallery-new-hybrid' : 'gallery-new-prototype') : id),
               label: empty ? label : '$label, $subtitle',
               button: true, enabled: open != null,
               excludeSemantics: true, onTap: open,
@@ -355,7 +387,9 @@ extension _GalleryGrid on _GalleryPageState {
               project = byId[id],
               name = sampleStack ? 'Samples' : sample?.title ?? project?.name ?? layout.stacks[id]!;
           final members = piles[id] ?? const <GalleryProject>[];
-          final group = project != null
+          final group = sampleStack
+              ? samples.entries.keys.toList()
+              : project != null || sample != null
               ? [id]
               : members.map((p) => p.id).toList();
           final checked = group.isNotEmpty && group.every(selected.contains);
@@ -603,11 +637,15 @@ extension _GalleryGrid on _GalleryPageState {
           if (editingView) return IgnorePointer(child: card);
           // A drag to the pinned last card still moves a drawing to the end
           // of the user's list. Samples can never receive a personal drawing.
-          if (sampleStack && ids.isNotEmpty && layout.view == manualView) {
-            return MetaData(metaData: _GalleryCardId(ids.last, end: true),
-                behavior: HitTestBehavior.opaque, child: card);
+          if (sampleStack || sample != null) {
+            final last = sampleStack && !selecting && ids.isNotEmpty && layout.view == manualView;
+            return MetaData(
+              key: ValueKey('drop-$id'),
+              metaData: _GalleryCardId(last ? ids.last : id, end: last),
+              behavior: HitTestBehavior.opaque,
+              child: card,
+            );
           }
-          if (sampleStack || sample != null) return card;
           Widget indicator(Widget child) => DecoratedBox(
             key: ValueKey('drop-indicator-$id'),
             position: DecorationPosition.foreground,
@@ -620,7 +658,8 @@ extension _GalleryGrid on _GalleryPageState {
           );
           // A short sweep still selects a range. Only a held, checked drawing
           // in a multi-selection takes over the native single-file drag.
-          final batch = selecting && project != null && checked && selected.length > 1;
+          final batch = selecting && project != null && checked && selected.length > 1 &&
+              !selected.any(samples.entries.containsKey);
           if (busy || trash || (selecting && !batch)) {
             if (selecting && !trash && !busy) {
               if (project != null) card = FileDrag(project: project, child: card);
@@ -778,7 +817,7 @@ extension _GalleryGrid on _GalleryPageState {
         onStart: (focus) => _startZoom(masonry, focus),
         onScale: _scaleGrid,
         onEnd: _endZoom,
-        child: _sweepSelection(ids, dropTarget),
+        child: _sweepSelection([for (final id in displayed) if (!_isSpecialCell(id)) id], dropTarget),
       );
       return RepaintBoundary(
         key: _gridKey,
@@ -803,6 +842,22 @@ extension _GalleryGrid on _GalleryPageState {
               onNotification: piles.isEmpty && !showSamples ? null : _scrollStacks,
               child: pinch,
             ),
+            // Register before the GridView's Scrollable. A childless
+            // translucent listener also hit-tests the cards below, so all
+            // unclaimed signals and gestures retain their normal behavior.
+            if (defaultTargetPlatform == TargetPlatform.windows ||
+                defaultTargetPlatform == TargetPlatform.linux ||
+                defaultTargetPlatform == TargetPlatform.macOS)
+              Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (e) {
+                  _finishWheel(interrupted: true);
+                  _gridContacts.add(e.pointer);
+                },
+                onPointerUp: (e) => _gridContacts.remove(e.pointer),
+                onPointerCancel: (e) => _gridContacts.remove(e.pointer),
+                onPointerSignal: (e) => _wheelSignal(masonry, e),
+              ),
           ]),
         ),
       );
@@ -868,7 +923,7 @@ class _StackCover extends StatelessWidget {
       child: boards != null && i < count
           ? _boardCover(boards![i])
           : samples != null && i < count
-          ? artworkImage(SampleDrawing.values[i].cover, fit: BoxFit.cover)
+          ? artworkImage(samples!.entries.values.elementAt(i).cover, fit: BoxFit.cover)
           : i < members.length
           ? artworkImage(
               galleryThumbnail(members[i], maxEdge: thumbnailEdge),
@@ -887,7 +942,7 @@ class _StackCover extends StatelessWidget {
         final ratio = boards != null && i < count
             ? boards![i].ratio.clamp(.5, 3.2)
             : samples != null && i < count
-            ? SampleDrawing.values[i].ratio
+            ? samples!.entries.values.elementAt(i).ratio
             : i < members.length
             ? members[i].aspectRatio.clamp(.5, 3.2)
             : w / h;

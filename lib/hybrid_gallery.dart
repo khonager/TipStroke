@@ -1,0 +1,273 @@
+part of 'gallery_page.dart';
+
+// The gallery and the Hybrid group share the same route. Validate the on-disk
+// ID again at entry so a stale gallery card cannot resurrect a deleted canvas.
+Future<void> _visitHybrid(
+  BuildContext context,
+  HybridProjects projects,
+  String id,
+) async {
+  final project = await projects.open(id);
+  if (!context.mounted) return;
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) =>
+          HybridEditor(directory: project.canvas, title: project.title),
+    ),
+  );
+  await FileImage(File('${project.canvas.path}/cover.png')).evict();
+}
+
+extension _HybridGroup on _GalleryPageState {
+  Future<void> _refreshHybrids() async {
+    try {
+      _canvases = await _hybrids.list();
+    } on FileSystemException catch (e) {
+      // Keep all ordinary gallery actions available and retry in the group.
+      debugPrint('Hybrid catalog: $e');
+    }
+  }
+
+  List<HybridProject> _sortedHybrids() {
+    final sort = _shownView.sort;
+    if (sort != GallerySort.name && sort != GallerySort.edited)
+      return _canvases;
+    return List.of(_canvases)..sort((a, b) {
+      final order = sort == GallerySort.name
+          ? a.title.toLowerCase().compareTo(b.title.toLowerCase())
+          : a.modified.compareTo(b.modified);
+      if (order == 0) return a.id.compareTo(b.id);
+      return _shownView.descending ? -order : order;
+    });
+  }
+
+  Future<void> _createHybrid(String name) async {
+    final created = await _hybrids.create(name);
+    try {
+      if (mounted) await _visitHybrid(context, _hybrids, created.id);
+    } finally {
+      if (mounted) await _refreshHybrids();
+    }
+  }
+
+  void _newHybrid() => _perform(() async {
+    final name = await _name(
+      'New Hybrid',
+      'Create',
+      HybridProjects.nextTitle(_canvases),
+    );
+    if (mounted && name != null) await _createHybrid(name);
+  }, reloadGallery: false);
+
+  void _openHybrid(HybridProject project) => _perform(() async {
+    try {
+      await _visitHybrid(context, _hybrids, project.id);
+    } finally {
+      if (mounted) await _refreshHybrids();
+    }
+  }, reloadGallery: false);
+
+  void _openHybrids() => _perform(() async {
+    final items = await _hybrids.list();
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _HybridShelf(projects: _hybrids, initial: items),
+      ),
+    );
+    if (mounted) await _refreshHybrids();
+  }, reloadGallery: false);
+}
+
+class _HybridCover extends StatelessWidget {
+  const _HybridCover(this.item);
+  final HybridProject? item;
+
+  @override
+  Widget build(BuildContext context) {
+    const fallback = Center(
+      child: FittedBox(child: TipIcon(Icons.all_inclusive, size: 38)),
+    );
+    return ColoredBox(
+      color: const Color(0xff292b30),
+      child: item?.cover == null
+          ? fallback
+          : Image.file(
+              item!.cover!,
+              key: ObjectKey(item),
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+              errorBuilder: (_, _, _) => fallback,
+            ),
+    );
+  }
+}
+
+class _HybridShelf extends StatefulWidget {
+  const _HybridShelf({required this.projects, required this.initial});
+  final HybridProjects projects;
+  final List<HybridProject> initial;
+  @override
+  State<_HybridShelf> createState() => _HybridShelfState();
+}
+
+class _HybridShelfState extends State<_HybridShelf> {
+  late List<HybridProject> _items = widget.initial;
+  bool _busy = false;
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      try {
+        await action();
+      } finally {
+        _items = await widget.projects.list();
+      }
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is FormatException ? e.message : 'Could not update Hybrid. Check available storage and try again.',
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _create() => _run(() async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _NameDialog(
+        title: 'New Hybrid',
+        action: 'Create',
+        value: HybridProjects.nextTitle(_items),
+      ),
+    );
+    if (!mounted || name == null) return;
+    final item = await widget.projects.create(name);
+    if (mounted) await _visitHybrid(context, widget.projects, item.id);
+  });
+
+  void _manage(HybridProject item, String action) => _run(() async {
+    if (action == 'rename') {
+      final name = await showDialog<String>(
+        context: context,
+        builder: (_) => _NameDialog(
+          title: 'Rename Hybrid',
+          action: 'Rename',
+          value: item.title,
+        ),
+      );
+      if (name != null && name != item.title)
+        await widget.projects.rename(item.id, name);
+    } else if (action == 'delete') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('Delete Hybrid canvas?'),
+          content: Text(
+            '“${item.title}” will be permanently deleted. This cannot be undone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true) await widget.projects.delete(item.id);
+    }
+  });
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_busy,
+    child: Scaffold(
+      appBar: AppBar(
+        title: const Text('Hybrid'),
+        actions: [
+          IconButton.filled(
+            key: const ValueKey('gallery-new-hybrid'),
+            tooltip: 'New Hybrid',
+            icon: const TipIcon(Icons.add),
+            onPressed: _busy ? null : _create,
+          ),
+          const SizedBox(width: 12),
+        ],
+      ),
+      body: SafeArea(
+        child: _items.isEmpty
+            ? Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const TipIcon(Icons.all_inclusive, size: 38),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Sketch with scalable lines and watercolor on an open canvas.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Experimental · Saved separately on this device.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: _busy ? null : _create,
+                        child: const Text('New Hybrid'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : ListView.builder(
+                itemCount: _items.length,
+                itemBuilder: (_, index) {
+                  final item = _items[index];
+                  return ListTile(
+                    key: ValueKey('hybrid-project:${item.id}'),
+                    leading: SizedBox(
+                      width: 64,
+                      height: 48,
+                      child: _HybridCover(item),
+                    ),
+                    title: Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    enabled: !_busy,
+                    onTap: () => _run(
+                      () => _visitHybrid(context, widget.projects, item.id),
+                    ),
+                    trailing: PopupMenuButton<String>(
+                      key: ValueKey('hybrid-actions:${item.id}'),
+                      tooltip: 'Hybrid options',
+                      enabled: !_busy,
+                      onSelected: (action) => _manage(item, action),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'rename', child: Text('Rename')),
+                        PopupMenuItem(value: 'delete', child: Text('Delete')),
+                      ],
+                    ),
+                  );
+                },
+              ),
+      ),
+    ),
+  );
+}

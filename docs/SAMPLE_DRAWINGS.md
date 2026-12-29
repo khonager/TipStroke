@@ -1,8 +1,8 @@
 # Sample drawings
 
-Open **Samples** in Drawings and tap a project to edit it. TipStroke creates working files only when you open a sample. Your edits stay there until the sample is replaced or removed. Choose **Save a copy** from its menu to keep an independent project in Drawings. Copies from earlier versions also remain yours.
+Open **Samples** in Drawings. Viewing, panning, zooming or selecting leaves the sample intact. The first artwork change publishes a new drawing in Drawings. Later edits, undo and redo stay in that drawing. **Save a copy** also works before you edit.
 
-**Delete Samples** removes the stack and its working files, including edits. It stays hidden across updates. The compressed originals remain part of the installed app so you can use **Gallery options → Restore Samples** offline. Restoring brings back the current collection without deleted edits.
+Use **Gallery options → Select drawings** in the gallery or inside Samples. You can export, duplicate or move selected samples to Trash. A restored Trash item is an independent drawing. **Delete Samples** hides the group. Use **Gallery options → Restore Samples** to show the bundled examples again, even offline. Copies and older working files are kept separately.
 
 | Drawing | Try this |
 | --- | --- |

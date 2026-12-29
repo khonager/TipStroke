@@ -86,7 +86,10 @@ void main() {
       expect(find.byKey(const ValueKey('tip-Size')), findsOneWidget);
       expect(find.byKey(const ValueKey('tip-Opacity')), findsOneWidget);
       expect(find.text('Touch pen to measure tilt'), findsOneWidget);
-      expect(find.byTooltip('Tips · Pencil'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsIdentifier('editor-current-tip')).label,
+        endsWith('Pencil'),
+      );
       final p = tester.getCenter(find.byKey(const ValueKey('drawing-surface')));
       const kind = PointerDeviceKind.stylus;
       await tester.sendEventToBinding(

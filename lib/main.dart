@@ -97,6 +97,7 @@ import 'selection_geometry.dart';
 import 'selection_panel.dart';
 import 'selection_transform_editor.dart';
 import 'gallery_page.dart';
+import 'gallery_store.dart' show SampleEdit;
 import 'display_rotation.dart';
 import 'display_edges.dart';
 import 'editor_panel.dart';
@@ -365,8 +366,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else {
       _playbackTap.clear();
     }
+    // A visible tip picker owns the first desk tap. Never also close the
+    // adjustment rail or switch away from Eraser with that same contact.
     _emptyTap =
         !_replacing && (_adjustingTip != null || (ready && _eraserSelected)) &&
+            _groupPanel.currentContext == null &&
             _canvasContacts.isEmpty &&
             event is PointerDownEvent &&
             event.buttons == kPrimaryButton &&
@@ -1298,6 +1302,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   SketchStore? store;
+  String get _projectTitle => SampleEdit.titleFor(store, widget.title);
   ValueNotifier<ui.Image?>? _replay;
   ProgressRecording? recording;
   String? recordingError;
@@ -1317,7 +1322,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       surface.currentState?.finishPenContact();
       if (_awaitingInk && !await _afterInk()) return;
       if (!await confirmEditableExport(context) || !mounted) return;
-      final saved = await exportEditableProject(context, doc, '${widget.title} copy');
+      final saved = await exportEditableProject(context, doc, '$_projectTitle copy');
       if (saved && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Copy exported. Check it in Files. The original saves separately.'),
@@ -1422,7 +1427,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         unawaited(_time!.restore());
       }
       doc.videoDirectory = file.parent;
-      final opened = parked?.store ?? SketchStore(file);
+      final opened = parked?.store ?? SampleEdit.storeFor(file, widget.book);
       final found = parked != null || await opened.open(doc);
       if (found) {
         final stat = await opened.file.stat();
@@ -1506,8 +1511,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     try {
       while (pendingSave) {
         pendingSave = false;
-        if (widget.book case final book? when book.paletteDirty) await book.save();
+        final title = _projectTitle;
+        if (widget.book case final book? when book.paletteDirty) {
+          await book.save();
+          await SampleEdit.afterPageChange(book);
+        }
         await opened.save(doc);
+        if (mounted && title != _projectTitle) setState(() {});
         _lastSaved = DateTime.now();
       }
       if (mounted && _saveFailed) setState(() => _saveFailed = false);
@@ -2694,6 +2704,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }
       final source = widget.book!.currentId;
       await change();
+      await SampleEdit.afterPageChange(widget.book!);
       if (store != null && widget.book!.lastRemoved != source) widget.pageHistory?.park(source,doc,store!,destination:widget.book!.currentId);
       if (mounted) widget.onPageChange!();
     } catch (e) {
@@ -2859,16 +2870,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       if (widget.book case final book?) {
         await _saveBeforeExit();
         try {
-          if (mounted) await sharePageBook(context, book, widget.title);
+          if (mounted) await sharePageBook(context, book, _projectTitle);
         } catch (failure) {
           if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not export project. $failure')));
         }
       } else {
-        await exportEditableProject(context, doc, widget.title);
+        await exportEditableProject(context, doc, _projectTitle);
       }
     } else if (v == 'export') {
       surface.currentState?.abort();
-      await exportArtwork(context, doc, widget.title);
+      await exportArtwork(context, doc, _projectTitle);
     } else if (v == 'progress') {
       final history = recording;
       if (history != null) {
@@ -2887,7 +2898,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         setState(() => _replay = frame);
         try {
           await showDrawingProgress(
-            context, history, widget.title,
+            context, history, _projectTitle,
             elapsed: _time?.seconds,
             turns: doc.galleryRotationQuarterTurns,
             frame: frame,
@@ -2914,7 +2925,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             project: widget.sketchFile?.parent,
             photoFrames: frames,
           ),
-          widget.title,
+          _projectTitle,
           videoSource: doc.videoEdit == null
               ? null
               : (timing, format) => timelineSource(
@@ -2924,7 +2935,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   format: format,
                   photoFrames: frames,
                 ),
-          exportCurrentFrame: () => exportArtwork(context, doc, widget.title),
+          exportCurrentFrame: () => exportArtwork(context, doc, _projectTitle),
         ),
       );
     } else if (v == 'actual-pixels') {
@@ -3035,7 +3046,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       final screen = constraints.biggest;
       if (ready && store == null) {
         return Scaffold(
-          appBar: AppBar(title: Text(widget.title)),
+          appBar: AppBar(title: Text(_projectTitle)),
           body: Center(child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -3054,7 +3065,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }
       if (doc.vectorFrames != null && store != null) {
         return VectorTools(
-          store: store!, doc: doc, title: widget.title,
+          store: store!, doc: doc, title: _projectTitle,
           builder: (tools) => _buildEditor(context, screen, tools),
         );
       }
@@ -3309,7 +3320,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           (lastDrawingTip == DrawingTool.pencil
               ? 'Sketch pencil'
               : penNibLabels[doc.nib]!);
-      final label = current || category == null ? 'Tips · $name' : '${prefs!.groupLabel(category)} · $name';
+      // Group shortcuts open a particular shelf. Expose the active brush too
+      // to screen readers, even with the visible names switched off.
+      final group = category ?? (current && prefs?.categories[_activeCategory]?.contains(id) == true
+          ? _activeCategory : null);
+      final label = group == null ? name : prefs!.groupLabel(group);
 
       Future<void> select() async {
         if (brush == null) {
@@ -3329,7 +3344,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           button: true,
           selected: selected,
           identifier: current ? 'editor-current-tip' : null,
-          label: label,
+          label: label == name ? name : '$label · $name',
           hint: selected || _openGroup != null
               ? 'Tap to toggle tip group. Hold for size and opacity. Drag onto canvas to fill.'
               : 'Tap to select. Tap again to open the group. Hold for size and opacity. Drag onto canvas to fill.',
@@ -3379,6 +3394,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 child: UprightControl(
                   rotateLayout: tablet,
                   child: TipDockReadout(
+                    name: prefs?.showTipNames == true ? name : null,
                     value: _tipValue,
                     selected: selected,
                     // Keep the stroke across the strip and the numbers upright.
@@ -4001,6 +4017,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       return TipTapObserver(
         excluded: [_folderAnchor, _eraserButton, _groupPanel, if (visiblePicker == null) _timelineKey],
         canDismiss: () => visiblePicker != null || _timelineKey.currentState?.hasFrameMenu == true,
+        // The canvas listener runs first. Keep controls, pen dots on the
+        // artwork and secondary-button camera gestures out of dismissal.
+        acceptClick: visiblePicker == null ? null : (event) =>
+            _canvasContacts.contains(event.pointer) &&
+            (event.kind == PointerDeviceKind.mouse || _outsidePaper(event.position)),
         dismiss: () {
           if (visiblePicker != null) {
             _dismissGroup();
@@ -4068,7 +4089,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               children: [
                 if (vector != null) ...[
                   _drawingChrome(CanvasHeader(
-                    edges: edges, besideCamera: besideCamera, title: widget.title,
+                    edges: edges, besideCamera: besideCamera, title: _projectTitle,
                     narrowHandle: narrowHandle,
                     exit: vector.close, zoomPercent: zoomPercent, layerName: '',
                     layerControl: Padding(padding: const EdgeInsets.all(3), child: vector.colorButton()),
@@ -4104,7 +4125,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     key: _canvasHeader,
                     edges: edges,
                     besideCamera: besideCamera,
-                    title: _viewTurn ? 'Rotated view · ${widget.title}' : widget.title,
+                    title: _viewTurn ? 'Rotated view · $_projectTitle' : _projectTitle,
                     spanHandle: spanHandle,
                     narrowHandle: narrowHandle,
                     colors: inkControls,
@@ -7671,6 +7692,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       return;
     }
+    // Resolve before starting a deferred contact or handling an empty
+    // eraser tap. The ancestor dismisses the popup after this listener.
+    if (e is PointerUpEvent && TipTapObserver.dismisses(context, e)) {
+      cancel = true;
+    }
     if (_pendingTouch?.event.pointer == e.pointer) {
       if (cancel) {
         _pendingTouch = null;
@@ -7792,10 +7818,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     if (active == e.pointer) {
-      if (e is PointerUpEvent && e.kind == PointerDeviceKind.touch &&
-          TipTapObserver.dismisses(context, e)) {
-        cancel = true;
-      }
       _guideHead = null;
       if (_processing.capturing case final queued?) {
         if (cancel) {

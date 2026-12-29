@@ -227,9 +227,22 @@ void main() {
       );
       await t.tap(find.text('Select drawings'), kind: kind);
       await t.pumpAndSettle();
-      expect(_group, findsNothing);
-      expect(board, findsNothing);
-      await open(find.byKey(ValueKey('drop-${layout.order.first}')));
+      // Keep non-drawing cells in place so Samples and other stacks do
+      // not jump. They cannot open, select, or contribute export entries.
+      expect(_group, findsOneWidget);
+      expect(board, grouped ? findsOneWidget : findsNothing);
+      await open(_group);
+      if (grouped) await open(board);
+      expect(find.byType(PrototypeBoard), findsNothing);
+      expect(find.byType(PrototypeShelf), findsNothing);
+      expect(find.text('0 selected'), findsOneWidget);
+      final first = find.byKey(ValueKey('drop-${layout.order.first}'));
+      if (first.evaluate().isEmpty) {
+        await t.scrollUntilVisible(first, -300, scrollable: find.descendant(
+          of: find.byType(GridView), matching: find.byType(Scrollable),
+        ).first);
+      }
+      await open(first);
       await t.pumpAndSettle();
       expect(find.text('1 selected'), findsOneWidget);
       await t.tap(find.byTooltip('Cancel selection'), kind: kind);

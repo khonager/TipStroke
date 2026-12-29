@@ -1,5 +1,11 @@
 # Input
 
+## Gallery input
+
+On desktop, hold Ctrl and scroll upward over the gallery to enlarge thumbnails. Downward scrolling makes them smaller. The gallery reuses pinch sizing and its per-stack view preferences. Plain wheel scrolling remains available. The anchor is vertical and a change of column count can move a card horizontally.
+
+A primary mouse click outside the active tip panel dismisses that panel before the size and opacity rail. In the drawing dock, hover shows the group shortcut name. Hovering an individual brush shows its brush name. Aa controls the visible names in the dock, compact picker and full library together.
+
 ## Editor orientation
 
 The default orientation policy is the system policy. Opening a drawing leaves the native rotation channel idle. The Flutter gesture preference `rotateInApp` defaults to false. Turning on **Rotate in TipStroke** subscribes to physical turns on drawing routes. That subscription holds the native window steady and rotates only the controls. The temporary screen lock also holds the window and freezes the current control angle. Unlocking returns to the latest physical angle if enabled or releases the subscription to the system. Closing the editor releases it in either case. `rotationLocked` independently controls two-finger artwork rotation.

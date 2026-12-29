@@ -15,17 +15,21 @@ import 'display_edges.dart';
 import 'gallery_inspection.dart';
 import 'gallery_vault.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/physics.dart';
 import 'tip_icon.dart';
 import 'studio_icon.dart';
-import 'package:flutter/gestures.dart' show DragStartBehavior, HitTestResult, kLongPressTimeout;
+import 'package:flutter/gestures.dart' show DragStartBehavior, GestureBinding, HitTestResult, PointerScrollEvent, PointerSignalEvent, kLongPressTimeout;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
 
-import 'package:flutter/services.dart' show MethodChannel, PlatformException, SystemNavigator;
+import 'package:flutter/services.dart' show HardwareKeyboard, MethodChannel, PlatformException, SystemNavigator;
 import 'gallery_store.dart';
 import 'sample_drawings.dart';
 import 'page_book.dart';
+import 'hybrid_editor.dart';
+import 'ink_mode.dart' show showInkExperiments;
+import 'hybrid_projects.dart';
 import 'prototype_project.dart';
 import 'prototype_board.dart';
 import 'gallery_masonry.dart';
@@ -42,6 +46,7 @@ import 'native_import.dart';
 import 'native_package_picker.dart';
 import 'sketch_store.dart';
 part 'gallery_grid.dart';
+part 'hybrid_gallery.dart';
 
 class GalleryPage extends StatefulWidget {
   const GalleryPage({
@@ -65,15 +70,13 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   late GalleryLayout layout;
   late SampleLibrary samples;
   bool get inSamples => stack == SampleLibrary.stackId;
-  bool get showSamples => initialized && !trash && !selecting &&
+  bool get showSamples => initialized && !trash &&
       !reordering && stack == null && samples.visible;
 
   Future<void> _openSample(SampleDrawing sample) => _perform(() async {
-    final project = await samples.open(sample);
-    await _open(project);
-    await galleryThumbnail(project).evict();
-    samples.opened[sample.id] = await store.refresh(project);
-  }, reloadGallery: false);
+    final copy = await samples.edit(sample, _open);
+    if (copy != null && mounted) stack = null;
+  });
 
   Future<void> _saveSample(SampleDrawing sample) => _perform(() async {
     final copy = await samples.saveCopy(sample);
@@ -88,7 +91,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete Samples?'),
-        content: const Text('This removes the stack and permanently deletes its working files and edits. Copies saved in Drawings are safe.'),
+        content: const Text('Remove this stack from the gallery? You can restore Samples from Gallery options. Your drawings stay in place.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
@@ -269,23 +272,89 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   Future<void> _endZoom(bool cancelled) async {
     final next = _previewSizeDraft;
     setState(() {
-      if (!cancelled && next != null) {
-        if (trash) {
-          layout.trashPreviewSize = next;
-        } else if (stack case final id?) {
-          layout.stackPreviewSizes[id] = next;
-        } else {
-          layout.previewSize = next;
-        }
-      }
+      if (!cancelled && next != null) _storePreviewSize(next);
       _previewSizeDraft = null;
     });
     if (cancelled || next == null) return;
+    await _savePreviewSize();
+  }
+
+  void _storePreviewSize(double size) {
+    if (trash) {
+      layout.trashPreviewSize = size;
+    } else if (stack case final id?) {
+      layout.stackPreviewSizes[id] = size;
+    } else {
+      layout.previewSize = size;
+    }
+  }
+
+  Future<void> _savePreviewSize() async {
     try {
       await layout.save();
     } catch (e) {
       if (mounted) setState(() => error = _message(e));
     }
+  }
+
+  // Wheel bursts share the pinch anchor and sizing preference. Only the
+  // grid listens to animation ticks, and only the final size goes to disk.
+  late final _wheel = AnimationController(vsync: this);
+  final _gridContacts = <int>{};
+  double? _wheelTarget;
+  Offset? _wheelFocus;
+
+  void _finishWheel({bool interrupted = false}) {
+    final target = _wheelTarget;
+    if (target == null) return;
+    _wheel.stop();
+    _wheelTarget = null;
+    _wheelFocus = null;
+    if (interrupted) {
+      _zoomAnchor = null;
+      _gridScroll.resolveOffset = null;
+    }
+    _storePreviewSize(interrupted ? _wheel.value : target);
+    _savePreviewSize();
+  }
+
+  void _wheelSignal(GalleryMasonryDelegate grid, PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final keys = HardwareKeyboard.instance;
+    if (event.kind != ui.PointerDeviceKind.mouse || !keys.isControlPressed ||
+        keys.isShiftPressed || keys.isAltPressed || keys.isMetaPressed ||
+        event.scrollDelta.dy == 0 || !event.scrollDelta.dy.isFinite) {
+      _finishWheel(interrupted: true);
+      return;
+    }
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      event.respond(allowPlatformDefault: false);
+      if (!mounted || !_gridScroll.hasClients || busy || selecting || reordering ||
+          editingView || _gridContacts.isNotEmpty || _carried != null ||
+          _dragLayout != null || _previewSizeDraft != null) return;
+      final current = _wheelTarget ?? grid.previewSize;
+      final next = (current - event.scrollDelta.dy / 1400).clamp(0.0, 1.0);
+      if (next == current) return;
+      if (_wheelTarget == null) _wheel.value = current;
+      if (_wheelFocus != event.localPosition) {
+        _wheelFocus = event.localPosition;
+        final anchor = grid.anchorAt(event.localPosition, _gridScroll.offset);
+        _zoomAnchor = anchor == null ? null : (
+          index: anchor.index,
+          fraction: anchor.fraction.clamp(0.0, 1.0),
+          y: anchor.y,
+        );
+      }
+      _wheelTarget = next;
+      _wheel.animateTo(
+        next,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero : const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
+      ).then((_) {
+        if (mounted && !_wheel.isAnimating && _wheelTarget == next) _finishWheel();
+      });
+    });
   }
 
   final inspectionCache = InspectionCache();
@@ -318,6 +387,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     _entrance.dispose();
     _previous?.dispose();
     _stackMotion.dispose();
+    _finishWheel();
+    _wheel.dispose();
     _gridScroll.dispose();
     _dropHighlight.dispose();
     super.dispose();
@@ -342,7 +413,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       final List<GalleryProject> next;
       if (file == null) {
         next = await store.list(trash: trash);
-        if (!trash) await _refreshPrototypes();
+        if (!trash) await _refreshGroups();
       } else {
         final index = before.indexWhere((p) => p.sketchFile.path == file);
         if (index < 0) return;
@@ -393,7 +464,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       if (busy) setState(() {});
     });
     _saved = SketchStore.saves.asyncMap(_refreshCovers).listen(null);
-    _lifecycle = AppLifecycleListener(onResume: () {
+    _lifecycle = AppLifecycleListener(onHide: _finishWheel, onResume: () {
       _expireTrash();
       _refreshCovers();
     });
@@ -432,7 +503,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       await _forgetRemoved();
       projects = await store.list();
       await _index.prepare(projects, layout.view);
-      await _refreshPrototypes();
+      await _refreshGroups();
       initialized = true;
     } catch (e) {
       error = _message(e);
@@ -495,6 +566,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     bool? destinationTrash,
   }) async {
     if (busy) return;
+    _finishWheel(interrupted: true);
     setState(() {
       busy = true;
       error = null;
@@ -587,9 +659,17 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   Directory get _prototypes => Directory('${store.root.path}/prototypes');
 
+  List<HybridProject> _canvases = const [];
+  late final _hybrids = HybridProjects(store.root);
+
+  Future<void> _refreshGroups() => Future.wait([
+    _refreshPrototypes(),
+    if (showInkExperiments) _refreshHybrids(),
+  ]);
+
   List<PrototypeSummary> _boards = const [];
   bool get _showBoards =>
-      initialized && stack == null && !trash && !selecting && !reordering;
+      initialized && stack == null && !trash && !reordering;
 
   Future<void> _refreshPrototypes() async {
     try {
@@ -640,6 +720,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     final choice = await showNewDrawingDialog(
       context, store.root, fromImage: _createFromPhoto,
       fromPrototype: stack == null ? _showPrototypes : null,
+      fromHybrid: showInkExperiments && stack == null ? _createHybrid : null,
+      hybridTitle: HybridProjects.nextTitle(_canvases),
       fromVector: (drawing) async {
         final project = await store.create(drawing.name, initializeDrawing: (file) async {
           final doc = Sketch(width: drawing.width, height: drawing.height)
@@ -942,15 +1024,45 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     });
   }
 
+  List<SampleDrawing> get _selectedSamples => [
+    for (final sample in samples.entries.values)
+      if (samples.visible && selected.contains(sample.id)) sample,
+  ];
+
+  Future<void> _exportSelection() async {
+    final chosen = projects.where((p) => selected.contains(p.id)).toList();
+    final bundled = _selectedSamples;
+    if (bundled.isEmpty) {
+      return exportGallerySelection(context, chosen, layout: layout);
+    }
+    // Build the virtual stack only in the export. Never put asset IDs into
+    // organization.json or the ordinary move / reorder commands.
+    await _perform(() async {
+      final exportLayout = GalleryLayout(layout.root)
+        ..order.addAll(layout.order)
+        ..stacks.addAll(layout.stacks)
+        ..membership.addAll(layout.membership);
+      if (!inSamples) exportLayout.stacks[SampleLibrary.stackId] = 'Samples';
+      for (final sample in bundled) {
+        final project = await samples.open(sample);
+        chosen.add(project);
+        if (!inSamples) exportLayout.move(project.id, SampleLibrary.stackId);
+      }
+      if (mounted) await exportGallerySelection(context, chosen, layout: exportLayout);
+    }, reloadGallery: false);
+  }
+
   Future<void> _changeSelection({required bool duplicate}) async {
     final chosen = projects.where((p) => selected.contains(p.id)).toList();
-    if (busy || chosen.isEmpty) return;
+    final bundled = _selectedSamples;
+    final count = chosen.length + bundled.length;
+    if (busy || count == 0) return;
     if (!duplicate) {
       final proceed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(
-            'Move ${chosen.length} selected ${chosen.length == 1 ? 'drawing' : 'drawings'} to Trash?',
+            'Move $count selected ${count == 1 ? 'drawing' : 'drawings'} to Trash?',
           ),
           actions: [
             TextButton(
@@ -980,7 +1092,22 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           firstError ??= e;
         }
       }
+      for (final sample in bundled) {
+        try {
+          if (duplicate) {
+            await samples.saveCopy(sample);
+          } else {
+            await samples.trashSample(sample);
+          }
+          selected.remove(sample.id);
+        } catch (e) {
+          firstError ??= e;
+        }
+      }
       selecting = selected.isNotEmpty;
+      if (inSamples && (!samples.visible || (duplicate && !selecting))) {
+        stack = null;
+      }
       if (firstError != null) throw firstError;
     });
   }
@@ -1033,7 +1160,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   Widget _sweepSelection(List<String> ids, Widget child) {
     if (!selecting || busy) return Listener(child: GestureDetector(child: child));
-    Iterable<String> members(String id) => layout.stacks.containsKey(id)
+    Iterable<String> members(String id) => id == SampleLibrary.stackId
+        ? samples.entries.keys : layout.stacks.containsKey(id)
         ? layout.visibleIds(projects, id) : [id];
 
     void extend() {
@@ -1071,7 +1199,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       dragStartBehavior: DragStartBehavior.down,
       onHorizontalDragStart: (details) {
         final id = _selectionAt(details.globalPosition);
-        if (id == null) return;
+        if (id == null || !ids.contains(id)) return;
         _stopDragScroll();
         _sweep = (start: ids.indexOf(id), before: Set.of(selected),
             add: !members(id).every(selected.contains));
@@ -1121,6 +1249,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   }, reloadGallery: false);
 
   void _back() {
+    _finishWheel(interrupted: true);
     if (editingView) {
       setState(() {
         _sortDraft = null;
@@ -1188,7 +1317,9 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
         : inSamples
         ? samples.entries.keys.toList()
         : _draftOrder ?? _sorted(stack, byId);
-    final visibleDrawings = stack == null ? byId.keys : ids;
+    final visibleDrawings = stack == null
+        ? [...byId.keys, if (showSamples) ...samples.entries.keys]
+        : ids;
     final allSelected =
         visibleDrawings.isNotEmpty && visibleDrawings.every(selected.contains);
     return PopScope<void>(
@@ -1249,7 +1380,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           actions: editingView ? [
             TextButton(onPressed: busy ? null : _infoDraft != null ? _applyInfo : _applySort, child: const Text('Apply')),
           ] : [
-            if (inSamples)
+            if (inSamples && !selecting)
               IconButton(
                 tooltip: 'Delete Samples',
                 onPressed: busy ? null : _deleteSamples,
@@ -1349,11 +1480,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                 icon: const TipIcon(Icons.ios_share),
                 onPressed: busy || selected.isEmpty
                     ? null
-                    : () => exportGallerySelection(
-                        context,
-                        projects.where((p) => selected.contains(p.id)).toList(),
-                        layout: layout,
-                      ),
+                    : _exportSelection,
               ),
               if (inlineSelection) ...[
                 IconButton(
@@ -1386,7 +1513,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                   ],
                 ),
             ],
-            if (initialized && !trash && !selecting && !reordering && !inSamples)
+            if (initialized && !trash && !selecting && !reordering)
               PopupMenuButton<String>(
                 tooltip: 'Gallery options',
                 enabled: !busy,
@@ -1413,7 +1540,9 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     _toggleTrash();
                   }
                 },
-                itemBuilder: (_) => [
+                itemBuilder: (_) => inSamples ? const [
+                  PopupMenuItem(value: 'select', child: Text('Select drawings')),
+                ] : [
                   if (stack != null) ...[
                     const PopupMenuItem(value: 'rename', child: Text('Rename stack')),
                     const PopupMenuItem(value: 'unstack', child: Text('Unstack')),
@@ -1430,7 +1559,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                   ),
                   if (widget.openIcons != null)
                     const PopupMenuItem(value: 'icons', child: Text('Icon legend')),
-                  if (stack == null && !samples.visible)
+                  if (stack == null && samples.canRestoreSamples)
                     const PopupMenuItem(value: 'restoreSamples', child: Text('Restore Samples')),
                   if (stack == null)
                     const PopupMenuItem(value: 'review', child: Text('Year in review')),
@@ -1480,7 +1609,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
               if (inSamples)
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Text('Samples can change with app updates. Choose Save a copy from a drawing’s menu to keep it and your edits.'),
+                  child: Text('Your first edit saves a separate drawing in Drawings. The sample stays here.'),
                 ),
               if (trash && projects.isNotEmpty)
                 Padding(

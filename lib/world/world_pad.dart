@@ -1,0 +1,591 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+
+import '../linux_pen.dart' show penAngles;
+import '../paint_presets.dart';
+import '../sketch.dart' show RevealPoint;
+import 'paint_patch.dart';
+import 'world_book.dart';
+
+final _wash = paintPresets().singleWhere((tip) => tip.id == 'paint-wash-v1');
+
+/// Experimental drawing surface. The book is owned by the caller. Width and
+/// camera position are in world units; zoom is logical pixels per world unit.
+class WorldPad extends StatefulWidget {
+  const WorldPad({
+    super.key,
+    required this.book,
+    required this.wash,
+    required this.color,
+    required this.width,
+    this.rectangle = false,
+    this.onCamera,
+    this.onFirstView,
+    this.initialCenter = Offset.zero,
+    this.initialZoom = 1,
+    this.onEvent,
+    this.onError,
+  }) : assert(!wash || !rectangle),
+       assert(width > 0 && width < double.infinity),
+       assert(initialZoom > 0 && initialZoom < double.infinity);
+
+  final WorldBook book;
+  final bool wash, rectangle;
+  final VoidCallback? onCamera, onFirstView;
+  final int color;
+  final double width;
+  final Offset initialCenter;
+  final double initialZoom;
+
+  /// Optional test hooks. Paint events are Dart paint callbacks, not scanout.
+  final void Function(String event, int contact)? onEvent;
+  final void Function(Object error)? onError;
+
+  @override
+  WorldPadState createState() => WorldPadState();
+}
+
+class WorldPadState extends State<WorldPad> {
+  late Offset _center = widget.initialCenter;
+  late double _zoom = widget.initialZoom;
+  Size _size = Size.zero;
+  double _dpr = 1;
+  final _scene = ValueNotifier<int>(0), _ink = ValueNotifier<int>(0);
+  final _touches = <int, Offset>{};
+  int? _drag, _trackpad;
+  double _trackScale = 1;
+  Offset _trackFocus = Offset.zero;
+  late int _number = widget.book.length;
+  _Contact? _drawing;
+  final _pending = <_Contact>[];
+  final _visible = <int>[];
+  bool _requested = false, _scheduled = false, _rendering = false;
+  ui.Picture? _picture;
+  Offset _origin = Offset.zero;
+  double _density = 1;
+
+  Offset get center => _center;
+  double get zoom => _zoom;
+  bool get drawing => _drawing != null;
+  bool get pending => drawing || _pending.isNotEmpty;
+
+  /// Only discard the contact still under the pointer. Lifted contacts are
+  /// owned by the book and must finish before closing or exporting.
+  void cancelContact() => _cancelInk();
+
+  // A hidden app may never receive the terminal pointer events.
+  void interrupt() {
+    if (!mounted) return;
+    _touches.clear();
+    _drag = _trackpad = null;
+    _cancelInk();
+  }
+
+  void resetView() {
+    if (drawing || _touches.isNotEmpty || _trackpad != null || _drag != null)
+      return;
+    _center = Offset.zero;
+    _zoom = 1;
+    _cameraChanged();
+  }
+
+  /// Derived gallery cover. Never draw the uncommitted input guide.
+  Future<Uint8List?> thumbnail() async {
+    if (refreshing ||
+        pending ||
+        _picture == null ||
+        _size.isEmpty ||
+        widget.book.length == 0)
+      return null;
+    final scale = 240 / _size.longestSide;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..scale(scale);
+    _drawScene(canvas, _size);
+    final picture = recorder.endRecording();
+    try {
+      final image = await picture.toImage(
+        (_size.width * scale).ceil(),
+        (_size.height * scale).ceil(),
+      );
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        return data?.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      picture.dispose();
+    }
+  }
+
+  bool get refreshing => _requested || _rendering;
+  Rect get visibleArea => Rect.fromCenter(
+    center: center,
+    width: _size.width / zoom,
+    height: _size.height / zoom,
+  );
+  Offset toWorld(Offset local) =>
+      center + (local - _size.center(Offset.zero)) / zoom;
+  Offset _toView(Offset world) =>
+      _size.center(Offset.zero) + (world - center) * zoom;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.book.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(WorldPad oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.book, oldWidget.book)) {
+      oldWidget.book.removeListener(_changed);
+      _picture?.dispose();
+      _picture = null;
+      _number = widget.book.length;
+      _pending.clear();
+      _drawing = null;
+      _visible.clear();
+      _touches.clear();
+      _drag = _trackpad = null;
+      widget.book.addListener(_changed);
+      _changed();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.book.removeListener(_changed);
+    _picture?.dispose();
+    _scene.dispose();
+    _ink.dispose();
+    super.dispose();
+  }
+
+  int _revision = 0;
+  void _changed() {
+    _revision++;
+    _request();
+  }
+
+  // One view in flight and one request for the latest viewport. While a
+  // replacement is prepared, transform the last picture at input speed.
+  void _request() {
+    _requested = true;
+    if (_scheduled || _rendering) return;
+    _scheduled = true;
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _scheduled = false;
+      if (mounted) unawaited(_refresh());
+    });
+  }
+
+  Future<void> _refresh() async {
+    _requested = false;
+    if (_size.isEmpty || widget.book.isClosed) return;
+    _rendering = true;
+    final book = widget.book, area = visibleArea, density = zoom * _dpr;
+    final revision = _revision;
+    final ready = _pending.takeWhile((c) => c.done).length;
+    try {
+      final picture = await book.view(area, density);
+      if (!mounted || book.isClosed || _revision != revision) {
+        picture.dispose();
+        return;
+      }
+      final first = _picture == null;
+      _picture?.dispose();
+      _picture = picture;
+      _origin = area.topLeft;
+      _density = density;
+      if (ready > 0) {
+        _visible.addAll(_pending.take(ready).map((c) => c.id));
+        _pending.removeRange(0, ready);
+        _ink.value++;
+      }
+      _scene.value++;
+      if (first) widget.onFirstView?.call();
+    } catch (error, stack) {
+      if (mounted &&
+          !book.isClosed &&
+          identical(widget.book, book) &&
+          !_requested) {
+        _pending.removeRange(0, ready);
+        _ink.value++;
+        _report(error, stack);
+      }
+    } finally {
+      _rendering = false;
+      if (mounted && _requested) _request();
+    }
+  }
+
+  void _report(Object error, StackTrace stack) {
+    final handler = widget.onError;
+    if (handler != null) {
+      handler(error);
+    } else {
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: error, stack: stack),
+      );
+    }
+  }
+
+  void _camera(Offset from, Offset to, double scale) {
+    if (!scale.isFinite || scale <= 0 || !to.isFinite) return;
+    final focus = toWorld(from);
+    _zoom = (zoom * scale).clamp(1 / 4096, 4096);
+    _center = focus - (to - _size.center(Offset.zero)) / zoom;
+    _cameraChanged();
+  }
+
+  void _cameraChanged() {
+    widget.onCamera?.call();
+    _scene.value++;
+    if (pending) _ink.value++;
+    _request();
+  }
+
+  void _down(PointerDownEvent e) {
+    if (_drag != null || _trackpad != null) return;
+    if (e.kind == PointerDeviceKind.touch) {
+      if (_drawing != null && _touches.isEmpty) return; // Palm during pen.
+      _touches[e.pointer] = e.localPosition;
+      if (_touches.length > 1) {
+        _cancelInk();
+        return;
+      }
+    } else {
+      if (_touches.isNotEmpty || _drawing != null) return;
+      if (e.kind == PointerDeviceKind.mouse &&
+          e.buttons & (kSecondaryMouseButton | kMiddleMouseButton) != 0) {
+        _drag = e.pointer;
+        return;
+      }
+      if (e.buttons != kPrimaryButton) return;
+    }
+    final c = _drawing = _Contact(++_number, e, widget);
+    widget.onEvent?.call('down', c.id);
+    c.add(e, toWorld(e.localPosition));
+    _ink.value++;
+  }
+
+  void _move(PointerMoveEvent e) {
+    if (_drag == e.pointer) {
+      _camera(e.localPosition - e.localDelta, e.localPosition, 1);
+      return;
+    }
+    if (_touches.containsKey(e.pointer)) {
+      final before = _touches[e.pointer]!;
+      _touches[e.pointer] = e.localPosition;
+      if (_drawing == null && _touches.length == 2) {
+        final other = _touches.entries
+            .firstWhere((t) => t.key != e.pointer)
+            .value;
+        final distance = (before - other).distance;
+        _camera(
+          (before + other) / 2,
+          (e.localPosition + other) / 2,
+          distance > 0 ? (e.localPosition - other).distance / distance : 1,
+        );
+        return;
+      }
+    }
+    final c = _drawing;
+    if (c == null || c.pointer != e.pointer) return;
+    c.add(e, toWorld(e.localPosition));
+    _ink.value++;
+  }
+
+  void _cancelInk() {
+    final c = _drawing;
+    if (c == null) return;
+    _drawing = null;
+    _ink.value++;
+    widget.onEvent?.call('cancel', c.id);
+  }
+
+  void _end(PointerEvent e) {
+    _touches.remove(e.pointer);
+    if (_drag == e.pointer) _drag = null;
+    final c = _drawing;
+    if (c == null || c.pointer != e.pointer) return;
+    if (e is PointerCancelEvent) {
+      _cancelInk();
+      return;
+    }
+    final last = toWorld(e.localPosition);
+    if (last != c.samples.last.point) c.add(e, last);
+    _drawing = null;
+    _pending.add(c);
+    _ink.value++;
+    unawaited(_commit(widget.book, c));
+  }
+
+  Future<void> _commit(WorldBook book, _Contact c) async {
+    try {
+      if (c.wash) {
+        await book.wash(
+          WorldStroke(
+            brush: _wash,
+            samples: c.samples,
+            seed: c.id,
+            color: c.color,
+            width: c.width,
+          ),
+        );
+      } else {
+        await book.pen(c.penSamples, color: c.color, width: c.width);
+      }
+    } catch (error, stack) {
+      if (mounted && _pending.remove(c)) {
+        _ink.value++;
+        widget.onEvent?.call('error', c.id);
+        _report(error, stack);
+      }
+      return;
+    }
+    if (!mounted || !_pending.contains(c)) return;
+    c.done = true;
+    widget.onEvent?.call('commit', c.id);
+    _request();
+  }
+
+  void _wheel(PointerSignalEvent e) {
+    if (e is! PointerScrollEvent ||
+        _drawing != null ||
+        _touches.isNotEmpty ||
+        _drag != null)
+      return;
+    GestureBinding.instance.pointerSignalResolver.register(e, (_) {
+      if (mounted)
+        _camera(
+          e.localPosition,
+          e.localPosition,
+          math.exp(-e.scrollDelta.dy / 500),
+        );
+    });
+  }
+
+  void _drawScene(Canvas canvas, Size size) {
+    final frame = Offset.zero & size;
+    canvas.drawRect(frame, Paint()..color = const Color(0xffffffff));
+    final pic = _picture;
+    if (pic == null) return;
+    final p = _toView(_origin);
+    canvas
+      ..save()
+      ..clipRect(frame)
+      ..translate(p.dx, p.dy)
+      ..scale(zoom / _density)
+      ..drawPicture(pic)
+      ..restore();
+  }
+
+  void _paintBook(Canvas canvas, Size size) {
+    _drawScene(canvas, size);
+    for (final id in _visible) {
+      widget.onEvent?.call('viewPaint', id);
+    }
+    _visible.clear();
+  }
+
+  void _paintInk(Canvas canvas, Size size) {
+    canvas
+      ..save()
+      ..clipRect(Offset.zero & size);
+    for (final c in _pending) {
+      _guide(canvas, c);
+    }
+    if (_drawing case final c?) _guide(canvas, c);
+    canvas.restore();
+  }
+
+  void _guide(Canvas canvas, _Contact c) {
+    final p = _toView(c.samples.first.point);
+    canvas
+      ..save()
+      ..translate(p.dx, p.dy)
+      ..scale(zoom);
+    if (!c.hasLength) {
+      canvas.drawCircle(
+        Offset.zero,
+        c.width / 2,
+        c.guidePaint..style = PaintingStyle.fill,
+      );
+    } else {
+      canvas.drawPath(c.guide, c.guidePaint..style = PaintingStyle.stroke);
+    }
+    canvas.restore();
+    if (!c.shown) {
+      c.shown = true;
+      widget.onEvent?.call('guidePaint', c.id);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (_size != constraints.biggest || _dpr != dpr) {
+          _size = constraints.biggest;
+          _dpr = dpr;
+          _request();
+        }
+        return Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: _down,
+          onPointerMove: _move,
+          onPointerUp: _end,
+          onPointerCancel: _end,
+          onPointerSignal: _wheel,
+          onPointerPanZoomStart: (e) {
+            if (_drawing != null || _touches.isNotEmpty || _drag != null)
+              return;
+            _trackpad = e.pointer;
+            _trackScale = 1;
+            _trackFocus = e.localPosition;
+          },
+          onPointerPanZoomUpdate: (e) {
+            if (_trackpad != e.pointer || e.scale <= 0) return;
+            // localPan itself includes the widget translation. Transform the
+            // absolute focus only once, even inside a positioned surface.
+            final next = PointerEvent.transformPosition(
+              e.transform,
+              e.position + e.pan,
+            );
+            _camera(_trackFocus, next, e.scale / _trackScale);
+            _trackFocus = next;
+            _trackScale = e.scale;
+          },
+          onPointerPanZoomEnd: (e) {
+            if (_trackpad == e.pointer) _trackpad = null;
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              RepaintBoundary(
+                child: CustomPaint(
+                  painter: _Painter(_scene, _paintBook, widget.book),
+                ),
+              ),
+              RepaintBoundary(
+                child: CustomPaint(
+                  painter: _Painter(_ink, _paintInk, widget.book),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Painter extends CustomPainter {
+  _Painter(Listenable repaint, this.render, this.book)
+    : super(repaint: repaint);
+  final void Function(Canvas, Size) render;
+  final WorldBook book;
+  @override
+  void paint(Canvas canvas, Size size) => render(canvas, size);
+  @override
+  bool shouldRepaint(_Painter old) => !identical(book, old.book);
+}
+
+class _Contact {
+  _Contact(this.id, PointerDownEvent e, WorldPad pad)
+    : pointer = e.pointer,
+      start = e.timeStamp.inMicroseconds,
+      width = pad.width,
+      color = pad.color,
+      wash = pad.wash,
+      rectangle = pad.rectangle,
+      guidePaint = (Paint()
+        ..strokeWidth = pad.width
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = Color(pad.color).withValues(alpha: .55));
+  final int id, pointer, start, color;
+  final double width;
+  final bool wash, rectangle;
+  final Paint guidePaint;
+  final guide = Path()..moveTo(0, 0);
+  final samples = <RevealPoint>[];
+  bool shown = false, done = false, hasLength = false;
+
+  // Rectangles are ordinary closed line geometry and share exactly the
+  // same rendering, world coordinate precision, history and export path.
+  List<RevealPoint> get penSamples {
+    if (!rectangle) return samples;
+    final rect = Rect.fromPoints(samples.first.point, samples.last.point);
+    return [
+      for (final p in [
+        rect.topLeft,
+        rect.topRight,
+        rect.bottomRight,
+        rect.bottomLeft,
+        rect.topLeft,
+      ])
+        (
+          point: p,
+          pressure: 1.0,
+          tilt: 0.0,
+          direction: 0.0,
+          micros: 0,
+          speed: 0.0,
+        ),
+    ];
+  }
+
+  void add(PointerEvent e, Offset point) {
+    // Only the two drag endpoints define a rectangle.
+    if (rectangle && samples.length == 2) samples.removeLast();
+    final prior = samples.lastOrNull;
+    final elapsed = math.max(
+      prior?.micros ?? 0,
+      e.timeStamp.inMicroseconds - start,
+    );
+    final pen =
+        e.kind == PointerDeviceKind.stylus ||
+        e.kind == PointerDeviceKind.invertedStylus;
+    final lift = e is PointerUpEvent && prior != null;
+    final axes = penAngles(e);
+    // A pen can report normalized pressure without calibration bounds.
+    final raw = e.pressureMax > e.pressureMin
+        ? (e.pressure - e.pressureMin) / (e.pressureMax - e.pressureMin)
+        : e.pressure;
+    final pressure = pen && raw.isFinite ? raw.clamp(.02, 1.0) : 1.0;
+    samples.add((
+      point: point,
+      pressure: lift ? prior.pressure : pressure,
+      tilt: lift ? prior.tilt : axes.tilt,
+      direction: lift ? prior.direction : axes.direction,
+      micros: elapsed,
+      speed: prior == null
+          ? 0.0
+          : elapsed > prior.micros
+          ? (point - prior.point).distance * 1e6 / (elapsed - prior.micros)
+          : prior.speed,
+    ));
+    if (prior != null) {
+      final d = point - samples.first.point;
+      if (rectangle) {
+        hasLength = d != Offset.zero;
+        guide
+          ..reset()
+          ..addRect(Rect.fromPoints(Offset.zero, d));
+        return;
+      }
+      if (d != Offset.zero) hasLength = true;
+      guide.lineTo(d.dx, d.dy);
+    }
+  }
+}

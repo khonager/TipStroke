@@ -594,7 +594,8 @@ void main() {
     expect(ink.hitTestable(), findsOneWidget);
     final tip = find.bySemanticsIdentifier('editor-current-tip');
     final button = t.getSemantics(tip);
-    expect(button.label, startsWith('Tips · '));
+    expect(button.label, isNotEmpty);
+    expect(button.label, isNot(startsWith('Tips · ')));
     expect(
       button,
       containsSemantics(isButton: true, isImage: false, hasTapAction: true),
