@@ -33,6 +33,7 @@ enum GallerySort {
 enum GalleryCategory {
   drawing('Drawings'),
   animation('Animations'),
+  prototype('Prototypes'),
   comic('Comics'),
   image('Image imports'),
   video('Video imports'),

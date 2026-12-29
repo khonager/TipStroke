@@ -14,6 +14,8 @@ import 'package:ink_lab/prototype_project.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
+import 'support/prototype_cleanup.dart';
+
 Future<void> until(WidgetTester t, bool Function() done, String detail) async {
   for (var n = 0; n < 360; n++) {
     await t.pump(const Duration(milliseconds: 24));
@@ -31,30 +33,6 @@ Future<void> until(WidgetTester t, bool Function() done, String detail) async {
 }
 
 Finder key(String name) => find.byKey(ValueKey('prototype-$name'));
-
-// Disposing the board can leave thumbnail reads awaiting an I/O completion.
-// A single long runAsync sleep cannot run their fake-clock continuations.
-// Drain those between real I/O turns. Windows rejects deletion of open files.
-Future<void> _disposeFixture(WidgetTester t, Directory support) async {
-  await t.pumpWidget(const SizedBox.shrink());
-  for (var attempt = 0; ; attempt++) {
-    await t.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 25)),
-    );
-    await t.pump(const Duration(milliseconds: 16));
-    try {
-      support.deleteSync(recursive: true);
-      break;
-    } on FileSystemException catch (error) {
-      if (!Platform.isWindows ||
-          error.osError?.errorCode != 32 ||
-          attempt >= 79) {
-        rethrow;
-      }
-    }
-  }
-  expect(support.existsSync(), isFalse);
-}
 
 void main() {
   for (final authored in [false, true]) {
@@ -191,7 +169,7 @@ void main() {
             expect(other.tiles, isNotEmpty);
           }
         });
-        await _disposeFixture(t, support);
+        await disposePrototypeFixture(t, support);
       },
     );
   }
@@ -413,14 +391,18 @@ void main() {
       await t.pump();
       await t.binding.setSurfaceSize(const Size(360, 740));
       await start();
-      await tap(find.byTooltip('Gallery options'));
-      await tap(find.text('Prototypes'));
+      await tap(find.byKey(const ValueKey('gallery-prototypes')));
       await until(
         t,
         () => find.text('Ticket machine').evaluate().isNotEmpty,
         'reopen',
       );
       await tap(find.text('Ticket machine'));
+      await until(
+        t,
+        () => find.byType(PrototypeBoard).evaluate().isNotEmpty,
+        'reading the selected board',
+      );
       expect(book().start, first);
       expect(
         book().pages.map((p) => p.links.single.target),
@@ -480,7 +462,7 @@ void main() {
       await t.runAsync(() async {
         expect(await GalleryStore(root).list(), isEmpty);
       });
-      await _disposeFixture(t, support);
+      await disposePrototypeFixture(t, support);
     },
   );
 
@@ -589,7 +571,7 @@ void main() {
       await t.binding.setSurfaceSize(const Size(900, 450));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
-      await _disposeFixture(t, support);
+      await disposePrototypeFixture(t, support);
     },
   );
 }

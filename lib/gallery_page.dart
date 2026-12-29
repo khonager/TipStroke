@@ -343,6 +343,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       final List<GalleryProject> next;
       if (file == null) {
         next = await store.list(trash: trash);
+        if (!trash) await _refreshPrototypes();
       } else {
         final index = before.indexWhere((p) => p.sketchFile.path == file);
         if (index < 0) return;
@@ -432,6 +433,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       await _forgetRemoved();
       projects = await store.list();
       await _index.prepare(projects, layout.view);
+      await _refreshPrototypes();
       initialized = true;
     } catch (e) {
       error = _message(e);
@@ -586,6 +588,40 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   Directory get _prototypes => Directory('${store.root.path}/prototypes');
 
+  List<PrototypeSummary> _boards = const [];
+  bool get _showBoards =>
+      initialized && stack == null && !trash && !selecting && !reordering;
+
+  Future<void> _refreshPrototypes() async {
+    try {
+      _boards = await PrototypeProject.catalog(_prototypes);
+    } on FileSystemException catch (e) {
+      // Keep the rest of Drawings available. Opening the group retries.
+      debugPrint('Prototype catalog: $e');
+    }
+  }
+
+  Future<void> _openBoard(PrototypeSummary board) => _perform(() async {
+    try {
+      final project = await PrototypeProject.open(board.directory);
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => PrototypeBoard(
+          project: project,
+          preferencesRoot: store.root,
+          editor: widget.editor,
+        ),
+      ));
+    } finally {
+      if (mounted) await _refreshPrototypes();
+    }
+  }, reloadGallery: false);
+
+  void _newPrototype() => _perform(() async {
+    final choice = await showNewDrawingDialog(context, store.root, prototypeOnly: true);
+    if (mounted && choice != null) await _showPrototypes(choice);
+  }, reloadGallery: false);
+
   Future<void> _showPrototypes([NewDrawing? create]) async {
     final initial = create == null ? null : await PrototypeProject.create(
       _prototypes, create.name, width: create.width, height: create.height,
@@ -598,6 +634,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
         editor: widget.editor,
       ),
     ));
+    if (mounted) await _refreshPrototypes();
   }
 
   Future<void> _new() => _perform(() async {
@@ -1363,8 +1400,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     widget.openIcons?.call(context);
                   } else if (s == 'restoreSamples') {
                     _perform(samples.restore, reloadGallery: false);
-                  } else if (s == 'prototypes') {
-                    _perform(_showPrototypes, reloadGallery: false);
                   } else if (s == 'review') {
                     _perform(() => showYearReview(context, store, projects), reloadGallery: false);
                   } else if (s == 'info') {
@@ -1384,8 +1419,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     const PopupMenuItem(value: 'rename', child: Text('Rename stack')),
                     const PopupMenuItem(value: 'unstack', child: Text('Unstack')),
                   ],
-                  if (stack == null)
-                    const PopupMenuItem(value: 'prototypes', child: Text('Prototypes')),
                   const PopupMenuItem(value: 'sort', child: Text('Sort and group')),
                   const PopupMenuItem(value: 'info', child: Text('Drawing info')),
                   PopupMenuItem(
@@ -1457,7 +1490,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       style: Theme.of(context).textTheme.bodySmall),
                 ),
               Expanded(
-                child: ids.isEmpty && !showSamples
+                child: ids.isEmpty && !showSamples && !_showBoards
                     ? Center(
                         child: busy || !initialized ? const SizedBox.shrink()
                           : trash ? const Text('Trash is empty')
