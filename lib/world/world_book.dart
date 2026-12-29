@@ -20,6 +20,7 @@ import 'png_writer.dart';
 import 'world_index.dart';
 
 part 'world_view.dart';
+part 'export_progress.dart';
 part 'world_store.dart';
 part 'world_geometry.dart';
 part 'world_proof.dart';
@@ -425,7 +426,8 @@ class WorldBook extends ChangeNotifier {
     Rect area,
     int density, {
     void Function()? check,
-  }) => _export(this, out, area, density, check);
+    WorldExportProgress? progress,
+  }) => _export(this, out, area, density, check, progress);
 
   /// Developer-only replay fixture. Never written into a .tipstroke file.
   String checkpoint() {

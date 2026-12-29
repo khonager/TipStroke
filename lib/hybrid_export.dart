@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:file_picker/file_picker.dart';
 
 import 'export_destination.dart';
+import 'hybrid_export_preview.dart';
 import 'world/world_book.dart';
 import 'world/world_export_file.dart';
 
@@ -38,7 +39,12 @@ class _RegionDialog extends StatefulWidget {
 
 class _Cancelled implements Exception {}
 
+// Timing samples live only as long as the open drawing. No project writes.
+final _samples = Expando<WorldExportTimings>();
+
 class _RegionState extends State<_RegionDialog> {
+  WorldExportProgress? _job;
+  late final _times = _samples[widget.book] ??= WorldExportTimings();
   int _scale = 1;
   bool _repaint = false;
   bool _busy = false, _cancel = false, _rendering = false;
@@ -126,7 +132,12 @@ class _RegionState extends State<_RegionDialog> {
         folder = Directory.systemTemp;
       }
       _check();
-      setState(() => _rendering = true);
+      final revision = widget.book.revision;
+      final progress = WorldExportProgress(_w, _h);
+      setState(() {
+        _rendering = true;
+        _job = progress;
+      });
       stage = await widget.book.exportRegion(
         folder,
         widget.area,
@@ -135,8 +146,11 @@ class _RegionState extends State<_RegionDialog> {
             ? WorldExportMode.recomputeWatercolor
             : WorldExportMode.keepPigment,
         check: _check,
+        progress: progress,
       );
       _check();
+      _times.record(widget.area, revision, _scale, _newMix, progress.elapsedMs);
+      progress.phase = WorldExportPhase.saving;
       setState(() => _rendering = false);
       final name = 'TipStroke-${DateTime.now().microsecondsSinceEpoch}.png';
       if (desktop) {
@@ -195,7 +209,11 @@ class _RegionState extends State<_RegionDialog> {
           // Never recursively delete the chosen folder or unrelated files.
         }
       }
-      if (mounted) setState(() => _busy = _rendering = false);
+      if (mounted)
+        setState(() {
+          _busy = _rendering = false;
+          _job = null;
+        });
     }
   }
 
@@ -215,54 +233,71 @@ class _RegionState extends State<_RegionDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('$_w × $_h px · PNG'),
-            const Text(
-              'Transparent background. Pen and shapes redraw at the selected size.',
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final scale in [1, 2, 4])
-                  ChoiceChip(
-                    label: Text('$scale×'),
-                    selected: scale == _scale,
-                    onSelected: _busy
-                        ? null
-                        : (_) => setState(() {
-                            _scale = scale;
-                            _error = null;
-                          }),
-                  ),
-              ],
-            ),
-            if (_scale > 1 && widget.book.paintedCells > 0)
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Recompute watercolor'),
-                subtitle: Text(
-                  _newMix
-                      ? 'Remixes at export size. Grain, color and edges may change.'
-                      : 'Keep the original wash at its saved resolution.',
-                ),
-                value: _repaint,
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() => _repaint = value),
-              ),
-            if (huge)
+            if (_job case final job?) ...[
+              const SizedBox(height: 10),
+              HybridExportPreview(job, key: ObjectKey(job)),
+            ] else ...[
               const Text(
-                'Large export. Zoom in to capture a smaller area or allow extra time and disk space.',
+                'Transparent background. Pen and shapes redraw at the selected size.',
               ),
-            if (_error != null)
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            if (_busy) ...[
               const SizedBox(height: 12),
-              LinearProgressIndicator(
-                semanticsLabel: _cancel ? 'Stopping export' : 'Preparing PNG',
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final scale in [1, 2, 4])
+                    ChoiceChip(
+                      label: Text('$scale×'),
+                      selected: scale == _scale,
+                      onSelected: _busy
+                          ? null
+                          : (_) => setState(() {
+                              _scale = scale;
+                              _error = null;
+                            }),
+                    ),
+                ],
               ),
+              if (_scale > 1 && widget.book.paintedCells > 0)
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Recompute watercolor'),
+                  subtitle: Text(
+                    _newMix
+                        ? 'Remixes at export size. Grain, color and edges may change.'
+                        : 'Keep the original wash at its saved resolution.',
+                  ),
+                  value: _repaint,
+                  onChanged: _busy
+                      ? null
+                      : (value) => setState(() => _repaint = value),
+                ),
+              const SizedBox(height: 8),
+              Text(
+                estimateLabel(
+                  _times.estimate(
+                    widget.area,
+                    widget.book.revision,
+                    _scale,
+                    _newMix,
+                  ),
+                ),
+                key: const ValueKey('hybrid-png-estimate'),
+              ),
+              if (huge)
+                const Text(
+                  'Large export. Zoom in to capture a smaller area or allow extra time and disk space.',
+                ),
+              if (_error != null)
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              if (_busy) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(
+                  semanticsLabel: 'Choosing destination',
+                ),
+              ],
             ],
           ],
         ),

@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/hybrid_editor.dart';
+import 'package:ink_lab/hybrid_export_preview.dart';
 import 'package:ink_lab/world/world_book.dart';
 import 'package:ink_lab/world/world_pad.dart';
 
@@ -334,6 +335,54 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Cancel after real visible tiles keeps the drawing and destination intact',
+    (t) async {
+      final e = await _Editor.mount(t, const Size(390, 700));
+      final out = (await t.runAsync(() => e.folder.createTemp('abort ')))!;
+      final picker = FilePickerPlatform.instance;
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      FilePickerPlatform.instance = _Folder(out.uri);
+      try {
+        await e.open();
+        await e.draw(const Offset(-135, -270), const Offset(135, 225));
+        await e.press('Watercolor Wash');
+        await e.draw(const Offset(92, -252), const Offset(-138, 208));
+        final version = e.book.revision;
+        await e.press('Export visible canvas');
+        await t.tap(find.text('4×'));
+        await t.pumpAndSettle();
+        expect(find.textContaining('Time unknown'), findsOneWidget);
+        await t.tap(find.byKey(const ValueKey('hybrid-save-png')));
+        final view = find.byType(HybridExportPreview);
+        await e.wait(
+          () =>
+              view.evaluate().isNotEmpty &&
+              t.widget<HybridExportPreview>(view).job.completed >= 10,
+        );
+        final job = t.widget<HybridExportPreview>(view).job;
+        expect(job.completed, lessThan(job.total));
+        expect(job.rgba.any((v) => v != 0), isTrue);
+        await t.pump(const Duration(milliseconds: 165));
+        expect(find.textContaining('Rendering ·'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('hybrid-export-progress-image')),
+          findsOneWidget,
+        );
+        await t.tap(find.text('Cancel'));
+        await e.wait(() => view.evaluate().isEmpty && out.listSync().isEmpty);
+        await t.pumpAndSettle();
+        expect(job.completed, lessThan(job.total));
+        expect(e.book.revision, version);
+        expect(e.book.length, 2);
+        await e.close();
+      } finally {
+        FilePickerPlatform.instance = picker;
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
+
   for (final desktop in [false, true]) {
     testWidgets(
       'Export visible Hybrid artwork on ${desktop ? "desktop" : "Android"} through normal controls',
@@ -429,6 +478,17 @@ void main() {
           expect(alpha(115, 292), 0);
           expect(alpha(0, 25), greaterThan(0));
           expect(alpha(-100, -80), 0);
+          await e.press('Export visible canvas');
+          if (desktop) {
+            expect(find.textContaining('Time unknown'), findsOneWidget);
+            await t.tap(find.text('2×'));
+            await t.pumpAndSettle();
+            await t.tap(find.text('Recompute watercolor'));
+            await t.pumpAndSettle();
+          }
+          expect(find.textContaining('PNG estimate'), findsOneWidget);
+          await t.tap(find.text('Cancel'));
+          await t.pumpAndSettle();
           expect(e.book.revision, version);
           expect(await t.runAsync(() => e.book.readPixel(0, 25)), wet);
           await e.close();
