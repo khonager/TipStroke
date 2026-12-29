@@ -104,6 +104,27 @@ class PrototypePage {
   }
 }
 
+/// The gallery keeps a small summary per board. Page graphs and drawings are
+/// not retained by the gallery, and a card only opens the board by directory.
+class PrototypeSummary {
+  PrototypeSummary._(PrototypeProject book, this.modified)
+    : directory = book.directory,
+      title = book.title,
+      width = book.width,
+      height = book.height,
+      count = book.pages.length,
+      startFile = book.artwork(book.start);
+
+  final Directory directory;
+  final DateTime modified;
+  final String title;
+  final int width, height, count;
+  final File startFile;
+  String get id => directory.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+  String get pageCount => count == 1 ? '1 page' : '$count pages';
+  double get ratio => width / height;
+}
+
 /// Each prototype owns a private GalleryStore. The board contains references
 /// to ordinary editable drawings, never previews or flattened page images.
 class PrototypeProject {
@@ -247,8 +268,17 @@ class PrototypeProject {
     throw const FormatException('Unsupported prototype index.');
   }
 
-  static Future<List<PrototypeProject>> list(Directory root) async {
-    final items = <(DateTime, PrototypeProject)>[];
+  static Future<List<PrototypeProject>> list(Directory root) =>
+      _scan(root, (project, _) => project);
+
+  static Future<List<PrototypeSummary>> catalog(Directory root) =>
+      _scan(root, PrototypeSummary._);
+
+  static Future<List<T>> _scan<T>(
+    Directory root,
+    T Function(PrototypeProject, DateTime) keep,
+  ) async {
+    final items = <(DateTime, T)>[];
     if (!await root.exists()) return [];
     await for (final dir in root.list(followLinks: false)) {
       if (dir is! Directory ||
@@ -258,7 +288,8 @@ class PrototypeProject {
         continue;
       try {
         final project = await open(dir);
-        items.add((await project._header.lastModified(), project));
+        final modified = await project._header.lastModified();
+        items.add((modified, keep(project, modified)));
       } on FormatException {
         // A malformed or newer board must not hide other projects or be rewritten.
       } on PathNotFoundException {

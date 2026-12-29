@@ -7,7 +7,35 @@ class _GalleryCardId extends ValueKey<String> {
 
 String _drawingCount(int count) => count == 1 ? '1 drawing' : '$count drawings';
 
+// These are view-only cells. They cannot be passed to GalleryLayout, the
+// vault, drawing selection, drag targets, or single-drawing export.
+const _prototypeGroup = 'gallery-prototypes';
+const _boardPrefix = 'gallery-prototype:';
+bool _isBoardCell(String id) => id == _prototypeGroup || id.startsWith(_boardPrefix);
+
 extension _GalleryGrid on _GalleryPageState {
+  void _openPrototypes() => _perform(_showPrototypes, reloadGallery: false);
+
+  List<PrototypeSummary> _sortedBoards() {
+    final sort = _shownView.sort;
+    if (sort != GallerySort.name && sort != GallerySort.edited &&
+        sort != GallerySort.ratio && sort != GallerySort.resolution) {
+      // Catalog order is most recently edited first. A board has no single
+      // timeline, layer count or dominant colour.
+      return _boards;
+    }
+    return List.of(_boards)..sort((a, b) {
+      final order = switch (sort) {
+        GallerySort.name => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        GallerySort.ratio => a.ratio.compareTo(b.ratio),
+        GallerySort.resolution => (a.width * a.height).compareTo(b.width * b.height),
+        _ => a.modified.compareTo(b.modified),
+      };
+      if (order == 0) return a.id.compareTo(b.id);
+      return _shownView.descending ? -order : order;
+    });
+  }
+
   Future<void> _moveCard(List<String> ids, int from, int to) async {
     if (from == to || from < 0 || to < 0 || to >= ids.length) return;
     await _perform(() async {
@@ -53,10 +81,10 @@ extension _GalleryGrid on _GalleryPageState {
       final slot = original.grid.tileBounds(anchor.index, scroll);
       if (!slot.inflate(original.grid.gap / 2).contains(point)) return null;
       final id = original.cells[anchor.index];
-      if (id.isEmpty) return null;
+      if (id.isEmpty || _isBoardCell(id)) return null;
       if (id == SampleLibrary.stackId) {
         if (!reordering && layout.view.sort != GallerySort.manual) return null;
-        final last = original.cells.lastWhere((v) => v.isNotEmpty && v != id);
+        final last = original.cells.lastWhere((v) => v.isNotEmpty && v != id && !_isBoardCell(v));
         if (layout.view.grouped && _index.category(last) != _index.category(source)) return null;
         return (id: last, group: false, after: true);
       }
@@ -148,12 +176,38 @@ extension _GalleryGrid on _GalleryPageState {
       final cells = <String>[];
       GalleryCategory? last;
       final order = _previewOrder(ids);
-      final displayed = showSamples ? [...order, SampleLibrary.stackId] : order;
+      final displayed = [...order, if (showSamples) SampleLibrary.stackId];
+      final boards = <String, PrototypeSummary>{};
+      if (_showBoards) {
+        if (_shownView.grouped) {
+          for (final board in _sortedBoards()) {
+            boards['$_boardPrefix${board.id}'] = board;
+          }
+          // Don't interrupt populated drawing sections with an empty group.
+          // Keep stacks (including Samples) at the end in both cases.
+          final slot = displayed.indexWhere((id) {
+            final category = _shownIndex.category(id);
+            return boards.isEmpty
+                ? category == GalleryCategory.stack
+                : category.index > GalleryCategory.prototype.index;
+          });
+          displayed.insertAll(slot < 0 ? displayed.length : slot,
+              boards.isEmpty ? [_prototypeGroup] : boards.keys);
+        } else {
+          // Keep the ordinary gallery order and its pinned Samples card.
+          displayed.insert(order.length, _prototypeGroup);
+        }
+      }
       for (final id in displayed) {
-        if (!trash && !inSamples && _shownView.grouped && last != _shownIndex.category(id)) {
-          last = _shownIndex.category(id);
-          headers[cells.length] = last;
-          cells.add('');
+        if (!trash && !inSamples && _shownView.grouped) {
+          final category = _isBoardCell(id)
+              ? GalleryCategory.prototype
+              : _shownIndex.category(id);
+          if (last != category) {
+            last = category;
+            headers[cells.length] = category;
+            cells.add('');
+          }
         }
         cells.add(id);
       }
@@ -191,6 +245,8 @@ extension _GalleryGrid on _GalleryPageState {
         extraCaption: math.max(0, lines - 2) * scaler.scale(19),
         imagesOnly: fields.isEmpty,
         artworkRatios: cells.map((id) {
+          if (id == _prototypeGroup) return 1.35;
+          if (boards[id] case final board?) return board.ratio;
           if (id == SampleLibrary.stackId) return SampleDrawing.values.first.ratio;
           if (inSamples) return samples.opened[id]?.aspectRatio ?? samples.entries[id]!.ratio;
           return byId[id]?.aspectRatio ?? piles[id]?.first.aspectRatio ?? 1.4;
@@ -224,14 +280,77 @@ extension _GalleryGrid on _GalleryPageState {
         },
         itemBuilder: (context, index) {
           if (headers[index] case final group?) {
+            if (group == GalleryCategory.prototype) {
+              return InkWell(
+                key: const ValueKey(_prototypeGroup),
+                onTap: busy || editingView ? null : _openPrototypes,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: masonry.gap),
+                  child: Row(children: [
+                    Flexible(child: Text(group.label,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium)),
+                    const TipIcon(Icons.chevron_right, size: 19),
+                  ]),
+                ),
+              );
+            }
             return Padding(
               padding: EdgeInsets.symmetric(horizontal: masonry.gap),
               child: Align(alignment: AlignmentDirectional.centerStart,
                 child: Text(group.label, style: Theme.of(context).textTheme.titleMedium)),
             );
           }
-          final id = cells[index],
-              sampleStack = id == SampleLibrary.stackId,
+          final id = cells[index];
+          if (_isBoardCell(id)) {
+            final board = boards[id];
+            final empty = board == null && _shownView.grouped;
+            final label = board?.title ?? (empty ? 'New prototype' : GalleryCategory.prototype.label);
+            final count = _boards.length;
+            final subtitle = board?.pageCount ?? (count == 0
+                ? (empty ? 'Link screens' : 'New prototype')
+                : count == 1 ? '1 prototype' : '$count prototypes');
+            final open = busy || editingView ? null : board != null
+                ? () => _openBoard(board)
+                : empty ? _newPrototype : _openPrototypes;
+            final cover = board != null
+                ? _boardCover(board)
+                : count == 0
+                    ? const ColoredBox(
+                        color: Color(0xff292b30),
+                        child: Center(child: FittedBox(child: TipIcon(Icons.account_tree_outlined, size: 38))),
+                      )
+                    : _StackCover(const [], null, _stackMotion, masonry, index, boards: _boards);
+            return Semantics(
+              key: ValueKey(empty ? 'gallery-new-prototype' : id),
+              label: empty ? label : '$label, $subtitle',
+              button: true, enabled: open != null,
+              excludeSemantics: true, onTap: open,
+              child: InkWell(
+                onTap: open,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: cover),
+                    if (showCaption && fields.isNotEmpty)
+                      SizedBox(height: masonry.caption, child: Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 8),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall),
+                          ],
+                        ),
+                      )),
+                  ],
+                ),
+              ),
+            );
+          }
+          final sampleStack = id == SampleLibrary.stackId,
               sample = inSamples ? samples.entries[id] : null,
               project = byId[id],
               name = sampleStack ? 'Samples' : sample?.title ?? project?.name ?? layout.stacks[id]!;
@@ -691,6 +810,26 @@ extension _GalleryGrid on _GalleryPageState {
   );
 }
 
+Widget _boardCover(PrototypeSummary board) => ColoredBox(
+  color: const Color(0xff292b30),
+  child: Stack(fit: StackFit.expand, children: [
+    PrototypeThumbnail(
+      // A page can be redrawn without changing the board index or its date.
+      // Reload only when a fresh catalog replaces this summary.
+      key: ObjectKey(board),
+      artwork: board.startFile,
+    ),
+    Align(
+      alignment: AlignmentDirectional.bottomStart,
+      child: FittedBox(child: DecoratedBox(
+        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(4)),
+        child: const Padding(padding: EdgeInsets.all(5),
+          child: TipIcon(Icons.account_tree_outlined, size: 18, color: Colors.white)),
+      )),
+    ),
+  ]),
+);
+
 /// The front sheet determines the layout. Back sheets may spill into the gaps,
 /// but never across the artwork or captions of surrounding cards.
 class _StackCover extends StatelessWidget {
@@ -701,10 +840,12 @@ class _StackCover extends StatelessWidget {
     this.grid,
     this.index, {
     this.samples,
+    this.boards,
   });
 
   final SampleLibrary? samples;
-  int get count => samples?.entries.length ?? members.length;
+  final List<PrototypeSummary>? boards;
+  int get count => boards?.length ?? samples?.entries.length ?? members.length;
   final List<GalleryProject> members;
   final int? thumbnailEdge;
   final Animation<double> motion;
@@ -712,7 +853,7 @@ class _StackCover extends StatelessWidget {
   final int index;
 
   Widget sheet(int i) => DecoratedBox(
-    key: ValueKey(samples == null ? 'stack-sheet-$i' : 'sample-sheet-$i'),
+    key: ValueKey(boards != null ? 'prototype-sheet-$i' : samples == null ? 'stack-sheet-$i' : 'sample-sheet-$i'),
     decoration: const BoxDecoration(
       color: Color(0xff292b30),
       boxShadow: [
@@ -724,7 +865,9 @@ class _StackCover extends StatelessWidget {
       decoration: BoxDecoration(
         color: const [null, Color(0x29000000), Color(0x48000000)][i],
       ),
-      child: samples != null && i < count
+      child: boards != null && i < count
+          ? _boardCover(boards![i])
+          : samples != null && i < count
           ? artworkImage(SampleDrawing.values[i].cover, fit: BoxFit.cover)
           : i < members.length
           ? artworkImage(
@@ -741,7 +884,9 @@ class _StackCover extends StatelessWidget {
       final size = bounds.biggest;
       final w = size.width, h = size.height;
       Widget back(int i) {
-        final ratio = samples != null && i < count
+        final ratio = boards != null && i < count
+            ? boards![i].ratio.clamp(.5, 3.2)
+            : samples != null && i < count
             ? SampleDrawing.values[i].ratio
             : i < members.length
             ? members[i].aspectRatio.clamp(.5, 3.2)

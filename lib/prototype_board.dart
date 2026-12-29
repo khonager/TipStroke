@@ -28,8 +28,8 @@ void _error(BuildContext context, Object error) {
   );
 }
 
-/// Deliberately outside Drawings. None of the gallery's drawing-only operations
-/// (notably export, stacks and the vault) can mistake a board for one canvas.
+/// The Prototypes group uses the existing board directories. A board never
+/// enters the gallery's drawing-only operations (export, stacks or the vault).
 class PrototypeShelf extends StatefulWidget {
   const PrototypeShelf({
     super.key,
@@ -45,7 +45,7 @@ class PrototypeShelf extends StatefulWidget {
 }
 
 class _ShelfState extends State<PrototypeShelf> {
-  List<PrototypeProject>? _items;
+  List<PrototypeSummary>? _items;
   bool _busy = false;
   @override
   void initState() {
@@ -53,7 +53,7 @@ class _ShelfState extends State<PrototypeShelf> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (widget.initial case final project?) {
-        _open(project);
+        _open(project: project);
       } else {
         _load();
       }
@@ -62,7 +62,7 @@ class _ShelfState extends State<PrototypeShelf> {
 
   Future<void> _load() async {
     try {
-      final items = await PrototypeProject.list(widget.root);
+      final items = await PrototypeProject.catalog(widget.root);
       if (mounted) setState(() => _items = items);
     } catch (e) {
       if (mounted) _error(context, e);
@@ -71,10 +71,11 @@ class _ShelfState extends State<PrototypeShelf> {
     }
   }
 
-  Future<void> _open([PrototypeProject? project]) async {
+  Future<void> _open({PrototypeProject? project, Directory? saved}) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
+      if (saved != null) project = await PrototypeProject.open(saved);
       if (project == null) {
         final size = await showNewDrawingDialog(
           context,
@@ -164,10 +165,10 @@ class _ShelfState extends State<PrototypeShelf> {
                 overflow: TextOverflow.ellipsis,
               ),
               subtitle: Text(
-                '${item.pages.length} ${item.pages.length == 1 ? 'page' : 'pages'}  ·  ${item.width} × ${item.height}',
+                '${item.pageCount}  ·  ${item.width} × ${item.height}',
               ),
               trailing: const TipIcon(Icons.chevron_right),
-              onTap: _busy ? null : () => _open(item),
+              onTap: _busy ? null : () => _open(saved: item.directory),
             );
           },
         ),
@@ -715,11 +716,12 @@ class _BoardState extends State<PrototypeBoard> {
                           borderRadius: BorderRadius.circular(8),
                           child: RotatedBox(
                             quarterTurns: _turned.contains(p.id) ? 1 : 0,
-                            child: _PageImage(
+                            child: PrototypeThumbnail(
                               key: ValueKey((p.id, rev, alternate)),
-                              alternate: alternate,
-                              project: _book,
-                              id: p.id,
+                              artwork: _book.artwork(
+                                p.id,
+                                alternate: alternate,
+                              ),
                             ),
                           ),
                         ),
@@ -966,23 +968,16 @@ class _BoardState extends State<PrototypeBoard> {
   );
 }
 
-class _PageImage extends StatefulWidget {
-  const _PageImage({
-    super.key,
-    required this.project,
-    required this.id,
-    required this.alternate,
-  });
-  final bool alternate;
-  final PrototypeProject project;
-  final String id;
+class PrototypeThumbnail extends StatefulWidget {
+  const PrototypeThumbnail({super.key, required this.artwork});
+  final File artwork;
   @override
-  State<_PageImage> createState() => _PageImageState();
+  State<PrototypeThumbnail> createState() => _PageImageState();
 }
 
 // Only read a saved thumbnail. The editor creates it during the checkpoint.
 // Never fall back to decoding a whole inactive canvas to repair the board.
-class _PageImageState extends State<_PageImage> {
+class _PageImageState extends State<PrototypeThumbnail> {
   ui.Image? _image;
   @override
   void initState() {
@@ -992,10 +987,7 @@ class _PageImageState extends State<_PageImage> {
 
   Future<void> _load() async {
     try {
-      final file = widget.project.artwork(
-        widget.id,
-        alternate: widget.alternate,
-      );
+      final file = widget.artwork;
       final manifest = await galleryManifest(file);
       if (!mounted) return;
       final bytes = await cachedGalleryCover(file, manifest.revision, null);
