@@ -100,6 +100,7 @@ import 'last_stroke_panel.dart';
 import 'character_panel.dart';
 import 'page_book.dart';
 import 'page_history.dart';
+import 'prototype_route.dart';
 import 'page_browser.dart';
 import 'page_exchange.dart';
 import 'gallery_vault.dart';
@@ -163,7 +164,7 @@ class _InkLabState extends State<InkLab> {
           : DrawingPage(
         sketchFile: project.sketchFile,
         title: project.name,
-        brushDirectory: project.directory.parent.parent,
+        brushDirectory: project.preferencesRoot ?? project.directory.parent.parent,
       ),
     );
     return IconScope(
@@ -2579,6 +2580,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   bool exiting = false;
+  Future<void> _returnToBoard() async {
+    if (!mounted || _canvasContacts.isNotEmpty || _replay != null ||
+        animationPlaying || !ready || filling || exiting || _replacing ||
+        _transform != null || _photoSession != null || doc.hasFloatingMove ||
+        doc.region != null || ModalRoute.of(context)?.isCurrent != true) return;
+    await _exitEditor();
+  }
+
   Future<void> _exitEditor() async {
     if (_photoSession != null && !await _finishPhotoTransform()) return;
     if (surface.currentState?.cancelMove() == true) return;
@@ -2881,6 +2890,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         _changed,
         colors: colors,
         anchor: _canvasActionsButton.currentContext,
+        fixedDimensions: ModalRoute.of(context) is PrototypeDrawingRoute,
         thumbnails: layerThumbnails,
         onPreview: _redrawAppearance,
         onBlending: _showBlendWheel,
@@ -3492,9 +3502,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     clipPlayback.sync(doc, playing: animationPlaying);
     final historyButtons = (doc.canUndo, doc.canRedo, doc.hasBranches);
+    final route = ModalRoute.of(context);
     final drawingSurface = vector != null || ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
+            board: route is PrototypeDrawingRoute && _replay == null &&
+                !_replacing && _transform == null && _photoSession == null &&
+                !filling && !animationPlaying && doc.region == null
+                ? route : null,
+            returnToBoard: _returnToBoard,
             replay: _replay,
             glyphGuide: widget.glyphGuide,
             showPhotoTransform: _showPhotoTransform,
@@ -4356,7 +4372,11 @@ class _Paper extends StatefulWidget {
   final Widget Function(ReplaceCamera)? replacement;
   final String? glyphGuide;
   final ValueNotifier<ui.Image?>? replay;
+  final PrototypeDrawingRoute? board;
+  final Future<void> Function()? returnToBoard;
   const _Paper({
+    this.board,
+    this.returnToBoard,
     this.replay,
     this.glyphGuide,
     this.replacement,
@@ -5407,6 +5427,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     final before = logical(startCenter);
     final physicalScale = base * View.of(context).devicePixelRatio;
+    if (factor != 1 && active == null && !widget.navigationOnly) {
+      widget.board?.update(zoom * factor);
+    }
     setState(() {
       zoom = (zoom * factor).clamp(.08 / physicalScale, 256 / physicalScale);
       // During Viewport release a resolution crossing can synchronously
@@ -5446,7 +5469,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           ? Offset(scroll.dy, 0)
           : scroll;
       if (keyboard.isControlPressed || keyboard.isMetaPressed) {
-        if (delta.dy != 0) _navigate(cursor, cursor, math.exp(-delta.dy / 400), 0);
+        if (delta.dy != 0) {
+          _navigate(cursor, cursor, math.exp(-delta.dy / 400), 0);
+          widget.board?.wheel(widget.returnToBoard!);
+        }
       } else {
         _navigate(cursor, cursor - delta, 1, 0);
       }
@@ -5482,6 +5508,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (trackpad?.pointer != event.pointer) return;
     trackpad = null;
     saveOrientation();
+    widget.board?.finish(widget.returnToBoard!);
   }
 
   // The preview decodes at most 1024 px per edge. Two source images retain
@@ -6408,6 +6435,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void abort({bool preservePolygon = false}) {
+    widget.board?.cancel();
     _pendingTouch = null;
     _clearLayerPick();
     if (viewportPending) {
@@ -7349,7 +7377,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     holdTimer?.cancel();
-    if (cancel) quickFit.cancel();
+    if (cancel) widget.board?.cancel();
+    if (cancel || widget.board?.pulling == true) quickFit.cancel();
     final didFit =
         !cancel &&
         navigating &&
@@ -7588,6 +7617,16 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       navigating = false;
       quickFit.cancel();
       restoreTool();
+      final board = widget.board;
+      if (board != null && board.pulling && !cancel) {
+        // The parent contact listener must also observe the final pointer up.
+        scheduleMicrotask(() {
+          if (mounted && pointers.isEmpty && widget.board == board) {
+            board.finish(widget.returnToBoard!);
+          }
+        });
+        return;
+      }
       if (!widget.navigationOnly && (tapCount == 2 || tapCount == 3))
         widget.onShortcut(
           tapCount == 2 ? widget.gestures.two : widget.gestures.three,

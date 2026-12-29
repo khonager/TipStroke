@@ -23,33 +23,14 @@ extension _GalleryGrid on _GalleryPageState {
     bool group,
     bool after,
   ) async {
-    if (from == to || from < 0 || to < 0) return;
+    if (from == to || from < 0 || to < 0 || busy || trash || selecting) return;
     if (reordering) {
       _moveDraft(from, to, after);
       return;
     }
     final source = ids[from], target = ids[to];
     if (group && stack == null && !layout.stacks.containsKey(source)) {
-      await _perform(() async {
-        final targetIsStack = layout.stacks.containsKey(target);
-        final children = targetIsStack
-            ? layout.visibleIds(projects, target)
-            : [target];
-        final dest = targetIsStack ? target : layout.addStack('Stack');
-        if (!targetIsStack) {
-          layout.order.remove(dest);
-          final ordered = layout.visibleIds(projects, null)..remove(dest);
-          ordered[ordered.indexOf(target)] = dest;
-          layout.move(target, dest);
-          layout.order.removeWhere(ids.contains);
-          layout.order.addAll(ordered.where((id) => id != source));
-        }
-        children.add(source);
-        layout.order.removeWhere(children.contains);
-        layout.order.addAll(children);
-        layout.move(source, dest);
-        await layout.save();
-      });
+      await _perform(() => layout.stackDrawings(projects, [source], target));
     } else {
       await _moveCard(
         ids,
@@ -104,6 +85,12 @@ extension _GalleryGrid on _GalleryPageState {
       size.height * .82,
     );
     final grouping = !reordering && stack == null && !layout.stacks.containsKey(source) && group.contains(p);
+    if (_dragSelection case final batch?) {
+      if (!grouping || selected.contains(id) ||
+          (layout.stacks.containsKey(id) && batch.any((p) => layout.membership[p] == id))) {
+        return null;
+      }
+    }
     if (!grouping && ((!reordering && layout.view.sort != GallerySort.manual) ||
         (layout.view.grouped && _index.category(source) != _index.category(id)))) return null;
     return (
@@ -502,10 +489,24 @@ extension _GalleryGrid on _GalleryPageState {
                 behavior: HitTestBehavior.opaque, child: card);
           }
           if (sampleStack || sample != null) return card;
-          if (selecting && !trash && !busy && project != null) {
-            card = FileDrag(project: project, child: card);
-          }
-          if (busy || trash || selecting) {
+          Widget indicator(Widget child) => DecoratedBox(
+            key: ValueKey('drop-indicator-$id'),
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              border: _dropHighlight.value?.id == id && _dropHighlight.value!.group
+                  ? Border.all(width: 3, color: Theme.of(context).colorScheme.primary)
+                  : null,
+            ),
+            child: child,
+          );
+          // A short sweep still selects a range. Only a held, checked drawing
+          // in a multi-selection takes over the native single-file drag.
+          final batch = selecting && project != null && checked && selected.length > 1;
+          if (busy || trash || (selecting && !batch)) {
+            if (selecting && !trash && !busy) {
+              if (project != null) card = FileDrag(project: project, child: card);
+              card = indicator(card);
+            }
             return MetaData(key: ValueKey('drop-$id'), metaData: _GalleryCardId(id),
               behavior: HitTestBehavior.opaque, child: card);
           }
@@ -522,6 +523,13 @@ extension _GalleryGrid on _GalleryPageState {
               maxSimultaneousDrags: 1,
               onDragStarted: () {
                 _stopDragScroll();
+                _dragSelection = batch ? [
+                  for (final item in ids) ...[
+                    if (selected.contains(item)) item,
+                    for (final member in piles[item] ?? const <GalleryProject>[])
+                      if (selected.contains(member.id)) member.id,
+                  ],
+                ] : null;
                 _dragLayout = (source: id, grid: masonry, cells: cells);
                 dragScroller = EdgeDraggingAutoScroller(
                   Scrollable.of(context),
@@ -531,6 +539,7 @@ extension _GalleryGrid on _GalleryPageState {
               },
               onDragEnd: (_) {
                 if (_heldDrawing?.id == id) _heldDrawing = null;
+                _dragSelection = null;
                 if (mounted) _stopDragScroll();
               },
               onDraggableCanceled: (_, _) {
@@ -558,7 +567,9 @@ extension _GalleryGrid on _GalleryPageState {
                       color: Theme.of(context).colorScheme.surfaceContainerHigh,
                       borderRadius: BorderRadius.circular(4),
                       clipBehavior: Clip.antiAlias,
-                      child: card,
+                      child: batch
+                          ? Badge.count(count: selected.length, offset: const Offset(-22, 4), child: card)
+                          : card,
                     ),
                   ),
                 ),
@@ -568,23 +579,15 @@ extension _GalleryGrid on _GalleryPageState {
                 opacity: .48,
                 child: card,
               ),
-              child: DecoratedBox(
-                key: ValueKey('drop-indicator-$id'),
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  border: _dropHighlight.value?.id == id && _dropHighlight.value!.group
-                      ? Border.all(width: 3, color: Theme.of(context).colorScheme.primary)
-                      : null,
-                ),
-                child: reordering ? ArrangeWiggle(index: index, child: card) : card,
-              ),
+              child: indicator(reordering ? ArrangeWiggle(index: index, child: card) : card),
             ),
           );
         },
       );
       final dropTarget = DragTarget<String>(
         onWillAcceptWithDetails: (d) =>
-            !busy && !trash && !selecting && (ids.contains(d.data) || d.data == _carried),
+            !busy && !trash && (!selecting || selected.contains(d.data)) &&
+            (ids.contains(d.data) || d.data == _carried),
         onMove: (d) {
           // A stationary hold near an edge must not start auto-scrolling.
           final held = _heldDrawing;
@@ -608,6 +611,25 @@ extension _GalleryGrid on _GalleryPageState {
           _dropHighlight.value = null;
         },
         onAcceptWithDetails: (d) {
+          final batch = _dragSelection;
+          if (batch != null || selecting) {
+            final target = _cardAt(d.offset, d.data);
+            if (busy || trash || !selecting || batch == null || !batch.contains(d.data) ||
+                selected.length != batch.length || !selected.containsAll(batch) ||
+                target == null || !target.group || !ids.contains(target.id)) {
+              _cancelCarry(d.data);
+              return;
+            }
+            _dragSelection = null;
+            _carried = null;
+            _stopDragScroll();
+            _perform(() async {
+              await layout.stackDrawings(projects, batch, target.id);
+              selected.clear();
+              selecting = false;
+            });
+            return;
+          }
           if (_heldDrawing?.id == d.data && _selectionAt(d.offset) == d.data) {
             _heldDrawing = null;
             _stopDragScroll();

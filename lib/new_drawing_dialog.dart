@@ -15,6 +15,8 @@ Future<NewDrawing?> showNewDrawingDialog(
   Directory root, {
   Future<void> Function()? fromImage,
   Future<void> Function(NewDrawing)? fromVector,
+  Future<void> Function(NewDrawing)? fromPrototype,
+  bool prototypeOnly = false,
 }) async {
   final display = View.of(context).physicalSize;
   final presets = CanvasPresets(File('${root.path}/canvas-presets.json'));
@@ -22,13 +24,15 @@ Future<NewDrawing?> showNewDrawingDialog(
   final builtIns = CanvasPresets.standard(display, budget);
   await presets.load();
   if (!context.mounted) return null;
-  bool imageRequested = false, vectorRequested = false;
+  bool imageRequested = false, vectorRequested = false, prototypeRequested = false;
   final choice = await showDialog<NewDrawing>(
     context: context,
     builder: (dialog) => _NewDrawingDialog(
       presets,
       builtIns,
       budget,
+      prototypeOnly: prototypeOnly,
+      onPrototype: fromPrototype == null ? null : () => prototypeRequested = true,
       onVector: fromVector == null ? null : () => vectorRequested = true,
       fromImage: fromImage == null
           ? null
@@ -39,6 +43,10 @@ Future<NewDrawing?> showNewDrawingDialog(
     ),
   );
   if (imageRequested && context.mounted) await fromImage!();
+  if (prototypeRequested && choice != null && context.mounted) {
+    await fromPrototype!(choice);
+    return null;
+  }
   if (vectorRequested && choice != null && context.mounted) {
     await fromVector!(choice);
     return null;
@@ -53,9 +61,12 @@ class _NewDrawingDialog extends StatefulWidget {
     this.budget, {
     this.fromImage,
     this.onVector,
+    this.onPrototype,
+    required this.prototypeOnly,
   });
   final int budget;
-  final VoidCallback? fromImage, onVector;
+  final VoidCallback? fromImage, onVector, onPrototype;
+  final bool prototypeOnly;
   final CanvasPresets preferences;
   final List<DrawingPreset> builtIns;
   @override
@@ -70,6 +81,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
       presetName = TextEditingController();
   PageLayout? pageLayout;
   bool vector = false;
+  late bool prototype = widget.prototypeOnly;
   static const ratios = {
     'Square · 1:1': (width: 512, height: 512),
     'Landscape · 16:9': (width: 512, height: 288),
@@ -163,8 +175,8 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
     final nameField = TextField(
       controller: name,
       maxLength: 120,
-      decoration: const InputDecoration(
-        labelText: 'Drawing name',
+      decoration: InputDecoration(
+        labelText: prototype ? 'Prototype name' : 'Drawing name',
         counterText: '',
       ),
       onChanged: (_) => setState(() {}),
@@ -345,10 +357,12 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
     );
     final projectKind = DropdownButtonFormField<String>(
       isExpanded: true,
-      initialValue: vector ? 'vector' : pageLayout?.name ?? 'single',
+      initialValue: prototype ? 'prototype' : vector ? 'vector' : pageLayout?.name ?? 'single',
       decoration: const InputDecoration(labelText: 'Page layout'),
       items: [
         const DropdownMenuItem(value: 'single', child: Text('Single canvas')),
+        if (widget.onPrototype != null || widget.prototypeOnly)
+          const DropdownMenuItem(value: 'prototype', child: Text('Prototype · linked pages')),
         if (widget.onVector != null)
           const DropdownMenuItem(value: 'vector', child: Text('Vector · SVG')),
         for (final layout in PageLayout.values)
@@ -356,13 +370,14 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
       ],
       onChanged: saving ? null : (value) => setState(() {
         vector = value == 'vector';
-        pageLayout = vector || value == 'single' ? null : PageLayout.values.byName(value!);
+        prototype = value == 'prototype';
+        pageLayout = prototype || vector || value == 'single' ? null : PageLayout.values.byName(value!);
       }),
     );
     return AlertDialog(
       title: Row(
         children: [
-          const Expanded(child: Text('New drawing')),
+          Expanded(child: Text(widget.prototypeOnly ? 'New prototype' : 'New drawing')),
           if (widget.fromImage != null)
             IconButton(
               tooltip: 'From image',
@@ -409,7 +424,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                       flex: 5,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
-                        children: [nameField, projectKind, fields],
+                        children: [nameField, if (!widget.prototypeOnly) projectKind, fields],
                       ),
                     ),
                   ],
@@ -419,7 +434,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     nameField,
-                    projectKind,
+                    if (!widget.prototypeOnly) projectKind,
                     const SizedBox(height: 16),
                     browser,
                     fields,
@@ -437,9 +452,10 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
               ? null
               : () {
                 if (vector) widget.onVector!();
+                if (prototype) widget.onPrototype?.call();
                 Navigator.pop(context, (
                   name: name.text.trim().isEmpty
-                      ? 'Untitled drawing'
+                      ? (prototype ? 'Untitled prototype' : 'Untitled drawing')
                       : name.text.trim(),
                   width: dims.width,
                   height: dims.height,

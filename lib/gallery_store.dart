@@ -14,6 +14,7 @@ class GalleryProject {
     this.aspectRatio = 1,
     this.artworkRevision = '',
     this.book,
+    this.preferencesRoot,
   });
   final Directory directory;
   final String name;
@@ -21,6 +22,8 @@ class GalleryProject {
   final double aspectRatio;
   final String artworkRevision;
   final PageBook? book;
+  // Nested prototype drawings use the same installed tips as ordinary drawings.
+  final Directory? preferencesRoot;
   File get sketchFile => book?.artwork(book!.currentId) ?? File('${directory.path}/sketch.bin');
   String get id => directory.uri.pathSegments.where((s) => s.isNotEmpty).last;
 }

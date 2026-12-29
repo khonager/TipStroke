@@ -26,6 +26,8 @@ import 'package:flutter/services.dart' show MethodChannel, PlatformException, Sy
 import 'gallery_store.dart';
 import 'sample_drawings.dart';
 import 'page_book.dart';
+import 'prototype_project.dart';
+import 'prototype_board.dart';
 import 'gallery_masonry.dart';
 import 'gallery_thumbnail.dart';
 import 'gallery_export.dart';
@@ -163,7 +165,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   Widget _stackExit(Widget button) => DragTarget<String>(
     onWillAcceptWithDetails: (d) {
       final parent = stack;
-      if (parent == null || selecting || reordering || busy ||
+      if (parent == null || (selecting && _dragSelection == null) || reordering || busy ||
           layout.membership[d.data] != parent) return false;
       _backHover?.cancel();
       _backHover = Timer(const Duration(milliseconds: 420), () {
@@ -177,7 +179,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       return true;
     },
     onLeave: (_) => _backHover?.cancel(),
-    onAcceptWithDetails: (_) => _backHover?.cancel(),
+    onAcceptWithDetails: (d) => _cancelCarry(d.data),
     builder: (_, candidates, _) => AnimatedContainer(
       duration: const Duration(milliseconds: 150),
       decoration: BoxDecoration(
@@ -191,6 +193,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   void _cancelCarry(String source) {
     _backHover?.cancel();
+    _dragSelection = null;
     _stopDragScroll();
     if (_carried == source) {
       setState(() {
@@ -290,6 +293,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   EdgeDraggingAutoScroller? dragScroller;
   Offset? _dragPoint;
   ({String id, Offset origin})? _heldDrawing;
+  List<String>? _dragSelection;
   ({int start, Set<String> before, bool add})? _sweep;
   ({String source, GalleryMasonryDelegate grid, List<String> cells})? _dragLayout;
   final _dropHighlight = ValueNotifier<({String id, bool group, bool after})?>(null);
@@ -580,9 +584,26 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     }
   }
 
+  Directory get _prototypes => Directory('${store.root.path}/prototypes');
+
+  Future<void> _showPrototypes([NewDrawing? create]) async {
+    final initial = create == null ? null : await PrototypeProject.create(
+      _prototypes, create.name, width: create.width, height: create.height,
+    );
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => PrototypeShelf(
+        root: _prototypes,
+        initial: initial,
+        editor: widget.editor,
+      ),
+    ));
+  }
+
   Future<void> _new() => _perform(() async {
     final choice = await showNewDrawingDialog(
       context, store.root, fromImage: _createFromPhoto,
+      fromPrototype: stack == null ? _showPrototypes : null,
       fromVector: (drawing) async {
         final project = await store.create(drawing.name, initializeDrawing: (file) async {
           final size = Size(drawing.width.toDouble(), drawing.height.toDouble());
@@ -1003,7 +1024,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
     void cancelSweep() {
       final sweep = _sweep;
-      if (sweep != null && mounted && selecting) {
+      if (sweep == null) return;
+      if (mounted && selecting) {
         setState(() => selected..clear()..addAll(sweep.before));
       }
       _stopDragScroll();
@@ -1341,6 +1363,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     widget.openIcons?.call(context);
                   } else if (s == 'restoreSamples') {
                     _perform(samples.restore, reloadGallery: false);
+                  } else if (s == 'prototypes') {
+                    _perform(_showPrototypes, reloadGallery: false);
                   } else if (s == 'review') {
                     _perform(() => showYearReview(context, store, projects), reloadGallery: false);
                   } else if (s == 'info') {
@@ -1360,6 +1384,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     const PopupMenuItem(value: 'rename', child: Text('Rename stack')),
                     const PopupMenuItem(value: 'unstack', child: Text('Unstack')),
                   ],
+                  if (stack == null)
+                    const PopupMenuItem(value: 'prototypes', child: Text('Prototypes')),
                   const PopupMenuItem(value: 'sort', child: Text('Sort and group')),
                   const PopupMenuItem(value: 'info', child: Text('Drawing info')),
                   PopupMenuItem(

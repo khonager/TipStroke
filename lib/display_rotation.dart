@@ -16,7 +16,9 @@ final deviceTurns = !Platform.isAndroid && !Platform.isIOS
           .cast<int>()
           .distinct();
 
-class DrawingRoute extends MaterialPageRoute<void> {
+abstract interface class DrawingSurfaceRoute {}
+
+class DrawingRoute extends MaterialPageRoute<void> implements DrawingSurfaceRoute {
   DrawingRoute({required WidgetBuilder builder})
     : super(builder: (context) => StationaryViewport(child: builder(context)));
 }
@@ -29,7 +31,7 @@ class DrawingRouteObserver extends NavigatorObserver {
 
   void _update({Route<dynamic>? opening, Route<dynamic>? closing}) {
     _drawings.remove(closing);
-    if (opening is DrawingRoute) _drawings.add(opening);
+    if (opening != null && opening is DrawingSurfaceRoute) _drawings.add(opening);
     active.value = _drawings.isNotEmpty;
   }
 
