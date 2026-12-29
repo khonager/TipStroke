@@ -16,11 +16,13 @@ class PrototypeLinks extends StatefulWidget {
     required this.project,
     required this.pageId,
     this.play = false,
+    this.alternate = false,
   });
 
   final PrototypeProject project;
   final String pageId;
   final bool play;
+  final bool alternate;
 
   @override
   State<PrototypeLinks> createState() => _PrototypeLinksState();
@@ -30,7 +32,8 @@ enum _Drag { create, move, resize }
 
 class _PrototypeLinksState extends State<PrototypeLinks> {
   late String _id = widget.pageId;
-  final _history = <String>[];
+  late bool _alternate = widget.alternate;
+  final _history = <({String id, bool alternate})>[];
   ui.Image? _image;
   bool _loading = false, _failed = false, _busy = false;
   String? _selected;
@@ -39,13 +42,20 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
   Offset _start = Offset.zero;
 
   PrototypePage get _page => widget.project.page(_id);
+  bool get _missingLayout => _alternate && !widget.project.hasAlternate(_id);
+  bool get _rotated => widget.play && _missingLayout;
+  // A rotated preview still reads the original drawing and its original links.
+  ({String id, bool alternate}) get _source =>
+      (id: _id, alternate: _alternate && !_rotated);
+  List<PrototypeLink> get _links =>
+      widget.project.linksFor(_id, alternate: _source.alternate);
   PrototypeLink? get _link =>
-      _page.links.where((link) => link.id == _selected).firstOrNull;
+      _links.where((link) => link.id == _selected).firstOrNull;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    if (widget.play || !_missingLayout) _load();
   }
 
   @override
@@ -60,26 +70,29 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
     if (_loading) return;
     _loading = true;
     while (mounted) {
-      final id = _id;
+      final source = _source;
       try {
-        final file = widget.project.artwork(id);
+        final file = widget.project.artwork(
+          source.id,
+          alternate: source.alternate,
+        );
         // A missing manifest is an empty new sketch to the regular editor.
         // Here it means an existing screen is unavailable.
         if (!await file.exists() &&
             !await File('${file.path}.previous').exists()) {
           throw const FormatException('Screen artwork is missing.');
         }
-        if (!mounted || id != _id) continue;
+        if (!mounted || source != _source) continue;
         final bytes = await galleryArtworkFile(file, 2048);
-        if (!mounted || id != _id) continue;
+        if (!mounted || source != _source) continue;
         final image = await decodeImageFromList(bytes);
-        if (!mounted || id != _id) {
+        if (!mounted || source != _source) {
           image.dispose();
           continue;
         }
         setState(() => _image = image);
       } catch (_) {
-        if (!mounted || id != _id) continue;
+        if (!mounted || source != _source) continue;
         setState(() => _failed = true);
       }
       break;
@@ -87,18 +100,25 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
     _loading = false;
   }
 
-  void _show(String id) {
-    _image?.dispose();
+  void _show(String id, bool alternate) {
+    final previous = _source;
     setState(() {
-      _image = null;
-      _failed = false;
       _id = id;
+      _alternate = alternate;
+      _failed = false;
+      if (_source != previous) {
+        _image?.dispose();
+        _image = null;
+      }
     });
-    _load();
+    // A preview-only rotation changes layout without decoding a second image.
+    if (_image == null) _load();
   }
 
   void _back() {
-    if (_history.isNotEmpty) _show(_history.removeLast());
+    if (_history.isEmpty) return;
+    final previous = _history.removeLast();
+    _show(previous.id, previous.alternate);
   }
 
   void _tap(Offset point) {
@@ -106,15 +126,20 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
       setState(() => _selected = _hit(point)?.id);
       return;
     }
-    final target = widget.project.targetAt(_id, point);
+    // Inverse of RotatedBox's clockwise quarter turn in normalized space.
+    final target = widget.project.targetAt(
+      _id,
+      _rotated ? Offset(point.dy, 1 - point.dx) : point,
+      alternate: _source.alternate,
+    );
     if (target == null || target == _id) return;
     if (_history.length == 64) _history.removeAt(0);
-    _history.add(_id);
-    _show(target);
+    _history.add((id: _id, alternate: _alternate));
+    _show(target, _alternate);
   }
 
   PrototypeLink? _hit(Offset point) =>
-      _page.links.reversed.where((l) => l.rect.contains(point)).firstOrNull;
+      _links.reversed.where((l) => l.rect.contains(point)).firstOrNull;
 
   void _begin(Offset point, Size size) {
     final link = _link;
@@ -230,14 +255,20 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
     setState(() => _busy = true);
     try {
       if (delete) {
-        await widget.project.removeLink(_id, link!.id);
+        await widget.project.removeLink(_id, link!.id, alternate: _alternate);
         _selected = null;
       } else {
         final target = choose ? await _destination(link?.target) : link?.target;
         if (!mounted || target == null) return;
         if (link?.target == target && link?.rect == rect) return;
-        await widget.project.putLink(_id, target, rect, linkId: link?.id);
-        _selected = link?.id ?? _page.links.last.id;
+        await widget.project.putLink(
+          _id,
+          target,
+          rect,
+          linkId: link?.id,
+          alternate: _alternate,
+        );
+        _selected = link?.id ?? _links.last.id;
       }
     } catch (_) {
       if (!mounted) return;
@@ -315,17 +346,28 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
 
   Widget _artwork(ui.Image image) => Center(
     child: AspectRatio(
-      aspectRatio: image.width / image.height,
+      aspectRatio: _rotated
+          ? image.height / image.width
+          : image.width / image.height,
       child: LayoutBuilder(
+        // Retire any held gesture when the same pixels turn under a finger.
+        key: ValueKey((_id, _alternate)),
         builder: (context, constraints) {
           final size = constraints.biggest;
+          final alternate = _alternate;
           final edit =
               !widget.play && !_busy && widget.project.pages.length > 1;
           return GestureDetector(
             key: const ValueKey('prototype-artwork'),
             behavior: HitTestBehavior.opaque,
             dragStartBehavior: DragStartBehavior.down,
-            onTapUp: _busy ? null : (e) => _tap(_unit(e.localPosition, size)),
+            onTapUp: _busy
+                ? null
+                : (e) {
+                    if (_image == image && alternate == _alternate) {
+                      _tap(_unit(e.localPosition, size));
+                    }
+                  },
             onPanStart: edit ? (e) => _begin(e.localPosition, size) : null,
             onPanUpdate: edit
                 ? (e) => _update(_unit(e.localPosition, size))
@@ -340,10 +382,13 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
                 fit: StackFit.expand,
                 children: [
                   RepaintBoundary(
-                    child: RawImage(image: image, fit: BoxFit.contain),
+                    child: RotatedBox(
+                      quarterTurns: _rotated ? 1 : 0,
+                      child: RawImage(image: image, fit: BoxFit.contain),
+                    ),
                   ),
                   if (!widget.play) ...[
-                    for (final link in _page.links)
+                    for (final link in _links)
                       _box(
                         link.id == _selected ? _draft ?? link.rect : link.rect,
                         size,
@@ -362,6 +407,7 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
   );
 
   Widget _tools() {
+    if (_missingLayout) return const SizedBox.shrink();
     final link = _link;
     return Padding(
       padding: const EdgeInsets.all(8),
@@ -430,6 +476,19 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (widget.play)
+            IconButton(
+              key: const ValueKey('prototype-play-rotate'),
+              tooltip: _alternate
+                  ? 'Show original layout'
+                  : widget.project.hasAlternate(_id)
+                  ? 'Show alternate layout'
+                  : 'Rotate preview',
+              onPressed: () => _show(_id, !_alternate),
+              icon: TipIcon(
+                _alternate ? Icons.rotate_left : Icons.rotate_right,
+              ),
+            ),
           IconButton(
             key: const ValueKey('prototype-close'),
             tooltip: 'Close',
@@ -441,13 +500,22 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
       body: SafeArea(
         child: Column(
           children: [
+            if (_rotated)
+              const Text(
+                'Rotated preview',
+                style: TextStyle(color: canvasAccent),
+              ),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(8),
-                child: _failed
+                child: !widget.play && _missingLayout
+                    ? const Center(
+                        child: Text('Create this layout on the board first.'),
+                      )
+                    : _failed
                     ? Center(
                         child: TextButton.icon(
-                          onPressed: () => _show(_id),
+                          onPressed: () => _show(_id, _alternate),
                           icon: const TipIcon(Icons.refresh),
                           label: const Text('Could not open screen. Retry'),
                         ),

@@ -35,18 +35,41 @@ class PrototypeLink {
   }
 }
 
+// Both layouts share a logical page and title. Only the alternate needs
+// a separate artwork ID. Default artwork keeps the original page ID.
+typedef _Alternate = ({String artwork, List<PrototypeLink> links});
+
 class PrototypePage {
   PrototypePage(this.id, this.title, this.position, this.links);
   final String id;
   String title;
   Offset position;
   List<PrototypeLink> links;
+  _Alternate? _alternate;
+
+  _Alternate get _requiredAlternate =>
+      _alternate ??
+      (throw StateError('This page has no alternate layout. Create it first.'));
+
+  PrototypePage _draft() {
+    final copy = PrototypePage(id, title, position, [...links]);
+    final other = _alternate;
+    if (other != null) {
+      copy._alternate = (artwork: other.artwork, links: [...other.links]);
+    }
+    return copy;
+  }
 
   Map<String, Object> get _json => {
     'id': id,
     'title': title,
     'position': [position.dx, position.dy],
     'links': links.map((l) => l._json).toList(),
+    if (_alternate case final other?)
+      'alternate': {
+        'artwork': other.artwork,
+        'links': other.links.map((l) => l._json).toList(),
+      },
   };
 
   static PrototypePage _read(dynamic raw) {
@@ -56,12 +79,26 @@ class PrototypePage {
       'position': [num x, num y],
       'links': List links,
     }) {
-      return PrototypePage(
+      final page = PrototypePage(
         id,
         title,
         Offset(x.toDouble(), y.toDouble()),
         links.map(PrototypeLink._read).toList(),
       );
+      if (raw.containsKey('alternate')) {
+        if (raw['alternate'] case {
+          'artwork': String artwork,
+          'links': List hotspots,
+        }) {
+          page._alternate = (
+            artwork: artwork,
+            links: hotspots.map(PrototypeLink._read).toList(),
+          );
+        } else {
+          throw const FormatException('Invalid alternate layout.');
+        }
+      }
+      return page;
     }
     throw const FormatException('Invalid prototype page.');
   }
@@ -86,6 +123,8 @@ class PrototypeProject {
   GalleryStore get _store => GalleryStore(directory);
   File get _header => File('${directory.path}/prototype.json');
   String? _published;
+  int _version = 1;
+  final _staged = <GalleryProject>[];
 
   // Bound the UTF-8 index, not the number of screens or interactions.
   static const _maxBytes = 4 * 1024 * 1024;
@@ -116,6 +155,7 @@ class PrototypeProject {
     _size(width, height);
     title = _name(title);
     final ids = pages.map((p) => p.id).toSet();
+    final artworkIds = {...ids};
     final links = <String>{};
     if (ids.length != pages.length ||
         !ids.contains(start) ||
@@ -129,7 +169,14 @@ class PrototypeProject {
           p.position.dy.abs() > 1e7) {
         throw const FormatException('Invalid board position.');
       }
-      for (final l in p.links) {
+      final other = p._alternate;
+      if (other != null &&
+          (_version != 2 ||
+              !_validId.hasMatch(other.artwork) ||
+              !artworkIds.add(other.artwork))) {
+        throw const FormatException('Invalid or shared alternate artwork.');
+      }
+      for (final l in p.links.followedBy(other?.links ?? const [])) {
         final r = l.rect;
         if (!_validId.hasMatch(l.id) ||
             !links.add(l.id) ||
@@ -175,14 +222,16 @@ class PrototypeProject {
 
   static Future<PrototypeProject> open(Directory directory) async {
     final text = await _readHeader(File('${directory.path}/prototype.json'));
-    if (jsonDecode(text) case {
-      'version': 1,
-      'title': String title,
-      'width': int w,
-      'height': int h,
-      'start': String start,
-      'pages': List pages,
-    }) {
+    if (jsonDecode(text)
+        case {
+          'version': int version,
+          'title': String title,
+          'width': int w,
+          'height': int h,
+          'start': String start,
+          'pages': List pages,
+        }
+        when version == 1 || version == 2) {
       return PrototypeProject._(
           directory,
           title,
@@ -192,6 +241,7 @@ class PrototypeProject {
           pages.map(PrototypePage._read).toList(),
         )
         .._published = text
+        .._version = version
         .._validate();
     }
     throw const FormatException('Unsupported prototype index.');
@@ -222,7 +272,9 @@ class PrototypeProject {
   /// Called on editor return. The shelf only needs each board's index, even
   /// when a single screen was repainted on a board with thousands of pages.
   Future<void> noteArtworkEdit(GalleryProject before) async {
-    final modified = await artwork(before.id).lastModified();
+    final id = before.id;
+    if (!pages.any((p) => p.id == id || p._alternate?.artwork == id)) return;
+    final modified = await _file(id).lastModified();
     if (modified.isAfter(before.modified) &&
         modified.isAfter(await _header.lastModified())) {
       await _header.setLastModified(modified);
@@ -239,10 +291,20 @@ class PrototypeProject {
     return File('${directory.path}/projects/$id/sketch.bin');
   }
 
-  File artwork(String id) => _file(page(id).id);
+  bool hasAlternate(String pageId) => page(pageId)._alternate != null;
 
-  Future<GalleryProject> drawing(String id) async {
-    final file = artwork(id);
+  File artwork(String id, {bool alternate = false}) {
+    final p = page(id);
+    return _file(alternate ? p._requiredAlternate.artwork : p.id);
+  }
+
+  List<PrototypeLink> linksFor(String id, {bool alternate = false}) {
+    final p = page(id);
+    return alternate ? p._requiredAlternate.links : p.links;
+  }
+
+  Future<GalleryProject> drawing(String id, {bool alternate = false}) async {
+    final file = artwork(id, alternate: alternate);
     if (!await file.exists() && !await File('${file.path}.previous').exists()) {
       throw const FormatException(
         'The saved drawing for this page is missing.',
@@ -259,9 +321,8 @@ class PrototypeProject {
       throw StateError('A prototype edit is still saving.');
     final temp = File('$path.${PageBook.newId()}.tmp');
     final draft = PrototypeProject._(directory, title, width, height, start, [
-      for (final p in pages)
-        PrototypePage(p.id, p.title, p.position, [...p.links]),
-    ]);
+      for (final p in pages) p._draft(),
+    ]).._version = _version;
     try {
       if ((await _header.exists() ? await _readHeader(_header) : null) !=
           _published) {
@@ -270,7 +331,7 @@ class PrototypeProject {
       await change(draft);
       draft._validate();
       final text = jsonEncode({
-        'version': 1,
+        'version': draft._version,
         'title': draft.title,
         'width': width,
         'height': height,
@@ -281,7 +342,9 @@ class PrototypeProject {
       if (bytes.length > _maxBytes) throw _tooLarge;
       await temp.writeAsBytes(bytes, flush: true);
       await temp.rename(path);
+      draft._staged.clear();
       _published = text;
+      _version = draft._version;
       title = draft.title;
       start = draft.start;
       final prior = {for (final p in pages) p.id: p};
@@ -290,10 +353,20 @@ class PrototypeProject {
           (prior[p.id] ?? p)
             ..title = p.title
             ..position = p.position
-            ..links = p.links,
+            ..links = p.links
+            .._alternate = p._alternate,
       ];
     } finally {
       _writing.remove(path);
+      // A failed second copy or index write cannot publish a half-page.
+      // Only clean up artwork created by this unpublished draft.
+      for (final item in draft._staged) {
+        try {
+          await item.directory.delete(recursive: true);
+        } on FileSystemException {
+          // Keep the original error and any unreferenced files recoverable.
+        }
+      }
       if (await temp.exists()) await temp.delete();
     }
   }
@@ -303,76 +376,106 @@ class PrototypeProject {
   Future<PrototypePage> duplicate(String id, Offset at) async =>
       _insert(null, at, source: page(id));
 
+  Future<GalleryProject> _stage(Future<GalleryProject> pending) async {
+    final item = await pending;
+    _staged.add(item);
+    return item;
+  }
+
+  Future<GalleryProject> _blank(String name, int w, int h) => _stage(
+    _store.create(
+      name,
+      initializeDrawing: (file) =>
+          SketchStore(file).save(Sketch(width: w, height: h)),
+    ),
+  );
+
+  Future<void> addAlternate(String id) => _edit((draft) async {
+    final p = draft.page(id);
+    if (p._alternate != null) {
+      throw StateError('This page already has an alternate layout.');
+    }
+    final asset = await draft._blank(p.title, height, width);
+    p._alternate = (artwork: asset.id, links: <PrototypeLink>[]);
+    draft._version = 2;
+  });
+
   Future<PrototypePage> _insert(
     String? name,
     Offset at, {
     PrototypePage? source,
   }) async {
     late PrototypePage added;
-    GalleryProject? created;
-    try {
-      await _edit((draft) async {
-        final item = source == null
-            ? await _store.create(
-                name!,
-                initializeDrawing: (file) =>
-                    SketchStore(file)
-                        .save(Sketch(width: width, height: height)),
-              )
-            : await _store.duplicate(await drawing(source.id));
-        created = item;
-        added = PrototypePage(item.id, item.name, at, [
-          if (source != null)
-            for (final link in source.links)
-              PrototypeLink(
-                PageBook.newId(),
-                link.target == source.id ? item.id : link.target,
-                link.rect,
-              ),
-        ]);
-        if (draft.pages.isEmpty) draft.start = item.id;
-        draft.pages.add(added);
-      });
-      return added;
-    } catch (_) {
-      // Only an unpublished copy made by this operation can be discarded.
-      final item = created;
-      if (item != null && !pages.any((p) => p.id == item.id)) {
-        await item.directory.delete(recursive: true);
+    await _edit((draft) async {
+      final item = source == null
+          ? await draft._blank(name!, width, height)
+          : await draft._stage(_store.duplicate(await drawing(source.id)));
+      List<PrototypeLink> copyLinks(List<PrototypeLink> links) => [
+        for (final link in links)
+          PrototypeLink(
+            PageBook.newId(),
+            link.target == source?.id ? item.id : link.target,
+            link.rect,
+          ),
+      ];
+      added = PrototypePage(
+        item.id,
+        item.name,
+        at,
+        copyLinks(source?.links ?? const []),
+      );
+      if (source != null && source._alternate != null) {
+        final original = await drawing(source.id, alternate: true);
+        final other = await draft._stage(_store.duplicate(original));
+        added._alternate = (
+          artwork: other.id,
+          links: copyLinks(source._requiredAlternate.links),
+        );
       }
-      rethrow;
-    }
+      if (draft.pages.isEmpty) draft.start = item.id;
+      draft.pages.add(added);
+    });
+    return added;
   }
+
+  Future<List<GalleryProject>> _drawings(String id) async => [
+    await drawing(id),
+    if (hasAlternate(id)) await drawing(id, alternate: true),
+  ];
 
   Future<void> remove(String id) async {
     if (pages.length == 1) throw StateError('Keep at least one page.');
-    final item = await drawing(id);
+    final items = await _drawings(id);
     await _edit((draft) {
       draft.pages.removeWhere((p) => p.id == id);
       for (final p in draft.pages) {
         p.links.removeWhere((l) => l.target == id);
+        p._alternate?.links.removeWhere((l) => l.target == id);
       }
       if (draft.start == id) draft.start = draft.pages.first.id;
     });
-    // The index is authoritative. If a lock or trash collision prevents
-    // retirement, leave the unreferenced folder recoverable. Reporting a
-    // failed board edit here would keep the UI on an already removed page.
-    try {
-      await _store.move(item, toTrash: true);
-    } on FileSystemException {
-      return;
-    } on FormatException {
-      return;
+    // Retire both assets independently. A locked file or trash collision
+    // must not leave the UI on an already removed logical page.
+    for (final item in items) {
+      try {
+        await _store.move(item, toTrash: true);
+      } on FileSystemException {
+        continue;
+      } on FormatException {
+        continue;
+      }
     }
   }
 
   Future<void> rename(String id, String title) async {
     final name = _name(title);
-    final item = await drawing(id);
+    final items = await _drawings(id);
     await _edit((draft) {
       draft.page(id).title = name;
     });
-    await _store.rename(item, name);
+    for (final item in items) {
+      await _store.rename(item, name);
+    }
   }
 
   Future<void> renameProject(String title) => _edit((d) {
@@ -396,8 +499,9 @@ class PrototypeProject {
     String target,
     Rect rect, {
     String? linkId,
+    bool alternate = false,
   }) => _edit((d) {
-    final links = d.page(from).links;
+    final links = d.linksFor(from, alternate: alternate);
     final item = PrototypeLink(
       linkId ?? PageBook.newId(),
       d.page(target).id,
@@ -412,13 +516,17 @@ class PrototypeProject {
     }
   });
 
-  Future<void> removeLink(String from, String linkId) => _edit((d) {
-    final links = d.page(from).links;
+  Future<void> removeLink(
+    String from,
+    String linkId, {
+    bool alternate = false,
+  }) => _edit((d) {
+    final links = d.linksFor(from, alternate: alternate);
     links.remove(links.firstWhere((l) => l.id == linkId));
   });
 
-  String? targetAt(String pageId, Offset normalized) {
-    for (final link in page(pageId).links.reversed) {
+  String? targetAt(String pageId, Offset normalized, {bool alternate = false}) {
+    for (final link in linksFor(pageId, alternate: alternate).reversed) {
       if (link.rect.contains(normalized)) return link.target;
     }
     return null;

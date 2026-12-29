@@ -131,7 +131,10 @@ void main() {
         () =>
             find.byType(PrototypeBoard).evaluate().isNotEmpty &&
             find.byType(DrawingPage).evaluate().isEmpty &&
-            t.widget<TextButton>(find.widgetWithText(TextButton,'Page')).onPressed != null,
+            t
+                    .widget<TextButton>(find.widgetWithText(TextButton, 'Page'))
+                    .onPressed !=
+                null,
         'saving drawing',
       );
       final persisted = Sketch();
@@ -259,6 +262,56 @@ void main() {
         project.pages.map((p) => p.links.single.target),
       );
       expect(book().artwork(first).readAsBytesSync(), before);
+      final reopened = book();
+      await tap(key('layout'));
+      await tap(find.text('Add layout'));
+      await until(
+        t,
+        () =>
+            reopened.hasAlternate(first) &&
+            t.widget<IconButton>(key('layout')).onPressed != null,
+        'author landscape page',
+      );
+      expect(find.byTooltip('Use portrait layout'), findsOneWidget);
+      await tap(find.text('Draw'));
+      await until(t, () => surface.evaluate().isNotEmpty, 'landscape drawing');
+      final landscape = reopened.artwork(first, alternate: true);
+      expect(
+        t.widget<DrawingPage>(find.byType(DrawingPage)).sketchFile!.path,
+        landscape.path,
+      );
+      await t.dragFrom(
+        t.getCenter(surface) - const Offset(24, 0),
+        const Offset(48, 0),
+      );
+      await t.pump();
+      await t.binding.handlePopRoute();
+      await until(
+        t,
+        () =>
+            find.byType(DrawingPage).evaluate().isEmpty &&
+            t.widget<IconButton>(key('layout')).onPressed != null,
+        'save landscape',
+      );
+      final alt = Sketch();
+      await t.runAsync(() async {
+        expect(await SketchStore(landscape).open(alt), isTrue);
+      });
+      expect((alt.width, alt.height), (400, 240));
+      expect(alt.tiles, isNotEmpty);
+      await tap(find.text('Links'));
+      await until(
+        t,
+        () => key('artwork').evaluate().isNotEmpty,
+        'alternate links',
+      );
+      expect(t.getSize(key('artwork')).aspectRatio, closeTo(400 / 240, .01));
+      await tap(key('close'));
+      await t.pumpAndSettle();
+      await tap(key('layout'));
+      expect(find.byTooltip('Use landscape layout'), findsOneWidget);
+      expect(reopened.artwork(first).readAsBytesSync(), before);
+
       await t.runAsync(() async {
         expect(await GalleryStore(root).list(), isEmpty);
       });

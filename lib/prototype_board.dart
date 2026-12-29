@@ -198,6 +198,49 @@ class _BoardState extends State<PrototypeBoard> {
   PrototypePage get _page => _book.page(_id);
   int get _index => _book.pages.indexOf(_page);
   bool _saving = false;
+  // Only the current view changes. The board always keeps its original
+  // layout and every page can be switched back without moving its neighbors.
+  final _alternates = <String>{};
+  bool get _alternate => _alternates.contains(_id);
+  String _orientation(bool alt) => _book.width == _book.height
+      ? (alt ? 'Alternate' : 'Original')
+      : ((_book.width > _book.height) != alt ? 'Landscape' : 'Portrait');
+
+  Future<void> _switchLayout() async {
+    if (_saving) return;
+    final id = _id;
+    if (_book.hasAlternate(id)) {
+      setState(() {
+        if (!_alternates.remove(id)) _alternates.add(id);
+      });
+      return;
+    }
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Add ${_orientation(true).toLowerCase()} layout?'),
+        content: Text(
+          'Create a blank ${_book.height} × ${_book.width} canvas for “${_page.title}” with its own artwork and links. The existing layout stays available.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Add layout'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    await _save(() async {
+      await _book.addAlternate(id);
+      _alternates.add(id);
+    });
+  }
+
   // Logical board coordinates. Pan and zoom never affect the saved artwork.
   Offset _origin = Offset.zero, _anchor = Offset.zero;
   double _scale = 1, _startScale = 1;
@@ -285,7 +328,7 @@ class _BoardState extends State<PrototypeBoard> {
     final page = _page;
     try {
       setState(() => _saving = true);
-      final file = await _book.drawing(page.id);
+      final file = await _book.drawing(page.id, alternate: _alternate);
       if (!mounted) return;
       final drawing = GalleryProject(
         file.directory,
@@ -338,6 +381,7 @@ class _BoardState extends State<PrototypeBoard> {
           project: _book,
           pageId: play ? _book.start : _id,
           play: play,
+          alternate: _alternate,
         ),
       ),
     );
@@ -357,6 +401,7 @@ class _BoardState extends State<PrototypeBoard> {
     final page = copy
         ? await _book.duplicate(_id, at)
         : await _book.add('Page ${_book.pages.length + 1}', at);
+    if (copy && _alternate) _alternates.add(page.id);
     _id = page.id;
     _fit();
     if (_scale < .46) _fit(selected: true);
@@ -474,6 +519,8 @@ class _BoardState extends State<PrototypeBoard> {
             _id = _book.pages.firstWhere((p) => p.id != removed).id;
             try {
               await _book.remove(removed);
+              _alternates.remove(removed);
+              _revision.remove(removed);
               _id = _book.start;
               _fit();
             } catch (_) {
@@ -516,6 +563,8 @@ class _BoardState extends State<PrototypeBoard> {
   Widget _tile(PrototypePage p, Rect rect, Color accent) {
     final chosen = p.id == _id;
     final rev = _revision[p.id] ?? 0;
+    final alternate = _alternates.contains(p.id);
+    final links = _book.linksFor(p.id, alternate: alternate);
     return Positioned.fromRect(
       key: ValueKey('prototype-page:${p.id}'),
       rect: rect,
@@ -553,10 +602,18 @@ class _BoardState extends State<PrototypeBoard> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (p.links.isNotEmpty) ...[
+                      if (_book.hasAlternate(p.id))
+                        TipIcon(
+                          alternate
+                              ? Icons.stay_current_landscape
+                              : Icons.stay_current_portrait,
+                          size: 15,
+                          semanticLabel: _orientation(alternate),
+                        ),
+                      if (links.isNotEmpty) ...[
                         const TipIcon(Icons.link, size: 14),
                         Text(
-                          '${p.links.length}',
+                          '${links.length}',
                           style: const TextStyle(fontSize: 11),
                         ),
                       ],
@@ -572,7 +629,8 @@ class _BoardState extends State<PrototypeBoard> {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: _PageImage(
-                        key: ValueKey((p.id, rev)),
+                        key: ValueKey((p.id, rev, alternate)),
+                        alternate: alternate,
                         project: _book,
                         id: p.id,
                       ),
@@ -691,6 +749,7 @@ class _BoardState extends State<PrototypeBoard> {
                 _origin,
                 _scale,
                 detail,
+                _alternates,
               ),
             ),
             if (detail)
@@ -752,6 +811,19 @@ class _BoardState extends State<PrototypeBoard> {
                             ),
                           ),
                         ),
+                        IconButton(
+                          key: const ValueKey('prototype-layout'),
+                          tooltip: _book.hasAlternate(_id)
+                              ? 'Use ${_orientation(!_alternate).toLowerCase()} layout'
+                              : 'Add ${_orientation(true).toLowerCase()} layout',
+                          onPressed: _saving ? null : _switchLayout,
+                          icon: TipIcon(
+                            Icons.screen_rotation_outlined,
+                            color: _alternate
+                                ? Theme.of(context).colorScheme.primary
+                                : null,
+                          ),
+                        ),
                         _menu(),
                       ],
                     ),
@@ -792,7 +864,13 @@ class _BoardState extends State<PrototypeBoard> {
 }
 
 class _PageImage extends StatefulWidget {
-  const _PageImage({super.key, required this.project, required this.id});
+  const _PageImage({
+    super.key,
+    required this.project,
+    required this.id,
+    required this.alternate,
+  });
+  final bool alternate;
   final PrototypeProject project;
   final String id;
   @override
@@ -811,7 +889,10 @@ class _PageImageState extends State<_PageImage> {
 
   Future<void> _load() async {
     try {
-      final file = widget.project.artwork(widget.id);
+      final file = widget.project.artwork(
+        widget.id,
+        alternate: widget.alternate,
+      );
       final manifest = await galleryManifest(file);
       if (!mounted) return;
       final bytes = await cachedGalleryCover(file, manifest.revision, null);
@@ -847,7 +928,9 @@ class _Plan extends CustomPainter {
     this.origin,
     this.scale,
     this.detail,
+    this.alternates,
   );
+  final Set<String> alternates;
   final PrototypeProject book;
   final Map<String, Rect> positions;
   final String active;
@@ -874,7 +957,11 @@ class _Plan extends CustomPainter {
       ..style = PaintingStyle.stroke;
     for (final page in book.pages) {
       final from = positions[page.id]!;
-      for (final dest in page.links.map((l) => l.target).toSet()) {
+      for (final dest
+          in book
+              .linksFor(page.id, alternate: alternates.contains(page.id))
+              .map((l) => l.target)
+              .toSet()) {
         final to = positions[dest]!;
         if (!from.expandToInclude(to).inflate(70).overlaps(Offset.zero & size))
           continue;
