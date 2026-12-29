@@ -83,6 +83,113 @@ ui.Image _image(WidgetTester t) => t
 
 void main() {
   testWidgets(
+    'Link editing follows device orientation with handles attached to original pixels',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(414, 840);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final project = await _seed(t);
+      final home = project.start;
+      final cart = project.pages[1].id;
+      final before = File('${project.directory.path}/prototype.json')
+          .readAsBytesSync();
+      for (final id in [cart, home]) {
+        await t.pumpWidget(_app(project, id, alternate: false));
+        await _ready(t);
+        final original = _key('hotspot:${project.linksFor(id).single.id}');
+        expect(original, findsOneWidget);
+        t.view.physicalSize = const Size(840, 414);
+        await _ready(t);
+        final authored = project.hasAlternate(id);
+        final link = authored
+            ? _key('hotspot:${project.linksFor(id, alternate: true).single.id}')
+            : original;
+        expect(link, findsOneWidget);
+        final center = t.getCenter(link);
+        expect(center.dx, authored ? lessThan(420) : greaterThan(420));
+        expect(center.dy, lessThan(207));
+        await t.tapAt(center);
+        await _ready(t);
+        expect(_key('delete-link'), findsOneWidget);
+        t.view.physicalSize = const Size(414, 840);
+        await _ready(t);
+        expect(original, findsOneWidget);
+        expect(t.getCenter(original).dx, lessThan(207));
+      }
+      expect(
+        File('${project.directory.path}/prototype.json').readAsBytesSync(),
+        before,
+      );
+    },
+  );
+
+  testWidgets(
+    'A device turn fits authored pixels or rotates a corner button with its original',
+    (t) async {
+      const portrait = Size(414, 840), landscape = Size(840, 414);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = portrait;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final project = await _seed(t);
+      final home = project.start;
+      final cart = project.pages[1].id;
+      final files = [
+        File('${project.directory.path}/prototype.json'),
+        project.artwork(home),
+        project.artwork(home, alternate: true),
+        project.artwork(cart),
+      ];
+      final before = files.map((f) => f.readAsBytesSync()).toList();
+      await t.pumpWidget(_app(project, home, play: true, alternate: false));
+      await _ready(t);
+
+      Future<void> turn(Size window) async {
+        t.view.physicalSize = window;
+        await t.pump();
+        await _ready(t);
+        final frame = t.getRect(_key('artwork'));
+        expect(frame.intersect(Offset.zero & window), frame);
+        expect(
+          frame.size.aspectRatio,
+          closeTo(window.width > window.height ? 2 : .5, .001),
+        );
+      }
+
+      expect(t.getSize(_key('artwork')).aspectRatio, .5);
+      await turn(landscape);
+      expect((_image(t).width, _image(t).height), (160, 80));
+      expect(find.text('Rotated preview'), findsNothing);
+      await _tap(t, .08, .13); // Author's upright landscape corner -> Cart.
+      expect(find.text('Cart'), findsOneWidget);
+      expect(find.text('Rotated preview'), findsOneWidget);
+      final original = _image(t);
+      expect((original.width, original.height), (80, 160));
+      await _tap(t, .08, .13); // The invisible old location must be inert.
+      expect(find.text('Cart'), findsOneWidget);
+      await _tap(t, .87, .08); // Clockwise rotation -> Receipt.
+      expect(find.text('Receipt'), findsOneWidget);
+      await turn(portrait);
+      await t.tap(_key('play-back'));
+      await _ready(t);
+      expect(find.text('Cart'), findsOneWidget);
+      expect(find.text('Rotated preview'), findsNothing);
+      expect(t.getSize(_key('artwork')).aspectRatio, .5);
+      await turn(landscape);
+      expect(find.text('Rotated preview'), findsOneWidget);
+      await turn(portrait);
+      expect(find.text('Rotated preview'), findsNothing);
+      await _tap(t, .08, .13);
+      expect(find.text('Receipt'), findsOneWidget);
+      for (var i = 0; i < files.length; i++) {
+        expect(files[i].readAsBytesSync(), before[i]);
+      }
+      expect(project.hasAlternate(cart), isFalse);
+    },
+  );
+
+  testWidgets(
     'Play uses authored artwork and links, inverts preview taps and restores layout on Back',
     (t) async {
       final project = await _seed(t);

@@ -198,10 +198,33 @@ class _BoardState extends State<PrototypeBoard> {
   PrototypePage get _page => _book.page(_id);
   int get _index => _book.pages.indexOf(_page);
   bool _saving = false;
-  // Only the current view changes. The board always keeps its original
-  // layout and every page can be switched back without moving its neighbors.
+  // Layout choices belong to this view. Turning a card doesn't move its
+  // saved anchor or affect the layouts displayed by neighboring pages.
   final _alternates = <String>{};
   bool get _alternate => _alternates.contains(_id);
+  // A device turn never creates another drawing. In its absence the card
+  // shows a quarter turn of the original page, including its link regions.
+  final _turned = <String>{};
+  Orientation? _window;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = MediaQuery.orientationOf(context);
+    final previous = _window;
+    _window = next;
+    if (previous != null &&
+        previous != next &&
+        !_saving &&
+        _moving == null &&
+        _book.width != _book.height &&
+        ModalRoute.isCurrentOf(context) == true) {
+      _showLayout(
+        _id,
+        (next == Orientation.landscape) != (_book.width > _book.height),
+      );
+    }
+  }
+
   String _orientation(bool alt) => _book.width == _book.height
       ? (alt ? 'Alternate' : 'Original')
       : ((_book.width > _book.height) != alt ? 'Landscape' : 'Portrait');
@@ -210,9 +233,7 @@ class _BoardState extends State<PrototypeBoard> {
     if (_saving) return;
     final id = _id;
     if (_book.hasAlternate(id)) {
-      setState(() {
-        if (!_alternates.remove(id)) _alternates.add(id);
-      });
+      setState(() => _showLayout(id, !_alternate));
       return;
     }
     final confirm = await showDialog<bool>(
@@ -237,20 +258,55 @@ class _BoardState extends State<PrototypeBoard> {
     if (confirm != true || !mounted) return;
     await _save(() async {
       await _book.addAlternate(id);
-      _alternates.add(id);
+      _showLayout(id, true);
     });
+  }
+
+  void _showLayout(String id, bool alternate) {
+    _turned.remove(id);
+    if (alternate && !_book.hasAlternate(id)) {
+      _turned.add(id);
+      _alternates.remove(id);
+    } else if (alternate) {
+      _alternates.add(id);
+    } else {
+      _alternates.remove(id);
+    }
+    if (_viewport.isEmpty) return;
+    final card = _rect(_book.page(id));
+    final area = Offset.zero & _viewport;
+    if (card.intersect(area) != card) _fit(selected: true);
   }
 
   // Logical board coordinates. Pan and zoom never affect the saved artwork.
   Offset _origin = Offset.zero, _anchor = Offset.zero;
   double _scale = 1, _startScale = 1;
   Size _viewport = Size.zero;
-  Size get _card {
-    final ratio = (_book.width / _book.height).clamp(.52, 2.1);
-    return Size(
-      ratio > 1 ? 228 : math.max(140, 212 * ratio),
-      (ratio > 1 ? 228 / ratio : 212) + 36,
-    );
+  static const _longSide = 200.0;
+  static const _titleHeight = 36.0;
+
+  Size _paper(bool alternate) {
+    final original = Size(_book.width.toDouble(), _book.height.toDouble());
+    final layout = alternate ? original.flipped : original;
+    return layout * (_longSide / layout.longestSide);
+  }
+
+  Size _cardSize(bool alternate) {
+    final paper = _paper(alternate);
+    // Leave space for a readable title even on very tall phone screens.
+    return Size(math.max(140, paper.width), paper.height + _titleHeight);
+  }
+
+  Size _card(String id) =>
+      _cardSize(_alternates.contains(id) || _turned.contains(id));
+
+  // Positions on disk are the top left of the original layout. Rotate around
+  // the same center so panning, drawing transitions and drags stay aligned.
+  Offset get _center => _cardSize(false).center(Offset.zero);
+
+  Rect _logicalRect(PrototypePage page) {
+    final size = _card(page.id);
+    return (_pos(page) + _center - size.center(Offset.zero)) & size;
   }
 
   Offset? _moving;
@@ -267,9 +323,10 @@ class _BoardState extends State<PrototypeBoard> {
 
   bool _zoomIn(String? target) {
     if (target == null || _saving) return false;
+    final card = _card(target);
     final threshold = math.max(
       1.32,
-      math.min(_viewport.width / _card.width, _viewport.height / _card.height) *
+      math.min(_viewport.width / card.width, _viewport.height / card.height) *
           .88,
     );
     if (_scale < threshold) return false;
@@ -281,14 +338,16 @@ class _BoardState extends State<PrototypeBoard> {
   final _revision = <String, int>{};
   Offset _pos(PrototypePage page) =>
       page.id == _id && _moving != null ? _moving! : page.position;
-  Rect _rect(PrototypePage page) =>
-      (_origin + _pos(page) * _scale) & (_card * _scale);
+  Rect _rect(PrototypePage page) {
+    final logical = _logicalRect(page);
+    return (_origin + logical.topLeft * _scale) & (logical.size * _scale);
+  }
 
   void _fit({bool selected = false}) {
-    Rect bounds = _page.position & _card;
+    Rect bounds = _logicalRect(_page);
     if (!selected) {
       for (final page in _book.pages) {
-        bounds = bounds.expandToInclude(page.position & _card);
+        bounds = bounds.expandToInclude(_logicalRect(page));
       }
     }
     _scale = math
@@ -326,6 +385,7 @@ class _BoardState extends State<PrototypeBoard> {
   Future<void> _draw({bool fromZoom = false}) async {
     if (_saving) return;
     final page = _page;
+    var reopen = false;
     try {
       setState(() => _saving = true);
       final file = await _book.drawing(page.id, alternate: _alternate);
@@ -340,6 +400,11 @@ class _BoardState extends State<PrototypeBoard> {
       );
       final center = _rect(page).center;
       final route = PrototypeDrawingRoute(
+        landscape: _book.width == _book.height
+            ? null
+            : (_book.width > _book.height) != _alternate,
+        hasOtherLayout: _book.hasAlternate(page.id),
+        startRotated: _turned.contains(page.id),
         anchor: Alignment(
           (2 * center.dx / _viewport.width - 1).clamp(-1, 1),
           (2 * center.dy / _viewport.height - 1).clamp(-1, 1),
@@ -351,26 +416,37 @@ class _BoardState extends State<PrototypeBoard> {
       setState(() {
         _revision[page.id] = (_revision[page.id] ?? 0) + 1;
         if (fromZoom) {
+          final card = _card(page.id);
           _scale = math.min(
             1,
             math.min(
-                  _viewport.width / _card.width,
-                  _viewport.height / _card.height,
+                  _viewport.width / card.width,
+                  _viewport.height / card.height,
                 ) *
                 .6,
           );
           _origin =
               _viewport.center(Offset.zero) -
-              (page.position + _card.center(Offset.zero)) * _scale;
+              (page.position + _center) * _scale;
         }
       });
       await route.completed;
       await _book.noteArtworkEdit(file);
+      if (mounted && _id == page.id && route.reopenFor != null) {
+        final alternate =
+            (route.reopenFor == Orientation.landscape) !=
+            (_book.width > _book.height);
+        _showLayout(page.id, alternate);
+        reopen = route.hasOtherLayout;
+      }
     } catch (e) {
       if (mounted) _error(context, e);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+    // Wait for disposal and the index checkpoint before opening a second
+    // canvas. Do not retain an async call chain across repeated rotations.
+    if (reopen && mounted && ModalRoute.isCurrentOf(context) == true) _draw();
   }
 
   Future<void> _links({bool play = false}) async {
@@ -381,7 +457,8 @@ class _BoardState extends State<PrototypeBoard> {
           project: _book,
           pageId: play ? _book.start : _id,
           play: play,
-          alternate: _alternate,
+          alternate: _alternate || (play && _turned.contains(_id)),
+          turnedEditor: !play && _turned.contains(_id),
         ),
       ),
     );
@@ -389,13 +466,17 @@ class _BoardState extends State<PrototypeBoard> {
   }
 
   Future<void> _add({bool copy = false}) => _save(() async {
-    final step = _card.width + 76;
+    // Reserve either orientation around every anchor, including duplicates
+    // reopened later in their original layout.
+    const step = _longSide + 76;
+    const row = _longSide + _titleHeight + 58;
+    const slot = Size(_longSide, _longSide + _titleHeight);
     final wrap = !copy && _book.pages.length % 4 == 0;
     var at = wrap
         ? _book.pages.first.position +
-              Offset(0, (_card.height + 58) * (_book.pages.length ~/ 4))
+              Offset(0, row * (_book.pages.length ~/ 4))
         : _page.position + Offset(step, 0);
-    while (_book.pages.any((p) => (at & _card).overlaps(p.position & _card))) {
+    while (_book.pages.any((p) => (at & slot).overlaps(p.position & slot))) {
       at += Offset(step, 0);
     }
     final page = copy
@@ -520,6 +601,7 @@ class _BoardState extends State<PrototypeBoard> {
             try {
               await _book.remove(removed);
               _alternates.remove(removed);
+              _turned.remove(removed);
               _revision.remove(removed);
               _id = _book.start;
               _fit();
@@ -578,12 +660,12 @@ class _BoardState extends State<PrototypeBoard> {
         child: FittedBox(
           fit: BoxFit.fill,
           child: SizedBox.fromSize(
-            size: _card,
+            size: _card(p.id),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(
-                  height: 36,
+                  height: _titleHeight,
                   child: Row(
                     children: [
                       if (_book.start == p.id)
@@ -604,7 +686,7 @@ class _BoardState extends State<PrototypeBoard> {
                       ),
                       if (_book.hasAlternate(p.id))
                         TipIcon(
-                          alternate
+                          (_book.width > _book.height) != alternate
                               ? Icons.stay_current_landscape
                               : Icons.stay_current_portrait,
                           size: 15,
@@ -621,18 +703,26 @@ class _BoardState extends State<PrototypeBoard> {
                   ),
                 ),
                 Expanded(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: _PageImage(
-                        key: ValueKey((p.id, rev, alternate)),
-                        alternate: alternate,
-                        project: _book,
-                        id: p.id,
+                  child: Center(
+                    child: SizedBox.fromSize(
+                      size: _paper(alternate || _turned.contains(p.id)),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: RotatedBox(
+                            quarterTurns: _turned.contains(p.id) ? 1 : 0,
+                            child: _PageImage(
+                              key: ValueKey((p.id, rev, alternate)),
+                              alternate: alternate,
+                              project: _book,
+                              id: p.id,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -743,7 +833,20 @@ class _BoardState extends State<PrototypeBoard> {
             CustomPaint(
               painter: _Plan(
                 _book,
-                positions,
+                {
+                  for (final e in positions.entries)
+                    e.key: Rect.fromCenter(
+                      center:
+                          e.value.center + Offset(0, _titleHeight * _scale / 2),
+                      width:
+                          _paper(
+                            _alternates.contains(e.key) ||
+                                _turned.contains(e.key),
+                          ).width *
+                          _scale,
+                      height: e.value.height - _titleHeight * _scale,
+                    ),
+                },
                 _id,
                 accent,
                 _origin,
@@ -970,12 +1073,20 @@ class _Plan extends CustomPainter {
         final sign = (horizontal ? d.dx : d.dy) >= 0 ? 1.0 : -1.0;
         final unit = horizontal ? Offset(sign, 0) : Offset(0, sign);
         final normal = Offset(-unit.dy, unit.dx);
-        final edge = horizontal ? from.width / 2 : from.height / 2;
-        final start = from.center + unit * edge + normal * (edge * .13);
-        final end = to.center - unit * (edge + 5) + normal * (edge * .13);
+        final sourceEdge = (horizontal ? from.width : from.height) / 2;
+        final targetEdge = (horizontal ? to.width : to.height) / 2;
+        final shift =
+            normal *
+            (.065 *
+                (horizontal
+                    ? math.min(from.height, to.height)
+                    : math.min(from.width, to.width)));
+        final start = from.center + unit * sourceEdge + shift;
+        final end = to.center - unit * (targetEdge + 5) + shift;
         final length = math.max(
           22.0,
-          (horizontal ? d.dx : d.dy).abs() * .4 - edge * .6,
+          (horizontal ? d.dx : d.dy).abs() * .4 -
+              (sourceEdge + targetEdge) * .3,
         );
         final color = (page.id == active || dest == active)
             ? accent
@@ -1026,17 +1137,8 @@ class _Plan extends CustomPainter {
           paint,
         );
       } else if (entry.key == active) {
-        final frame = Rect.fromLTRB(
-          r.left,
-          r.top + 36 * scale,
-          r.right,
-          r.bottom,
-        );
         canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            frame.inflate(2),
-            Radius.circular(8 * scale + 1),
-          ),
+          RRect.fromRectAndRadius(r.inflate(2), Radius.circular(8 * scale + 1)),
           line..color = accent,
         );
       }

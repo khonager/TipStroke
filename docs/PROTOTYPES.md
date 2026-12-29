@@ -10,6 +10,7 @@ In Drawings, choose **New drawing → Page layout → Prototype · linked pages*
 - In **Links**, drag a rectangle over a drawn button and choose the destination. Select the rectangle to move it, resize from the corner, change its destination or delete it. The most recently added overlapping link wins.
 - **Play prototype** starts at the flagged page. Tap a linked region to navigate, use the back arrow for previous screens, and close with ×. The player keeps the last 64 page visits. Following a cycle never stacks drawing editors.
 - The rotation button on the board adds or selects an independent layout with swapped dimensions. Draw it and make links separately. Rotate in Play to see the authored layout. Where one is missing, **Rotated preview** turns the original image and maps taps back to the original buttons. It does not reflow the drawing.
+- Turning the device follows the new orientation on the selected card, in Play and while drawing. When the other layout exists, the editor saves and closes the current drawing before opening it. Without another layout, only the view turns. Ink and link edits still belong to the original page. A turn does not create a page or rotate its saved pixels. Finish active edits and lift the pen before changing layouts.
 
 ## Storage and verification
 
