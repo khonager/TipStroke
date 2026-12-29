@@ -129,7 +129,10 @@ void main() {
       final copy = (await t.runAsync(() => gallery.list()))!.single;
       expect(copy.id, isNot(original.id));
       expect(copy.name, '${sample.title} copy');
-      expect(copy.sketchFile.path, file.path);
+      expect(
+        FileSystemEntity.identicalSync(copy.sketchFile.path, file.path),
+        isTrue,
+      );
       await tap(find.byTooltip('Undo'));
       expect(doc.layerPixel(layer, x, y), 0);
       await tap(find.byTooltip('Redo'));

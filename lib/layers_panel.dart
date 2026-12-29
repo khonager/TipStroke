@@ -1481,18 +1481,117 @@ class _LayerControlsState extends State<_LayerControls>
     revealActive();
   }
 
-  void _merge([int? index]) {
+  bool _merging = false;
+
+  // Only large merges need this route. Keep the original panel and selection
+  // alive until the compressed undo data has been prepared or discarded.
+  Future<bool> _mergeWithStorage(int? index) async {
+    final source = doc;
+    final owner = ModalRoute.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final status = ValueNotifier<({bool stopping, int? percent})>(
+      (stopping: false, percent: null),
+    );
+    void stop() => status.value = (stopping: true, percent: null);
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) stop();
+        },
+        child: ValueListenableBuilder(
+          valueListenable: status,
+          builder: (context, state, _) => AlertDialog(
+            title: const Text('Merging layers'),
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Preparing the merged layer and its undo data.'),
+                const SizedBox(height: 12),
+                LinearProgressIndicator(
+                  value: state.percent == null ? null : state.percent! / 100,
+                  semanticsLabel: 'Merge progress',
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: state.stopping ? null : stop,
+                child: Text(state.stopping ? 'Stopping…' : 'Cancel'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    bool canceled() =>
+        !route.isCurrent ||
+        status.value.stopping ||
+        !mounted ||
+        owner?.isActive == false ||
+        !identical(source, doc);
+    navigator.push(route);
+    route.completed.whenComplete(status.dispose);
     try {
-      if (!(index == null
-          ? doc.mergeSelectedLayers()
-          : doc.mergeLayerDown(index)))
-        return;
+      await WidgetsBinding.instance.endOfFrame;
+      if (canceled()) return false;
+      thumbnails.releaseUnused();
+      source.releaseOpacityPreviewCache();
+      return await source.mergeWithStorage(
+        index: index,
+        canceled: canceled,
+        progress: (done, total) {
+          if (total > 0 && !canceled()) {
+            status.value = (
+              stopping: false,
+              percent: (100 * done ~/ total).clamp(0, 100),
+            );
+          }
+        },
+      );
+    } on FormatException {
+      if (canceled()) return false;
+      rethrow;
+    } on Exception {
+      if (canceled()) return false;
+      throw const FormatException(
+        'Could not prepare the undo copy. Your layers are unchanged. '
+        'Try merging again when more memory is available.',
+      );
+    } finally {
+      // A replacement route must never be popped by a late completion.
+      if (route.isCurrent) {
+        navigator.pop();
+      } else if (route.isActive) {
+        navigator.removeRoute(route);
+      }
+    }
+  }
+
+  Future<void> _merge([int? index]) async {
+    if (_merging || importing) return;
+    _merging = true;
+    try {
+      try {
+        if (!(index == null
+            ? doc.mergeSelectedLayers()
+            : doc.mergeLayerDown(index))) {
+          return;
+        }
+      } on MergeNeedsStorage {
+        if (!await _mergeWithStorage(index) || !mounted) return;
+      }
       expandedGroup = null;
       expandedLayer = editableName = null;
       update(true);
       revealActive();
     } on FormatException catch (error) {
-      showDialog<void>(
+      if (!mounted) return;
+      await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(index == null ? 'Merge selected layers' : 'Merge down'),
@@ -1505,6 +1604,8 @@ class _LayerControlsState extends State<_LayerControls>
           ],
         ),
       );
+    } finally {
+      _merging = false;
     }
   }
 
