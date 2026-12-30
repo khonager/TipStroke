@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Live Hybrid wash** · [Held contact](../test/world_pad_test.dart) and [saved drawing](../test/hybrid_editor_test.dart) checks verify pigment transport over a tile boundary before release, cancel, zoom and reopen. Check actual startup and handoff on a tablet, especially after a second quick stroke.
+
 **Layer menus** · [Editor tests](../test/layer_action_layout_test.dart) exercise the five-layer phone case, enlarged text, rotation, accessing the last command, photo and SVG rows, multiple selection and desktop keyboard input. Check the nested three-dot menu on physical phones with display scaling enabled. The [creation controls](INPUT.md) retain direct paint and image access.
 
 **Layer-aware drawing tools** · The [SVG dock](../test/svg_tip_controls_test.dart) offers editable round paths, lines, rectangles and ellipses. Paint tips ask before adding a separate paint layer. The [selection gesture](../test/direct_selection_drag_test.dart) moves objects or ink directly. [Frame tests](../test/svg_presentation_test.dart) check the old and new locations through geometry publication. Verify the handoff on touch and desktop displays.

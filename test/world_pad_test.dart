@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
+import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -110,6 +112,169 @@ class _Gate extends WorldBook {
 }
 
 void main() {
+  testWidgets(
+    'Held Wash transports blue across the tile boundary under pen geometry',
+    (t) async {
+      Future<ByteData> paint(bool crossed) async {
+        final b = WorldBook();
+        addTearDown(b.dispose);
+        final s = _Surface(t, b);
+        Future<ByteData> pixels() async {
+          final boundary =
+              s.shot.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          return (await t.runAsync(() async {
+            final image = await boundary.toImage();
+            try {
+              return (await image.toByteData(
+                format: ui.ImageByteFormat.rawStraightRgba,
+              ))!;
+            } finally {
+              image.dispose();
+            }
+          }))!;
+        }
+
+        Future<void> ready(int count) async {
+          for (int i = 0; i < 500; i++) {
+            await t.pump(const Duration(milliseconds: 12));
+            if (s.events.where((e) => e == 'washReady3').length >= count)
+              return;
+            await t.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 4)),
+            );
+          }
+          fail('No wet frame while held: ${s.events} ${s.errors}');
+        }
+
+        await s.mount(wash: true, width: 86, color: 0xff001cff);
+        await s.settle();
+        final x = crossed ? -28.0 : -145.0;
+        final blue = await t.startGesture(_middle + Offset(x, -65));
+        await blue.moveBy(
+          const Offset(0, 130),
+          timeStamp: const Duration(milliseconds: 100),
+        );
+        await blue.up();
+        await s.settle();
+        await s.mount(width: 5, color: 0xff202028);
+        final pen = await t.startGesture(_middle + const Offset(41, -40));
+        await pen.moveBy(const Offset(0, 80));
+        await pen.up();
+        await s.settle();
+        final before = await pixels();
+        await s.mount(wash: true, width: 46, color: 0xffff1800);
+        final red = await t.startGesture(_middle + const Offset(-77, 0));
+        await red.moveBy(
+          const Offset(78, 0),
+          timeStamp: const Duration(milliseconds: 40),
+        );
+        await ready(1);
+        final mid = await pixels();
+        expect(s.state.drawing, isTrue);
+        expect(b.length, 2);
+        expect(
+          mid.getUint32((120 * 320 + 145) * 4),
+          isNot(before.getUint32((120 * 320 + 145) * 4)),
+        );
+        final n = s.events.where((e) => e == 'washReady3').length;
+        await red.moveBy(
+          const Offset(111, 0),
+          timeStamp: const Duration(milliseconds: 90),
+        );
+        await ready(n + 1);
+        final held = await pixels();
+        expect(
+          held.getUint32((120 * 320 + 201) * 4),
+          before.getUint32((120 * 320 + 201) * 4),
+        );
+        expect(
+          held.getUint32((120 * 320 + 246) * 4),
+          isNot(mid.getUint32((120 * 320 + 246) * 4)),
+        );
+        expect(b.length, 2);
+        await red.up();
+        await t.pump();
+        final lifted = await pixels();
+        await s.settle();
+        final committed = await pixels();
+        var maxError = 0, total = 0, changed = 0;
+        for (int i = 0; i < held.lengthInBytes; i++) {
+          final error = (held.getUint8(i) - committed.getUint8(i)).abs();
+          if (error > maxError) maxError = error;
+          if (before.getUint8(i) != committed.getUint8(i)) changed++;
+          total += error;
+          if ((lifted.getUint8(i) - committed.getUint8(i)).abs() > 3) {
+            fail(
+              'Unexpected change during lift at $i, before=${before.getUint8(i)}, held=${held.getUint8(i)}, lifted=${lifted.getUint8(i)}, committed=${committed.getUint8(i)}',
+            );
+          }
+        }
+        debugPrint(
+          'WASH_FRAME crossing=$crossed max=$maxError total=$total changed=$changed callbacks=${s.times}',
+        );
+        expect(maxError, lessThanOrEqualTo(3));
+        expect(changed, greaterThan(3000));
+        expect(b.length, 3);
+        expect(s.errors, isEmpty);
+        final undo = b.undo();
+        await s.settle();
+        await undo;
+        expect(
+          listEquals(
+            (await pixels()).buffer.asUint8List(),
+            before.buffer.asUint8List(),
+          ),
+          isTrue,
+        );
+        final redo = b.redo();
+        await s.settle();
+        await redo;
+        expect(
+          listEquals(
+            (await pixels()).buffer.asUint8List(),
+            committed.buffer.asUint8List(),
+          ),
+          isTrue,
+        );
+        final cancel = await t.startGesture(_middle + const Offset(-65, -55));
+        await cancel.moveBy(const Offset(138, 10));
+        for (int i = 0; i < 500 && !s.events.contains('washReady4'); i++) {
+          await t.pump(const Duration(milliseconds: 12));
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 4)),
+          );
+        }
+        expect(s.events, contains('washReady4'));
+        await cancel.cancel();
+        await s.settle();
+        expect(b.length, 3);
+        expect(
+          listEquals(
+            (await pixels()).buffer.asUint8List(),
+            committed.buffer.asUint8List(),
+          ),
+          isTrue,
+        );
+        await t.pumpWidget(const SizedBox.shrink());
+        return held;
+      }
+
+      final crossing = await paint(true), control = await paint(false);
+      // The selected red and contact IDs are identical. At x=20 the original
+      // blue footprint ends before the sample, so this is transported pigment.
+      final sample = (120 * 320 + 180) * 4;
+      debugPrint(
+        'WASH_TAIL mixed=${crossing.getUint32(sample).toRadixString(16)} control=${control.getUint32(sample).toRadixString(16)}',
+      );
+      expect(
+        crossing.getUint8(sample + 2),
+        greaterThan(control.getUint8(sample + 2)),
+      );
+      expect(crossing.getUint8(sample), lessThan(control.getUint8(sample)));
+    },
+  );
+
   testWidgets(
     'far camera stylus pressure, elapsed, world speed, handoff, undo/redo',
     (t) async {
