@@ -530,9 +530,9 @@ Future<void> _adaptiveLayer(
 
   final finest = exportPitch ?? atlas.finest(area);
   if (!finest.isFinite) return;
-  // Preserve native and subpixel samples, including their original PNG
-  // projection. Only enlarged, coarsely sampled pigment needs filtering.
-  if (finest > 1 && finest * density >= 2) {
+  // A native or finer working sample can also span many display pixels.
+  // Filter with neighbouring cells at zoom, without changing export sampling.
+  if ((exportPitch == null || finest > 1) && finest * density >= 2) {
     return atlas.magnified(c, disk, area, density, finest, guard);
   }
   // The next finer octave prevents nearest-neighbor zoom from losing a

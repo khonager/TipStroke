@@ -285,6 +285,42 @@ void main() {
     expect(await fixture.picture(b, crop), both);
   });
 
+  test('zoom smooths settled native and fine washes but preserves the original PNG samples', () async {
+    for (final pitch in [1.0, .5]) {
+      final area = Rect.fromLTWH(0, 0, 256 * pitch, 256 * pitch);
+      final book = await WorldBook.open(await fixture.temp(), adaptive: true);
+      addTearDown(book.close);
+      for(final s in native.strokes) {
+        final stroke = scaled(s,pitch,Offset.zero);
+        await book.wash(stroke,window:AdaptiveWindow.fit(area, 1 / pitch, stroke.width));
+      }
+      final p = await book.view(area, 1 / pitch);
+      final raw = await p.toImage(256,256);
+      p.dispose();
+      addTearDown(raw.dispose);
+      final inset = area.deflate(64 * pitch);
+      Future<String> reference(FilterQuality filter) async {
+        final r = PictureRecorder();
+        Canvas(r)..scale(4)..drawImage(raw,const Offset(-64,-64),
+          Paint()..isAntiAlias=false..filterQuality=filter);
+        final source = r.endRecording();
+        final enlarged = await source.toImage(512,512);
+        source.dispose();
+        final bytes = Uint8List.sublistView((await enlarged.toByteData())!);
+        enlarged.dispose();
+        return sha256.convert(bytes).toString();
+      }
+      final nearest=await reference(FilterQuality.none);
+      final smooth=await reference(FilterQuality.low);
+      expect(nearest,isNot(smooth));
+      expect(await fixture.picture(book,inset,4 / pitch),smooth);
+      expect(await export(book,inset,1 / pitch,factor:4),nearest);
+      await book.undo();
+      await book.redo();
+      expect(await fixture.picture(book,inset,4 / pitch),smooth);
+    }
+  });
+
   test('signed magnified watercolor matches a single filtered plane through PNG strips', () async {
     const pitch = 8.0;
     const region = Rect.fromLTWH(-1024, -1024, 2048, 2048);

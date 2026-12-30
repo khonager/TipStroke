@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:ink_lab/editor_chrome.dart';
+import 'package:ink_lab/tip_adjustment_stamp.dart';
 import 'package:ink_lab/hybrid_editor.dart';
 import 'package:ink_lab/hybrid_export_preview.dart';
 import 'package:ink_lab/world/world_book.dart';
@@ -40,7 +41,11 @@ class _Editor {
   final WidgetTester t;
   final Directory folder;
 
-  static Future<_Editor> mount(WidgetTester t, Size size) async {
+  static Future<_Editor> mount(
+    WidgetTester t,
+    Size size, {
+    bool adaptive = false,
+  }) async {
     final folder = (await t.runAsync(
       () => Directory.systemTemp.createTemp('ink-hybrid-editor-'),
     ))!;
@@ -60,8 +65,11 @@ class _Editor {
               onPressed: () => Navigator.push<void>(
                 context,
                 MaterialPageRoute<void>(
-                  builder: (_) =>
-                      HybridEditor(title: 'New drawing', directory: folder),
+                  builder: (_) => HybridEditor(
+                    title: 'New drawing',
+                    directory: folder,
+                    adaptive: adaptive,
+                  ),
                 ),
               ),
               child: const Text('Open'),
@@ -153,6 +161,61 @@ class _Editor {
 }
 
 void main() {
+  testWidgets(
+    'Adaptive shares the zoomed Pixel width preview without leaving ink',
+    (t) async {
+      final e = await _Editor.mount(t, const Size(430, 880), adaptive: true);
+      await e.open();
+      final a = await t.startGesture(e.center - const Offset(35, 0));
+      final b = await t.startGesture(e.center + const Offset(35, 0));
+      await a.moveTo(e.center - const Offset(70, 0));
+      await b.moveTo(e.center + const Offset(70, 0));
+      await a.up();
+      await b.up();
+      await e.wait(() => !e.state.refreshing);
+      expect(e.state.zoom, closeTo(2, .01));
+      final slider = find.byKey(const ValueKey('hybrid-width'));
+      for (final brush in ['pen', 'wash']) {
+        await t.tap(find.byKey(ValueKey('hybrid-$brush')));
+        await t.pumpAndSettle();
+        final drag = await t.startGesture(t.getCenter(slider));
+        await drag.moveBy(const Offset(-12, 0));
+        await t.pump();
+        final guide = find.byType(TipAdjustmentPreview);
+        expect(guide, findsOneWidget);
+        final view = t.widget<TipAdjustmentPreview>(guide);
+        expect(view.canvasScale, closeTo(2, .01));
+        expect(view.doc.size, e.pad.width);
+        expect(view.readout, contains('canvas'));
+        expect(view.readout, contains((2 * e.pad.width).round().toString()));
+        if (brush == 'wash') {
+          expect(view.doc.libraryBrush?.name, 'Watercolor Wash');
+          expect(find.byType(TipAdjustmentStamp), findsOneWidget);
+          await e.wait(
+            () => find
+                .descendant(
+                  of: find.byType(TipAdjustmentStamp),
+                  matching: find.byWidgetPredicate(
+                    (w) => w is CustomPaint && w.painter != null,
+                  ),
+                )
+                .evaluate()
+                .isNotEmpty,
+          );
+          await drag.cancel();
+        } else {
+          expect(view.geometry, isTrue);
+          await drag.up();
+        }
+        await t.pumpAndSettle();
+        expect(guide, findsNothing);
+        expect(e.book.length, 0);
+        expect(e.book.paintedCells, 0);
+      }
+      await e.close();
+    },
+  );
+
   testWidgets(
     'Hybrid editor previews held wash over saved pigment at two zoom levels',
     (t) async {
