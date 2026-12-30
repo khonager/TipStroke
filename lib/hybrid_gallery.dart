@@ -99,7 +99,7 @@ class _HybridCover extends StatelessWidget {
           : Image.file(
               item!.cover!,
               key: ObjectKey(item),
-              fit: BoxFit.cover,
+              fit: BoxFit.contain,
               excludeFromSemantics: true,
               errorBuilder: (_, _, _) => fallback,
             ),

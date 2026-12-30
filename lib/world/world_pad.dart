@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../linux_pen.dart' show penAngles;
 import '../app_accents.dart';
+import '../quick_fit_pinch.dart';
 import '../brush_catalog.dart';
 import '../paint_presets.dart';
 import '../viewport_ink.dart';
@@ -81,6 +82,7 @@ class WorldPadState extends State<WorldPad> {
   Size _size = Size.zero;
   double _dpr = 1;
   final _scene = ValueNotifier<int>(0), _ink = ValueNotifier<int>(0);
+  final _fit = QuickFitPinch();
   final _touches = <int, Offset>{};
   int? _drag, _trackpad;
   double _trackScale = 1;
@@ -138,29 +140,41 @@ class WorldPadState extends State<WorldPad> {
   void resetView() {
     if (drawing || _touches.isNotEmpty || _trackpad != null || _drag != null)
       return;
-    _center = Offset.zero;
-    _zoom = 1;
+    _fitArtwork();
+  }
+
+  void _fitArtwork() {
+    final r = widget.book.contentBounds;
+    _center = r?.center ?? Offset.zero;
+    _zoom = r == null || _size.isEmpty
+        ? 1
+        : math.min(
+            4096.0,
+            math.min(_size.width / r.width, _size.height / r.height) * .78,
+          );
     _cameraChanged();
   }
 
   /// Derived gallery cover. Never draw the uncommitted input guide.
   Future<Uint8List?> thumbnail() async {
-    if (refreshing ||
-        pending ||
-        !_hasView ||
-        _size.isEmpty ||
-        widget.book.length == 0)
+    final book = widget.book;
+    final bounds = book.contentBounds;
+    if (drawing || book.busy || bounds == null || _touches.isNotEmpty)
       return null;
-    final scale = 240 / _size.longestSide;
+    final area = Rect.fromCenter(
+      center: bounds.center,
+      width: bounds.longestSide * 1.12,
+      height: bounds.longestSide * 1.12,
+    );
+    final art = await book.view(area, 240 / area.width);
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder)..scale(scale);
-    _drawScene(canvas, _size);
+    Canvas(recorder)
+      ..drawColor(const Color(0xffffffff), BlendMode.src)
+      ..drawPicture(art);
     final picture = recorder.endRecording();
+    art.dispose();
     try {
-      final image = await picture.toImage(
-        (_size.width * scale).ceil(),
-        (_size.height * scale).ceil(),
-      );
+      final image = await picture.toImage(240, 240);
       try {
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
         return data?.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
@@ -404,11 +418,17 @@ class WorldPadState extends State<WorldPad> {
         target.isEmpty ||
         _warming)
       return;
-    final outer = Rect.fromCenter(
+    var outer = Rect.fromCenter(
       center: target.center,
       width: target.width * 6,
       height: target.height * 6,
     );
+    // A fast contraction can exceed the sixfold surround in one event.
+    // Vector overview cost follows paths, independent of their world size.
+    final bounds = book.contentBounds;
+    if (book.paintedCells == 0 && bounds != null) {
+      outer = outer.expandToInclude(bounds.inflate(bounds.longestSide * .02));
+    }
     if (!outer.isFinite || !book.inkOutside(_detail, outer)) return;
     final d = math.min(384 / outer.longestSide, zoom * _dpr / 2);
     final width = (outer.width * d).ceil().clamp(1, 384);
@@ -477,11 +497,16 @@ class WorldPadState extends State<WorldPad> {
             false))
       return;
     _prefetch?.cancel();
-    _prefetch = Timer(const Duration(milliseconds: 90), () {
-      if (mounted && !_requested && !_rendering && !pending) {
-        unawaited(_prepareEdges(visibleArea));
-      }
-    });
+    _prefetch = Timer(
+      widget.book.paintedCells == 0
+          ? Duration.zero
+          : const Duration(milliseconds: 90),
+      () {
+        if (mounted && !_requested && !_rendering && !pending) {
+          unawaited(_prepareEdges(visibleArea));
+        }
+      },
+    );
   }
 
   // One view in flight and one request for the latest viewport. While a
@@ -590,7 +615,7 @@ class WorldPadState extends State<WorldPad> {
   void _camera(Offset from, Offset to, double scale) {
     if (!scale.isFinite || scale <= 0 || !to.isFinite) return;
     final focus = toWorld(from);
-    _zoom = (zoom * scale).clamp(1 / 4096, 4096);
+    _zoom = (zoom * scale).clamp(math.min(zoom, 1 / 4096), 4096);
     _center = focus - (to - _size.center(Offset.zero)) / zoom;
     _cameraChanged();
   }
@@ -621,6 +646,14 @@ class WorldPadState extends State<WorldPad> {
       if (_drawing != null && _touches.isEmpty) return; // Palm during pen.
       _touches[e.pointer] = e.localPosition;
       if (_touches.length > 1) {
+        if (_touches.length == 2) {
+          _fit.begin(
+            (_touches.values.first - _touches.values.last).distance,
+            e.timeStamp,
+          );
+        } else {
+          _fit.cancel();
+        }
         _cancelInk();
         return;
       }
@@ -656,6 +689,7 @@ class WorldPadState extends State<WorldPad> {
             .firstWhere((t) => t.key != e.pointer)
             .value;
         final distance = (before - other).distance;
+        _fit.update((e.localPosition - other).distance, e.timeStamp);
         _camera(
           (before + other) / 2,
           (e.localPosition + other) / 2,
@@ -683,7 +717,13 @@ class WorldPadState extends State<WorldPad> {
 
   void _end(PointerEvent e) {
     if (_refine?.isActive ?? false) _request();
+    final fit =
+        _touches.length == 2 &&
+        _touches.containsKey(e.pointer) &&
+        e is PointerUpEvent &&
+        _fit.finish(e.timeStamp);
     _touches.remove(e.pointer);
+    if (fit) _fitArtwork();
     if (_drag == e.pointer) _drag = null;
     final c = _drawing;
     if (c == null || c.pointer != e.pointer) return;

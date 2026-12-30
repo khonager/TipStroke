@@ -205,6 +205,97 @@ Future<TestGesture> _crossDuringSave(_Surface s) async {
 }
 
 void main() {
+  testWidgets(
+    '65536 pen covers exposed frame beyond sixfold surround and fits after pan',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('huge-fit-');
+      final book = (await t.runAsync(
+        () => WorldBook.open(dir, adaptive: true),
+      ))!;
+      addTearDown(() async {
+        book.dispose();
+        await dir.delete(recursive: true);
+      });
+      final s = _Surface(t, book);
+      await s.mount(width: 65536, center: const Offset(-80000, 30000));
+      await s.settle();
+      await t.tapAt(_middle);
+      await s.settle();
+      for (int i = 0; i < 150 && s.state.edgeBytes == 0; i++) {
+        await t.pump(const Duration(milliseconds: 16));
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 4)),
+        );
+      }
+      final a = await t.startGesture(_middle - const Offset(120, 0));
+      final b = await t.startGesture(_middle + const Offset(120, 0));
+      await a.moveTo(_middle - const Offset(6, 0));
+      await b.moveTo(_middle + const Offset(6, 0));
+      await t.pump();
+      final rgba = await _pixels(s);
+      expect(rgba[(320 * 120 + 10) * 4], 17);
+      await a.up(timeStamp: const Duration(milliseconds: 90));
+      await b.up(timeStamp: const Duration(milliseconds: 92));
+      await s.settle();
+      expect(s.state.zoom, closeTo(.05, 1e-6)); // No recent contraction.
+      expect((await _pixels(s))[(320 * 120 + 10) * 4], 17);
+      final c = await t.startGesture(_middle - const Offset(120, 0));
+      final d = await t.startGesture(_middle + const Offset(120, 0));
+      await c.moveTo(
+        _middle - const Offset(30, 0),
+        timeStamp: const Duration(milliseconds: 60),
+      );
+      await d.moveTo(
+        _middle + const Offset(30, 0),
+        timeStamp: const Duration(milliseconds: 80),
+      );
+      await d.up(timeStamp: const Duration(milliseconds: 90));
+      await c.up(timeStamp: const Duration(milliseconds: 95));
+      await s.settle();
+      expect(s.state.visibleArea.width, greaterThan(65536));
+      final fitZoom = s.state.zoom;
+      s.state.resetView();
+      await s.settle();
+      expect(
+        s.state.visibleArea.contains(const Offset(-112768, 30000)),
+        isTrue,
+      );
+      expect(s.state.visibleArea.contains(const Offset(-47232, 30000)), isTrue);
+      await t.runAsync(book.undo);
+      await s.settle();
+      s.state.resetView();
+      expect(s.state.zoom, 1);
+      await t.runAsync(book.redo);
+      await s.settle();
+      s.state.resetView();
+      await s.settle();
+      expect(s.state.center.dx, closeTo(-80000, 0.1));
+      expect(s.state.zoom, fitZoom);
+      final pan = await t.startGesture(
+        _middle,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await pan.moveBy(const Offset(500, 0));
+      await pan.up();
+      await s.settle();
+      expect(await s.centerPixel(), 0xffffffff);
+      final cover = await t.runAsync(() async {
+        final codec = await ui.instantiateImageCodec(
+          (await s.state.thumbnail())!,
+        );
+        final im = (await codec.getNextFrame()).image;
+        final data = await im.toByteData();
+        im.dispose();
+        codec.dispose();
+        return data!;
+      });
+      expect(cover!.getUint8((120 * 240 + 120) * 4), 17);
+      expect(cover.getUint8(0), 255);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final alpha in [255, 128]) {
     testWidgets('Round pen 101 held and placed, dense overlap alpha $alpha', (
       t,

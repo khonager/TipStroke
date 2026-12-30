@@ -276,6 +276,16 @@ class WorldBook extends ChangeNotifier {
       _disk?.adaptive?._active.length ??
       _disk?.refs.length ??
       _paint.tiles.length;
+  // Current tree roots follow edits, recovery and undo. Pigment is
+  // conservative to the outside of the occupied cells, never the paper.
+  Rect? get contentBounds {
+    final lines = _index.extent;
+    final pigment =
+        (_disk?.adaptive?._index ?? _disk?.index ?? _paint.index).extent;
+    if (lines == null) return pigment;
+    return pigment == null ? lines : lines.expandToInclude(pigment);
+  }
+
   int get adaptiveCacheBytes => _disk?.adaptive?.bytes ?? 0;
 
   // Preserve smaller marks when an oversize impression covers them.
