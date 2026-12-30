@@ -9,6 +9,7 @@ extension WorldProof on WorldBook {
     Rect area,
     int density, {
     void Function()? check,
+    WorldExportProgress? progress,
   }) async {
     if (density < 1 || area.isEmpty || !area.isFinite)
       throw ArgumentError('Invalid proof region');
@@ -105,6 +106,7 @@ extension WorldProof on WorldBook {
       printBook = WorldBook();
     }
     try {
+      progress?.beginRemix(actions.length);
       for (final i in actions.reversed) {
         guard();
         final item = _disk == null
@@ -129,6 +131,7 @@ extension WorldProof on WorldBook {
         } else {
           await printBook.wash(scale(item as WorldStroke));
         }
+        progress?.remixed++;
       }
       guard();
       return printBook;
@@ -143,8 +146,14 @@ extension WorldProof on WorldBook {
     Rect area,
     int density, {
     void Function()? check,
+    WorldExportProgress? progress,
   }) async {
-    final printBook = await printProof(area, density, check: check);
+    final printBook = await printProof(
+      area,
+      density,
+      check: check,
+      progress: progress,
+    );
     try {
       await printBook.export(
         out,
@@ -154,6 +163,7 @@ extension WorldProof on WorldBook {
         ),
         1,
         check: check,
+        progress: progress,
       );
     } finally {
       await printBook.close();

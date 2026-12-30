@@ -1,10 +1,14 @@
 # TipStroke work board
 
-**Windows Development** · [Desktop x64](WINDOWS.md) tracks the 92f5b566 editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
+**Windows Development** · [Desktop x64](WINDOWS.md) tracks the 538bf028 editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
+
+**Layer menus** · [Editor tests](../test/layer_action_layout_test.dart) exercise the five-layer phone case, enlarged text, rotation, accessing the last command, photo and SVG rows, multiple selection and desktop keyboard input. Check the nested three-dot menu on physical phones with display scaling enabled. The [creation controls](INPUT.md) retain direct paint and image access.
 
 **Layer-aware drawing tools** · The [SVG dock](../test/svg_tip_controls_test.dart) offers editable round paths, lines, rectangles and ellipses. Paint tips ask before adding a separate paint layer. The [selection gesture](../test/direct_selection_drag_test.dart) moves objects or ink directly. [Frame tests](../test/svg_presentation_test.dart) check the old and new locations through geometry publication. Verify the handoff on touch and desktop displays.
 
 **Shared drawing tools** · [Gallery](../test/shared_svg_creation_test.dart) and [editor](../test/mixed_svg_ui_test.dart) cover drawing on both media, inline point edits, a selected transform, cancellation and opting into a paint copy. [Commands](../test/shared_svg_commands_test.dart) compare partial projections to complete page tiles through append, blank layers, PNG and native exchange. Next check mixed-media stylus shortcuts and large layered documents on hardware.
+
+**Hybrid export** · [Progress tests](../test/hybrid_export_progress_test.dart) compare preview samples and PNG bytes with the regular writer. [Editor tests](../test/hybrid_editor_test.dart) exercise cancellation after real tiles and local estimates. Check long exports on hardware, including the delay after handing the file to the destination.
 
 **Development gallery** · [Hybrid](PROJECT_FORMAT.md#experimental-hybrid-canvas) opens from the regular gallery with a separate versioned store. Validate native file delivery and first paint on hardware. [Desktop picker tests](../test/tip_popup_priority_test.dart) cover outside-click priority. [Toolbar tests](../test/tip_toolbar_labels_test.dart) cover Aa and the distinction between group shortcuts and brush tiles.
 

@@ -141,7 +141,14 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
             try {
                 AndroidDocument document = new AndroidDocument(resolver, uri);
                 if (expected != null) {
-                    VerifiedDocument.copy(source, expected, document);
+                    long size = VerifiedDocument.copy(source, expected, document);
+                    if (size >= 0 && size != expected.longValue()) {
+                        Map<String, Object> receipt = new HashMap<>();
+                        receipt.put("verifiedBytes", expected);
+                        receipt.put("reportedBytes", size);
+                        ui.post(() -> result.success(receipt));
+                        return;
+                    }
                 } else {
                     // Large artwork and video exports still stream only once.
                     VerifiedDocument.write(source, source.length(), document);

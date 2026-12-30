@@ -53,6 +53,12 @@ class _TrailingCheckedMenuItemState<T>
 }
 
 ThemeData tipStrokeTheme() {
+  // Use the dock's charcoal, with more opacity for text over white artwork.
+  final notice = canvasControlSurface.withAlpha(236);
+  const outline = RoundedRectangleBorder(
+    borderRadius: ChromeIsland.normal,
+    side: BorderSide(color: _edge),
+  );
   final scheme =
       ColorScheme.fromSeed(
         seedColor: canvasAccent,
@@ -80,16 +86,20 @@ ThemeData tipStrokeTheme() {
         outlineVariant: _edge,
         surfaceTint: Colors.transparent,
       );
-  return ThemeData(
+  final base = ThemeData(
     colorScheme: scheme,
     fontFamilyFallback: const ["LayerNumerals"],
     scaffoldBackgroundColor: canvasDesk,
-    popupMenuTheme: const PopupMenuThemeData(
-      color: canvasControlSurface,
+    popupMenuTheme: PopupMenuThemeData(
+      color: notice,
+      shape: outline,
+      surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
     ),
-    dialogTheme: const DialogThemeData(
-      backgroundColor: canvasControlSurface,
+    dialogTheme: DialogThemeData(
+      backgroundColor: notice,
+      shape: outline,
+      surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
     ),
     bottomSheetTheme: const BottomSheetThemeData(
@@ -98,6 +108,67 @@ ThemeData tipStrokeTheme() {
     ),
     useMaterial3: true,
   );
+  return base.copyWith(
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: notice,
+      contentTextStyle: base.textTheme.bodyMedium?.copyWith(color: _text),
+      actionTextColor: AppAccents.onAccentSurface,
+      closeIconColor: _text,
+      shape: outline,
+      behavior: SnackBarBehavior.floating,
+      // Keep margin hits available to the dock. The framework constrains
+      // each notice to its current Scaffold even on rotation or split view.
+      insetPadding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      elevation: 0,
+    ),
+  );
+}
+
+/// Floating snack bars already clear the system inset in Scaffold. Only
+/// reserve the measured bottom dock, never a side rail or a hidden toolbar.
+class CanvasNoticeHost extends StatefulWidget {
+  const CanvasNoticeHost({super.key, required this.dock, required this.child});
+  final GlobalKey dock;
+  final Widget child;
+
+  @override
+  State<CanvasNoticeHost> createState() => _CanvasNoticeHostState();
+}
+
+class _CanvasNoticeHostState extends State<CanvasNoticeHost> {
+  double _height = 0;
+  bool _scheduled = false;
+
+  void _measure() {
+    if (_scheduled) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!mounted) return;
+      final dock = widget.dock.currentContext?.findRenderObject();
+      final next = dock is RenderBox && dock.hasSize ? dock.size.height : 0.0;
+      if (next != _height) setState(() => _height = next);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _measure();
+    final theme = SnackBarTheme.of(context);
+    final margin = theme.insetPadding ?? const EdgeInsets.fromLTRB(12, 4, 12, 10);
+    return NotificationListener<SizeChangedLayoutNotification>(
+      onNotification: (event) {
+        _measure();
+        return false;
+      },
+      child: SnackBarTheme(
+        data: theme.copyWith(
+          insetPadding: margin.copyWith(bottom: margin.bottom + _height),
+        ),
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 class ChromeIsland extends StatelessWidget {

@@ -1301,10 +1301,14 @@ class _LayerControlsState extends State<_LayerControls>
                   () => update(doc.setLayerVisible(i, !doc.isLayerVisible(i))),
                   color: doc.isLayerVisible(i) ? textColor : secondary,
                 ),
-                actionIcon(
-                  'Options for ${_rowName(i)}',
-                  const TipIcon(Icons.more_horiz),
-                  () => _showActions(i),
+                IconButton(
+                  tooltip: 'Options for ${_rowName(i)}',
+                  constraints: const BoxConstraints.tightFor(
+                    width: 48, height: 48,
+                  ),
+                  onPressed: () => _showActions(i),
+                  visualDensity: VisualDensity.standard,
+                  icon: const TipIcon(Icons.more_horiz),
                 ),
               ],
             ],
@@ -1662,6 +1666,189 @@ class _LayerControlsState extends State<_LayerControls>
     }
   }
 
+  Future<void> _chooseLayerType(BuildContext button) async {
+    final importSvg = widget.onImportSvg;
+    if (importing || doc.layerCount >= Sketch.maxLayers) return;
+    final choice = await showEditorPanel<String>(
+      context,
+      anchor: button,
+      preferFullHeight: true,
+      size: const Size(300, 326),
+      builder: (ctx) {
+        Widget option(
+          String id,
+          String label,
+          IconData icon, {
+          bool enabled = true,
+        }) => TextButton(
+          onPressed: enabled ? () => Navigator.pop(ctx, id) : null,
+          style: TextButton.styleFrom(
+            foregroundColor: const Color(0xfff3f2f1),
+            minimumSize: const Size(0, 48),
+            visualDensity: VisualDensity.standard,
+            alignment: Alignment.centerLeft,
+          ),
+          child: Row(
+            children: [
+              TipIcon(icon, size: 20),
+              const SizedBox(width: 12),
+              Expanded(child: Text(label)),
+            ],
+          ),
+        );
+        return Material(
+          key: const ValueKey('layer-types'),
+          color: const Color(0xec27282d),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'Layer type',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close layer types',
+                      constraints: const BoxConstraints.tightFor(
+                        width: 48, height: 48,
+                      ),
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const TipIcon(Icons.close),
+                    ),
+                  ],
+                ),
+                const Divider(height: 8, color: Colors.white12),
+                option('paint', 'Paint layer', Icons.brush_outlined),
+                if (importSvg != null)
+                  option('path', 'Add SVG layer', Icons.polyline_outlined),
+                option(
+                  'image',
+                  'Import image',
+                  Icons.add_photo_alternate_outlined,
+                  enabled: doc.mediaDrawingActive,
+                ),
+                if (importSvg != null)
+                  option(
+                    'svg',
+                    'Import SVG',
+                    Icons.file_open_outlined,
+                    enabled: doc.mediaDrawingActive,
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted || importing || doc.layerCount >= Sketch.maxLayers) return;
+    switch (choice) {
+      case 'paint':
+        add();
+      case 'path':
+        addSvg();
+      case 'image' when doc.mediaDrawingActive:
+        await importPhoto();
+      case 'svg' when doc.mediaDrawingActive && importSvg != null:
+        Navigator.pop(context);
+        await importSvg();
+    }
+  }
+
+  Widget _creationBar({
+    required bool canAdd,
+    required bool canImport,
+  }) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 1, 12, 7),
+    child: LayoutBuilder(
+      builder: (button, bounds) {
+        void choose() => _chooseLayerType(button);
+        const shape = RoundedRectangleBorder(borderRadius: ChromeIsland.normal);
+        return Row(
+          children: [
+            Expanded(
+              child: Material(
+                key: const ValueKey('layer-add-control'),
+                color: canAdd
+                    ? AppAccents.layerActive
+                    : const Color(0xff34343b),
+                shape: shape,
+                clipBehavior: Clip.antiAlias,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onSecondaryTap: canAdd ? choose : null,
+                        excludeFromSemantics: true,
+                        child: TextButton(
+                          onPressed: canAdd ? add : null,
+                          onLongPress: canAdd ? choose : null,
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppAccents.onAccent,
+                            minimumSize: const Size(0, 48),
+                            visualDensity: VisualDensity.standard,
+                            shape: const RoundedRectangleBorder(),
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const TipIcon(Icons.add, size: 20),
+                              const SizedBox(width: 6),
+                              const Flexible(
+                                child: Text(
+                                  'Add layer',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(
+                      height: 24,
+                      child: VerticalDivider(width: 1, color: Colors.black26),
+                    ),
+                    IconButton(
+                      tooltip: 'Layer types',
+                      constraints: const BoxConstraints.tightFor(
+                        width: 48, height: 48,
+                      ),
+                      onPressed: canAdd ? choose : null,
+                      color: AppAccents.onAccent,
+                      visualDensity: VisualDensity.standard,
+                      icon: const TipIcon(Icons.expand_more),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            SizedBox(
+              width: math.max(48, (bounds.maxWidth - 6) / 5),
+              height: 48,
+              child: IconButton(
+                tooltip: 'Import image',
+                onPressed: canImport ? importPhoto : null,
+                style: IconButton.styleFrom(
+                  backgroundColor: const Color(0xff34343b),
+                  shape: shape,
+                ),
+                icon: const TipIcon(Icons.add_photo_alternate_outlined),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
   Future<void> _showActions(int i) async {
     final id = doc.layerId(i);
     final photo = doc.layerPhoto(i) != null, locked = doc.isUserLocked(i);
@@ -1675,7 +1862,8 @@ class _LayerControlsState extends State<_LayerControls>
     final below = i > 0 && doc.layerClip(i) == i - 1;
     final action = await showEditorPanel<String>(
       context,
-      anchor: context,
+      anchor: _rowKeys[id]?.currentContext ?? context,
+      preferFullHeight: true,
       size: const Size(424, 724),
       builder: (ctx) => LayoutBuilder(
         builder: (_, box) {
@@ -1703,7 +1891,8 @@ class _LayerControlsState extends State<_LayerControls>
                     horizontal: 8,
                     vertical: 8,
                   ),
-                  minimumSize: const Size(0, 44),
+                  minimumSize: const Size(0, 48),
+                  visualDensity: VisualDensity.standard,
                   alignment: Alignment.centerLeft,
                 ),
                 onPressed: enabled ? () => Navigator.pop(ctx, key) : null,
@@ -1745,15 +1934,213 @@ class _LayerControlsState extends State<_LayerControls>
               Wrap(children: items),
             ],
           );
-          return Material(
-            color: const Color(0x8827282d),
-            child: SingleChildScrollView(
-              key: const ValueKey('layer-actions'),
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+          final commands = Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              section('EDIT', [
+                if (svg) ...[
+                  if (widget.onTransformSvg != null)
+                    command(
+                      'transform-svg',
+                      'Transform SVG',
+                      Icons.open_with,
+                      enabled: editable && capabilities.canTransform,
+                    ),
+                  if (widget.onEditSvg != null)
+                    command(
+                      'edit-svg',
+                      'Edit paths',
+                      Icons.polyline_outlined,
+                      enabled: editable && capabilities.canEditPaths,
+                    ),
+                  command(
+                    'paint-svg',
+                    'Make paint copy',
+                    Icons.brush,
+                    enabled: copyBlocker == null,
+                    hint: copyBlocker ?? 'Keeps the SVG hidden',
+                  ),
+                  if (widget.onExportSvg != null)
+                    command('export-svg', 'Export SVG', Icons.ios_share),
+                ],
+                if (text) ...[
+                  if (widget.onEditText != null)
+                    command(
+                      'edit-text',
+                      'Edit text',
+                      Icons.text_fields,
+                      enabled: editable,
+                    ),
+                  command(
+                    'paint-text',
+                    'Convert to paint',
+                    Icons.brush,
+                    enabled: !locked,
+                  ),
+                ],
+                command('settings', 'Layer settings', Icons.tune),
+                command('rename', 'Rename', Icons.edit_outlined),
+                if (!photo && !svg) ...[
+                  command('select', 'Select pixels', Icons.select_all),
+                  command('clipboard', 'Copy', Icons.copy_outlined),
+                ],
+                if (doc.canPastePaint)
+                  command('paste', 'Paste as layer', Icons.content_paste),
+                command(
+                  'copy',
+                  multiple ? 'Duplicate selected layers' : 'Duplicate',
+                  Icons.control_point_duplicate,
+                  enabled:
+                      doc.layerCount +
+                          (multiple ? doc.selectedLayerCount : 1) <=
+                      Sketch.maxLayers,
+                ),
+                if (!photo && !text && !svg) ...[
+                  command(
+                    'fill',
+                    'Fill layer',
+                    Icons.format_color_fill,
+                    enabled: paint && doc.layerLinkedColor(i) == null,
+                  ),
+                  command(
+                    'clear',
+                    'Clear layer',
+                    Icons.clear,
+                    enabled: paint && !doc.isAlphaLocked(i),
+                  ),
+                  command(
+                    'invert',
+                    'Invert',
+                    Icons.invert_colors,
+                    enabled: paint && doc.layerLinkedColor(i) == null,
+                  ),
+                ],
+                if (!svg) ...[
+                  command('filter', 'Blur & bloom', Icons.blur_on),
+                  command(
+                    'colorize',
+                    'Colorize from hints',
+                    Icons.palette_outlined,
+                  ),
+                ],
+                if (photo) ...[
+                  command(
+                    'photo',
+                    'Transform image',
+                    Icons.open_with,
+                    enabled: !locked,
+                  ),
+                  command(
+                    'convert-paint',
+                    'Convert to paint',
+                    Icons.brush,
+                    enabled: doc.canConvertPhotoToPaint(i),
+                  ),
+                  if (widget.onCanvasTransform != null)
+                    command(
+                      'photo-details',
+                      'Edit image values and mask',
+                      Icons.tune,
+                      enabled: !locked,
+                    ),
+                ],
+              ]),
+              section('MASKS & LOCKS', [
+                command(
+                  'lock',
+                  'Lock layer',
+                  Icons.lock_outline,
+                  checked: locked,
+                ),
+                if (!photo && !svg)
+                  command(
+                    'alpha',
+                    'Alpha lock',
+                    Icons.grid_on,
+                    checked: doc.isAlphaLocked(i),
+                  ),
+                command(
+                  'mask',
+                  'Add mask',
+                  Icons.layers_outlined,
+                  enabled:
+                      !locked &&
+                      doc.layerClip(i) == null &&
+                      doc.layerCount < Sketch.maxLayers,
+                ),
+                command(
+                  'below',
+                  'Clipping mask',
+                  Icons.subdirectory_arrow_right,
+                  enabled: below || doc.canClipLayer(i, i - 1),
+                  checked: below,
+                ),
+                if (!photo)
+                  command(
+                    'reference',
+                    'Reference',
+                    Icons.visibility_outlined,
+                    checked: doc.isReferenceLayer(i),
+                  ),
+                command('clip', 'Clip to layer…', Icons.link),
+              ]),
+              section('ORGANIZE', [
+                command(
+                  'move',
+                  'Move layer',
+                  Icons.swap_vert,
+                  enabled: doc.layerCount > 1,
+                ),
+                if (doc.layerGroup(i) != null)
+                  command('ungroup', 'Ungroup', Icons.folder_off_outlined)
+                else
+                  command(
+                    'groupSelected',
+                    'Group layers',
+                    Icons.folder_open,
+                    enabled: doc.layerCount > 1,
+                  ),
+                if (!svg)
+                  command(
+                    'merge',
+                    'Merge down',
+                    Icons.merge_outlined,
+                    enabled: doc.canMergeLayerDown(i),
+                    hint: 'Flatten into layer below',
+                  ),
+                command(
+                  'group',
+                  'Combine down',
+                  Icons.create_new_folder_outlined,
+                  enabled:
+                      i > 0 &&
+                      (doc.layerGroup(i) == null ||
+                          doc.layerGroup(i) != doc.layerGroup(i - 1)),
+                  hint: 'Group with layer below',
+                ),
+              ]),
+              const Divider(color: Colors.white12),
+              Wrap(
                 children: [
-                  Row(
+                  command(
+                    'delete',
+                    _deleteLabel(i),
+                    Icons.delete_outline,
+                    enabled: doc.canDeleteLayer(i),
+                  ),
+                ],
+              ),
+            ],
+          );
+          return Material(
+            key: const ValueKey('layer-actions'),
+            color: const Color(0xec27282d),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Row(
                     children: [
                       LayerArtworkThumbnail(
                         doc: doc,
@@ -1767,211 +2154,28 @@ class _LayerControlsState extends State<_LayerControls>
                           _autoName.hasMatch(doc.layerName(i))
                               ? 'Layer ${layerNumber(i + 1)}'
                               : '${layerNumber(i + 1)} · ${doc.layerName(i)}',
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       IconButton(
                         tooltip: 'Close layer actions',
+                        constraints: const BoxConstraints.tightFor(
+                          width: 48, height: 48,
+                        ),
                         onPressed: () => Navigator.pop(ctx),
                         icon: const TipIcon(Icons.close),
                       ),
                     ],
                   ),
-                  section('EDIT', [
-                    if (svg) ...[
-                      if (widget.onTransformSvg != null)
-                        command(
-                          'transform-svg',
-                          'Transform SVG',
-                          Icons.open_with,
-                          enabled: editable && capabilities.canTransform,
-                        ),
-                      if (widget.onEditSvg != null)
-                        command(
-                          'edit-svg',
-                          'Edit paths',
-                          Icons.polyline_outlined,
-                          enabled: editable && capabilities.canEditPaths,
-                        ),
-                      command(
-                        'paint-svg',
-                        'Make paint copy',
-                        Icons.brush,
-                        enabled: copyBlocker == null,
-                        hint: copyBlocker ?? 'Keeps the SVG hidden',
-                      ),
-                      if (widget.onExportSvg != null)
-                        command('export-svg', 'Export SVG', Icons.ios_share),
-                    ],
-                    if (text) ...[
-                      if (widget.onEditText != null)
-                        command(
-                          'edit-text',
-                          'Edit text',
-                          Icons.text_fields,
-                          enabled: editable,
-                        ),
-                      command(
-                        'paint-text',
-                        'Convert to paint',
-                        Icons.brush,
-                        enabled: !locked,
-                      ),
-                    ],
-                    command('settings', 'Layer settings', Icons.tune),
-                    command('rename', 'Rename', Icons.edit_outlined),
-                    if (!photo && !svg) ...[
-                      command('select', 'Select pixels', Icons.select_all),
-                      command('clipboard', 'Copy', Icons.copy_outlined),
-                    ],
-                    if (doc.canPastePaint)
-                      command('paste', 'Paste as layer', Icons.content_paste),
-                    command(
-                      'copy',
-                      multiple ? 'Duplicate selected layers' : 'Duplicate',
-                      Icons.control_point_duplicate,
-                      enabled:
-                          doc.layerCount +
-                              (multiple ? doc.selectedLayerCount : 1) <=
-                          Sketch.maxLayers,
-                    ),
-                    if (!photo && !text && !svg) ...[
-                      command(
-                        'fill',
-                        'Fill layer',
-                        Icons.format_color_fill,
-                        enabled: paint && doc.layerLinkedColor(i) == null,
-                      ),
-                      command(
-                        'clear',
-                        'Clear layer',
-                        Icons.clear,
-                        enabled: paint && !doc.isAlphaLocked(i),
-                      ),
-                      command(
-                        'invert',
-                        'Invert',
-                        Icons.invert_colors,
-                        enabled: paint && doc.layerLinkedColor(i) == null,
-                      ),
-                    ],
-                    if (!svg) ...[
-                      command('filter', 'Blur & bloom', Icons.blur_on),
-                      command(
-                        'colorize',
-                        'Colorize from hints',
-                        Icons.palette_outlined,
-                      ),
-                    ],
-                    if (photo) ...[
-                      command(
-                        'photo',
-                        'Transform image',
-                        Icons.open_with,
-                        enabled: !locked,
-                      ),
-                      command(
-                        'convert-paint',
-                        'Convert to paint',
-                        Icons.brush,
-                        enabled: doc.canConvertPhotoToPaint(i),
-                      ),
-                      if (widget.onCanvasTransform != null)
-                        command(
-                          'photo-details',
-                          'Edit image values and mask',
-                          Icons.tune,
-                          enabled: !locked,
-                        ),
-                    ],
-                  ]),
-                  section('MASKS & LOCKS', [
-                    command(
-                      'lock',
-                      'Lock layer',
-                      Icons.lock_outline,
-                      checked: locked,
-                    ),
-                    if (!photo && !svg)
-                      command(
-                        'alpha',
-                        'Alpha lock',
-                        Icons.grid_on,
-                        checked: doc.isAlphaLocked(i),
-                      ),
-                    command(
-                      'mask',
-                      'Add mask',
-                      Icons.layers_outlined,
-                      enabled:
-                          !locked &&
-                          doc.layerClip(i) == null &&
-                          doc.layerCount < Sketch.maxLayers,
-                    ),
-                    command(
-                      'below',
-                      'Clipping mask',
-                      Icons.subdirectory_arrow_right,
-                      enabled: below || doc.canClipLayer(i, i - 1),
-                      checked: below,
-                    ),
-                    if (!photo)
-                      command(
-                        'reference',
-                        'Reference',
-                        Icons.visibility_outlined,
-                        checked: doc.isReferenceLayer(i),
-                      ),
-                    command('clip', 'Clip to layer…', Icons.link),
-                  ]),
-                  section('ORGANIZE', [
-                    command(
-                      'move',
-                      'Move layer',
-                      Icons.swap_vert,
-                      enabled: doc.layerCount > 1,
-                    ),
-                    if (doc.layerGroup(i) != null)
-                      command('ungroup', 'Ungroup', Icons.folder_off_outlined)
-                    else
-                      command(
-                        'groupSelected',
-                        'Group layers',
-                        Icons.folder_open,
-                        enabled: doc.layerCount > 1,
-                      ),
-                    if (!svg)
-                      command(
-                        'merge',
-                        'Merge down',
-                        Icons.merge_outlined,
-                        enabled: doc.canMergeLayerDown(i),
-                        hint: 'Flatten into layer below',
-                      ),
-                    command(
-                      'group',
-                      'Combine down',
-                      Icons.create_new_folder_outlined,
-                      enabled:
-                          i > 0 &&
-                          (doc.layerGroup(i) == null ||
-                              doc.layerGroup(i) != doc.layerGroup(i - 1)),
-                      hint: 'Group with layer below',
-                    ),
-                  ]),
-                  const Divider(color: Colors.white12),
-                  Wrap(
-                    children: [
-                      command(
-                        'delete',
-                        _deleteLabel(i),
-                        Icons.delete_outline,
-                        enabled: doc.canDeleteLayer(i),
-                      ),
-                    ],
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    child: commands,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           );
         },
@@ -2373,101 +2577,9 @@ class _LayerControlsState extends State<_LayerControls>
               ],
             ),
           );
-    final importSvg = widget.onImportSvg;
     final actions = picking
         ? const SizedBox.shrink()
-        : Padding(
-            padding: const EdgeInsets.fromLTRB(12, 1, 12, 7),
-            child: LayoutBuilder(
-              builder: (_, bounds) {
-                // Keep a single row even in a narrow floating palette.
-                final icons = importSvg == null;
-                final buttonWidth = (bounds.maxWidth - 18) / 4 - 8;
-                Widget action(
-                  String label,
-                  IconData icon,
-                  VoidCallback? onPressed, {
-                  bool primary = false,
-                }) => Expanded(
-                  child: TextButton(
-                    onPressed: onPressed,
-                    style: TextButton.styleFrom(
-                      backgroundColor: primary && phone
-                          ? AppAccents.layerActive
-                          : const Color(0xff34343b),
-                      foregroundColor: primary && phone
-                          ? AppAccents.onAccent
-                          : const Color(0xfff6f3f0),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (icons) ...[
-                            TipIcon(icon, size: 16),
-                            const SizedBox(width: 5),
-                          ],
-                          if (icons)
-                            Text(label)
-                          else
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: math.max(buttonWidth, 64) *
-                                    MediaQuery.textScalerOf(context).scale(1),
-                              ),
-                              child: Text(
-                                label,
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-                return Row(
-                  children: [
-                    action(
-                      'Add layer',
-                      Icons.add,
-                      canAdd ? add : null,
-                      primary: true,
-                    ),
-                    if (importSvg != null) ...[
-                      const SizedBox(width: 6),
-                      action(
-                        'Add SVG layer',
-                        Icons.polyline_outlined,
-                        canAdd ? addSvg : null,
-                      ),
-                    ],
-                    const SizedBox(width: 6),
-                    action(
-                      'Import photo',
-                      Icons.add_photo_alternate_outlined,
-                      canImport ? importPhoto : null,
-                    ),
-                    if (importSvg != null) ...[
-                      const SizedBox(width: 6),
-                      action(
-                        'Import SVG',
-                        Icons.polyline_outlined,
-                        canImport
-                            ? () {
-                                Navigator.pop(context);
-                                importSvg();
-                              }
-                            : null,
-                      ),
-                    ],
-                  ],
-                );
-              },
-            ),
-          );
+        : _creationBar(canAdd: canAdd, canImport: canImport);
     final active = doc.activeLayer;
     final compactHeight =
         350 +

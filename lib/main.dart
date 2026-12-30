@@ -463,6 +463,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _folderAnchor = GlobalKey();
   final _groupPanel = GlobalKey();
   final _canvasHeader = GlobalKey();
+  final _noticeDock = GlobalKey();
   final _groupPages = <String, int>{};
   final _shortcutScroll = ScrollController();
   static const _stripInset = 3.0;
@@ -4082,7 +4083,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           _pendingFill?.cancel();
           if (_blockingFill) doc.cancel();
         },
-        child: Scaffold(
+        child: CanvasNoticeHost(
+          dock: _noticeDock,
+          child: Scaffold(
           backgroundColor: canvasDesk,
           body: workspace(
             Column(
@@ -4427,7 +4430,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 if (timelineVisible && !timelineInCanvas) timelineDock,
                 if (!tabletRails && !landscapeRails && (tablet || !_replacing) &&
                     !_controlsHidden && _strokeViewport == null && _photoSession == null)
-                  _drawingChrome(CanvasFooter(
+                  _drawingChrome(SizeChangedLayoutNotifier(
+                    key: _noticeDock,
+                    child: CanvasFooter(
                     edges: edges,
                     tools: tools,
                     brush: brushShortcuts,
@@ -4435,10 +4440,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     deselect: deselect,
                     adjustments: tipControls,
                     adjustmentStatus: tiltStatus,
-                  )),
+                  ))),
                 ],
               ],
             ),
+          ),
           ),
         ),
       ),

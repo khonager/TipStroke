@@ -39,7 +39,7 @@ class CanvasSnapshot {
     await tester.pump();
   }
 
-  Future<void> open(Sketch seed, {bool inkGroup = false, DrawingTime? drawingTime}) async {
+  Future<void> open(Sketch seed, {bool inkGroup = false, DrawingTime? drawingTime, ThemeData? theme}) async {
     await tester.binding.setSurfaceSize(const Size(630, 1130));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final dir = Directory.systemTemp.createTempSync('tile-raster');
@@ -64,6 +64,7 @@ class CanvasSnapshot {
     });
     await tester.pumpWidget(
       MaterialApp(
+        theme: theme,
         home: RepaintBoundary(
           key: boundaryKey,
           child: DrawingPage(sketchFile: file, brushDirectory: dir, drawingTime: _clock),

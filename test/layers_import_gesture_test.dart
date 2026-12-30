@@ -29,7 +29,7 @@ void main() {
       setupPicker(page.brushDirectory!.path).result = FixturePhoto(twoColors());
       await t.tap(find.byTooltip('Layers'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Import photo'));
+      await t.tap(find.byTooltip('Import image'));
       await cropLeftHalf(t);
       await t.tap(find.text('Import'));
       await waitFor(t, () => doc.layerCount == 2);
@@ -175,7 +175,7 @@ void main() {
       final undoCount = doc.undoCount;
       await t.tap(find.byTooltip('Layers'));
       await t.pumpAndSettle();
-      final importAction = find.text('Import photo');
+      final importAction = find.byTooltip('Import image');
       await t.tap(importAction);
       await waitFor(t, () => picker.visits == 1);
       await t.pumpAndSettle();

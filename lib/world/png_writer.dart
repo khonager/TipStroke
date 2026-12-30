@@ -4,6 +4,11 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart' show getCrc32;
 
+const worldPngRowBudget = 4 << 20;
+
+int worldBandRows(int width, int limit) =>
+    math.min(limit, math.max(1, worldPngRowBudget ~/ (width * 4)));
+
 /// Stream a world region as an 8-bit, straight RGBA PNG. [rgba] provides
 /// consecutive top-down bands, at most [rowsPerBand] rows each, without
 /// padding. It may reuse its buffer on the next call. When a single row
@@ -28,11 +33,11 @@ Future<void> writeWorldPng(
   }
 
   final stride = width * 4;
-  const budget = 4 << 20;
+  const budget = worldPngRowBudget;
   if (stride > budget && rowSlice == null) {
     throw ArgumentError('A horizontal row reader is required for this width.');
   }
-  final band = math.min(rowsPerBand, math.max(1, budget ~/ stride));
+  final band = worldBandRows(width, rowsPerBand);
   final header = ByteData(13)
     ..setUint32(0, width)
     ..setUint32(4, height)

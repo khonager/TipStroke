@@ -303,6 +303,7 @@ Future<void> _export(
   Rect region,
   int density,
   void Function()? check,
+  WorldExportProgress? progress,
 ) async {
   await book.settled;
   final revision = book._revision;
@@ -310,6 +311,7 @@ Future<void> _export(
     throw ArgumentError('Invalid export');
   final w = (region.width * density).ceil(),
       h = (region.height * density).ceil();
+  progress?.beginTiles();
   Future<Uint8List> render(int xOrigin, int y, int w, int rows) async {
     final band = Uint8List(w * 4 * rows);
     for (var x = 0; x < w; x += _out) {
@@ -339,6 +341,8 @@ Future<void> _export(
             final offset = (row * w + x) * 4;
             band.setRange(offset, offset + cols * 4, bytes, row * cols * 4);
           }
+          // The same finalized straight RGBA as the encoder receives.
+          progress?.tile(xOrigin + x, y, cols, rows, bytes);
         } finally {
           image.dispose();
         }

@@ -10,7 +10,7 @@ import 'share_activity.dart';
 import 'media_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
-enum ExportDestination { ask, library, files, share }
+enum ExportDestination { ask, library, files, share, downloads }
 
 const _saveChoices = [
   ExportDestination.ask,
@@ -25,6 +25,7 @@ String exportDestinationLabel(ExportDestination value) => switch (value) {
   ExportDestination.library => _library,
   ExportDestination.files => 'Files',
   ExportDestination.share => 'Share',
+  ExportDestination.downloads => 'Save to Downloads',
 };
 
 String exportBaseName(String value) {
@@ -46,8 +47,9 @@ Future<void> showExportSettings(BuildContext context) =>
 
 Future<ExportDestination?> chooseExportDestination(
   BuildContext context,
-  String mime,
-) async {
+  String mime, {
+  bool offerVerifiedDownload = false,
+}) async {
   if ((!mime.startsWith('image/') && !mime.startsWith('video/')) ||
       ![
         TargetPlatform.android,
@@ -63,6 +65,14 @@ Future<ExportDestination?> chooseExportDestination(
     builder: (ctx) => SimpleDialog(
       title: const Text('Save export to'),
       children: [
+        if (offerVerifiedDownload &&
+            defaultTargetPlatform == TargetPlatform.android)
+          ListTile(
+            leading: const TipIcon(Icons.download_outlined),
+            title: Text(exportDestinationLabel(ExportDestination.downloads)),
+            subtitle: const Text('Downloads/TipStroke'),
+            onTap: () => Navigator.pop(ctx, ExportDestination.downloads),
+          ),
         for (final value in [
           ExportDestination.library,
           ExportDestination.files,
@@ -171,13 +181,18 @@ Future<bool> deliverExportFile(
   String name,
   String mime, {
   int? verifyAndroidBytes,
+  void Function(int reportedBytes)? onSizeConflict,
 }) async {
   const media = MethodChannel('dev.tipstroke/media');
   final args = {
     'path': file.path,
     'name': name,
     'mime': mime,
-    if (verifyAndroidBytes != null) 'verifyBytes': verifyAndroidBytes,
+    // Photos and Files both decode a string-only dictionary on iOS. Even
+    // an unused numeric key makes Swift reject the entire file descriptor.
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        verifyAndroidBytes != null)
+      'verifyBytes': verifyAndroidBytes,
   };
   if (destination == ExportDestination.share) {
     return shareExportFiles(context, [XFile(file.path, mimeType: mime)]);
@@ -193,7 +208,16 @@ Future<bool> deliverExportFile(
   }
   if (defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS) {
-    return await media.invokeMethod<bool>('saveFileFromPath', args) ?? false;
+    final result = await media.invokeMethod<Object?>('saveFileFromPath', args);
+    if (result is Map && defaultTargetPlatform == TargetPlatform.android &&
+        verifyAndroidBytes != null && verifyAndroidBytes > 0 &&
+        result['verifiedBytes'] == verifyAndroidBytes &&
+        result['reportedBytes'] is int && result['reportedBytes'] >= 0 &&
+        result['reportedBytes'] != verifyAndroidBytes) {
+      onSizeConflict?.call(result['reportedBytes'] as int);
+      return true;
+    }
+    return result == true;
   }
   return await FilePicker.saveFile(
         fileName: name,
@@ -225,10 +249,23 @@ Future<bool> shareExportFiles(BuildContext context, List<XFile> files) async {
 }
 
 void _reportLibrarySave(BuildContext context) {
-  if (context.mounted)
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text('Saved to $_library')));
+  if (!context.mounted) return;
+  final media = MediaQuery.of(context);
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    SnackBar(
+      content: Text('Saved to $_library', textAlign: TextAlign.center),
+      width: media.textScaler.scale(196),
+      behavior: SnackBarBehavior.floating,
+      hitTestBehavior: HitTestBehavior.deferToChild,
+      duration: const Duration(seconds: 2),
+    ),
+    snackBarAnimationStyle: media.disableAnimations
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(
+            duration: Duration(milliseconds: 160),
+            reverseDuration: Duration(milliseconds: 120),
+          ),
+  );
 }
 
 Future<bool> _offerFiles(BuildContext context, PlatformException error) async {

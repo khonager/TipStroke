@@ -75,6 +75,7 @@ Future<T?> showEditorPanel<T>(
   required Size size,
   bool ownChrome = false,
   bool fitWidth = false,
+  bool preferFullHeight = false,
   T? Function()? outsideResult,
   required WidgetBuilder builder,
 }) {
@@ -99,6 +100,7 @@ Future<T?> showEditorPanel<T>(
         anchor: anchor,
         size: size,
         fitWidth: fitWidth,
+        preferFullHeight: preferFullHeight,
         child: ownChrome ? content : ChromeIsland(child: content),
       );
       if (scope == null && outsideResult == null) return panel;
@@ -188,6 +190,7 @@ class EditorPanel extends StatefulWidget {
     this.anchor,
     required this.size,
     this.fitWidth = false,
+    this.preferFullHeight = false,
     this.reserveBottomRight,
     required this.child,
   });
@@ -195,6 +198,10 @@ class EditorPanel extends StatefulWidget {
   final BuildContext? anchor;
   final Size size;
   final bool fitWidth;
+
+  /// Nested action lists need a usable scroll window. Keep an anchor when
+  /// the full available height fits beside it, otherwise center in safe space.
+  final bool preferFullHeight;
   final Size? reserveBottomRight;
   final Widget child;
 
@@ -299,6 +306,7 @@ class _EditorPanelState extends State<EditorPanel> {
           point != null && viewport.inflate(gap).overlaps(point) ? point : null,
           widget.size,
           widget.fitWidth,
+          widget.preferFullHeight,
         ),
         child: widget.child,
       );
@@ -307,14 +315,20 @@ class _EditorPanelState extends State<EditorPanel> {
 }
 
 class _PanelLayout extends SingleChildLayoutDelegate {
-  _PanelLayout(this.area, this.anchor, Size preferred, this.fitWidth)
+  _PanelLayout(
+    this.area,
+    this.anchor,
+    Size preferred,
+    this.fitWidth,
+    this.preferFullHeight,
+  )
     : width = math.min(preferred.width, area.width),
       height = math.min(preferred.height, area.height);
 
   final Rect area;
   final Rect? anchor;
   final double width, height;
-  final bool fitWidth;
+  final bool fitWidth, preferFullHeight;
   static const _gap = 6.0;
 
   double get _below => area.bottom - anchor!.bottom - _gap;
@@ -331,7 +345,8 @@ class _PanelLayout extends SingleChildLayoutDelegate {
   bool get _opensVertically =>
       anchor != null &&
       !_opensSideways &&
-      math.max(_below, _above) >= math.min(100, height);
+      math.max(_below, _above) >=
+          (preferFullHeight ? height : math.min(100, height));
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
@@ -344,7 +359,10 @@ class _PanelLayout extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size child) {
     final target = anchor;
-    if (target == null) return area.center - child.center(Offset.zero);
+    if (target == null ||
+        (preferFullHeight && !_opensSideways && !_opensVertically)) {
+      return area.center - child.center(Offset.zero);
+    }
     final x = _opensSideways
         ? _opensRight
               ? target.right + _gap
@@ -366,6 +384,7 @@ class _PanelLayout extends SingleChildLayoutDelegate {
       area != old.area ||
       anchor != old.anchor ||
       fitWidth != old.fitWidth ||
+      preferFullHeight != old.preferFullHeight ||
       width != old.width ||
       height != old.height;
 }

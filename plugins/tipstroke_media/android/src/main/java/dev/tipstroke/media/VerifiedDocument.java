@@ -29,10 +29,10 @@ final class VerifiedDocument {
         }
     }
 
-    static void copy(File source, long expected, Destination destination)
+    static long copy(File source, long expected, Destination destination)
             throws IOException, InterruptedException {
         write(source, expected, destination);
-        verifyStable(source, expected, destination);
+        return verifyStable(source, expected, destination, false);
     }
 
     // Only for a fresh, privately staged MediaStore entry. Its indexed size
@@ -47,7 +47,7 @@ final class VerifiedDocument {
             destination.discardPending();
             throw failure;
         }
-        verifyStable(source, expected, destination);
+        verifyStable(source, expected, destination, true);
     }
 
     static void write(File source, long expected, Destination destination) throws IOException {
@@ -64,21 +64,25 @@ final class VerifiedDocument {
     // A provider can serve the just-written stream before a delayed close
     // truncates or replaces it. Require two consecutive fresh, matching opens.
     // All I/O and backoff happen on the media worker.
-    private static void verifyStable(File source, long expected, Destination destination)
+    private static long verifyStable(File source, long expected, Destination destination,
+            boolean requirePublishedSize)
             throws IOException, InterruptedException {
-        boolean matched = false;
+        int matches = 0;
         for (int attempt = 0; attempt < 5; attempt++) {
-            if (attempt > 0) Thread.sleep(matched ? 500 : 160L * attempt);
+            if (attempt > 0) Thread.sleep(matches > 0 ? 500L * matches : 160L * attempt);
             try {
                 compare(source, expected, destination);
                 long size = destination.size();
-                if (size >= 0 && size != expected) {
+                boolean conflict = size >= 0 && size != expected;
+                if (requirePublishedSize && (conflict || size < 0)) {
                     throw new IOException("The provider reports an incomplete document.");
                 }
-                if (matched) return;
-                matched = true;
+                // SAF's optional indexed size can lag indefinitely. If it
+                // contradicts the bytes, require a third, delayed, exact
+                // reopen through EOF and return the discrepancy to the UI.
+                if (++matches >= (conflict ? 3 : 2)) return size;
             } catch (IOException failure) {
-                matched = false;
+                matches = 0;
                 if (attempt == 4) throw failure;
             }
         }
@@ -95,7 +99,11 @@ final class VerifiedDocument {
             byte[] copy = new byte[block.length];
             long count = 0;
             for (int n; (n = original.read(block)) != -1;) {
-                input.readFully(copy, 0, n);
+                try {
+                    input.readFully(copy, 0, n);
+                } catch (java.io.EOFException truncated) {
+                    throw new IOException("The saved file is empty or truncated.", truncated);
+                }
                 for (int i = 0; i < n; i++) {
                     if (copy[i] != block[i]) {
                         throw new IOException("Different or incomplete copy.");

@@ -43,6 +43,7 @@ class _HybridEditorState extends State<HybridEditor>
   final _surface = GlobalKey<WorldPadState>();
   final _colors = ArtistColors();
   final _swatch = GlobalKey();
+  final _noticeDock = GlobalKey();
   final _zoomPercent = ValueNotifier(100);
   final _widths = {for (final t in _Tool.values) t: t.width};
   _Tool _tool = _Tool.pen;
@@ -205,18 +206,19 @@ class _HybridEditorState extends State<HybridEditor>
   /// A command takes a place after all lifted strokes. If a pending stroke
   /// failed, leave its warning visible instead of undoing an older edit.
   Future<void> _run(
-    Future<void> Function(WorldBook, WorldPadState) action,
-  ) async {
+    Future<void> Function(WorldBook, WorldPadState) action, {
+    bool waitForInk = true,
+  }) async {
     final book = _book, pad = _surface.currentState;
     if (_busy || book == null || pad == null || book.isClosed) return;
     if (pad.drawing) {
-      pad.cancelContact();
+      if (waitForInk) pad.cancelContact();
       return;
     }
     final errors = _errors;
     setState(() => _busy = true);
     try {
-      await book.settled;
+      if (waitForInk) await book.settled;
       if (mounted && _errors == errors) await action(book, pad);
     } catch (e) {
       _onError(e);
@@ -246,9 +248,16 @@ class _HybridEditorState extends State<HybridEditor>
   void _export() => _run((book, pad) async {
     final bounds = pad.visibleArea;
     if (bounds.isFinite && !bounds.isEmpty) {
-      await exportHybridRegion(context, book, bounds);
+      // Freeze the view now. Only Save needs the final pigment.
+      final errors = _errors;
+      await exportHybridRegion(
+        context,
+        book,
+        bounds,
+        () => mounted && _errors == errors && !book.isClosed,
+      );
     }
-  });
+  }, waitForInk: false);
 
   Future<void> _pick() async {
     if (_busy) return;
@@ -416,9 +425,10 @@ class _HybridEditorState extends State<HybridEditor>
       onPopInvokedWithResult: (pop, _) {
         if (!pop) _exit();
       },
-      child: Scaffold(
-        body: SafeArea(
-          child: CallbackShortcuts(
+      child: CanvasNoticeHost(
+        dock: _noticeDock,
+        child: Scaffold(
+          body: CallbackShortcuts(
             bindings: {
               for (final ctrl in [true, false]) ...{
                 SingleActivator(
@@ -440,61 +450,67 @@ class _HybridEditorState extends State<HybridEditor>
             },
             child: Focus(
               autofocus: true,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  AbsorbPointer(
-                    absorbing: _busy,
-                    child: Column(
-                      key: const ValueKey('hybrid-ready'),
-                      children: [
-                        _header(book),
-                        Expanded(
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              WorldPad(
-                                key: _surface,
-                                onFirstView: () {
-                                  if (_loading && mounted)
-                                    setState(() => _loading = false);
-                                },
-                                book: book,
-                                initialCenter: _center,
-                                initialZoom: _zoom,
-                                onCamera: _cameraChanged,
-                                wash: _tool == _Tool.wash,
-                                rectangle: _tool == _Tool.rectangle,
-                                width: _widths[_tool]!,
-                                color: _ink,
-                                onError: _onError,
-                              ),
-                              if (_loading)
-                                ColoredBox(
-                                  color: canvasDesk,
-                                  child: Center(
-                                    child: _failed
-                                        ? const Text(
-                                            'Could not load the canvas. Close and reopen this project.',
-                                          )
-                                        : const CircularProgressIndicator(
-                                            semanticsLabel: 'Loading canvas',
-                                          ),
-                                  ),
+              child: AbsorbPointer(
+                absorbing: _busy,
+                child: Stack(
+                  key: const ValueKey('hybrid-ready'),
+                  fit: StackFit.expand,
+                  children: [
+                    // The camera, hit coordinates and visible export all
+                    // use the full window. Only controls need insets.
+                    WorldPad(
+                      key: _surface,
+                      onFirstView: () {
+                        if (_loading && mounted)
+                          setState(() => _loading = false);
+                      },
+                      book: book,
+                      initialCenter: _center,
+                      initialZoom: _zoom,
+                      onCamera: _cameraChanged,
+                      wash: _tool == _Tool.wash,
+                      rectangle: _tool == _Tool.rectangle,
+                      width: _widths[_tool]!,
+                      color: _ink,
+                      onError: _onError,
+                    ),
+                    if (_loading)
+                      ColoredBox(
+                        color: canvasDesk,
+                        child: Center(
+                          child: _failed
+                              ? const Text(
+                                  'Could not load the canvas. Close and reopen this project.',
+                                )
+                              : const CircularProgressIndicator(
+                                  semanticsLabel: 'Loading canvas',
                                 ),
-                            ],
-                          ),
                         ),
-                        _dock(),
-                      ],
+                      ),
+                    SafeArea(
+                      minimum: EdgeInsets.only(
+                        top: CanvasHeader.topInset(MediaQuery.of(context)),
+                      ),
+                      child: Column(
+                        children: [
+                          _header(book),
+                          const Spacer(),
+                          SizeChangedLayoutNotifier(
+                            key: _noticeDock,
+                            child: _dock(),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (_busy && ModalRoute.isCurrentOf(context) == true)
-                    const Align(
-                      alignment: Alignment.topCenter,
-                      child: LinearProgressIndicator(minHeight: 2),
-                    ),
-                ],
+                    if (_busy && ModalRoute.isCurrentOf(context) == true)
+                      const SafeArea(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: LinearProgressIndicator(minHeight: 2),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

@@ -23,6 +23,7 @@ extension WorldRegionExport on WorldBook {
     int density, {
     WorldExportMode mode = WorldExportMode.keepPigment,
     void Function()? check,
+    WorldExportProgress? progress,
   }) async {
     if (density < 1 || area.isEmpty || !area.isFinite) {
       throw ArgumentError('Invalid export region');
@@ -36,6 +37,9 @@ extension WorldRegionExport on WorldBook {
     }
 
     final w = dimension(area.width), h = dimension(area.height);
+    if (progress != null && (progress.width != w || progress.height != h)) {
+      throw ArgumentError('Export progress dimensions must match the PNG');
+    }
     check?.call();
     await settled;
     final start = revision;
@@ -61,15 +65,22 @@ extension WorldRegionExport on WorldBook {
       sink.done.ignore();
       try {
         if (mode == WorldExportMode.keepPigment) {
-          await export(sink, area, density, check: guard);
+          await export(sink, area, density, check: guard, progress: progress);
         } else {
-          await exportProof(sink, area, density, check: guard);
+          await exportProof(
+            sink,
+            area,
+            density,
+            check: guard,
+            progress: progress,
+          );
         }
         await sink.flush();
       } finally {
         await sink.close();
       }
       guard();
+      progress?.phase = WorldExportPhase.verifying;
       await _verifyPng(part, w, h, guard);
       guard();
       // No asynchronous gap after this check. The directory is private to

@@ -84,6 +84,7 @@ class _Editor {
     await t.pumpAndSettle();
     doc = editorDocument(t);
     await button('Layers');
+    await button('Layer types');
     await t.tap(find.text('Import SVG'), kind: kind);
     await waitFor(t, () => doc.layerCount == 2);
     await t.pumpAndSettle();
