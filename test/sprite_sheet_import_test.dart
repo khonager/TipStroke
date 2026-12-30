@@ -105,23 +105,7 @@ class _Gallery {
     addTearDown(() async {
       FilePickerPlatform.instance = previous;
       await t.binding.setSurfaceSize(null);
-      // Windows can retain the last thumbnail read handle briefly after
-      // unmount. Only retry ERROR_SHARING_VIOLATION on this disposable root.
-      for (var attempt = 0; ; attempt++) {
-        try {
-          await support.delete(recursive: true);
-          break;
-        } on FileSystemException catch (error) {
-          if (!Platform.isWindows ||
-              error.osError?.errorCode != 32 ||
-              attempt >= 8) {
-            rethrow;
-          }
-          await Future<void>.delayed(
-            Duration(milliseconds: 25 << (attempt > 3 ? 3 : attempt)),
-          );
-        }
-      }
+      await support.delete(recursive: true);
     });
     await t.binding.setSurfaceSize(size);
     await t.pumpWidget(
@@ -207,6 +191,17 @@ class _Gallery {
       await t.pump();
       await waitFor(t, () => find.byType(DrawingPage).evaluate().isEmpty);
       await idle();
+      // Back starts a fresh read of sketch.bin for the gallery. Keep the
+      // widget clock running until this project's cover has actually decoded.
+      // Teardown outside testWidgets cannot finish that read on Windows.
+      final cover = find.descendant(
+        of: find.byKey(ValueKey('thumbnail-${opened!.id}')),
+        matching: find.byType(RawImage),
+      );
+      await waitFor(
+        t,
+        () => t.widgetList<RawImage>(cover).any((image) => image.image != null),
+      );
     }
     await t.pumpWidget(const SizedBox());
     if (editor != null) {
