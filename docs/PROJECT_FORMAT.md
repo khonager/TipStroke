@@ -14,7 +14,7 @@ The export dialog samples finalized output tiles in scan order into a preview up
 
 ## SVG layers in a drawing
 
-Choose **Layers → Import SVG** in a regular drawing to fit the file to the page without stretching. **Add SVG layer** starts empty. **New → Vector · SVG** opens the same editor with an empty path layer above a paint layer. Layer options include **Transform SVG**, **Edit paths** and **Export SVG**.
+Choose **Layers → Layer types → Import SVG** in a regular drawing to fit the file to the page without stretching. **Add SVG layer** starts empty. **New → Vector · SVG** opens the same editor with an empty path layer above a paint layer. Layer options include **Transform SVG**, **Edit paths** and **Export SVG**.
 
 On a path layer the pen draws editable round strokes with the current size and opacity. **Select → Points** exposes points and straight, rectangular and elliptical shapes. Drag a point or move a path. A marquee selects whole touched objects for copy, removal, uniform scale, flip, rotation and move. Bucket fill recolors objects and closed outlines. Lasso fill adds a polygon. The eraser removes touched objects. Each completed gesture shares the drawing's undo stack. Canceling a pointer discards the current draft.
 

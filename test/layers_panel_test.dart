@@ -1259,7 +1259,7 @@ void main() {
         ),
       );
       expect(find.text('Add layer'), findsOneWidget);
-      expect(find.text('Import photo'), findsOneWidget);
+      expect(find.byTooltip('Import image'), findsOneWidget);
       expect(find.text('一'), findsOneWidget);
       expect(find.byTooltip('Hide layer 1'), findsOneWidget);
       await t.tap(find.text('Add layer'));

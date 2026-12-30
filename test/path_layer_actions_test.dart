@@ -155,6 +155,12 @@ void main() {
         }
 
         await tap(find.byTooltip('Layers'));
+        if (spec.$2 == PointerDeviceKind.touch) {
+          await t.longPress(find.text('Add layer'));
+          await t.pumpAndSettle();
+        } else {
+          await tap(find.byTooltip('Layer types'));
+        }
         expect(find.text('Import SVG'), findsOneWidget);
         await tap(find.text('Add SVG layer'));
         expect(doc.layerCount, 3);
@@ -166,7 +172,6 @@ void main() {
         expect(doc.activeLayer, 3);
         expect(doc.vectorSource(3), isNull);
         await tap(find.byTooltip('Options for Flower'));
-        // A phone may only fit a few actions below the floating Layers panel.
         await t.ensureVisible(find.text('Make paint copy'));
         await t.pumpAndSettle();
         await tap(find.text('Make paint copy'));
