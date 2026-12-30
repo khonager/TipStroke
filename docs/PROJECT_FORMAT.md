@@ -18,6 +18,8 @@ The export dialog samples finalized output tiles in scan order into a preview up
 
 Choose **Layers → Layer types → Import SVG** in a regular drawing to fit the file to the page without stretching. **Add SVG layer** starts empty. **New → Vector · SVG** opens the same editor with an empty path layer above a paint layer. Layer options include **Transform SVG**, **Edit paths** and **Export SVG**.
 
+Above one physical pixel per drawing pixel the editor can display the original SVG paths at screen detail between the visible paint layers. While uploads, temporary effects, media previews or ink are in progress, or if the visible paint planes exceed the texture budget, it uses the standard composite. The display cache is disposable. PNG output still uses the chosen export dimensions, and moving the camera leaves the stored drawing and SVG geometry unchanged.
+
 On a path layer the pen draws editable round strokes with the current size and opacity. **Select → Points** exposes points and straight, rectangular and elliptical shapes. Drag a point or move a path. A marquee selects whole touched objects for copy, removal, uniform scale, flip, rotation and move. Bucket fill recolors objects and closed outlines. Lasso fill adds a polygon. The eraser removes touched objects. Each completed gesture shares the drawing's undo stack. Canceling a pointer discards the current draft.
 
 Texture brushes, wet paint, smudging and other pixel effects require paint. **Make paint copy** hides the original, preserves its paths and creates an independently editable paint copy at document resolution. Undo restores the original. Dependent layer stacks can require unlinking first. Text remains a separate lettering layer. The input limits below still apply. This is a finite drawing.
