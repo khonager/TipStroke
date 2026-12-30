@@ -18,6 +18,10 @@ Each wash records the world samples, pen axes, timing, color, brush recipe, seed
 
 The writer stages immutable pigment tiles and the command before replacing the alternate checkpoint. At the same grid, the latest version of a cell replaces its predecessor in the visible index. On a different grid, pickup samples the previous paint at the new sample centers. A preimage and result allow an approximate change in premultiplied color to be applied when zooming back into fine paint. Color mixing across grids can differ from a single high-resolution simulation. The decoded caches are bounded. History stubs, spatial references and persistent disk use grow with drawing complexity.
 
+A screen-filling wash at coarse pitch can send just the camera crop plus a one-sample border to the display. The worker retains the complete bounded grid, including offscreen pickup. Over finer paint the preview estimates added coverage from pigment changes, so small color or alpha differences can remain when the exact mixed surface appears. One same-grid successor can borrow the terminal pigment while a checkpoint is being written. The writer verifies its parent publication and revision before reusing any work. A failed publication cannot advance the chain.
+
+When the finest visible grid has more than one world unit per sample and the samples occupy at least two output pixels, the display and PNG interpolate premultiplied color with neighboring samples on all sides. Export chooses one grid for the crop across all strips. Mixed views with a native or finer grid retain their fine point sampling and can still show stepped coarse deposits. Display reconstruction changes no pigment hashes or brush commands. It cannot recover grain between samples.
+
 The export crop is the visible world rectangle. 1× corresponds to its physical display pixels and 2× or 4× multiplies the output dimensions. Pen and rectangle geometry is redrawn at output resolution. Watercolor keeps its working detail, so large exports and zoomed washes may show larger samples. Choose ordinary Hybrid when a new high-resolution simulation of the paint is needed.
 
 ## Experimental Hybrid canvas

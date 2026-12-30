@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show FileSystemException;
+import 'dart:io' show Directory, FileSystemException;
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'dart:typed_data';
@@ -201,6 +201,73 @@ Future<TestGesture> _crossDuringSave(_Surface s) async {
 }
 
 void main() {
+  testWidgets(
+    'a huge live Adaptive wash keeps a fine stripe visible before lift',
+    (t) async {
+      final folder = Directory.systemTemp.createTempSync('overscreen-wash-');
+      final book = (await t.runAsync(
+        () => WorldBook.open(folder, adaptive: true),
+      ))!;
+      addTearDown(() async {
+        if (!book.isClosed) book.dispose();
+        await folder.delete(recursive: true);
+      });
+      final s = _Surface(t, book);
+      await s.mount(wash: true, width: 64);
+      await s.settle();
+      final blue = await t.startGesture(
+        _middle - const Offset(0, 80),
+        kind: PointerDeviceKind.stylus,
+      );
+      await blue.moveTo(_middle + const Offset(0, 80));
+      await _ready(s);
+      await blue.up();
+      await s.settle();
+      final background = await _pixels(s);
+      await s.mount(wash: true, width: 65536, color: 0xffdf2b14);
+      final red = await t.startGesture(
+        _middle - const Offset(120, 0),
+        kind: PointerDeviceKind.stylus,
+      );
+      await red.moveTo(_middle + const Offset(120, 0));
+      await _ready(s);
+      await t.pump();
+      final held = await _pixels(s);
+      expect(book.length, 1);
+      expect(s.state.drawing, isTrue);
+      await red.up();
+      await s.settle();
+      expect(book.length, 2);
+      final placed = await _pixels(s);
+      int stayedBlue = 0, redOnPaper = 0, jumped = 0;
+      for (int i = 0; i < held.length; i += 4) {
+        if (background[i + 2] - background[i] > 24 && held[i + 2] - held[i] > 4)
+          stayedBlue++;
+        if (background[i + 1] == 255 && held[i] - held[i + 1] > 6) redOnPaper++;
+        if ((held[i] - placed[i]).abs() > 10 ||
+            (held[i + 2] - placed[i + 2]).abs() > 10)
+          jumped++;
+      }
+      expect(stayedBlue, greaterThan(100));
+      expect(redOnPaper, greaterThan(2000));
+      expect(jumped, lessThan(30));
+      expect(s.errors, isEmpty);
+      await t.pumpWidget(const SizedBox());
+      // The writer completed in the test clock zone. Let filesystem callbacks
+      // and the fake clock both run until the writer lock has been released.
+      var released = false;
+      final closing = book.close().whenComplete(() => released = true);
+      for (int i = 0; !released && i < 500; i++) {
+        await t.pump(const Duration(milliseconds: 12));
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 4)),
+        );
+      }
+      expect(released, isTrue);
+      await closing;
+    },
+  );
+
   testWidgets(
     'Back-to-back wash uses prior uncommitted pigment and matches Pixel after lift',
     (t) async {

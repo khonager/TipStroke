@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Oversized Adaptive washes** · [Tablet contact](../test/world_pad_test.dart) checks that fine blue pigment remains visible during a screen-filling red wash. [Grid tests](../test/world_adaptive_test.dart) cover a failed predecessor at the same revision, signed tile boundaries and filtered PNG strips. Compare pressure response and handoff on a physical tablet before extending the path to other brushes.
+
 **Adaptive Hybrid** · [Gallery, stylus and PNG](../test/hybrid_adaptive_gallery_test.dart) and [pixel and history tests](../test/world_adaptive_test.dart) cover the separate [working-grid format](PROJECT_FORMAT.md#adaptive-hybrid). Verify rapid alternating washes, pinch and pan across the same marks, then undo, reopen and export on a physical tablet. Inspect thin wet details when zooming. Pixel remains the default.
 
 **Sprite sheets** · [Editor export](../test/sprite_sheet_export_test.dart) covers native-size cells, rotation, repeats and Android, iOS and Windows file contracts. [Gallery import](../test/sprite_sheet_import_test.dart) opens either a flat PNG or the PNG and timing ZIP as a new editable timeline. [Pixel and input checks](../test/sprite_sheet_test.dart) cover alpha, tile edges and bounded decoding. Verify native pickers and preview scaling on physical devices. See the [exchange contract](PROJECT_FORMAT.md#sprite-sheets).

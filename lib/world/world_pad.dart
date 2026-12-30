@@ -213,14 +213,18 @@ class WorldPadState extends State<WorldPad> {
       // A view can be superseded by another commit before publication.
       // Never retain a full live texture plane per queued contact.
       if (_pending.where((c) => c.live != null).take(2).length == 2) return;
-      final c = _pending.where((c) => !c.done).firstOrNull ?? _drawing;
-      if (c == null ||
-          c.done ||
-          c.starting ||
-          !c.wash ||
-          c.live != null ||
-          book.busy)
-        return;
+      final c = _drawing;
+      if (c == null || c.starting || !c.wash || c.live != null) return;
+      final w = c.window!;
+      // Only overlap the writer for a screen-filling, magnified contact.
+      // Small contacts use their existing scheduling and dirty-tile path.
+      final overscreen =
+          c.width >= visibleArea.longestSide &&
+          w.pitch > 1 &&
+          w.pitch * zoom * _dpr >= 2;
+      if (!overscreen && book.busy) return;
+      final previous = _pending.where((p) => !p.done).lastOrNull;
+      if (previous == null && book.busy) return;
       c.starting = true;
       bool cancelled() =>
           !mounted ||
@@ -228,8 +232,14 @@ class WorldPadState extends State<WorldPad> {
           c.done ||
           (_drawing != c && !_pending.contains(c));
       try {
-        final w = c.window!;
-        final handoff = await book.prepareWash(w, cancelled);
+        final WetHandoff? handoff;
+        if (previous == null) {
+          handoff = await book.prepareWash(w, cancelled);
+        } else {
+          if (!overscreen || previous.refit) return;
+          handoff = previous.handoff?.follow(w);
+          if (handoff != null) c.previewParent = previous.id;
+        }
         if (handoff == null || cancelled()) return;
         c.handoff = handoff;
         c.live = ViewportInk.world(
@@ -239,6 +249,16 @@ class WorldPadState extends State<WorldPad> {
           color: c.color,
           seed: c.id,
           pigment: handoff.base,
+          crop: overscreen
+              ? WetCrop.inside(
+                  w.grid,
+                  Rect.fromPoints(
+                    visibleArea.topLeft / w.pitch,
+                    visibleArea.bottomRight / w.pitch,
+                  ),
+                  relative: book.hasOtherPitch(w, visibleArea),
+                )
+              : null,
           samples: c.projected,
           repaint: () {
             final live = c.live;
@@ -246,7 +266,10 @@ class WorldPadState extends State<WorldPad> {
               c.handoff?.finish(null);
               return;
             }
-            if (live.hasPigment) c.handoff?.finish(live.pigmentFor(w.grid));
+            if (live.hasPigment) {
+              c.handoff?.finish(live.pigmentFor(w.grid));
+              if (overscreen && !cancelled()) unawaited(_startLive());
+            }
             if (!cancelled()) _ink.value++;
           },
         );
@@ -493,17 +516,15 @@ class WorldPadState extends State<WorldPad> {
   Future<void> _commit(WorldBook book, _Contact c) async {
     try {
       if (c.wash) {
-        await book.wash(
-          WorldStroke(
-            brush: _wash,
-            samples: c.samples,
-            seed: c.id,
-            color: c.color,
-            width: c.width,
-          ),
-          window: c.window,
-          handoff: c.handoff,
+        final stroke = WorldStroke(
+          brush: _wash,
+          samples: c.samples,
+          seed: c.id,
+          color: c.color,
+          width: c.width,
         );
+        c.refit = c.window != null && !c.window!.contains(stroke);
+        await book.wash(stroke, window: c.window, handoff: c.handoff);
       } else {
         await book.pen(c.penSamples, color: c.color, width: c.width);
       }
@@ -512,8 +533,10 @@ class WorldPadState extends State<WorldPad> {
         c.live?.dispose();
         // A failed lift invalidates the one speculative successor. Its
         // samples remain intact for a fresh preview and the ordered commit.
-        final next = _pending.firstOrNull ?? _drawing;
+        final next = _pending.where((p) => !p.done).firstOrNull ?? _drawing;
         if (next != null && next.previewParent == c.id) {
+          next.handoff?.finish(null);
+          next.handoff = null;
           next.live?.dispose();
           next.live = null;
           next.previewParent = null;
@@ -749,7 +772,7 @@ class _Contact {
   final guide = Path()..moveTo(0, 0);
   final samples = <RevealPoint>[];
   bool shown = false, done = false, hasLength = false;
-  bool starting = false;
+  bool starting = false, refit = false;
   ViewportInk? live;
   AdaptiveWindow? window;
   WetHandoff? handoff;

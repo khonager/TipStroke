@@ -154,6 +154,35 @@ class ViewportGrid {
   }
 }
 
+/// A display-only crop in local pigment coordinates. Upload the complete
+/// visible rectangle plus one neighbouring texel on every edge, regardless
+/// of how many off-camera tiles are changed by the actual paint. All samples
+/// are still calculated on the original contact grid for pickup and history.
+final class WetCrop {
+  const WetCrop._(this.left, this.top, this.width, this.height, this.relative);
+  final int left, top, width, height;
+  final bool relative;
+  static WetCrop? inside(
+    ViewportGrid grid,
+    ui.Rect samples, {
+    required bool relative,
+  }) {
+    final area = samples.shift(-grid.origin);
+    final x = area.left.floor() - 1, y = area.top.floor() - 1;
+    final right = area.right.ceil() + 1, bottom = area.bottom.ceil() + 1;
+    if (grid.step != 1 ||
+        x < 0 ||
+        y < 0 ||
+        right > grid.width ||
+        bottom > grid.height)
+      return null;
+    return WetCrop._(x, y, right - x, bottom - y, relative);
+  }
+
+  ui.Rect get inner =>
+      ui.Rect.fromLTWH(left + 1.0, top + 1.0, width - 2.0, height - 2.0);
+}
+
 /// The worker reuses normal stamp, texture, pigment and dual engines.
 /// Spacing and travel stay in document units. Destination sampling and
 /// the footprint available to pickup are approximate.
@@ -275,7 +304,47 @@ class ViewportRaster {
     return 0xff000000 | channel(16) << 16 | channel(8) << 8 | channel(0);
   }
 
-  Map<int, Uint8List> dirty() {
+  // A coarse wash over finer marks must only add its own coverage.
+  // Replacing the preimage with a white-composited coarse tile would hide
+  // fine ink until lift. Same-grid paint can replace the whole wet plane.
+  Map<int, Uint8List> _window(WetCrop w) {
+    final firstX = w.left >> 7, firstY = w.top >> 7;
+    final endX = (w.left + w.width + 127) >> 7,
+        endY = (w.top + w.height + 127) >> 7;
+    var dirty = false;
+    for (var y = firstY; y < endY; y++) {
+      for (var x = firstX; x < endX; x++) {
+        final k = y * grid.columns + x;
+        if (_sent[k] != paint.revisions[k]) dirty = true;
+        _sent[k] = paint.revisions[k];
+      }
+    }
+    if (!dirty) return const {};
+    final bytes = Uint8List(w.width * w.height * 4);
+    var changed = false;
+    for (var y = w.top; y < w.top + w.height; y++) {
+      var j = (y - w.top) * w.width * 4;
+      for (int x = w.left; x < w.left + w.width;) {
+        final k = (y >> 7) * grid.columns + (x >> 7);
+        final tile = paint.rawPaintTile(k, 0), old = pigment![k];
+        final end = math.min(w.left + w.width, ((x >> 7) + 1) * 128);
+        for (int i = (y & 127) * 128 + (x & 127); x < end; x++, i++) {
+          final p = tile?[i] ?? 0, prior = old?[i] ?? 0;
+          if (p != prior) changed = true;
+          final v = w.relative ? overlay(prior, p) : p;
+          final a = v >>> 24;
+          bytes[j++] = ((v & 255) * a + 127) ~/ 255;
+          bytes[j++] = (((v >>> 8) & 255) * a + 127) ~/ 255;
+          bytes[j++] = (((v >>> 16) & 255) * a + 127) ~/ 255;
+          bytes[j++] = a;
+        }
+      }
+    }
+    return {0: changed ? bytes : Uint8List(0)};
+  }
+
+  Map<int, Uint8List> dirty({WetCrop? crop}) {
+    if (crop != null) return _window(crop);
     final out = <int, Uint8List>{};
     for (int k = 0; k < _sent.length; k++) {
       if (_sent[k] == paint.revisions[k]) continue;
@@ -306,6 +375,7 @@ class ViewportRaster {
 
 typedef _Start = ({
   SendPort reply,
+  WetCrop? crop,
   ViewportGrid grid,
   LibraryBrush brush,
   double size,
@@ -365,7 +435,7 @@ void _rasterWorker(_Start start) {
       // the guide for that strip would momentarily erase the contact.
       pixels: raster.paint.guideIndex == 0 && raster.more
           ? const <int, Uint8List>{}
-          : raster.dirty(),
+          : raster.dirty(crop: start.crop),
       dabs: raster.paint.guideIndex,
       more: raster.more,
       done: raster.done,
@@ -438,6 +508,7 @@ class ViewportInk {
       seed: doc.guideSeed,
       base: grid.sampleBase(doc),
       pigment: null,
+      crop: null,
     ));
     return session;
   }
@@ -452,9 +523,10 @@ class ViewportInk {
     required int seed,
     required Map<int, Uint32List> pigment,
     required List<RevealPoint> samples,
+    WetCrop? crop,
     required ui.VoidCallback repaint,
   }) {
-    final session = ViewportInk._(grid, diameter, repaint);
+    final session = ViewportInk._(grid, diameter, repaint).._crop = crop;
     // Send the first packet as soon as the worker is ready. Do not wait
     // for another stylus event or a display frame to start real pickup.
     session._worldSamples = samples;
@@ -469,6 +541,7 @@ class ViewportInk {
       seed: seed,
       base: null,
       pigment: pigment,
+      crop: crop,
     ));
     return session;
   }
@@ -521,8 +594,26 @@ class ViewportInk {
     request();
   }
 
+  WetCrop? _crop;
   bool paintWorld(ui.Canvas canvas) {
     if (_closed || _images.isEmpty) return false;
+    final crop = _crop;
+    if (crop != null) {
+      canvas
+        ..save()
+        ..clipRect(crop.inner, doAntiAlias: false);
+      if (!crop.relative)
+        canvas.drawColor(const ui.Color(0xffffffff), ui.BlendMode.srcOver);
+      canvas.drawImage(
+        _images[0]!,
+        ui.Offset(crop.left.toDouble(), crop.top.toDouble()),
+        ui.Paint()
+          ..isAntiAlias = false
+          ..filterQuality = ui.FilterQuality.low,
+      );
+      canvas.restore();
+      return true;
+    }
     _drawTiles(
       canvas,
       ui.Paint()
@@ -583,15 +674,16 @@ class ViewportInk {
     }
   }
 
-  static Future<ui.Image> _decode(Uint8List pixels) {
-    const side = Sketch.tileSize;
+  Future<ui.Image> _decode(Uint8List pixels) {
+    final width = _crop?.width ?? Sketch.tileSize,
+        height = _crop?.height ?? Sketch.tileSize;
     if (_sync) {
       try {
         return Future.value(
           ui.decodeImageFromPixelsSync(
             pixels,
-            side,
-            side,
+            width,
+            height,
             ui.PixelFormat.bgra8888,
           ),
         );
@@ -602,8 +694,8 @@ class ViewportInk {
     final complete = Completer<ui.Image>();
     ui.decodeImageFromPixels(
       pixels,
-      side,
-      side,
+      width,
+      height,
       ui.PixelFormat.bgra8888,
       complete.complete,
     );
