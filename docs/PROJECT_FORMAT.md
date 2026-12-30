@@ -1,5 +1,15 @@
 # Native project format
 
+## Sprite sheets
+
+This is a flattened interchange for drawn animations. Keep the editable .tipstroke project for the original layers, audio, guides and editability. Import creates an independent raster animation. Movie tracks use the existing clip exporter.
+
+A sheet has one unscaled transparent RGBA cell per authored drawing in row-major order. It includes visible layers, shared backgrounds and the final page rotation, excluding the paper. The first cell starts at the top left. Padding is the gap between cells. A larger cell centers the complete frame, with an odd extra pixel on the right or bottom. Empty slots at the end of the last row are transparent. No packing by visible bounds, automatic trimming or color quantization is applied.
+
+The optional ZIP contains exactly two entries, sheet.png and timing.json. Metadata format TipStrokeSpriteSheet, version 1, includes the optional name, order row-major, columns, rows, frameCount, padding, cellWidth, cellHeight, frameWidth, frameHeight, fps, playbackMode, exposures, and optional repeats. Exposures are integer ticks from 1 to 600 in forward frame order. FPS is 1 to 60. Repeats are inclusive zero-based first and last indices, with passes from 2 to 99. ONCE, LOOP and PING_PONG use the same timeline semantics as the editor. A bare PNG has no declared holds, clip name, crop or repeat ranges. Import uses the full designated cell and one tick per frame at the chosen rate.
+
+A single import or export is limited to 4,194,304 sheet pixels, 8,192 pixels per side and 512 potential 128 × 128 paint tiles across all frames. The input limit is 24 MiB. These safeguards bound decoding and editable paint allocations. Larger timelines can still use PNG sequence export. See [the codec](../lib/sprite_sheet.dart) and [its checks](../test/sprite_sheet_test.dart).
+
 ## Experimental Hybrid canvas
 
 In a Development build, choose **New drawing → Page layout → Hybrid · open canvas**. Each canvas has its own local directory under `hybrid-v1/h-<32 hexadecimal digits>`. The index checks the directory ID and metadata version before opening, renaming or deleting. The gallery never passes these directories to the regular drawing reader. Stable does not list them. Switching channels is an in-place app update only when the signer matches and the build number advances. Uninstalling can erase local projects.

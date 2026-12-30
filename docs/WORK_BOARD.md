@@ -1,6 +1,8 @@
 # TipStroke work board
 
-**Windows Development** · [Desktop x64](WINDOWS.md) tracks the cc18a50f editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
+**Windows Development** · [Desktop x64](WINDOWS.md) tracks the a8a1096e editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
+
+**Sprite sheets** · [Editor export](../test/sprite_sheet_export_test.dart) covers native-size cells, rotation, repeats and Android, iOS and Windows file contracts. [Gallery import](../test/sprite_sheet_import_test.dart) opens either a flat PNG or the PNG and timing ZIP as a new editable timeline. [Pixel and input checks](../test/sprite_sheet_test.dart) cover alpha, tile edges and bounded decoding. Verify native pickers and preview scaling on physical devices. See the [exchange contract](PROJECT_FORMAT.md#sprite-sheets).
 
 **SVG zoom** · [Mixed-layer tests](../test/svg_zoom_test.dart) compare screen detail with a direct cubic at 869% and 1600% through rotation, clipping and paint occlusion. Check device GPU output and temporary transitions during busy ink and animated effects.
 

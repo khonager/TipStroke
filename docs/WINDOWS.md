@@ -1,7 +1,7 @@
 # TipStroke Development on Windows x64
 
-The windows-development branch packages the shared editor from cc18a50f,
-the source for Android Development 0.1.4-dev.220761216. It retains the
+The windows-development branch packages the shared editor from a8a1096e,
+the source for Android Development 0.1.4-dev.220763676. It retains the
 Windows preview's executable name, publisher string and gallery location.
 The release is unsigned. Extract the entire TipStroke-Windows-x64.zip and
 open tipstroke.exe. Keep the DLLs, data and media folders beside the executable.
@@ -10,6 +10,8 @@ TipStroke-build.json identifies the editor and package revisions. The full
 Development version is also in the executable's file and product strings.
 The fourth numeric Windows version component is the Windows workflow run
 number, since a numeric resource component only holds 16 bits.
+
+For a drawing timeline, open **Export → Sprite sheet** to preview the PNG grid. Enable **Include timing JSON** to reimport holds and repeat sections with **Import → Sprite sheet** in the gallery. Keep .tipstroke for the original layers.
 
 Select **Tools → Layer picker** and left-click a visible mark to switch layers.
 A locked mark keeps the current layer and shows the lock.
@@ -53,7 +55,7 @@ Desktop development with C++. Enable Developer Mode for plugin symlinks.
 Run the preparation script from a clean checkout.
 
 ```powershell
-./tools/windows/prepare.ps1 -Version 0.1.4-dev.220761216
+./tools/windows/prepare.ps1 -Version 0.1.4-dev.220763676
 Set-Location build/tipstroke
 flutter test --no-pub test/windows_desktop_test.dart
 flutter build windows --release --no-pub --build-name=0.1.4 --build-number=1 --dart-define=TIPSTROKE_INK_EXPERIMENTS=true
