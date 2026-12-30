@@ -199,6 +199,15 @@ class WorldBook extends ChangeNotifier {
       _paint.tiles.length;
   int get adaptiveCacheBytes => _disk?.adaptive?.bytes ?? 0;
 
+  // Preserve smaller marks when an oversize impression covers them.
+  bool hasOtherPitch(AdaptiveWindow w, Rect area) {
+    final a = _disk?.adaptive;
+    return a != null &&
+        a._index
+            .query(area.inflate(2 * w.pitch))
+            .any((id) => a._active[id]!.cell.$1 != w.pitch);
+  }
+
   Future<WetHandoff?> prepareWash(
     AdaptiveWindow window,
     bool Function() cancelled,

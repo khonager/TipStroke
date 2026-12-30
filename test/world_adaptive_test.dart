@@ -240,6 +240,98 @@ void main() {
       expect(await export(book, crop, 1), hash);
     },
   );
+  test('a cancelled predecessor cannot donate the next contact at the same revision', () async {
+    final folder = await fixture.temp();
+    bool fail = false;
+    late WorldBook b;
+    b = await WorldBook.open(
+      folder,
+      adaptive: true,
+      onStage: (stage) {
+        if (fail && stage == 'headFlushed') b.cancelPending();
+      },
+    );
+    addTearDown(b.close);
+    final w = AdaptiveWindow.fit(crop, 1, 48);
+    final predecessor = (await b.prepareWash(w, () => false))!;
+    expect(predecessor.follow(w), isNull);
+    predecessor.finish({
+      0: Uint32List(128 * 128)..fillRange(0, 128 * 128, 0xff112233),
+    });
+    expect(predecessor.follow(AdaptiveWindow.fit(crop, .5, 48)), isNull);
+    final successor = predecessor.follow(w)!;
+    successor.finish({});
+    fail = true;
+    await expectLater(
+      b.wash(native.strokes.first, window: w, handoff: predecessor),
+      throwsA(isA<WorldCancelled>()),
+    );
+    expect(b.length, 0);
+    fail = false;
+    await b.wash(native.strokes.first, window: w);
+    expect(b.revision, successor.revision);
+    final a = await fixture.picture(b, crop);
+    await b.wash(native.strokes.last, window: w, handoff: successor);
+    final both = await fixture.picture(b, crop);
+    expect(
+      both,
+      isNot(a),
+      reason: 'Reject the stale empty plane even at an equal revision',
+    );
+    await b.repairPigment();
+    await b.undo();
+    expect(await fixture.picture(b, crop), a);
+    await b.redo();
+    expect(await fixture.picture(b, crop), both);
+  });
+
+  test('signed magnified watercolor matches a single filtered plane through PNG strips', () async {
+    const pitch = 8.0;
+    const region = Rect.fromLTWH(-1024, -1024, 2048, 2048);
+    final folder = await fixture.temp();
+    final book = await WorldBook.open(folder, adaptive: true, tileCapacity: 3);
+    addTearDown(book.close);
+    for (final contact in native.strokes) {
+      final ink = scaled(contact, pitch, region.topLeft);
+      await book.wash(
+        ink,
+        window: AdaptiveWindow.fit(region, 1 / pitch, ink.width),
+      );
+    }
+    final work = await book.view(region, 1 / pitch);
+    final original = await work.toImage(256, 256);
+    work.dispose();
+    addTearDown(original.dispose);
+    final recorder = PictureRecorder();
+    Canvas(recorder)
+      ..scale(4)
+      ..drawImage(
+        original,
+        Offset.zero,
+        Paint()
+          ..isAntiAlias = false
+          ..filterQuality = FilterQuality.low,
+      );
+    final source = recorder.endRecording();
+    final reference = await source.toImage(1024, 1024);
+    source.dispose();
+    final bytes = Uint8List.sublistView((await reference.toByteData())!);
+    reference.dispose();
+    final expected = sha256.convert(bytes).toString();
+    // Four pigment cells touch at world (0,0). A clamped texture per cell
+    // produces a seam there. The 254-sample chunks have different joins.
+    expect(await fixture.picture(book, region, 4 / pitch), expected);
+    expect(await export(book, region, 1 / pitch, factor: 4), expected);
+    // A smaller crop fits the shared pigment picture used across PNG strips.
+    final inset = region.deflate(64);
+    expect(
+      await export(book, inset, 1 / pitch, factor: 4),
+      await fixture.picture(book, inset, 4 / pitch),
+    );
+    await book.repairPigment();
+    expect(await fixture.picture(book, region, 4 / pitch), expected);
+  });
+
   test(
     'overscreen Wash includes offscreen pigment and no native-area bake',
     () async {

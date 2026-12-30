@@ -564,6 +564,8 @@ class _Disk {
     records.removeRange(i, records.length);
     records.add(step);
     _install(book, i, step, node, true);
+    final live = op?.live;
+    if (live != null && live._used) live._status.published = true;
   }
 
   Future<void> seek(WorldBook book, bool forward) async {

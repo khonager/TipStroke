@@ -99,14 +99,36 @@ final class _Pass {
 
 // An active stroke can donate its completed pigment only for the exact
 // preimage that started it. All other paths replay on the same bounded grid.
+final class _Predecessor {
+  bool published = false;
+}
+
 final class WetHandoff {
   final AdaptiveWindow window;
   final int revision;
   final _Pixels base;
   final _ready = Completer<_Pixels?>();
-  WetHandoff._(this.window, this.revision, this.base);
+  WetHandoff._(this.window, this.revision, this.base, [this._parent]);
+  final _Predecessor? _parent;
+  final _status = _Predecessor();
+  _Pixels? _terminal;
+  bool _used = false;
+  bool get _eligible => _parent?.published ?? true;
+
+  // Permit one same-grid successor to paint on the terminal straight
+  // pigment before the head rename. Commit still requires that rename and
+  // actual use of the predecessor's result, not just a matching revision.
+  WetHandoff? follow(AdaptiveWindow next) {
+    final pigment = _terminal;
+    if (pigment == null || !_eligible || !listEquals(window.data, next.data))
+      return null;
+    return WetHandoff._(next, revision + 1, pigment, _status);
+  }
+
   void finish(_Pixels? value) {
-    if (!_ready.isCompleted) _ready.complete(value);
+    if (_ready.isCompleted) return;
+    _terminal = value;
+    _ready.complete(value);
   }
 }
 
@@ -278,6 +300,86 @@ class _Adaptive {
     }
   }
 
+  double finest(Rect area) {
+    var pitch = double.infinity;
+    for (final id in _index.query(area)) {
+      pitch = math.min(pitch, _active[id]!.cell.$1);
+    }
+    return pitch;
+  }
+
+  // Filter one continuous premultiplied surface, never individual clamped
+  // tiles. The outer sample on all four edges includes diagonal neighbours.
+  // Signed positions are snapped in world space, even for fractional crops.
+  // Keep each transient upload below the regular eight-tile upload budget.
+  Future<void> magnified(
+    Canvas canvas,
+    _Disk disk,
+    Rect area,
+    double density,
+    double pitch,
+    void Function() guard,
+  ) async {
+    final endX = (area.right / pitch).ceil(),
+        endY = (area.bottom / pitch).ceil();
+    const side = 254;
+    final scale = density * pitch;
+    for (int y = (area.top / pitch).floor(); y < endY; y += side) {
+      final bottom = math.min(endY, y + side);
+      for (int x = (area.left / pitch).floor(); x < endX; x += side) {
+        final right = math.min(endX, x + side);
+        final width = right - x + 2, height = bottom - y + 2;
+        Uint32List? data;
+        for (int ty = (y - 1) >> 7; ty <= bottom >> 7; ty++) {
+          for (int tx = (x - 1) >> 7; tx <= right >> 7; tx++) {
+            final k = (pitch, tx, ty);
+            if (!_index.overlaps(k.area)) continue;
+            final raw = await tile(disk, k, guard);
+            if (raw == null) continue;
+            final buf = data ??= Uint32List(width * height);
+            final fx = tx * 128, fy = ty * 128;
+            final from = math.max(x - 1, fx),
+                to = math.min(right + 1, fx + 128);
+            for (
+              int row = math.max(y - 1, fy);
+              row < math.min(bottom + 1, fy + 128);
+              row++
+            ) {
+              final j = (row - y + 1) * width + from - x + 1;
+              buf.setRange(j, j + to - from, raw, (row - fy) * 128 + from - fx);
+            }
+          }
+        }
+        if (data == null) continue;
+        guard();
+        final image = await _texture(data, width: width, height: height);
+        try {
+          guard();
+          final dx = (x * pitch - area.left) * density,
+              dy = (y * pitch - area.top) * density;
+          canvas
+            ..save()
+            ..clipRect(
+              Rect.fromLTWH(dx, dy, (right - x) * scale, (bottom - y) * scale),
+              doAntiAlias: false,
+            )
+            ..translate(dx, dy)
+            ..scale(scale)
+            ..drawImage(
+              image,
+              const Offset(-1, -1),
+              Paint()
+                ..isAntiAlias = false
+                ..filterQuality = FilterQuality.low,
+            )
+            ..restore();
+        } finally {
+          image.dispose();
+        }
+      }
+    }
+  }
+
   List<_Pass> _patches(Rect r) =>
       [for (final id in _index.query(r)) _active[id]!]
         ..sort((a, b) => a.index.compareTo(b.index));
@@ -357,7 +459,10 @@ class _Adaptive {
     final w = op.window;
     final live = op.live;
     final reuse =
-        live != null && identical(live.window, w) && live.revision == revision;
+        live != null &&
+        live._eligible &&
+        identical(live.window, w) &&
+        live.revision == revision;
     final base = reuse ? live.base : await pigment(disk, w, guard);
     guard();
     final donated = reuse
@@ -371,6 +476,7 @@ class _Adaptive {
         donated ??
         await Isolate.run<_Pixels>(_RepaintJob(op.stroke, w, base).render);
     guard();
+    if (live != null && donated != null) live._used = true;
     final diff = <List<Object?>>[];
     final anchors = <int, _Pass>{};
     final entries = <(int, Uint32List?, Uint32List)>[];
@@ -414,17 +520,21 @@ Future<void> _adaptiveLayer(
   double density,
   int rev,
   void Function()? cancel,
+  double? exportPitch,
 ) async {
   final disk = book._disk!, atlas = disk.adaptive!;
-  final ids = atlas._index.query(area);
-  if (ids.isEmpty) return;
   void guard() {
     cancel?.call();
     _check(book, rev);
   }
 
-  var finest = double.infinity;
-  for (final id in ids) finest = math.min(finest, atlas._active[id]!.cell.$1);
+  final finest = exportPitch ?? atlas.finest(area);
+  if (!finest.isFinite) return;
+  // Preserve native and subpixel samples, including their original PNG
+  // projection. Only enlarged, coarsely sampled pigment needs filtering.
+  if (finest > 1 && finest * density >= 2) {
+    return atlas.magnified(c, disk, area, density, finest, guard);
+  }
   // The next finer octave prevents nearest-neighbor zoom from losing a
   // sample at an intermediate transform. Avoid inventing a finer wash.
   final d = math.max(

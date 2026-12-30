@@ -16,7 +16,11 @@ extension on _Key {
   Rect get padded => rect.inflate(2 / density);
 }
 
-Future<Image> _texture(Uint32List pixels) async {
+Future<Image> _texture(
+  Uint32List pixels, {
+  int width = _side,
+  int height = _side,
+}) async {
   final bytes = Uint8List(pixels.length * 4);
   var i = 0;
   for (final v in pixels) {
@@ -29,8 +33,8 @@ Future<Image> _texture(Uint32List pixels) async {
   final ready = Completer<Image>();
   decodeImageFromPixels(
     bytes,
-    _side,
-    _side,
+    width,
+    height,
     PixelFormat.rgba8888,
     ready.complete,
   );
@@ -116,8 +120,10 @@ Future<void> _paintCells(
   double d,
   int rev,
   void Function()? cancel,
+  double? pigmentPitch,
 ) async {
-  if (book.adaptive) return _adaptiveLayer(c, book, area, d, rev, cancel);
+  if (book.adaptive)
+    return _adaptiveLayer(c, book, area, d, rev, cancel, pigmentPitch);
   final cells = (book._disk?.index ?? book._paint.index).query(area);
   if (book._disk == null ||
       cells.length <= 32 ||
@@ -231,6 +237,8 @@ Future<Picture> _scene(
   Rect area,
   double d, {
   int? exportRevision,
+  double? pigmentPitch,
+  ({Picture picture, int x, int y})? sharedWash,
   void Function()? cancel,
   void Function(Picture)? split,
 }) async {
@@ -260,7 +268,15 @@ Future<Picture> _scene(
     try {
       _check(book, rev);
       final target = pigment == null ? c : (Canvas(pigment)..clipRect(clip));
-      await _paintCells(target, book, area, d, rev, cancel);
+      if (sharedWash == null) {
+        await _paintCells(target, book, area, d, rev, cancel, pigmentPitch);
+      } else {
+        target
+          ..save()
+          ..translate(-sharedWash.x.toDouble(), -sharedWash.y.toDouble())
+          ..drawPicture(sharedWash.picture)
+          ..restore();
+      }
       _check(book, rev);
       for (var y = top; y < bottom; y++) {
         for (var x = left; x < right; x++) {
@@ -320,6 +336,13 @@ Future<void> _export(
     throw ArgumentError('Invalid export');
   final w = (region.width * density).ceil(),
       h = (region.height * density).ceil();
+  // Pick the pigment lattice once. Choosing it independently in each PNG
+  // band creates a discontinuity where a fine patch ends inside coarse ink.
+  final pigmentPitch = book._disk?.adaptive?.finest(region);
+  // If the entire pigment crop fits a single sampled patch, reuse that
+  // recording at integer output offsets. Geometry remains strip-local and
+  // no full-size bitmap is allocated. Keep wider exports on the strip path.
+  Picture? sharedWash;
   progress?.beginTiles();
   Future<Uint8List> render(int xOrigin, int y, int w, int rows) async {
     final band = Uint8List(w * 4 * rows);
@@ -337,6 +360,10 @@ Future<void> _export(
         area,
         density.toDouble(),
         exportRevision: revision,
+        pigmentPitch: pigmentPitch,
+        sharedWash: sharedWash == null
+            ? null
+            : (picture: sharedWash, x: xOrigin + x, y: y),
         cancel: check,
       );
       try {
@@ -365,14 +392,42 @@ Future<void> _export(
     return band;
   }
 
-  await writeWorldPng(
-    out,
-    width: w,
-    height: h,
-    rowsPerBand: _out,
-    rgba: (y, rows) => render(0, y, w, rows),
-    rowSlice: (x, y, columns) => render(x, y, columns, 1),
-  );
+  try {
+    if (pigmentPitch != null &&
+        pigmentPitch.isFinite &&
+        pigmentPitch > 1 &&
+        pigmentPitch * density >= 2 &&
+        region.longestSide / pigmentPitch <= 253 &&
+        (w > _out || h > _out) &&
+        w <= 1 << 22 &&
+        h <= 1 << 22) {
+      final recorder = PictureRecorder();
+      try {
+        await _adaptiveLayer(
+          Canvas(recorder),
+          book,
+          region,
+          density.toDouble(),
+          revision,
+          check,
+          pigmentPitch,
+        );
+        sharedWash = recorder.endRecording();
+      } finally {
+        if (recorder.isRecording) recorder.endRecording().dispose();
+      }
+    }
+    await writeWorldPng(
+      out,
+      width: w,
+      height: h,
+      rowsPerBand: _out,
+      rgba: (y, rows) => render(0, y, w, rows),
+      rowSlice: (x, y, columns) => render(x, y, columns, 1),
+    );
+  } finally {
+    sharedWash?.dispose();
+  }
   check?.call();
   if (book.isClosed || book.revision != revision)
     throw StateError('Drawing changed during export');
