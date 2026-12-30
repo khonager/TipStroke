@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gallery_store.dart';
+import 'package:ink_lab/gallery_thumbnail.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
@@ -34,6 +35,22 @@ void main() {
           find.byType(DrawingPage).evaluate().isEmpty,
     );
     await t.pumpAndSettle();
+  }
+
+  Future<void> returnToGallery(WidgetTester t, Finder back) async {
+    // Exit through the save barrier, then wait for this project's cover.
+    // Gallery I/O continues after the index progress bar disappears.
+    await t.tap(back);
+    await waitForGallery(t);
+    final project = (await t.runAsync(() => store.list()))!.single;
+    final cover = find.descendant(
+      of: find.byKey(ValueKey('thumbnail-${project.id}')),
+      matching: find.byType(RawImage),
+    );
+    await waitFor(
+      t,
+      () => t.widgetList<RawImage>(cover).any((image) => image.image != null),
+    );
   }
 
   Future<void> launch(WidgetTester t) async {
@@ -84,6 +101,7 @@ void main() {
     await tap(t, find.byTooltip('Close layers'));
     expect(doc.activeLayer, 0);
     expect(doc.undoCount, 0);
+    await returnToGallery(t, find.byTooltip('Back'));
     await disposePrototypeFixture(t, support);
   });
 
@@ -107,6 +125,9 @@ void main() {
             VectorFrame.parse(poses.first),
           );
           await SketchStore(file).save(cover);
+          // Stage the real cover with the fixture. A missing thumbnail would
+          // queue unrelated asynchronous repairs during open and again on exit.
+          await saveGalleryThumbnail(cover, file);
         },
       );
     }))!;
@@ -119,8 +140,7 @@ void main() {
     expect(tools.failure, isNull);
     expect(tools.frames.map((f) => f.svg()), poses);
     expect(find.text('1 / 2'), findsOneWidget);
-    await t.tap(find.byType(BackButton));
-    await waitForGallery(t);
+    await returnToGallery(t, find.byType(BackButton));
     expect(find.text('Legacy poses'), findsOneWidget);
     expect(project.sketchFile.readAsBytesSync(), orderedEquals(original));
     await disposePrototypeFixture(t, support);
