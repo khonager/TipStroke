@@ -15,6 +15,10 @@ class HybridProject {
   final Directory canvas;
   final DateTime modified;
   final File? cover;
+
+  // Older versions enumerate only h- IDs. They must never mount a working
+  // pigment grid as a native-density canvas, even before its first stroke.
+  bool get adaptive => id.startsWith('ah-');
 }
 
 /// Hybrid projects are never enumerated by the drawing, trash or board stores.
@@ -24,7 +28,7 @@ class HybridProjects {
     : _root = Directory('${galleryRoot.path}/hybrid-v1');
 
   final Directory _root;
-  static final _validId = RegExp(r'^h-[0-9a-f]{32}$');
+  static final _validId = RegExp(r'^(?:ah|h)-[0-9a-f]{32}$');
   static final _control = RegExp(r'[\x00-\x1f\x7f]');
   static Future<FileSystemEntityType> _type(FileSystemEntity file) =>
       FileSystemEntity.type(file.path, followLinks: false);
@@ -37,9 +41,12 @@ class HybridProjects {
     return value;
   }
 
-  static String nextTitle(Iterable<HybridProject> items) {
+  static String nextTitle(
+    Iterable<HybridProject> items, {
+    bool adaptive = false,
+  }) {
     final names = items.map((p) => p.title.toLowerCase()).toSet();
-    const base = 'Hybrid canvas';
+    final base = adaptive ? 'Adaptive Hybrid' : 'Hybrid canvas';
     var result = base;
     for (var i = 2; names.contains(result.toLowerCase()); i++) {
       result = '$base $i';
@@ -73,6 +80,7 @@ class HybridProjects {
     if (data is! Map ||
         data['version'] != 1 ||
         data['id'] != id ||
+        data['format'] != (id.startsWith('ah-') ? 'adaptive-1' : null) ||
         data['title'] is! String)
       throw invalid;
     final cover = File('${canvas.path}/cover.png');
@@ -116,6 +124,7 @@ class HybridProjects {
   Future<void> _write(Directory folder, String id, String title) async {
     final payload = jsonEncode({
       'version': 1,
+      if (id.startsWith('ah-')) 'format': 'adaptive-1',
       'id': id,
       'title': _title(title),
     });
@@ -129,16 +138,19 @@ class HybridProjects {
     }
   }
 
-  Future<HybridProject> create(String title) async {
+  Future<HybridProject> create(String title, {bool adaptive = false}) async {
     if (!await _checkRoot()) await _root.create(recursive: true);
     if (!await _checkRoot())
       throw const FileSystemException(
         'Cannot create the Hybrid project folder.',
       );
-    final name = title.trim().isEmpty ? nextTitle(await list()) : _title(title);
+    final name = title.trim().isEmpty
+        ? nextTitle(await list(), adaptive: adaptive)
+        : _title(title);
     final rng = Random.secure();
+    final prefix = adaptive ? 'ah' : 'h';
     final id =
-        'h-${List.generate(16, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
+        '$prefix-${List.generate(16, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
     final pending = await _root.createTemp('.new-');
     try {
       await Directory('${pending.path}/canvas').create();

@@ -27,12 +27,18 @@ enum _Tool {
   final WorldGrade grade;
 }
 
-/// One drawing, with geometry above a native-density pigment surface.
+/// One drawing, with geometry above its saved pigment surface.
 /// The camera is independent of the checkpointed artwork and its history.
 class HybridEditor extends StatefulWidget {
-  const HybridEditor({super.key, required this.directory, required this.title});
+  const HybridEditor({
+    super.key,
+    required this.directory,
+    required this.title,
+    this.adaptive = false,
+  });
   final Directory directory;
   final String title;
+  final bool adaptive;
 
   @override
   State<HybridEditor> createState() => _HybridEditorState();
@@ -90,7 +96,7 @@ class _HybridEditorState extends State<HybridEditor>
   Future<void> _open() async {
     final WorldBook book;
     try {
-      book = await WorldBook.open(widget.directory);
+      book = await WorldBook.open(widget.directory, adaptive: widget.adaptive);
     } catch (e) {
       if (mounted)
         setState(() => _openError = 'Could not open this canvas.\n$e');
@@ -255,6 +261,9 @@ class _HybridEditorState extends State<HybridEditor>
         book,
         bounds,
         () => mounted && _errors == errors && !book.isClosed,
+        viewportDensity: book.adaptive
+            ? pad.zoom * MediaQuery.devicePixelRatioOf(context)
+            : 1,
       );
     }
   }, waitForInk: false);
@@ -274,15 +283,18 @@ class _HybridEditorState extends State<HybridEditor>
   }
 
   void _info() {
+    final wash = widget.adaptive
+        ? 'Adaptive · Watercolor mixes at working resolution. Zooming in and large exports enlarge the saved pigment, so washes may look softer.'
+        : 'Hybrid · Watercolor Wash mixes with other washes at one pigment sample per canvas unit. A larger export can preserve the pigment or recompute it with a different result.';
     showDialog<void>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Hybrid canvas'),
-        content: const SingleChildScrollView(
+        title: Text(widget.adaptive ? 'Adaptive Hybrid' : 'Hybrid canvas'),
+        content: SingleChildScrollView(
           child: Text(
             'Pinch to pan and zoom. With a mouse, scroll to zoom and drag with the right button to pan.\n\n'
             'Scalable · Round pen and rectangles redraw at export size. They always sit above watercolor.\n\n'
-            'Hybrid · Watercolor Wash mixes with other washes at one pigment sample per canvas unit. A larger export can preserve the pigment or recompute it with a different result.\n\n'
+            '$wash\n\n'
             'Other paint tips are available in regular drawings. Completed strokes save locally. Export captures the visible canvas only.',
           ),
         ),
@@ -344,7 +356,11 @@ class _HybridEditorState extends State<HybridEditor>
 
   Widget _dock() {
     final width = _widths[_tool]!;
-    final rating = _tool.grade == WorldGrade.scalable ? 'Scalable' : 'Hybrid';
+    final rating = _tool.grade == WorldGrade.scalable
+        ? 'Scalable'
+        : widget.adaptive
+        ? 'Adaptive'
+        : 'Hybrid';
     final label = width.toStringAsFixed(width < 10 ? 1 : 0);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),

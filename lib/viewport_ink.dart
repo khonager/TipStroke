@@ -14,6 +14,25 @@ import 'tile_overview.dart';
 /// this class constrain the brush diameter or the actual drawing.
 class ViewportGrid {
   const ViewportGrid._(this.origin, this.step, this.width, this.height);
+
+  /// Aligned grid in a stored contact's working units, including its halo.
+  static ViewportGrid aligned(int tx, int ty, int nx, int ny) {
+    if (nx <= 0 ||
+        ny <= 0 ||
+        nx > 16 ||
+        ny > 16 ||
+        nx * ny > 64 ||
+        tx.abs() > (1 << 43) ||
+        ty.abs() > (1 << 43))
+      throw const FormatException('Invalid working grid');
+    return ViewportGrid._(
+      ui.Offset(tx * 128.0, ty * 128.0),
+      1,
+      nx * 128,
+      ny * 128,
+    );
+  }
+
   final ui.Offset origin;
   final int step, width, height;
   static const side = Sketch.tileSize;
@@ -461,6 +480,13 @@ class ViewportInk {
   bool _worldLifted = false;
   Map<int, Uint32List>? _pigment;
   bool get hasPigment => _pigment != null;
+
+  /// The adaptive journal owns the finished pigment. Keep only display
+  /// textures until the committed picture replaces them.
+  void releasePigment() {
+    _pigment = null;
+  }
+
   bool get closed => _closed;
 
   // Never resample or infer pigment from a white-composited screen image.

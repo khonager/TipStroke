@@ -1,7 +1,7 @@
 # TipStroke Development on Windows x64
 
-The windows-development branch packages the shared editor from 6232fc64,
-the source for Android Development 0.1.4-dev.220768754. It retains the
+The windows-development branch packages the shared editor from 50581650,
+the source for Android Development 0.1.4-dev.220772849. It retains the
 Windows preview's executable name, publisher string and gallery location.
 The release is unsigned. Extract the entire TipStroke-Windows-x64.zip and
 open tipstroke.exe. Keep the DLLs, data and media folders beside the executable.
@@ -17,6 +17,10 @@ Select **Tools → Layer picker** and left-click a visible mark to switch layers
 A locked mark keeps the current layer and shows the lock.
 Draw using the left mouse button. Pan using the right or middle button.
 Use Ctrl and the wheel to zoom.
+
+## Adaptive Hybrid
+
+Use **New drawing → Page layout → Adaptive Hybrid** to try bounded wet paint. Scalable lines are redrawn at export density. Watercolor retains its working detail and can look softer on enlargement. Older builds do not list these separate projects.
 
 ## Pen and tablet buttons
 
@@ -55,7 +59,7 @@ Desktop development with C++. Enable Developer Mode for plugin symlinks.
 Run the preparation script from a clean checkout.
 
 ```powershell
-./tools/windows/prepare.ps1 -Version 0.1.4-dev.220768754
+./tools/windows/prepare.ps1 -Version 0.1.4-dev.220772849
 Set-Location build/tipstroke
 flutter test --no-pub test/windows_desktop_test.dart
 flutter build windows --release --no-pub --build-name=0.1.4 --build-number=1 --dart-define=TIPSTROKE_INK_EXPERIMENTS=true

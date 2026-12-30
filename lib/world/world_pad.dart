@@ -188,8 +188,10 @@ class WorldPadState extends State<WorldPad> {
   }
 
   void _disposeLive() {
+    _drawing?.handoff?.finish(null);
     _drawing?.live?.dispose();
     for (final c in _pending) {
+      c.handoff?.finish(null);
       c.live?.dispose();
     }
   }
@@ -207,6 +209,57 @@ class WorldPadState extends State<WorldPad> {
   // Further contacts stay ordered in the book and keep their input traces.
   Future<void> _startLive() async {
     final book = widget.book;
+    if (book.adaptive) {
+      // A view can be superseded by another commit before publication.
+      // Never retain a full live texture plane per queued contact.
+      if (_pending.where((c) => c.live != null).take(2).length == 2) return;
+      final c = _pending.where((c) => !c.done).firstOrNull ?? _drawing;
+      if (c == null ||
+          c.done ||
+          c.starting ||
+          !c.wash ||
+          c.live != null ||
+          book.busy)
+        return;
+      c.starting = true;
+      bool cancelled() =>
+          !mounted ||
+          widget.book != book ||
+          c.done ||
+          (_drawing != c && !_pending.contains(c));
+      try {
+        final w = c.window!;
+        final handoff = await book.prepareWash(w, cancelled);
+        if (handoff == null || cancelled()) return;
+        c.handoff = handoff;
+        c.live = ViewportInk.world(
+          grid: w.grid,
+          brush: _wash,
+          diameter: c.width / w.pitch,
+          color: c.color,
+          seed: c.id,
+          pigment: handoff.base,
+          samples: c.projected,
+          repaint: () {
+            final live = c.live;
+            if (live == null || live.closed) {
+              c.handoff?.finish(null);
+              return;
+            }
+            if (live.hasPigment) c.handoff?.finish(live.pigmentFor(w.grid));
+            if (!cancelled()) _ink.value++;
+          },
+        );
+        if (c != _drawing) c.live!.advanceWorld(lifted: true);
+        _ink.value++;
+      } catch (_) {
+        c.handoff?.finish(null);
+        widget.onEvent?.call('previewError', c.id);
+      } finally {
+        c.starting = false;
+      }
+      return;
+    }
     final previous = _pending.firstOrNull;
     final c = _pending.length > 1 ? _pending[1] : _drawing;
     if (c == null ||
@@ -373,6 +426,9 @@ class WorldPadState extends State<WorldPad> {
     }
     final c = _drawing = _Contact(++_number, e, widget);
     widget.onEvent?.call('down', c.id);
+    if (widget.book.adaptive && c.wash) {
+      c.window = AdaptiveWindow.fit(visibleArea, zoom * _dpr, c.width);
+    }
     c.add(e, toWorld(e.localPosition));
     if (c.wash) unawaited(_startLive());
     _ink.value++;
@@ -410,6 +466,7 @@ class WorldPadState extends State<WorldPad> {
     final c = _drawing;
     if (c == null) return;
     _drawing = null;
+    c.handoff?.finish(null);
     c.live?.dispose();
     _ink.value++;
     widget.onEvent?.call('cancel', c.id);
@@ -444,6 +501,8 @@ class WorldPadState extends State<WorldPad> {
             color: c.color,
             width: c.width,
           ),
+          window: c.window,
+          handoff: c.handoff,
         );
       } else {
         await book.pen(c.penSamples, color: c.color, width: c.width);
@@ -469,6 +528,11 @@ class WorldPadState extends State<WorldPad> {
     }
     if (!mounted || !_pending.contains(c)) return;
     c.done = true;
+    if (book.adaptive) {
+      c.handoff = null;
+      c.live?.releasePigment();
+      unawaited(_startLive());
+    }
     widget.onEvent?.call('commit', c.id);
     _request();
   }
@@ -539,11 +603,12 @@ class WorldPadState extends State<WorldPad> {
   void _guide(Canvas canvas, _Contact c) {
     final live = c.live;
     if (live != null) {
-      final at = _toView(live.grid.origin);
+      final step = c.window?.pitch ?? 1.0;
+      final at = _toView(live.grid.origin * step);
       canvas
         ..save()
         ..translate(at.dx, at.dy)
-        ..scale(zoom);
+        ..scale(zoom * step);
       final painted = live.paintWorld(canvas);
       canvas.restore();
       if (painted) {
@@ -686,6 +751,9 @@ class _Contact {
   bool shown = false, done = false, hasLength = false;
   bool starting = false;
   ViewportInk? live;
+  AdaptiveWindow? window;
+  WetHandoff? handoff;
+  final projected = <RevealPoint>[];
   int? previewParent;
   int lastUpdate = -1;
 
@@ -743,6 +811,7 @@ class _Contact {
           ? (point - prior.point).distance * 1e6 / (elapsed - prior.micros)
           : prior.speed,
     ));
+    if (window != null) projected.add(window!.sample(samples.last));
     if (prior != null) {
       final d = point - samples.first.point;
       if (rectangle) {

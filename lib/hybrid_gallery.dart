@@ -11,8 +11,11 @@ Future<void> _visitHybrid(
   if (!context.mounted) return;
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
-      builder: (_) =>
-          HybridEditor(directory: project.canvas, title: project.title),
+      builder: (_) => HybridEditor(
+        directory: project.canvas,
+        title: project.title,
+        adaptive: project.adaptive,
+      ),
     ),
   );
   await FileImage(File('${project.canvas.path}/cover.png')).evict();
@@ -41,8 +44,8 @@ extension _HybridGroup on _GalleryPageState {
     });
   }
 
-  Future<void> _createHybrid(String name) async {
-    final created = await _hybrids.create(name);
+  Future<void> _createHybrid(String name, {bool adaptive = false}) async {
+    final created = await _hybrids.create(name, adaptive: adaptive);
     try {
       if (mounted) await _visitHybrid(context, _hybrids, created.id);
     } finally {
@@ -250,6 +253,9 @@ class _HybridShelfState extends State<_HybridShelf> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    subtitle: item.adaptive
+                        ? const Text('Adaptive · experimental')
+                        : null,
                     enabled: !_busy,
                     onTap: () => _run(
                       () => _visitHybrid(context, widget.projects, item.id),

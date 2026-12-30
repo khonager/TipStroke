@@ -8,19 +8,20 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:crypto/crypto.dart' show sha256;
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals;
 
 import '../brush_catalog.dart';
 import '../paint_presets.dart';
 import '../sketch.dart' show RevealPoint, Sketch, PathCommand;
 import '../vector_source.dart';
-import '../viewport_ink.dart' show ViewportGrid;
+import '../viewport_ink.dart' show ViewportGrid, ViewportRaster;
 import 'paint_patch.dart';
 import 'paint_stream.dart';
 import 'png_writer.dart';
 import 'world_index.dart';
 
 part 'world_view.dart';
+part 'world_adaptive.dart';
 part 'export_progress.dart';
 part 'world_store.dart';
 part 'world_geometry.dart';
@@ -174,9 +175,10 @@ class WorldBook extends ChangeNotifier {
   static Future<WorldBook> open(
     Directory directory, {
     int tileCapacity = 32,
+    bool adaptive = false,
     void Function(String point)? onStage,
   }) async {
-    final disk = await _Disk.open(directory, tileCapacity, onStage);
+    final disk = await _Disk.open(directory, tileCapacity, onStage, adaptive);
     final book = WorldBook._(disk);
     try {
       disk.mount(book);
@@ -190,7 +192,34 @@ class WorldBook extends ChangeNotifier {
   int get revision => _revision;
   bool get isClosed => _closed;
   bool get persistent => _disk != null;
-  int get paintedCells => _disk?.refs.length ?? _paint.tiles.length;
+  bool get adaptive => _disk?.adaptive != null;
+  int get paintedCells =>
+      _disk?.adaptive?._active.length ??
+      _disk?.refs.length ??
+      _paint.tiles.length;
+  int get adaptiveCacheBytes => _disk?.adaptive?.bytes ?? 0;
+
+  Future<WetHandoff?> prepareWash(
+    AdaptiveWindow window,
+    bool Function() cancelled,
+  ) async {
+    final disk = _disk;
+    if (disk == null || disk.adaptive == null || busy || isClosed) return null;
+    final rev = revision;
+    void guard() {
+      if (cancelled() || rev != revision || isClosed || busy)
+        throw const WorldCancelled();
+    }
+
+    try {
+      final map = await disk.adaptive!.pigment(disk, window, guard);
+      guard();
+      return WetHandoff._(window, rev, map);
+    } on WorldCancelled {
+      return null;
+    }
+  }
+
   int get revisionCount => _disk?.records.length ?? _commands.length;
   int get residentCommands => _commands.length;
   int get sampleCachePeak => _disk?.peak ?? _paint.tiles.length;
@@ -200,16 +229,36 @@ class WorldBook extends ChangeNotifier {
   Future<Uint32List?> _read(_Cell c) async =>
       _disk == null ? _paint.tiles[c] : await _disk.read(c);
   Future<Uint32List?> readTile(int tx, int ty) async {
-    final src = await _read((tx, ty));
-    return src == null ? null : Uint32List.fromList(src);
+    while (true) {
+      final rev = revision;
+      try {
+        final src = adaptive
+            ? await _disk!.adaptive!.tile(_disk, (
+                1.0,
+                tx,
+                ty,
+              ), () => _check(this, rev))
+            : await _read((tx, ty));
+        return src == null ? null : Uint32List.fromList(src);
+      } on _Interrupted {
+        continue;
+      }
+    }
   }
 
-  Future<int> readPixel(int x, int y) async =>
-      (await _read((
-        (x / _side).floor(),
-        (y / _side).floor(),
-      )))?[(y % _side) * _side + x % _side] ??
-      0;
+  Future<int> readPixel(int x, int y) async {
+    final key = ((x / _side).floor(), (y / _side).floor());
+    if (adaptive)
+      return (await readTile(key.$1, key.$2))?[(y % _side) * _side +
+              x % _side] ??
+          0;
+    return (await _read((
+          (x / _side).floor(),
+          (y / _side).floor(),
+        )))?[(y % _side) * _side + x % _side] ??
+        0;
+  }
+
   Future<VectorSource?> readLogo(String id) async =>
       _disk == null ? _logos[id]?.source : (await _disk.logo(id))?.source;
   int _epoch = 0, _editing = 0;
@@ -309,9 +358,32 @@ class WorldBook extends ChangeNotifier {
     return _schedule(() => _append(line));
   }
 
-  Future<void> wash(WorldStroke command) {
+  Future<void> wash(
+    WorldStroke command, {
+    AdaptiveWindow? window,
+    WetHandoff? handoff,
+  }) {
     if (gradeOf(command.brush) != WorldGrade.hybrid)
       throw UnsupportedError('Unverified recipe. Open a paint drawing.');
+    if (adaptive) {
+      var w = window;
+      if (w == null || !w.contains(command)) {
+        var bounds = Rect.fromPoints(
+          command.samples.first.point,
+          command.samples.first.point,
+        );
+        for (final p in command.samples) {
+          bounds = bounds.expandToInclude(Rect.fromPoints(p.point, p.point));
+        }
+        w = AdaptiveWindow.fit(
+          bounds,
+          window == null ? 1 : 1 / window.pitch,
+          command.width,
+        );
+      }
+      final op = _PaintRequest(command, w, handoff);
+      return _schedule(() => _append(op));
+    }
     return _schedule(() => _append(command));
   }
 
@@ -477,7 +549,7 @@ class WorldBook extends ChangeNotifier {
   Future<void> export(
     IOSink out,
     Rect area,
-    int density, {
+    num density, {
     void Function()? check,
     WorldExportProgress? progress,
   }) => _export(this, out, area, density, check, progress);
