@@ -59,9 +59,8 @@ class WorldPad extends StatefulWidget {
   final WorldBook book;
   final bool wash, rectangle;
   final LibraryBrush? brush;
-  LibraryBrush get pigmentTip => book.adaptive && wash && brush != null
-      ? brush!
-      : _wash;
+  LibraryBrush get pigmentTip =>
+      book.adaptive && wash && brush != null ? brush! : _wash;
   final VoidCallback? onCamera, onFirstView;
   final int color;
   final double width;
@@ -877,15 +876,26 @@ class WorldPadState extends State<WorldPad> {
       ..scale(zoom);
     // Only the narrow processing trace is visible during worker startup.
     // It cannot resemble a broad, opaque substitute for the wash.
-    if (c.wash) c.guidePaint.strokeWidth = 1.5 / zoom;
-    if (!c.hasLength) {
-      canvas.drawCircle(
-        Offset.zero,
-        c.wash ? 1.5 / zoom : c.width / 2,
-        c.guidePaint..style = PaintingStyle.fill,
+    if (!c.wash) {
+      drawRoundPen(
+        canvas,
+        c.samples.first.point,
+        1,
+        c.penSamples,
+        c.width,
+        c.color,
       );
     } else {
-      canvas.drawPath(c.guide, c.guidePaint..style = PaintingStyle.stroke);
+      c.guidePaint.strokeWidth = 1.5 / zoom;
+      if (!c.hasLength) {
+        canvas.drawCircle(
+          Offset.zero,
+          1.5 / zoom,
+          c.guidePaint..style = PaintingStyle.fill,
+        );
+      } else {
+        canvas.drawPath(c.guide, c.guidePaint..style = PaintingStyle.stroke);
+      }
     }
     canvas.restore();
     if (!c.shown) {
@@ -993,9 +1003,7 @@ class _Contact {
         ..strokeWidth = pad.width
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
-        ..color = pad.wash
-            ? AppAccents.processingTrail
-            : Color(pad.color).withValues(alpha: .55));
+        ..color = AppAccents.processingTrail);
   final int id, pointer, start, color;
   final double width;
   final bool wash, rectangle;
@@ -1066,7 +1074,7 @@ class _Contact {
           : prior.speed,
     ));
     if (window != null) projected.add(window!.sample(samples.last));
-    if (prior != null) {
+    if (wash && prior != null) {
       final d = point - samples.first.point;
       if (rectangle) {
         hasLength = d != Offset.zero;

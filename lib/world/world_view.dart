@@ -84,7 +84,18 @@ Future<Image?> _image(
         await book._projection.draw(book, revision, c, r.topLeft, d, object);
         _check(book, revision);
       } else {
-        object.draw(c, r.topLeft, d);
+        if (reuse && object is _Line) {
+          drawRoundPen(
+            c,
+            r.topLeft,
+            d,
+            object.samples,
+            object.width,
+            object.color,
+          );
+        } else {
+          object.draw(c, r.topLeft, d);
+        }
       }
     }
     checkView?.call();

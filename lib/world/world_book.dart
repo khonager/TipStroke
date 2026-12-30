@@ -175,33 +175,70 @@ class _Line implements _Geometry {
   // Build the outline at the requested density. Subtract the camera's
   // origin in double precision *before* passing anything to the GPU.
   void draw(Canvas canvas, Offset origin, double density) {
-    final outline = Path();
-    Offset? from;
-    var prior = 0.0;
-    for (final s in samples) {
-      final p = (s.point - origin) * density;
-      final radius =
-          width * density * (.2 + .8 * s.pressure.clamp(0.0, 1.0)) / 2;
-      if (from != null && from != p) {
-        final d = p - from;
-        final n = Offset(-d.dy, d.dx) / d.distance;
-        final a = from + n * prior,
-            b = from - n * prior,
-            c = p - n * radius,
-            e = p + n * radius;
-        outline
-          ..moveTo(a.dx, a.dy)
-          ..lineTo(b.dx, b.dy)
-          ..lineTo(c.dx, c.dy)
-          ..lineTo(e.dx, e.dy)
-          ..close();
-      }
-      outline.addOval(Rect.fromCircle(center: p, radius: radius));
-      prior = radius;
-      from = p;
-    }
-    canvas.drawPath(outline, Paint()..color = Color(color));
+    drawRoundPen(
+      canvas,
+      origin,
+      density,
+      samples,
+      width,
+      color,
+      display: false,
+    );
   }
+}
+
+/// Draw the same pressure envelope during contact and in the tile cache.
+/// Export retains the original single path. On screen, a dense turn can
+/// cover one pixel with hundreds of same-winding discs and connectors.
+/// Bound the winding count for stencil renderers, preserving the connector
+/// across batches. Apply contact alpha once, even when batches overlap.
+void drawRoundPen(
+  Canvas canvas,
+  Offset origin,
+  double density,
+  List<RevealPoint> samples,
+  double width,
+  int color, {
+  bool display = true,
+}) {
+  const batch = 48;
+  final split = display && samples.length > batch;
+  final group = split && (color >>> 24) != 255;
+  if (group) canvas.saveLayer(null, Paint()..color = Color(color));
+  final ink = Paint()..color = Color(group ? color | 0xff000000 : color);
+  var outline = Path();
+  int count = 0;
+  Offset? from;
+  var prior = 0.0;
+  for (final s in samples) {
+    if (split && count == batch) {
+      canvas.drawPath(outline, ink);
+      outline = Path();
+      count = 0;
+    }
+    count++;
+    final p = (s.point - origin) * density;
+    final radius = width * density * (.2 + .8 * s.pressure.clamp(0.0, 1.0)) / 2;
+    if (from != null && from != p) {
+      final d = p - from;
+      final n = Offset(-d.dy, d.dx) / d.distance;
+      final a = from + n * prior,
+          b = from - n * prior,
+          c = p - n * radius,
+          e = p + n * radius;
+      outline
+        ..moveTo(a.dx, a.dy)
+        ..lineTo(b.dx, b.dy)
+        ..lineTo(c.dx, c.dy)
+        ..lineTo(e.dx, e.dy)
+        ..close();
+    }
+    outline.addOval(Rect.fromCircle(center: p, radius: radius));
+    prior = radius;
+    from = p;
+  }
+  canvas.drawPath(outline, ink);
+  if (group) canvas.restore();
 }
 
 /// Two independent planes: editable pressure pen above native-density
