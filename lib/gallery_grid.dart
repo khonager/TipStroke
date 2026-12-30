@@ -333,16 +333,32 @@ extension _GalleryGrid on _GalleryPageState {
                         : (empty ? 'New prototype' : GalleryCategory.prototype.label));
             final count = hybrid ? _canvases.length : _boards.length;
             final subtitle = hybrid
-                ? canvas != null || empty ? 'Open canvas'
-                  : count == 0 ? 'New Hybrid' : count == 1 ? '1 canvas' : '$count canvases'
-                : board?.pageCount ?? (count == 0
-                    ? (empty ? 'Link screens' : 'New prototype')
-                    : count == 1 ? '1 prototype' : '$count prototypes');
-            final VoidCallback? open = busy || editingView || selecting ? null
-                : canvas != null ? () => _openHybrid(canvas)
-                : hybrid ? (empty ? _newHybrid : _openHybrids)
-                : board != null ? () => _openBoard(board)
-                : empty ? _newPrototype : _openPrototypes;
+                ? canvas?.adaptive == true
+                      ? 'Adaptive Hybrid'
+                      : canvas != null || empty
+                      ? 'Open canvas'
+                      : count == 0
+                      ? 'New Hybrid'
+                      : count == 1
+                      ? '1 canvas'
+                      : '$count canvases'
+                : board?.pageCount ??
+                      (count == 0
+                          ? (empty ? 'Link screens' : 'New prototype')
+                          : count == 1
+                          ? '1 prototype'
+                          : '$count prototypes');
+            final VoidCallback? open = busy || editingView || selecting
+                ? null
+                : canvas != null
+                ? () => _openHybrid(canvas)
+                : hybrid
+                ? (empty ? _newHybrid : _openHybrids)
+                : board != null
+                ? () => _openBoard(board)
+                : empty
+                ? _newPrototype
+                : _openPrototypes;
             final cover = hybrid
                 ? _HybridCover(canvas ?? _canvases.firstOrNull)
                 : board != null

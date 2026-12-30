@@ -16,8 +16,9 @@ Future<NewDrawing?> showNewDrawingDialog(
   Future<void> Function()? fromImage,
   Future<void> Function(NewDrawing)? fromVector,
   Future<void> Function(NewDrawing)? fromPrototype,
-  Future<void> Function(String)? fromHybrid,
+  Future<void> Function(String, {required bool adaptive})? fromHybrid,
   String hybridTitle = 'Hybrid canvas',
+  String adaptiveTitle = 'Adaptive Hybrid',
   bool prototypeOnly = false,
 }) async {
   final display = View.of(context).physicalSize;
@@ -27,7 +28,7 @@ Future<NewDrawing?> showNewDrawingDialog(
   await presets.load();
   if (!context.mounted) return null;
   bool imageRequested = false, vectorRequested = false, prototypeRequested = false;
-  String? hybridRequested;
+  ({String name, bool adaptive})? hybridRequested;
   final choice = await showDialog<NewDrawing>(
     context: context,
     builder: (dialog) => _NewDrawingDialog(
@@ -36,7 +37,10 @@ Future<NewDrawing?> showNewDrawingDialog(
       budget,
       prototypeOnly: prototypeOnly,
       hybridTitle: hybridTitle,
-      onHybrid: fromHybrid == null ? null : (title) => hybridRequested = title,
+      adaptiveTitle: adaptiveTitle,
+      onHybrid: fromHybrid == null
+          ? null
+          : (choice) => hybridRequested = choice,
       onPrototype: fromPrototype == null ? null : () => prototypeRequested = true,
       onVector: fromVector == null ? null : () => vectorRequested = true,
       fromImage: fromImage == null
@@ -49,7 +53,10 @@ Future<NewDrawing?> showNewDrawingDialog(
   );
   if (imageRequested && context.mounted) await fromImage!();
   if (hybridRequested != null && context.mounted) {
-    await fromHybrid!(hybridRequested!);
+    await fromHybrid!(
+      hybridRequested!.name,
+      adaptive: hybridRequested!.adaptive,
+    );
     return null;
   }
   if (prototypeRequested && choice != null && context.mounted) {
@@ -73,13 +80,14 @@ class _NewDrawingDialog extends StatefulWidget {
     this.onPrototype,
     this.onHybrid,
     required this.hybridTitle,
+    required this.adaptiveTitle,
     required this.prototypeOnly,
   });
   final int budget;
   final VoidCallback? fromImage, onVector, onPrototype;
   final bool prototypeOnly;
-  final ValueChanged<String>? onHybrid;
-  final String hybridTitle;
+  final ValueChanged<({String name, bool adaptive})>? onHybrid;
+  final String hybridTitle, adaptiveTitle;
   final CanvasPresets preferences;
   final List<DrawingPreset> builtIns;
   @override
@@ -93,7 +101,12 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
       height = TextEditingController(),
       presetName = TextEditingController();
   PageLayout? pageLayout;
-  bool vector = false, hybrid = false;
+  bool vector = false;
+  String? hybridKind;
+  bool get hybrid => hybridKind != null;
+  bool get adaptive => hybridKind == 'adaptive';
+  String get hybridTitle =>
+      adaptive ? widget.adaptiveTitle : widget.hybridTitle;
   late bool prototype = widget.prototypeOnly;
   static const ratios = {
     'Square · 1:1': (width: 512, height: 512),
@@ -370,12 +383,23 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
     );
     final projectKind = DropdownButtonFormField<String>(
       isExpanded: true,
-      initialValue: hybrid ? 'hybrid' : prototype ? 'prototype' : vector ? 'vector' : pageLayout?.name ?? 'single',
+      initialValue:
+          hybridKind ??
+          (prototype
+              ? 'prototype'
+              : vector
+              ? 'vector'
+              : pageLayout?.name ?? 'single'),
       decoration: const InputDecoration(labelText: 'Page layout'),
       items: [
         const DropdownMenuItem(value: 'single', child: Text('Single canvas')),
-        if (widget.onHybrid != null)
+        if (widget.onHybrid != null) ...[
           const DropdownMenuItem(value: 'hybrid', child: Text('Hybrid · open canvas')),
+          const DropdownMenuItem(
+            value: 'adaptive',
+            child: Text('Adaptive Hybrid'),
+          ),
+        ],
         if (widget.onPrototype != null || widget.prototypeOnly)
           const DropdownMenuItem(value: 'prototype', child: Text('Prototype · linked pages')),
         if (widget.onVector != null)
@@ -383,18 +407,21 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
         for (final layout in PageLayout.values)
           DropdownMenuItem(value: layout.name, child: Text('Pages · ${layout.label}')),
       ],
-      onChanged: saving ? null : (value) => setState(() {
-        final nextHybrid = value == 'hybrid';
-        if (nextHybrid && name.text == 'Untitled') {
-          name.text = widget.hybridTitle;
-        } else if (hybrid && !nextHybrid && name.text == widget.hybridTitle) {
-          name.text = 'Untitled';
-        }
-        hybrid = nextHybrid;
-        vector = value == 'vector';
-        prototype = value == 'prototype';
-        pageLayout = hybrid || prototype || vector || value == 'single' ? null : PageLayout.values.byName(value!);
-      }),
+      onChanged: saving
+          ? null
+          : (value) => setState(() {
+              final defaultName =
+                  name.text == (hybrid ? hybridTitle : 'Untitled');
+              hybridKind = value == 'hybrid' || value == 'adaptive'
+                  ? value
+                  : null;
+              if (defaultName) name.text = hybrid ? hybridTitle : 'Untitled';
+              vector = value == 'vector';
+              prototype = value == 'prototype';
+              pageLayout = hybrid || prototype || vector || value == 'single'
+                  ? null
+                  : PageLayout.values.byName(value!);
+            }),
     );
     return AlertDialog(
       title: Row(
@@ -430,7 +457,11 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                   children: [
                     nameField, projectKind,
                     const SizedBox(height: 16),
-                    const Text('Draw beyond the screen with scalable lines and watercolor. No fixed canvas size.'),
+                    Text(
+                      adaptive
+                          ? 'The pressure-sensitive pen and shapes scale freely. Watercolor mixes at working resolution and can look softer when enlarged.'
+                          : 'Draw beyond the screen with scalable lines and watercolor. No fixed canvas size.',
+                    ),
                     const SizedBox(height: 8),
                     Text('Experimental · Saved separately in Hybrid on this device.',
                         style: Theme.of(context).textTheme.bodySmall),
@@ -486,24 +517,29 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
           onPressed: saving || (!hybrid && dims == null)
               ? null
               : () {
-                if (hybrid) {
-                  final title = name.text.trim();
-                  widget.onHybrid!(title.isEmpty ? widget.hybridTitle : title);
-                  Navigator.pop(context);
-                  return;
-                }
-                if (dims == null) return;
-                if (vector) widget.onVector!();
-                if (prototype) widget.onPrototype?.call();
-                Navigator.pop(context, (
-                  name: name.text.trim().isEmpty
-                      ? (prototype ? 'Untitled prototype' : 'Untitled drawing')
-                      : name.text.trim(),
-                  width: dims.width,
-                  height: dims.height,
-                  layout: pageLayout,
-                ));
-              },
+                  if (hybrid) {
+                    final title = name.text.trim();
+                    widget.onHybrid!((
+                      name: title.isEmpty ? hybridTitle : title,
+                      adaptive: adaptive,
+                    ));
+                    Navigator.pop(context);
+                    return;
+                  }
+                  if (dims == null) return;
+                  if (vector) widget.onVector!();
+                  if (prototype) widget.onPrototype?.call();
+                  Navigator.pop(context, (
+                    name: name.text.trim().isEmpty
+                        ? (prototype
+                              ? 'Untitled prototype'
+                              : 'Untitled drawing')
+                        : name.text.trim(),
+                    width: dims.width,
+                    height: dims.height,
+                    layout: pageLayout,
+                  ));
+                },
           icon: const TipIcon(Icons.check_rounded),
           label: const Text('Create'),
         ),

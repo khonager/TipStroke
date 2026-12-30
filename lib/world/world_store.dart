@@ -41,7 +41,8 @@ class _Step {
 }
 
 class _Disk {
-  _Disk(this.root, this.cap, this.onStage);
+  _Disk(this.root, this.cap, this.onStage, this.adaptive);
+  _Adaptive? adaptive;
   final Directory root;
   final int cap;
   final void Function(String)? onStage;
@@ -68,11 +69,21 @@ class _Disk {
     Directory dir,
     int cap,
     void Function(String)? hook,
+    bool adaptive,
   ) async {
     if (cap <= 0) throw ArgumentError.value(cap);
-    final folder = Directory('${dir.path}/tip-world-lab-1');
+    final folder = Directory(
+      '${dir.path}/${adaptive ? 'tip-world-adaptive-1' : 'tip-world-lab-1'}',
+    );
+    final other = Directory(
+      '${dir.path}/${adaptive ? 'tip-world-lab-1' : 'tip-world-adaptive-1'}',
+    );
+    if (await other.exists())
+      throw const FormatException(
+        'This drawing needs its original Hybrid renderer',
+      );
     await folder.create(recursive: true);
-    final disk = _Disk(folder, cap, hook);
+    final disk = _Disk(folder, cap, hook, adaptive ? _Adaptive() : null);
     disk._path = await folder.resolveSymbolicLinks();
     if (!_acquired.add(disk._path))
       throw StateError('World document already open');
@@ -93,6 +104,7 @@ class _Disk {
     } finally {
       _acquired.remove(_path);
       _lock = null;
+      adaptive?.clear();
       cache.clear();
       _sources.clear();
     }
@@ -154,7 +166,7 @@ class _Disk {
   }) async {
     final seq = generation + 1, slot = 1 - _slot;
     final body = jsonEncode({
-      'format': 1,
+      'format': adaptive == null ? 1 : 2,
       'seq': seq,
       'tip': tip,
       'depth': depth,
@@ -186,7 +198,7 @@ class _Disk {
         final row = jsonDecode(await file.readAsString());
         if (_hash(utf8.encode(row[0])) != row[1]) throw const FormatException();
         final data = jsonDecode(row[0]) as _Doc;
-        if (data['format'] != 1 ||
+        if (data['format'] != (adaptive == null ? 1 : 2) ||
             data['seq'] is! int ||
             data['depth'] is! int ||
             data['position'] is! int)
@@ -228,9 +240,13 @@ class _Disk {
         if (id != null) throw const FormatException('Truncated history');
         final staged = <_Cell, String>{};
         final logos = <String, String>{};
+        final recovered = adaptive == null ? null : _Adaptive();
         for (final step in chain.reversed.take(pos)) {
-          _reduce(await _json(step.hash), true, staged, logos);
+          final node = await _json(step.hash);
+          _reduce(node, true, staged, logos);
+          recovered?.install(node, true);
         }
+        adaptive = recovered;
         records.addAll(chain.reversed);
         refs.addAll(staged);
         logoRefs.addAll(logos);
@@ -316,6 +332,7 @@ class _Disk {
 
   void _install(WorldBook book, int i, _Step step, _Doc node, bool forward) {
     _reduce(node, forward, refs, logoRefs, active: true);
+    adaptive?.install(node, forward);
     if (step.name != null) _sources.remove(step.name);
     if (step.kind == 'line' || step.kind == 'logo') {
       if (forward) {
@@ -340,10 +357,14 @@ class _Disk {
         decoded is Uint8List ? decoded : Uint8List.fromList(decoded),
       );
     }
+    _remember(hash, tile);
+    return tile;
+  }
+
+  void _remember(String hash, Uint32List tile) {
     cache[hash] = tile;
     if (cache.length > cap) cache.remove(cache.keys.first);
     peak = math.max(peak, cache.length);
-    return tile;
   }
 
   Future<String> _source(Object item) async {
@@ -495,7 +516,9 @@ class _Disk {
     }
   }
 
-  Future<void> _edit(WorldBook book, Object cmd) async {
+  Future<void> _edit(WorldBook book, Object request) async {
+    final op = request is _PaintRequest ? request : null;
+    final cmd = op?.stroke ?? request;
     final guard = book._guard;
     guard();
     final (kind, name, box) = switch (cmd) {
@@ -509,7 +532,11 @@ class _Disk {
     onStage?.call('sourceStaged');
     guard();
     final inputs = _created!.toSet();
-    final staged = cmd is WorldStroke
+    final adaptiveState = op == null
+        ? null
+        : await adaptive!.stage(this, op, book.revision, guard);
+    if (op != null) inputs.addAll(_created!);
+    final staged = cmd is WorldStroke && op == null
         ? await _bake(cmd, refs, guard)
         : <_Cell, String>{};
     // Streaming can rewrite a cell many times. Keep just the last version.
@@ -525,6 +552,7 @@ class _Disk {
       'before': logoRefs[name],
       'src': src,
       'box': [box.left, box.top, box.right, box.bottom],
+      ...?adaptiveState,
       'tiles': [
         for (final c in staged.keys) [c.$1, c.$2, refs[c], staged[c]],
       ],
@@ -553,6 +581,26 @@ class _Disk {
   /// Rebuild derived storage without advancing the revision or changing sources.
   /// Require original tile hashes, including hidden RGB, for every contact.
   Future<void> repair(void Function() guard) async {
+    if (adaptive != null) {
+      final scratch = _Adaptive();
+      for (int i = 0; i < records.length; i++) {
+        guard();
+        if (records[i].kind != 'wash') continue;
+        final row = await _json(records[i].hash);
+        final op = _PaintRequest(
+          await wet(i),
+          AdaptiveWindow.read(row['window']),
+          null,
+        );
+        final trial = await scratch.stage(this, op, i, guard, repair: true);
+        if (jsonEncode(trial['wet']) != jsonEncode(row['wet']))
+          throw StateError('Pigment diverged at contact ${i + 1}');
+        scratch.install(row, true);
+      }
+      adaptive!.clear();
+      cache.clear();
+      return;
+    }
     final replay = <_Cell, String>{};
     cache.clear();
     for (int i = 0; i < records.length; i++) {

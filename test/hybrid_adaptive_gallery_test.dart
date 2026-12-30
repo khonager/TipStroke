@@ -1,0 +1,248 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:ink_lab/editor_chrome.dart';
+import 'package:ink_lab/gallery_page.dart';
+import 'package:ink_lab/gallery_store.dart';
+import 'package:ink_lab/hybrid_editor.dart';
+import 'package:ink_lab/hybrid_projects.dart';
+import 'package:ink_lab/sample_drawings.dart';
+import 'package:ink_lab/world/world_pad.dart';
+
+import 'support/prototype_cleanup.dart';
+
+Finder _key(String name) => find.byKey(ValueKey(name));
+
+Future<void> _wait(WidgetTester t, bool Function() done) async {
+  for (var i = 0; i < 1500; i++) {
+    await t.pump(const Duration(milliseconds: 20));
+    if (done()) return;
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+  }
+  fail('Timed out waiting for a gallery transition or adaptive canvas I/O.');
+}
+
+Future<void> _ready(WidgetTester t, Finder target) async {
+  await _wait(t, () {
+    final matches = target.evaluate();
+    if (matches.length != 1) return false;
+    final route = ModalRoute.of(matches.single);
+    return route?.isCurrent == true &&
+        route?.animation?.isCompleted == true &&
+        find.byType(LinearProgressIndicator).evaluate().isEmpty;
+  });
+  await t.pump(const Duration(milliseconds: 300));
+}
+
+void main() {
+  late Directory support;
+  late GalleryStore gallery;
+  late HybridProjects projects;
+
+  setUp(() {
+    support = Directory.systemTemp.createTempSync(
+      'tipstroke-adaptive-gallery-',
+    );
+    gallery = GalleryStore(Directory('${support.path}/flutter-ink-lab'));
+    projects = HybridProjects(gallery.root);
+  });
+
+  tearDown(() {
+    if (support.existsSync()) support.deleteSync(recursive: true);
+  });
+
+  test(
+    'adaptive IDs stay outside legacy discovery and reject mismatched metadata',
+    () async {
+      await gallery.initialize();
+      final legacy = await projects.create('Old canvas');
+      final legacyMeta = File('${legacy.canvas.parent.path}/project.json');
+      final before = await legacyMeta.readAsBytes();
+      final created = await projects.create('', adaptive: true);
+      expect(created.adaptive, isTrue);
+      expect(legacy.adaptive, isFalse);
+      expect(created.title, 'Adaptive Hybrid');
+      final oldId = RegExp(r'^h-[0-9a-f]{32}$');
+      expect(oldId.hasMatch(created.id), isFalse);
+      expect(oldId.hasMatch(legacy.id), isTrue);
+      await projects.rename(created.id, 'Red study');
+      final updated = await HybridProjects(gallery.root).open(created.id);
+      expect(updated.title, 'Red study');
+      expect(updated.adaptive, isTrue);
+
+      final meta = File('${created.canvas.parent.path}/project.json');
+      final valid = await meta.readAsString();
+      final fields = jsonDecode(valid) as Map;
+      fields.remove('format');
+      await meta.writeAsString(jsonEncode(fields));
+      expect((await projects.list()).single.id, legacy.id);
+      await expectLater(projects.open(created.id), throwsFormatException);
+      await expectLater(projects.delete(created.id), throwsFormatException);
+      expect(await created.canvas.exists(), isTrue);
+
+      await meta.writeAsString(valid);
+      await projects.delete(created.id);
+      expect(await created.canvas.exists(), isFalse);
+      expect(await legacyMeta.readAsBytes(), before);
+      expect((await projects.list()).single.id, legacy.id);
+    },
+  );
+
+  testWidgets(
+    'gallery opt-in, wash and pen, zoomed screen-size PNG and reopen',
+    (t) async {
+      t.view.devicePixelRatio = 2;
+      t.view.physicalSize = const Size(780, 1688);
+      addTearDown(t.view.reset);
+      await t.runAsync(() async {
+        await gallery.initialize();
+        await SampleLibrary(gallery).remove();
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          theme: tipStrokeTheme(),
+          home: GalleryPage(
+            supportDirectory: support,
+            editor: (_) => throw StateError('Entered the ordinary editor'),
+          ),
+        ),
+      );
+      await _ready(t, _key('gallery-hybrid'));
+      await t.tap(find.byTooltip('New drawing'));
+      await _ready(t, find.text('Single canvas'));
+      await t.tap(find.text('Single canvas'));
+      await t.pumpAndSettle();
+      expect(find.text('Hybrid · open canvas'), findsWidgets);
+      await t.tap(find.text('Adaptive Hybrid').last);
+      await t.pumpAndSettle();
+      expect(find.textContaining('working resolution'), findsOneWidget);
+      final field = find.widgetWithText(TextField, 'Drawing name');
+      expect(t.widget<TextField>(field).controller!.text, 'Adaptive Hybrid');
+      await t.enterText(field, 'Wash study');
+      await t.tap(find.text('Create'));
+      await _ready(t, _key('hybrid-ready'));
+      final pad = find.byType(WorldPad);
+      WorldPadState state() => t.state<WorldPadState>(pad);
+      final book = t.widget<WorldPad>(pad).book;
+      expect(book.adaptive, isTrue);
+      expect(
+        t.widget<HybridEditor>(find.byType(HybridEditor)).adaptive,
+        isTrue,
+      );
+      final center = t.getCenter(pad);
+      Future<void> ink(double y, int count) async {
+        final gesture = await t.startGesture(
+          center + Offset(-64, y),
+          kind: PointerDeviceKind.stylus,
+        );
+        await gesture.moveTo(center + Offset(0, y));
+        await gesture.moveTo(center + Offset(64, y));
+        await gesture.up();
+        await _wait(
+          t,
+          () => !state().pending && !state().refreshing && !book.busy,
+        );
+        expect(book.length, count);
+      }
+
+      await ink(-80, 1);
+      await t.tap(_key('hybrid-wash'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Watercolor Wash · Adaptive'), findsOneWidget);
+      await ink(0, 2);
+      final a = await t.startGesture(center - const Offset(96, 0), pointer: 41);
+      final b = await t.startGesture(center + const Offset(96, 0), pointer: 42);
+      await a.moveTo(center - const Offset(24, 0));
+      await b.moveTo(center + const Offset(24, 0));
+      await a.up();
+      await b.up();
+      await _wait(t, () => !state().refreshing);
+      expect(state().zoom, closeTo(.25, 1e-6));
+      expect(book.length, 2);
+
+      await t.tap(_key('hybrid-export'));
+      await t.pumpAndSettle();
+      expect(find.text('780 × 1688 px · PNG'), findsOneWidget);
+      expect(find.textContaining('1× uses screen pixels'), findsOneWidget);
+      await t.tap(find.text('4×'));
+      await t.pumpAndSettle();
+      expect(find.text('3120 × 6752 px · PNG'), findsOneWidget);
+      expect(find.text('Recompute watercolor'), findsNothing);
+      await t.tap(find.text('1×'));
+      await t.pumpAndSettle();
+      const media = MethodChannel('dev.tipstroke/media');
+      final messenger = t.binding.defaultBinaryMessenger;
+      Uint8List? output;
+      messenger.setMockMethodCallHandler(media, (call) async {
+        if (call.method != 'saveFileFromPath') return null;
+        output = File(call.arguments['path']).readAsBytesSync();
+        expect(call.arguments['verifyBytes'], output!.length);
+        return true;
+      });
+      try {
+        await t.tap(_key('hybrid-save-png'));
+        // A progress indicator remains behind the destination chooser.
+        await _wait(t, () => find.text('Files').evaluate().isNotEmpty);
+        await t.pump(const Duration(milliseconds: 350));
+        await t.tap(find.text('Files'));
+        await _wait(
+          t,
+          () => output != null && find.byType(AlertDialog).evaluate().isEmpty,
+        );
+      } finally {
+        messenger.setMockMethodCallHandler(media, null);
+      }
+      final png = img.decodePng(output!)!;
+      expect((png.width, png.height), (780, 1688));
+      expect(png.getPixel(0, 0).a, 0);
+      expect(png.getPixel(390, 804).a, greaterThan(0));
+      expect(png.getPixel(390, 844).a, greaterThan(0));
+      expect(book.length, 2);
+      await t.pumpAndSettle();
+      await t.binding.handlePopRoute();
+      await _ready(t, _key('gallery-hybrid'));
+      final item = (await t.runAsync(() => projects.list()))!.single;
+      expect(item.title, 'Wash study');
+      expect(item.adaptive, isTrue);
+      expect(item.cover?.lengthSync(), greaterThan(0));
+      expect(await t.runAsync(() => gallery.list()), isEmpty);
+
+      // Reenter with a desktop mouse and a different viewport.
+      t.view.physicalSize = const Size(2400, 1600);
+      await t.pumpAndSettle();
+      await t.tap(_key('gallery-hybrid'), kind: PointerDeviceKind.mouse);
+      final card = _key('hybrid-project:${item.id}');
+      await _ready(t, card);
+      expect(find.text('Adaptive · experimental'), findsOneWidget);
+      await t.tap(card, kind: PointerDeviceKind.mouse);
+      await _ready(t, _key('hybrid-ready'));
+      final restored = t.widget<WorldPad>(pad).book;
+      await _wait(t, () => !state().refreshing);
+      expect(restored.adaptive, isTrue);
+      expect(restored.length, 2);
+      expect(t.widget<WorldPad>(pad).wash, isTrue);
+      expect(state().zoom, closeTo(.25, 1e-6));
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await _wait(t, () => restored.length == 1 && !restored.busy);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Redo'), kind: PointerDeviceKind.mouse);
+      await _wait(
+        t,
+        () => restored.length == 2 && !restored.busy && !state().refreshing,
+      );
+      await t.pumpAndSettle();
+      await t.binding.handlePopRoute();
+      await _ready(t, card);
+      await disposePrototypeFixture(t, support);
+    },
+  );
+}

@@ -1,0 +1,274 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/world/paint_patch.dart';
+import 'package:ink_lab/world/world_book.dart';
+import 'package:ink_lab/world/world_export_file.dart';
+
+import 'world_export_test.dart' as native;
+import 'world_storage_test.dart' as fixture;
+
+const crop = Rect.fromLTWH(0, 0, 256, 256);
+
+WorldStroke scaled(WorldStroke s, double scale, Offset offset) => WorldStroke(
+  brush: s.brush,
+  seed: s.seed,
+  color: s.color,
+  width: s.width * scale,
+  opacity: s.opacity,
+  samples: [
+    for (final p in s.samples)
+      (
+        point: p.point * scale + offset,
+        pressure: p.pressure,
+        tilt: p.tilt,
+        direction: p.direction,
+        speed: p.speed * scale,
+        micros: p.micros,
+      ),
+  ],
+);
+
+Future<String> export(
+  WorldBook b,
+  Rect region,
+  double density, {
+  int factor = 1,
+}) async {
+  final out = await b.exportRegion(
+    await fixture.temp(),
+    region,
+    factor,
+    pixelDensity: density,
+  );
+  final bytes = await out.readAsBytes();
+  final codec = await instantiateImageCodec(bytes);
+  final im = (await codec.getNextFrame()).image;
+  expect(im.width, (region.width * (factor * density)).ceil());
+  expect(im.height, (region.height * (factor * density)).ceil());
+  final rgba = Uint8List.sublistView((await im.toByteData())!);
+  expect(rgba[3], 0);
+  expect(rgba.any((v) => v > 0), true);
+  im.dispose();
+  codec.dispose();
+  return sha256.convert(rgba).toString();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('working grid matches Pixel ARGB across world sizes and negative anchored positions', () async {
+    final original = native.native(1);
+    String? first;
+    for (final scale in [.5, 1.0, 8.0, 128.0, 1024.0]) {
+      final folder = await fixture.temp();
+      final book = await WorldBook.open(
+        folder,
+        adaptive: true,
+        tileCapacity: 4,
+      );
+      addTearDown(book.close);
+      final delta = Offset(-1024 * scale, 512 * scale);
+      final region = delta & Size(256 * scale, 256 * scale);
+      final w = AdaptiveWindow.fit(region, 1 / scale, 48 * scale);
+      expect(w.pitch, scale);
+      expect(w.grid.count, lessThanOrEqualTo(64));
+      for (final s in native.strokes) {
+        await book.wash(scaled(s, scale, delta), window: w);
+      }
+      final raw = (await book.prepareWash(w, () => false))!.base;
+      int mismatch = 0;
+      for (int y = 0; y < 256; y++)
+        for (int x = 0; x < 256; x++) {
+          final p = w.grid.project(
+            delta / scale + Offset(x.toDouble(), y.toDouble()),
+          );
+          final k = p.dy ~/ 128 * w.grid.columns + p.dx ~/ 128;
+          final v = raw[k]?[(y % 128) * 128 + x % 128] ?? 0;
+          if (original.layerPixel(0, x, y) != v) mismatch++;
+        }
+      expect(mismatch, 0, reason: 'Scale $scale');
+      final digest = await export(book, region, 1 / scale);
+      first ??= digest;
+      expect(digest, first);
+      await book.close();
+      await expectLater(WorldBook.open(folder), throwsFormatException);
+    }
+  });
+
+  test('mixed density paint survives panning, interleaved history, repair and restart', () async {
+    final folder = await fixture.temp();
+    var book = await WorldBook.open(folder, adaptive: true, tileCapacity: 3);
+    addTearDown(() => book.close());
+    Future<void> paintAt(int j, double density, Offset origin) async {
+      final item = fixture.stroke(
+        j,
+        near: origin,
+        width: j == 1 ? 15 : 51,
+        len: 108,
+      );
+      final area = Rect.fromCenter(center: origin, width: 170, height: 170);
+      await book.wash(
+        item,
+        window: AdaptiveWindow.fit(area, density, item.width),
+      );
+    }
+
+    await paintAt(0, 1, const Offset(105, 132));
+    await paintAt(1, 4, const Offset(128, 108));
+    final fine = await fixture.picture(book, crop, 4);
+    final mixed = AdaptiveWindow.fit(crop, .5, 51);
+    final pre = (await book.prepareWash(mixed, () => false))!.base;
+    expect(pre.values.expand((v) => v).any((p) => p != 0), true);
+    await paintAt(2, .5, const Offset(128, 118));
+    final three = await export(book, crop, 1, factor: 4);
+    expect(three, isNot(fine));
+    final clear = await fixture.picture(
+      book,
+      const Rect.fromLTWH(-600000, -600000, 128, 128),
+      2,
+    );
+    await paintAt(3, .5, const Offset(-600000, -600000));
+    expect(
+      await fixture.picture(
+        book,
+        const Rect.fromLTWH(-600000, -600000, 128, 128),
+        2,
+      ),
+      isNot(clear),
+    );
+    expect(await export(book, crop, 1, factor: 4), three);
+    await book.undo();
+    await book.undo();
+    expect(await fixture.picture(book, crop, 4), fine);
+    await book.redo();
+    expect(await export(book, crop, 1, factor: 4), three);
+    await book.close();
+    book = await WorldBook.open(folder, adaptive: true, tileCapacity: 3);
+    expect(book.length, 3);
+    expect(book.canRedo, true);
+    expect(await export(book, crop, 1, factor: 4), three);
+    await book.repairPigment();
+    expect(await export(book, crop, 1, factor: 4), three);
+    await book.redo();
+    await book.undo();
+    await book.pen(native.strokes.first.samples, color: 0xff000000, width: 3);
+    expect(book.canRedo, false);
+    final pen = await export(book, crop, 1, factor: 4);
+    expect(pen, isNot(three));
+    await book.undo();
+    expect(await export(book, crop, 1, factor: 4), three);
+    await book.redo();
+    expect(await export(book, crop, 1, factor: 4), pen);
+    expect(book.adaptiveCacheBytes, lessThanOrEqualTo(96 * 65536));
+    expect(book.sampleCachePeak, lessThanOrEqualTo(3));
+    await expectLater(
+      book.exportRegion(
+        await fixture.temp(),
+        crop,
+        1,
+        mode: WorldExportMode.recomputeWatercolor,
+      ),
+      throwsUnsupportedError,
+    );
+  });
+
+  test(
+    'cancelled source, tiles, export or head do not damage prior contacts',
+    () async {
+      final folder = await fixture.temp();
+      String? failAt;
+      late WorldBook book;
+      book = await WorldBook.open(
+        folder,
+        adaptive: true,
+        onStage: (phase) {
+          if (phase == failAt) book.cancelPending();
+        },
+      );
+      addTearDown(() => book.close());
+      await book.wash(native.strokes.first);
+      final hash = await export(book, crop, 1);
+      for (final stage in ['sourceStaged', 'tileStaged', 'headFlushed']) {
+        failAt = stage;
+        await expectLater(
+          book.wash(native.strokes.last),
+          throwsA(isA<WorldCancelled>()),
+        );
+        expect(book.length, 1);
+        expect(await export(book, crop, 1), hash);
+      }
+      failAt = null;
+      final scratch = await fixture.temp();
+      int calls = 0;
+      await expectLater(
+        book.exportRegion(
+          scratch,
+          crop,
+          4,
+          check: () {
+            if (++calls > 3) throw const WorldCancelled();
+          },
+        ),
+        throwsA(isA<WorldCancelled>()),
+      );
+      expect(scratch.listSync(), isEmpty);
+      await book.close();
+      book = await WorldBook.open(folder, adaptive: true);
+      expect(await export(book, crop, 1), hash);
+      await book.wash(native.strokes.last);
+      expect(book.length, 2);
+      await book.close();
+      final root = Directory('${folder.path}/tip-world-adaptive-1');
+      final head = File('${root.path}/head-0.json');
+      final body = jsonDecode(jsonDecode(await head.readAsString())[0]);
+      expect(body['format'], 2);
+      final latest = [
+        for (final slot in [0, 1]) File('${root.path}/head-$slot.json'),
+      ];
+      int seq(File file) =>
+          jsonDecode(jsonDecode(file.readAsStringSync())[0])['seq'];
+      latest.sort((a, b) => seq(b).compareTo(seq(a)));
+      await latest.first.writeAsString('interrupted');
+      book = await WorldBook.open(folder, adaptive: true);
+      expect(book.recoveredFrom, isNotNull);
+      expect(book.length, 1);
+      expect(await export(book, crop, 1), hash);
+    },
+  );
+  test(
+    'overscreen Wash includes offscreen pigment and no native-area bake',
+    () async {
+      const screen = Rect.fromLTWH(-320, -192, 640, 384);
+      for (final diameter in [4418.0, 65536.0]) {
+        final folder = await fixture.temp();
+        var book = await WorldBook.open(folder, adaptive: true);
+        addTearDown(() => book.close());
+        final grid = AdaptiveWindow.fit(screen, 1, diameter);
+        expect(grid.grid.count, lessThanOrEqualTo(64));
+        final first = fixture.stroke(0, width: diameter, len: 232, n: 8);
+        expect(grid.contains(first), isTrue);
+        await book.wash(first, window: grid);
+        expect(book.paintedCells, inInclusiveRange(1, grid.grid.count));
+        final far = (diameter * .12).floor();
+        final sample = await book.readPixel(far, 0);
+        expect(sample >>> 24, greaterThan(0), reason: 'No clipping to screen');
+        final frame = await fixture.picture(book, screen);
+        await book.undo();
+        expect(await book.readPixel(far, 0), 0);
+        await book.redo();
+        expect(await fixture.picture(book, screen), frame);
+        await book.close();
+        book = await WorldBook.open(folder, adaptive: true);
+        expect(await book.readPixel(far, 0), sample);
+        expect(await fixture.picture(book, screen), frame);
+        await book.repairPigment();
+        expect(await fixture.picture(book, screen), frame);
+      }
+    },
+  );
+}

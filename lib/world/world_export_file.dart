@@ -22,14 +22,22 @@ extension WorldRegionExport on WorldBook {
     Rect area,
     int density, {
     WorldExportMode mode = WorldExportMode.keepPigment,
+    double pixelDensity = 1,
     void Function()? check,
     WorldExportProgress? progress,
   }) async {
     if (density < 1 || area.isEmpty || !area.isFinite) {
       throw ArgumentError('Invalid export region');
     }
+    if (!pixelDensity.isFinite ||
+        pixelDensity <= 0 ||
+        (!adaptive && pixelDensity != 1))
+      throw ArgumentError.value(pixelDensity);
+    if (adaptive && mode != WorldExportMode.keepPigment)
+      throw UnsupportedError('Adaptive drawings preserve captured washes');
+    final scale = density * pixelDensity;
     int dimension(double extent) {
-      final pixels = extent * density;
+      final pixels = extent * scale;
       if (!pixels.isFinite || pixels <= 0 || pixels > 0x7fffffff) {
         throw RangeError('Region exceeds PNG dimensions');
       }
@@ -65,7 +73,7 @@ extension WorldRegionExport on WorldBook {
       sink.done.ignore();
       try {
         if (mode == WorldExportMode.keepPigment) {
-          await export(sink, area, density, check: guard, progress: progress);
+          await export(sink, area, scale, check: guard, progress: progress);
         } else {
           await exportProof(
             sink,

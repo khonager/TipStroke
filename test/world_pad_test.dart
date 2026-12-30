@@ -123,13 +123,17 @@ class _SavingBook extends WorldBook {
   bool rejectFirst = false;
 
   @override
-  Future<void> wash(WorldStroke command) async {
+  Future<void> wash(
+    WorldStroke command, {
+    AdaptiveWindow? window,
+    WetHandoff? handoff,
+  }) async {
     received.add(command);
     await release.future;
     if (rejectFirst && command == received.first) {
       throw const FileSystemException('Fixture write failure');
     }
-    return super.wash(command);
+    return super.wash(command, window: window, handoff: handoff);
   }
 }
 

@@ -723,6 +723,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       fromPrototype: stack == null ? _showPrototypes : null,
       fromHybrid: showInkExperiments && stack == null ? _createHybrid : null,
       hybridTitle: HybridProjects.nextTitle(_canvases),
+      adaptiveTitle: HybridProjects.nextTitle(_canvases, adaptive: true),
       fromVector: (drawing) async {
         final project = await store.create(drawing.name, initializeDrawing: (file) async {
           final doc = Sketch(width: drawing.width, height: drawing.height)

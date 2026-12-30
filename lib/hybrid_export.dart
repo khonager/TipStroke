@@ -19,12 +19,13 @@ Future<void> exportHybridRegion(
   BuildContext context,
   WorldBook book,
   Rect bounds,
-  bool Function() valid,
-) async {
+  bool Function() valid, {
+  double viewportDensity = 1,
+}) async {
   final result = await showDialog<String>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _RegionDialog(book, bounds, valid),
+    builder: (_) => _RegionDialog(book, bounds, valid, viewportDensity),
   );
   if (context.mounted && result != null) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
@@ -32,8 +33,9 @@ Future<void> exportHybridRegion(
 }
 
 class _RegionDialog extends StatefulWidget {
-  const _RegionDialog(this.book, this.area, this.valid);
+  const _RegionDialog(this.book, this.area, this.valid, this.viewportDensity);
   final bool Function() valid;
+  final double viewportDensity;
   final WorldBook book;
   final Rect area;
   @override
@@ -43,23 +45,44 @@ class _RegionDialog extends StatefulWidget {
 class _Cancelled implements Exception {}
 
 // Timing samples live only as long as the open drawing. No project writes.
-final _samples = Expando<WorldExportTimings>();
+final _samples = Expando<({double density, WorldExportTimings times})>();
 
 class _RegionState extends State<_RegionDialog> {
   WorldExportProgress? _job;
-  late final _times = _samples[widget.book] ??= WorldExportTimings();
+  late final WorldExportTimings _times;
   int _scale = 1;
   bool _repaint = false;
   bool _busy = false, _cancel = false, _rendering = false;
   String? _error;
-  int get _w => (widget.area.width * _scale).ceil();
-  int get _h => (widget.area.height * _scale).ceil();
-  bool get _newMix => _scale != 1 && _repaint && widget.book.paintedCells > 0;
+  int get _w => (widget.area.width * (_scale * widget.viewportDensity)).ceil();
+  int get _h => (widget.area.height * (_scale * widget.viewportDensity)).ceil();
+  // Keep the original crop key for regular Hybrid. Adaptive costs are
+  // proportional to output pixels, not the span of the world rectangle.
+  Rect get _timingArea => widget.viewportDensity == 1
+      ? widget.area
+      : Rect.fromLTWH(
+          widget.area.left,
+          widget.area.top,
+          widget.area.width * widget.viewportDensity,
+          widget.area.height * widget.viewportDensity,
+        );
+  bool get _newMix =>
+      !widget.book.adaptive &&
+      _scale != 1 &&
+      _repaint &&
+      widget.book.paintedCells > 0;
   Completer<void>? _waiting;
 
   @override
   void initState() {
     super.initState();
+    final sample = _samples[widget.book];
+    if (sample != null && sample.density == widget.viewportDensity) {
+      _times = sample.times;
+    } else {
+      _times = WorldExportTimings();
+      _samples[widget.book] = (density: widget.viewportDensity, times: _times);
+    }
     if (widget.book.busy) {
       widget.book.settled.then((_) {
         if (mounted) setState(() {});
@@ -175,6 +198,7 @@ class _RegionState extends State<_RegionDialog> {
         folder,
         widget.area,
         _scale,
+        pixelDensity: widget.viewportDensity,
         mode: _newMix
             ? WorldExportMode.recomputeWatercolor
             : WorldExportMode.keepPigment,
@@ -182,7 +206,7 @@ class _RegionState extends State<_RegionDialog> {
         progress: progress,
       );
       _check();
-      _times.record(widget.area, revision, _scale, _newMix, progress.elapsedMs);
+      _times.record(_timingArea, revision, _scale, _newMix, progress.elapsedMs);
       progress.phase = WorldExportPhase.saving;
       setState(() => _rendering = false);
       final name = 'TipStroke-${DateTime.now().microsecondsSinceEpoch}.png';
@@ -299,7 +323,11 @@ class _RegionState extends State<_RegionDialog> {
                     ),
                 ],
               ),
-              if (_scale > 1 &&
+              if (widget.book.adaptive)
+                const Text(
+                  '1× uses screen pixels. Watercolor keeps its saved appearance. Larger exports scale the working pixels without adding wash detail.',
+                )
+              else if (_scale > 1 &&
                   (widget.book.paintedCells > 0 || widget.book.busy))
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
@@ -320,7 +348,7 @@ class _RegionState extends State<_RegionDialog> {
                     ? 'Strokes are still processing. Save will wait.'
                     : estimateLabel(
                         _times.estimate(
-                          widget.area,
+                          _timingArea,
                           widget.book.revision,
                           _scale,
                           _newMix,
@@ -329,8 +357,10 @@ class _RegionState extends State<_RegionDialog> {
                 key: const ValueKey('hybrid-png-estimate'),
               ),
               if (huge)
-                const Text(
-                  'Large export. Zoom in to capture a smaller area or allow extra time and disk space.',
+                Text(
+                  widget.book.adaptive
+                      ? 'Large export. Choose a smaller multiplier or allow extra time and disk space.'
+                      : 'Large export. Zoom in to capture a smaller area or allow extra time and disk space.',
                 ),
               if (_error != null)
                 Text(

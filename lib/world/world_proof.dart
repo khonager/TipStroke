@@ -11,6 +11,8 @@ extension WorldProof on WorldBook {
     void Function()? check,
     WorldExportProgress? progress,
   }) async {
+    if (adaptive)
+      throw UnsupportedError('Adaptive drawings preserve captured washes');
     if (density < 1 || area.isEmpty || !area.isFinite)
       throw ArgumentError('Invalid proof region');
     await settled;

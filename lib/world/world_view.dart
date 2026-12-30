@@ -115,7 +115,9 @@ Future<void> _paintCells(
   Rect area,
   double d,
   int rev,
+  void Function()? cancel,
 ) async {
+  if (book.adaptive) return _adaptiveLayer(c, book, area, d, rev, cancel);
   final cells = (book._disk?.index ?? book._paint.index).query(area);
   if (book._disk == null ||
       cells.length <= 32 ||
@@ -229,6 +231,7 @@ Future<Picture> _scene(
   Rect area,
   double d, {
   int? exportRevision,
+  void Function()? cancel,
   void Function(Picture)? split,
 }) async {
   if (!area.isFinite || area.isEmpty || !d.isFinite || d <= 0)
@@ -257,7 +260,7 @@ Future<Picture> _scene(
     try {
       _check(book, rev);
       final target = pigment == null ? c : (Canvas(pigment)..clipRect(clip));
-      await _paintCells(target, book, area, d, rev);
+      await _paintCells(target, book, area, d, rev, cancel);
       _check(book, rev);
       for (var y = top; y < bottom; y++) {
         for (var x = left; x < right; x++) {
@@ -307,7 +310,7 @@ Future<void> _export(
   WorldBook book,
   IOSink out,
   Rect region,
-  int density,
+  num density,
   void Function()? check,
   WorldExportProgress? progress,
 ) async {
@@ -334,6 +337,7 @@ Future<void> _export(
         area,
         density.toDouble(),
         exportRevision: revision,
+        cancel: check,
       );
       try {
         final image = await pic.toImage(cols, rows);
