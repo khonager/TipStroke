@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Sprite sheets** · [Editor export](../test/sprite_sheet_export_test.dart) covers native-size cells, rotation, repeats and Android, iOS and Windows file contracts. [Gallery import](../test/sprite_sheet_import_test.dart) opens either a flat PNG or the PNG and timing ZIP as a new editable timeline. [Pixel and input checks](../test/sprite_sheet_test.dart) cover alpha, tile edges and bounded decoding. Verify native pickers and preview scaling on physical devices. See the [exchange contract](PROJECT_FORMAT.md#sprite-sheets).
+
 **SVG zoom** · [Mixed-layer tests](../test/svg_zoom_test.dart) compare screen detail with a direct cubic at 869% and 1600% through rotation, clipping and paint occlusion. Check device GPU output and temporary transitions during busy ink and animated effects.
 
 **Live Hybrid wash** · [Held contact](../test/world_pad_test.dart) and [saved drawing](../test/hybrid_editor_test.dart) checks verify pigment transport over a tile boundary before release, cancel, zoom and reopen. Check actual startup and handoff on a tablet, especially after a second quick stroke.

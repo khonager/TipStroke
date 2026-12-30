@@ -35,6 +35,7 @@ import 'video_panel.dart';
 import 'video_renderer.dart';
 import 'video_playback.dart';
 import 'artwork_export.dart';
+import 'sprite_sheet_export.dart';
 import 'color_tools.dart';
 import 'color_pick_loupe.dart';
 import 'drawing_palette.dart';
@@ -2916,6 +2917,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           ),
         );
       }
+    } else if (v == 'export-sheet') {
+      surface.currentState?.abort();
+      await showSpriteSheetExport(context, doc, _projectTitle);
     } else if (v == 'export-animation') {
       surface.currentState?.abort();
       await withExportPhotoFrames(
@@ -4169,6 +4173,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                 doc.frameCount > 1 || doc.videoEdit != null,
                             child: const Text('Export animation'),
                           ),
+                          if (doc.videoEdit == null && doc.hasAnimationTimeline)
+                            const PopupMenuItem(
+                              value: 'export-sheet',
+                              child: Text('Sprite sheet'),
+                            ),
                         ],
                         child: Padding(
                           padding: EdgeInsets.symmetric(
@@ -4234,6 +4243,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           const PopupMenuItem(value: 'export', child: Text('Export artwork')),
                           const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
                           const PopupMenuItem(value: 'export-animation', child: Text('Export animation')),
+                          if (doc.videoEdit == null && doc.hasAnimationTimeline)
+                            const PopupMenuItem(value: 'export-sheet', child: Text('Sprite sheet')),
                         ],
                         if (showInkExperiments && !widget.iconDraft)
                           PopupMenuItem(

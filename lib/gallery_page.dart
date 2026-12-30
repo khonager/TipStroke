@@ -45,6 +45,7 @@ import 'sketch.dart';
 import 'native_import.dart';
 import 'native_package_picker.dart';
 import 'sketch_store.dart';
+import 'sprite_sheet_import.dart';
 part 'gallery_grid.dart';
 part 'hybrid_gallery.dart';
 
@@ -792,6 +793,16 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     if (sketch != null && mounted) await _savePhoto(sketch, picked.name);
   }
 
+  Future<void> _fromSpriteSheet() => _perform(() async {
+    final drawing = await chooseSpriteSheet(context);
+    if (drawing == null || !mounted) return;
+    final project = await store.create(
+      drawing.name,
+      initializeDrawing: (file) => _saveNewSketch(file, drawing.sketch),
+    );
+    await _openNew(project);
+  });
+
   Future<void> _savePhoto(Sketch sketch, String name, {bool open = true}) async {
     final project = await store.create(
       _importTitle(name, 'Photo drawing'),
@@ -1420,6 +1431,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       _perform(_createFromPhoto);
                     case 'clip':
                       _fromClip();
+                    case 'sheet':
+                      _fromSpriteSheet();
                     case 'package':
                       _importPackage();
                   }
@@ -1439,6 +1452,14 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       contentPadding: EdgeInsets.zero,
                       leading: TipIcon(Icons.movie_outlined),
                       title: Text('GIF or video'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'sheet',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: TipIcon(Icons.grid_on_outlined),
+                      title: Text('Sprite sheet'),
                     ),
                   ),
                   PopupMenuItem(
