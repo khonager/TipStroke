@@ -8,7 +8,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../linux_pen.dart' show penAngles;
+import '../app_accents.dart';
 import '../paint_presets.dart';
+import '../viewport_ink.dart';
 import '../sketch.dart' show RevealPoint;
 import 'paint_patch.dart';
 import 'world_book.dart';
@@ -66,13 +68,26 @@ class WorldPadState extends State<WorldPad> {
   final _pending = <_Contact>[];
   final _visible = <int>[];
   bool _requested = false, _scheduled = false, _rendering = false;
-  ui.Picture? _picture;
+  ui.Picture? _pigment, _lines;
+  bool get _hasView => _pigment != null || _lines != null;
   Offset _origin = Offset.zero;
   double _density = 1;
 
   Offset get center => _center;
   double get zoom => _zoom;
   bool get drawing => _drawing != null;
+
+  @visibleForTesting
+  bool get liveWashVisible => (_drawing?.lastUpdate ?? -1) >= 0;
+
+  @visibleForTesting
+  bool get liveWashReady {
+    final c = _drawing;
+    return c != null &&
+        c.lastUpdate >= 0 &&
+        (c.live?.caughtUp(c.samples.length) ?? false);
+  }
+
   bool get pending => drawing || _pending.isNotEmpty;
 
   /// Only discard the contact still under the pointer. Lifted contacts are
@@ -99,7 +114,7 @@ class WorldPadState extends State<WorldPad> {
   Future<Uint8List?> thumbnail() async {
     if (refreshing ||
         pending ||
-        _picture == null ||
+        !_hasView ||
         _size.isEmpty ||
         widget.book.length == 0)
       return null;
@@ -146,8 +161,10 @@ class WorldPadState extends State<WorldPad> {
     super.didUpdateWidget(oldWidget);
     if (!identical(widget.book, oldWidget.book)) {
       oldWidget.book.removeListener(_changed);
-      _picture?.dispose();
-      _picture = null;
+      _disposeLive();
+      _pigment?.dispose();
+      _lines?.dispose();
+      _pigment = _lines = null;
       _number = widget.book.length;
       _pending.clear();
       _drawing = null;
@@ -162,10 +179,69 @@ class WorldPadState extends State<WorldPad> {
   @override
   void dispose() {
     widget.book.removeListener(_changed);
-    _picture?.dispose();
+    _disposeLive();
+    _pigment?.dispose();
+    _lines?.dispose();
     _scene.dispose();
     _ink.dispose();
     super.dispose();
+  }
+
+  void _disposeLive() {
+    _drawing?.live?.dispose();
+    for (final c in _pending) {
+      c.live?.dispose();
+    }
+  }
+
+  void _retire(int count) {
+    for (final c in _pending.take(count)) {
+      c.live?.dispose();
+    }
+    _pending.removeRange(0, count);
+    _ink.value++;
+  }
+
+  // Start only on a complete preimage. If the previous lift is still being
+  // stored, _refresh retries with the same contact's original samples.
+  Future<void> _startLive() async {
+    final c = _drawing, book = widget.book;
+    if (c == null ||
+        !c.wash ||
+        c.live != null ||
+        c.starting ||
+        _pending.isNotEmpty ||
+        book.isClosed ||
+        book.busy)
+      return;
+    c.starting = true;
+    bool cancelled() => !mounted || _drawing != c || widget.book != book;
+    try {
+      final grid = ViewportGrid.world(visibleArea, zoom * _dpr, c.width);
+      final pigment = book.paintedCells == 0
+          ? <int, Uint32List>{}
+          : await book.previewPigment(grid, cancelled);
+      if (cancelled() || pigment == null) return;
+      c.live = ViewportInk.world(
+        grid: grid,
+        brush: _wash,
+        diameter: c.width,
+        color: c.color,
+        seed: c.id,
+        pigment: pigment,
+        samples: c.samples,
+        repaint: () {
+          if (mounted && (_drawing == c || _pending.contains(c))) _ink.value++;
+        },
+      );
+      _ink.value++;
+    } catch (error) {
+      // Do not abort a real stroke if the disposable preview is unavailable.
+      // The commit reports any storage failure through the editor's handler.
+      widget.onEvent?.call('previewError', c.id);
+    } finally {
+      c.starting = false;
+    }
   }
 
   int _revision = 0;
@@ -194,30 +270,32 @@ class WorldPadState extends State<WorldPad> {
     final revision = _revision;
     final ready = _pending.takeWhile((c) => c.done).length;
     try {
-      final picture = await book.view(area, density);
+      final (pigment, lines) = await book.editorView(area, density);
       if (!mounted || book.isClosed || _revision != revision) {
-        picture.dispose();
+        pigment?.dispose();
+        lines?.dispose();
         return;
       }
-      final first = _picture == null;
-      _picture?.dispose();
-      _picture = picture;
+      final first = !_hasView;
+      _pigment?.dispose();
+      _lines?.dispose();
+      _pigment = pigment;
+      _lines = lines;
       _origin = area.topLeft;
       _density = density;
       if (ready > 0) {
         _visible.addAll(_pending.take(ready).map((c) => c.id));
-        _pending.removeRange(0, ready);
-        _ink.value++;
+        _retire(ready);
       }
       _scene.value++;
+      unawaited(_startLive());
       if (first) widget.onFirstView?.call();
     } catch (error, stack) {
       if (mounted &&
           !book.isClosed &&
           identical(widget.book, book) &&
           !_requested) {
-        _pending.removeRange(0, ready);
-        _ink.value++;
+        _retire(ready);
         _report(error, stack);
       }
     } finally {
@@ -273,6 +351,7 @@ class WorldPadState extends State<WorldPad> {
     final c = _drawing = _Contact(++_number, e, widget);
     widget.onEvent?.call('down', c.id);
     c.add(e, toWorld(e.localPosition));
+    if (c.wash) unawaited(_startLive());
     _ink.value++;
   }
 
@@ -307,6 +386,7 @@ class WorldPadState extends State<WorldPad> {
     final c = _drawing;
     if (c == null) return;
     _drawing = null;
+    c.live?.dispose();
     _ink.value++;
     widget.onEvent?.call('cancel', c.id);
   }
@@ -345,7 +425,9 @@ class WorldPadState extends State<WorldPad> {
       }
     } catch (error, stack) {
       if (mounted && _pending.remove(c)) {
+        c.live?.dispose();
         _ink.value++;
+        unawaited(_startLive());
         widget.onEvent?.call('error', c.id);
         _report(error, stack);
       }
@@ -373,15 +455,19 @@ class WorldPadState extends State<WorldPad> {
     });
   }
 
-  void _drawScene(Canvas canvas, Size size) {
+  void _drawScene(Canvas canvas, Size size, {bool includeLines = true}) {
     final frame = Offset.zero & size;
     canvas.drawRect(frame, Paint()..color = const Color(0xffffffff));
-    final pic = _picture;
+    _drawPlane(canvas, size, _pigment);
+    if (includeLines) _drawPlane(canvas, size, _lines);
+  }
+
+  void _drawPlane(Canvas canvas, Size size, ui.Picture? pic) {
     if (pic == null) return;
     final p = _toView(_origin);
     canvas
       ..save()
-      ..clipRect(frame)
+      ..clipRect(Offset.zero & size)
       ..translate(p.dx, p.dy)
       ..scale(zoom / _density)
       ..drawPicture(pic)
@@ -389,34 +475,66 @@ class WorldPadState extends State<WorldPad> {
   }
 
   void _paintBook(Canvas canvas, Size size) {
-    _drawScene(canvas, size);
+    _drawScene(canvas, size, includeLines: false);
     for (final id in _visible) {
       widget.onEvent?.call('viewPaint', id);
     }
     _visible.clear();
   }
 
-  void _paintInk(Canvas canvas, Size size) {
+  void _paintLines(Canvas canvas, Size size) =>
+      _drawPlane(canvas, size, _lines);
+
+  void _paintInk(Canvas canvas, Size size) =>
+      _contacts(canvas, size, wet: false);
+  void _paintWash(Canvas canvas, Size size) =>
+      _contacts(canvas, size, wet: true);
+
+  void _contacts(Canvas canvas, Size size, {required bool wet}) {
     canvas
       ..save()
       ..clipRect(Offset.zero & size);
     for (final c in _pending) {
-      _guide(canvas, c);
+      if (c.wash == wet) _guide(canvas, c);
     }
-    if (_drawing case final c?) _guide(canvas, c);
+    final active = _drawing;
+    if (active != null && active.wash == wet) _guide(canvas, active);
     canvas.restore();
   }
 
   void _guide(Canvas canvas, _Contact c) {
+    final live = c.live;
+    if (live != null) {
+      final at = _toView(live.grid.origin);
+      canvas
+        ..save()
+        ..translate(at.dx, at.dy)
+        ..scale(zoom);
+      final painted = live.paintWorld(canvas, c.samples, c != _drawing);
+      canvas.restore();
+      if (painted) {
+        if (c.lastUpdate != live.updates) {
+          c.lastUpdate = live.updates;
+          widget.onEvent?.call('washPaint', c.id);
+          if (live.caughtUp(c.samples.length)) {
+            widget.onEvent?.call('washReady', c.id);
+          }
+        }
+        return;
+      }
+    }
     final p = _toView(c.samples.first.point);
     canvas
       ..save()
       ..translate(p.dx, p.dy)
       ..scale(zoom);
+    // Only the narrow processing trace is visible during worker startup.
+    // It cannot resemble a broad, opaque substitute for the wash.
+    if (c.wash) c.guidePaint.strokeWidth = 1.5 / zoom;
     if (!c.hasLength) {
       canvas.drawCircle(
         Offset.zero,
-        c.width / 2,
+        c.wash ? 1.5 / zoom : c.width / 2,
         c.guidePaint..style = PaintingStyle.fill,
       );
     } else {
@@ -478,6 +596,16 @@ class WorldPadState extends State<WorldPad> {
               ),
               RepaintBoundary(
                 child: CustomPaint(
+                  painter: _Painter(_ink, _paintWash, widget.book),
+                ),
+              ),
+              RepaintBoundary(
+                child: CustomPaint(
+                  painter: _Painter(_scene, _paintLines, widget.book),
+                ),
+              ),
+              RepaintBoundary(
+                child: CustomPaint(
                   painter: _Painter(_ink, _paintInk, widget.book),
                 ),
               ),
@@ -512,7 +640,9 @@ class _Contact {
         ..strokeWidth = pad.width
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
-        ..color = Color(pad.color).withValues(alpha: .55));
+        ..color = pad.wash
+            ? AppAccents.processingTrail
+            : Color(pad.color).withValues(alpha: .55));
   final int id, pointer, start, color;
   final double width;
   final bool wash, rectangle;
@@ -520,6 +650,9 @@ class _Contact {
   final guide = Path()..moveTo(0, 0);
   final samples = <RevealPoint>[];
   bool shown = false, done = false, hasLength = false;
+  bool starting = false;
+  ViewportInk? live;
+  int lastUpdate = -1;
 
   // Rectangles are ordinary closed line geometry and share exactly the
   // same rendering, world coordinate precision, history and export path.

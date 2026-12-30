@@ -229,6 +229,7 @@ Future<Picture> _scene(
   Rect area,
   double d, {
   int? exportRevision,
+  void Function(Picture)? split,
 }) async {
   if (!area.isFinite || area.isEmpty || !d.isFinite || d <= 0)
     throw ArgumentError('Invalid window');
@@ -247,14 +248,16 @@ Future<Picture> _scene(
   while (true) {
     final rev = exportRevision ?? book._revision;
     final recorder = PictureRecorder();
-    final c = Canvas(recorder)
-      ..clipRect(Rect.fromLTWH(0, 0, area.width * d, area.height * d));
+    final pigment = split == null ? null : PictureRecorder();
+    final clip = Rect.fromLTWH(0, 0, area.width * d, area.height * d);
+    final c = Canvas(recorder)..clipRect(clip);
     final p = Paint()
       ..isAntiAlias = false
       ..filterQuality = lod == d ? FilterQuality.none : FilterQuality.low;
     try {
       _check(book, rev);
-      await _paintCells(c, book, area, d, rev);
+      final target = pigment == null ? c : (Canvas(pigment)..clipRect(clip));
+      await _paintCells(target, book, area, d, rev);
       _check(book, rev);
       for (var y = top; y < bottom; y++) {
         for (var x = left; x < right; x++) {
@@ -288,11 +291,14 @@ Future<Picture> _scene(
         }
       }
       _check(book, rev);
+      if (pigment != null) split!(pigment.endRecording());
       return recorder.endRecording();
     } on _Interrupted {
       if (!reusable) throw StateError('Drawing changed during export');
     } finally {
       if (recorder.isRecording) recorder.endRecording().dispose();
+      if (pigment != null && pigment.isRecording)
+        pigment.endRecording().dispose();
     }
   }
 }

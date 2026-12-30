@@ -8,6 +8,8 @@ Each completed contact publishes immutable objects and a checksummed pointer to 
 
 Round pen and rectangle geometry stays above a separate pigment plane. Watercolor Wash picks up existing pigment there, at one sample per world unit. The disk reader caches up to 32 native tiles. Geometry has a separate 24-tile display cache. A large wet footprint still takes time and disk space. Two-finger pan and zoom, mouse wheel zoom and secondary-button pan change the camera.
 
+During a Watercolor Wash contact, the editor feeds the same brush, pressure samples and seed to a temporary viewport worker. It uses the last committed pigment under the outlines. A thin orange trace covers startup and waits for earlier paint. The temporary view samples up to 64 tiles of 128 × 128 pixels. A zoomed-out view or a large footprint beyond the sampled margin can change the mix as the full contact settles. Only the completed native contact enters history, storage, thumbnails and export.
+
 **Export visible canvas** stages and validates a transparent PNG at 1×, 2× or 4× world resolution. The default preserves the stored pigment. **Recompute watercolor** replays paint at export density and may change the mix. The PNG is a flattened region, not an editable project. This experiment offers no Hybrid interchange, SVG import, ordinary layer stack or full brush library. Keep important originals and exports separately.
 
 The export dialog samples finalized output tiles in scan order into a preview up to 192 pixels per side, with a single image update in flight. Watercolor reconstruction precedes the first tile. In the same open drawing, the previous PNG time for an unchanged region and revision gives a rough range based on pixel and tile counts. Recomputed paint requires a measurement at the selected scale. The live estimate covers the remaining tiles only. Destination time is unknown. No timing, preview or export state is added to the document.
@@ -15,6 +17,8 @@ The export dialog samples finalized output tiles in scan order into a preview up
 ## SVG layers in a drawing
 
 Choose **Layers → Layer types → Import SVG** in a regular drawing to fit the file to the page without stretching. **Add SVG layer** starts empty. **New → Vector · SVG** opens the same editor with an empty path layer above a paint layer. Layer options include **Transform SVG**, **Edit paths** and **Export SVG**.
+
+Above one physical pixel per drawing pixel the editor can display the original SVG paths at screen detail between the visible paint layers. While uploads, temporary effects, media previews or ink are in progress, or if the visible paint planes exceed the texture budget, it uses the standard composite. The display cache is disposable. PNG output still uses the chosen export dimensions, and moving the camera leaves the stored drawing and SVG geometry unchanged.
 
 On a path layer the pen draws editable round strokes with the current size and opacity. **Select → Points** exposes points and straight, rectangular and elliptical shapes. Drag a point or move a path. A marquee selects whole touched objects for copy, removal, uniform scale, flip, rotation and move. Bucket fill recolors objects and closed outlines. Lasso fill adds a polygon. The eraser removes touched objects. Each completed gesture shares the drawing's undo stack. Canceling a pointer discards the current draft.
 

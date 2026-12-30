@@ -1,6 +1,10 @@
 # TipStroke work board
 
-**Windows Development** · [Desktop x64](WINDOWS.md) tracks the 538bf028 editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
+**Windows Development** · [Desktop x64](WINDOWS.md) tracks the cc18a50f editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
+
+**SVG zoom** · [Mixed-layer tests](../test/svg_zoom_test.dart) compare screen detail with a direct cubic at 869% and 1600% through rotation, clipping and paint occlusion. Check device GPU output and temporary transitions during busy ink and animated effects.
+
+**Live Hybrid wash** · [Held contact](../test/world_pad_test.dart) and [saved drawing](../test/hybrid_editor_test.dart) checks verify pigment transport over a tile boundary before release, cancel, zoom and reopen. Check actual startup and handoff on a tablet, especially after a second quick stroke.
 
 **Layer menus** · [Editor tests](../test/layer_action_layout_test.dart) exercise the five-layer phone case, enlarged text, rotation, accessing the last command, photo and SVG rows, multiple selection and desktop keyboard input. Check the nested three-dot menu on physical phones with display scaling enabled. The [creation controls](INPUT.md) retain direct paint and image access.
 

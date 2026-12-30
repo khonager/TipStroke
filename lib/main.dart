@@ -120,6 +120,7 @@ import 'layer_thumbnail.dart';
 part 'ink_device.dart';
 part 'vector_layer_actions.dart';
 part 'svg_tip_controls.dart';
+part 'svg_display.dart';
 
 void main() => runApp(const InkLab());
 
@@ -4672,6 +4673,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   final images = <int, ui.Image>{};
   final versions = <int, int>{};
   final rawVersions = <int, (int, int)>{};
+  final _svgDisplay = _SvgDisplay();
   BlendPreview? _blendPreview;
 
   void setBlendPreview(BlendPreview? preview) {
@@ -5518,6 +5520,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   @override
   void didHaveMemoryPressure() {
     _blendPreview?.discardCache();
+    _svgDisplay.clear();
     fillFeedback.endRetraction();
     widget.doc.reportMemoryPressure();
     texturePressureEpoch++;
@@ -5986,6 +5989,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     if (old.doc != widget.doc || generation != widget.doc.generation) {
       _clearPathPreview();
+      _svgDisplay.clear();
       _paths.reset();
       if (old.doc != widget.doc) _inkTrials = null;
       _inkTrials?.cancel();
@@ -6452,6 +6456,23 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _fitTilesDeferred = false;
   }
 
+  bool _paintSharpSvg(Canvas canvas, double physicalScale) {
+    if (physicalScale <= 1) {
+      _svgDisplay.clear();
+      return false;
+    }
+    // Temporary paint and effect overlays own their native tile handoff.
+    // Keep unchanged SVG planes warm until that handoff has finished.
+    if (fillFeedback.preparing || fillFeedback.animation.isAnimating ||
+        filterOverlay != null || motionOverlay != null ||
+        _processing.pending || _processing.awaitingUpload) return false;
+    final painted = _svgDisplay.paint(canvas, this, physicalScale);
+    // The direct path is already at its committed position. An outstanding
+    // native tile must not cause the old floating patch to paint over it.
+    if (painted) _clearPathPreview();
+    return painted;
+  }
+
   // Only borrow already uploaded textures. Never call imageFor here: it can
   // composite a new tile or change the resolution used by the main canvas.
   void _paintPreviewStroke(Canvas canvas) {
@@ -6532,13 +6553,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     canvas.restore();
   }
 
-  void _endTilePaint(Canvas canvas) {
+  void _endTilePaint(Canvas canvas, bool sharpSvg) {
     if (_pathPreview case final preview?) _finishPathTiles(canvas, preview);
     if (kDebugMode && _zoomSample != null) {
       _zoomSample!.painted(_processing.queueLength, pending.length);
       _zoomSample = _fitTilesDeferred ? _ZoomSample() : null;
     }
-    _processing.afterTilePaint(widget.doc, pending);
+    // Direct SVG display already includes all committed ink. The separate
+    // composite cache can still be uploading without needing a second copy.
+    _processing.afterTilePaint(widget.doc, sharpSvg ? const <int>{} : pending);
     widget.preview?.currentState?.paperPainted(_paintPreviewStroke);
     _uploadPixels = null;
     _uploadedImage = null;
@@ -6574,6 +6597,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _processing.clear();
     _syncProgress();
     _clearPathPreview();
+    _svgDisplay.clear();
     _paths.dispose();
     _laser.dispose();
     fingerSample.dispose();
@@ -8112,6 +8136,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   imageFor,
                   _opacityTexturesFor,
                   (canvas) => _blendPreview?.paint(canvas) ?? false,
+                  _paintSharpSvg,
                   (index) => rawVersions[index]?.$1,
                   _beginTilePaint,
                   _endTilePaint,
@@ -8376,6 +8401,7 @@ class _CanvasPainter extends CustomPainter {
     this.imageFor,
     this.opacityTexturesFor,
     this.paintBlendPreview,
+    this.paintSharpSvg,
     this.rawImageLayer,
     this.beginTilePaint,
     this.endTilePaint,
@@ -8398,9 +8424,10 @@ class _CanvasPainter extends CustomPainter {
   final ui.Image? Function(int, int, bool, int?) imageFor;
   final (ui.Image, ui.Image)? Function(int, int) opacityTexturesFor;
   final bool Function(Canvas) paintBlendPreview;
+  final bool Function(Canvas, double) paintSharpSvg;
   final int? Function(int) rawImageLayer;
   final VoidCallback beginTilePaint;
-  final void Function(Canvas) endTilePaint;
+  final void Function(Canvas, bool) endTilePaint;
   final Offset origin;
   final double scale, devicePixelRatio, rotation;
   final Path? selection;
@@ -8438,7 +8465,11 @@ class _CanvasPainter extends CustomPainter {
     final ink = Paint()
       ..isAntiAlias = false
       ..filterQuality = step > 1 ? FilterQuality.low : FilterQuality.none;
+    var sharpSvg = false;
     void paintTile(ui.Image image, Offset offset) {
+      // The picker, fill/undo animations and progress recorder still borrow
+      // the ordinary tile cache. Keep it current, but never draw both copies.
+      if (sharpSvg) return;
       final src = Rect.fromLTWH(
         0,
         0,
@@ -8550,8 +8581,11 @@ class _CanvasPainter extends CustomPainter {
     }
 
     beginTilePaint();
-    if (!paintBlendPreview(canvas)) drawTiles();
-    endTilePaint(canvas);
+    if (!paintBlendPreview(canvas)) {
+      sharpSvg = paintSharpSvg(canvas, scale * devicePixelRatio);
+      drawTiles();
+    }
+    endTilePaint(canvas, sharpSvg);
     if (!nativeVideo && doc.displayBackground >>> 24 < 255) {
       drawChecks(canvas, paper, scale: 1 / scale, mode: BlendMode.dstOver);
     }

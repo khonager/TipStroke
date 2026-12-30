@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/paint_presets.dart';
 import 'package:ink_lab/sketch.dart' show RevealPoint;
+import 'package:ink_lab/viewport_ink.dart' show ViewportGrid;
 import 'package:ink_lab/world/paint_patch.dart';
 import 'package:ink_lab/world/world_book.dart';
 
@@ -46,6 +47,53 @@ WorldStroke wet(int color, {double x = 0}) => WorldStroke(
 );
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'live pigment grid samples signed cells at bounded display resolution',
+    () async {
+      final b = WorldBook();
+      addTearDown(b.dispose);
+      await b.wash(wet(0xff114beb, x: -126));
+      await b.wash(wet(0xffeb4611, x: 135));
+      await b.pen([p(0, -35), p(0, 35)], color: 0xff010101, width: 12);
+      for (final density in [1.0, .5, .125]) {
+        final g = ViewportGrid.world(
+          const Rect.fromLTWH(-256, -110, 512, 220),
+          density,
+          54,
+        );
+        expect(g.count, lessThanOrEqualTo(64));
+        final base = (await b.previewPigment(g, () => false))!;
+        expect(base, isNotEmpty);
+        var different = 0;
+        for (int y = 0; y < g.height; y++) {
+          for (int x = 0; x < g.width; x++) {
+            final key = (y ~/ 128) * g.columns + x ~/ 128;
+            final value = base[key]?[(y % 128) * 128 + x % 128] ?? 0;
+            if (value !=
+                b.nativePixel(
+                  g.origin.dx.toInt() + x * g.step + g.step ~/ 2,
+                  g.origin.dy.toInt() + y * g.step + g.step ~/ 2,
+                ))
+              different++;
+          }
+        }
+        expect(different, 0);
+        expect(await b.previewPigment(g, () => true), isNull);
+      }
+      for (final zoom in [1 / 4096, 1.0, 4096.0]) {
+        final frame = Rect.fromCenter(
+          center: const Offset(-1e8, 1e8),
+          width: 2560 / zoom,
+          height: 1600 / zoom,
+        );
+        final grid = ViewportGrid.world(frame, zoom, 65536);
+        expect(grid.count, inInclusiveRange(1, 64));
+        expect(grid.bounds.contains(frame.topLeft), isTrue);
+        expect(grid.bounds.contains(frame.bottomRight), isTrue);
+        expect(await b.previewPigment(grid, () => false), isEmpty);
+      }
+    },
+  );
   test('orders native chemistry independently from scalable lines and restores without a backing image', () async {
     final doc = WorldBook();
     addTearDown(doc.dispose);

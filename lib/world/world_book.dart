@@ -14,6 +14,7 @@ import '../brush_catalog.dart';
 import '../paint_presets.dart';
 import '../sketch.dart' show RevealPoint, Sketch, PathCommand;
 import '../vector_source.dart';
+import '../viewport_ink.dart' show ViewportGrid;
 import 'paint_patch.dart';
 import 'paint_stream.dart';
 import 'png_writer.dart';
@@ -421,6 +422,58 @@ class WorldBook extends ChangeNotifier {
 
   Future<Picture> view(Rect area, double pixelsPerUnit) =>
       _scene(this, area, pixelsPerUnit);
+
+  /// The live pigment worker paints between the two passes. Record both at
+  /// one revision so paths stay on top without redrawing or sampling them.
+  Future<(Picture?, Picture?)> editorView(Rect area, double density) async {
+    if (_index.length == 0) return (await view(area, density), null);
+    if (paintedCells == 0) return (null, await view(area, density));
+    Picture? pigment;
+    final lines = await _scene(
+      this,
+      area,
+      density,
+      split: (picture) => pigment = picture,
+    );
+    return (pigment, lines);
+  }
+
+  /// Samples only existing pigment cells. The returned preimage belongs
+  /// exclusively to this contact and never enters the undo or export path.
+  Future<Map<int, Uint32List>?> previewPigment(
+    ViewportGrid grid,
+    bool Function() cancelled,
+  ) async {
+    final result = <int, Uint32List>{};
+    final index = _disk?.index ?? _paint.index;
+    final step = grid.step, origin = grid.origin;
+    final revision = _revision;
+    final ids = index.query(grid.bounds);
+    for (final id in ids) {
+      if (cancelled() || _closed || revision != _revision) return null;
+      final cell = _disk?.cellAt(id) ?? _paint.cells[id];
+      final l = cell.$1 * _side - origin.dx.toInt();
+      final t = cell.$2 * _side - origin.dy.toInt();
+      final sx = (step ~/ 2 - l) % step, sy = (step ~/ 2 - t) % step;
+      if (sx >= _side || sy >= _side) continue;
+      final data = await _read(cell);
+      if (data == null) continue;
+      final k = (t ~/ (step * _side)) * grid.columns + l ~/ (step * _side);
+      if (step == 1) {
+        result[k] = Uint32List.fromList(data);
+        continue;
+      }
+      final out = result[k] ??= Uint32List(Sketch.tilePixels);
+      for (int y = sy; y < _side; y += step) {
+        final offset = ((t + y) ~/ step % _side) * _side;
+        for (int x = sx; x < _side; x += step) {
+          out[offset + (l + x) ~/ step % _side] = data[y * _side + x];
+        }
+      }
+    }
+    return cancelled() || _closed || revision != _revision ? null : result;
+  }
+
   Future<void> export(
     IOSink out,
     Rect area,

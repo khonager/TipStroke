@@ -14,6 +14,7 @@ import 'dart:ui' as ui;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/hybrid_editor.dart';
 import 'package:ink_lab/hybrid_export_preview.dart';
@@ -152,6 +153,107 @@ class _Editor {
 }
 
 void main() {
+  testWidgets(
+    'Hybrid editor previews held wash over saved pigment at two zoom levels',
+    (t) async {
+      final e = await _Editor.mount(t, const Size(980, 660));
+      await e.open();
+      await e.press('Watercolor Wash');
+      Future<void> color(String hex) async {
+        await e.press('Colors');
+        await t.enterText(
+          find.byWidgetPredicate(
+            (w) => w is TextField && w.decoration?.labelText == 'Hex',
+          ),
+          hex,
+        );
+        t.testTextInput.hide();
+        await t.pump();
+        await e.press('Use color');
+      }
+
+      Future<int> centerPixel() async {
+        final layer = t.binding.renderViews.first.debugLayer! as OffsetLayer;
+        return (await t.runAsync(() async {
+          final image = await layer.toImage(
+            Rect.fromCenter(center: e.center, width: 4, height: 4),
+          );
+          try {
+            final data = (await image.toByteData(
+              format: ui.ImageByteFormat.rawStraightRgba,
+            ))!;
+            return data.getUint32(40);
+          } finally {
+            image.dispose();
+          }
+        }))!;
+      }
+
+      await color('002AFF');
+      await e.draw(const Offset(0, -112), const Offset(0, 112));
+      await e.close();
+      await e.open();
+      expect(e.pad.wash, isTrue);
+      await color('FF2400');
+      for (final zoomed in [false, true]) {
+        if (zoomed) {
+          final right = await t.startGesture(
+            e.center + const Offset(55, 0),
+            pointer: 42,
+          );
+          final left = await t.startGesture(
+            e.center - const Offset(55, 0),
+            pointer: 41,
+          );
+          await right.moveBy(const Offset(55, 0));
+          await left.moveBy(const Offset(-55, 0));
+          await left.up();
+          await right.up();
+          await e.wait(() => !e.state.refreshing);
+          expect(e.state.zoom, closeTo(2, .01));
+        }
+        final original = await centerPixel();
+        final base = await t.runAsync(() => e.book.readPixel(0, 0));
+        expect(original & 0xff00, 0xff00);
+        expect(base, greaterThan(0));
+        final red = await t.startGesture(
+          e.center - const Offset(120, 0),
+          kind: ui.PointerDeviceKind.stylus,
+        );
+        await red.moveBy(const Offset(142, 0));
+        await e.wait(() => e.state.liveWashReady);
+        final preview = await centerPixel();
+        expect(e.state.drawing, isTrue);
+        expect(e.book.length, 1);
+        expect(await t.runAsync(() => e.book.readPixel(0, 0)), base);
+        expect(preview >>> 24, greaterThan(original >>> 24));
+        expect(preview & 0xff00, lessThan(original & 0xff00));
+        await red.moveBy(const Offset(96, 0));
+        await e.wait(() => e.state.liveWashReady);
+        final held = await centerPixel();
+        if (!zoomed) {
+          await red.cancel();
+          await e.wait(() => !e.state.pending);
+          expect(await centerPixel(), original);
+          expect(e.book.length, 1);
+        } else {
+          await red.up();
+          await e.wait(
+            () => !e.state.pending && !e.state.refreshing && !e.book.busy,
+          );
+          expect(e.book.length, 2);
+          expect(await centerPixel(), held);
+          await e.close();
+          await e.open();
+          expect(e.book.length, 2);
+          expect(await centerPixel(), held);
+          expect(e.state.zoom, closeTo(2, .01));
+        }
+      }
+      await e.close();
+    },
+  );
+
   testWidgets('Hybrid fills the window while only its islands intercept input', (
     t,
   ) async {

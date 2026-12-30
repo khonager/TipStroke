@@ -60,6 +60,40 @@ class ViewportGrid {
     return null;
   }
 
+  /// A Hybrid document has signed world coordinates and no page edge. Keep
+  /// the live plane aligned to native tiles, including a pickup margin when
+  /// possible. Only this disposable worker has a screen-size pixel budget.
+  static ViewportGrid world(ui.Rect area, double density, double diameter) {
+    if (!area.isFinite ||
+        area.isEmpty ||
+        density <= 0 ||
+        !density.isFinite ||
+        !diameter.isFinite ||
+        diameter <= 0) {
+      throw ArgumentError('Invalid live pigment view');
+    }
+    final r = area.inflate(math.min(diameter * .5 + 2, area.longestSide / 8));
+    var step = 1;
+    while (step * density < 1) {
+      step *= 2;
+    }
+    while (true) {
+      final span = step * side;
+      final l = (r.left / span).floor(), t = (r.top / span).floor();
+      final cols = (r.right / span).ceil() - l;
+      final rows = (r.bottom / span).ceil() - t;
+      if (cols * rows <= 64 && cols <= 16 && rows <= 16) {
+        return ViewportGrid._(
+          ui.Offset((l * span).toDouble(), (t * span).toDouble()),
+          step,
+          cols * side,
+          rows * side,
+        );
+      }
+      step *= 2;
+    }
+  }
+
   /// Before the deferred first stamp, copy at most one 128-square preimage.
   /// Never enqueue a layer, a palette or an undo chain.
   Uint32List? sampleBase(Sketch doc) {
@@ -100,26 +134,33 @@ class ViewportRaster {
     double diameter,
     int color,
     this.seed,
-    this.base,
-  ) : paint =
-          Sketch.forTipPreview(
-              width: grid.width,
-              height: grid.height,
-              documentPixelsPerSample: grid.step,
-              documentOrigin: grid.origin,
-            )
-            ..inkMode = InkMode.sliced
-            ..tool = DrawingTool.pen
-            ..libraryBrush = brush
-            ..color = color
-            ..size = diameter {
+    this.base, {
+    this.pigment,
+  }) : paint =
+           Sketch.forTipPreview(
+               width: grid.width,
+               height: grid.height,
+               documentPixelsPerSample: grid.step,
+               documentOrigin: grid.origin,
+             )
+             ..inkMode = InkMode.sliced
+             ..tool = DrawingTool.pen
+             ..libraryBrush = brush
+             ..color = color
+             ..size = diameter {
     if (base != null) paint.addImportedTiles(0, {0: base!});
+    if (pigment case final tiles?) {
+      paint.tips.useScreenSize = false;
+      paint.tipOpacity = brush.opacity;
+      paint.addImportedTiles(0, tiles);
+    }
     _sent = List.of(paint.revisions);
   }
   final ViewportGrid grid;
   final Sketch paint;
   final int seed;
   final Uint32List? base;
+  final Map<int, Uint32List>? pigment;
   late final List<int> _sent;
   bool _started = false;
   bool _lifting = false;
@@ -188,20 +229,35 @@ class ViewportRaster {
         channel(0);
   }
 
+  // Hybrid displays its transparent pigment plane over opaque white. When
+  // alpha has rounded to the same byte after pigment exchange, recovering
+  // a source-over delta is ambiguous. Replace only changed display samples,
+  // matching the committed tile's premultiplication. Keep raw pigment intact.
+  static int _worldDisplay(int old, int next) {
+    if (old == next) return 0;
+    final a = next >>> 24;
+    int channel(int shift) =>
+        (((next >>> shift & 255) * a + 127) ~/ 255) + 255 - a;
+    return 0xff000000 | channel(16) << 16 | channel(8) << 8 | channel(0);
+  }
+
   Map<int, Uint8List> dirty() {
     final out = <int, Uint8List>{};
     for (int k = 0; k < _sent.length; k++) {
       if (_sent[k] == paint.revisions[k]) continue;
       _sent[k] = paint.revisions[k];
       final tile = paint.rawPaintTile(k, 0);
+      final prior = pigment?[k] ?? base;
       if (tile == null) {
         out[k] = Uint8List(0);
-      } else if (base == null) {
+      } else if (prior == null) {
         out[k] = tileBgra(tile, Sketch.tileSize, 1);
       } else {
         final delta = Uint32List(Sketch.tilePixels);
         for (int i = 0; i < delta.length; i++) {
-          delta[i] = overlay(base![i], tile[i]);
+          delta[i] = pigment == null
+              ? overlay(prior[i], tile[i])
+              : _worldDisplay(prior[i], tile[i]);
         }
         out[k] = tileBgra(delta, Sketch.tileSize, 1);
       }
@@ -218,6 +274,7 @@ typedef _Start = ({
   int color,
   int seed,
   Uint32List? base,
+  Map<int, Uint32List>? pigment,
 });
 typedef _Packet = ({List<RevealPoint> points, bool lift});
 typedef _Update = ({
@@ -236,6 +293,7 @@ void _rasterWorker(_Start start) {
     start.color,
     start.seed,
     start.base,
+    pigment: start.pigment,
   );
   start.reply.send(input.sendPort);
   input.listen((message) {
@@ -261,7 +319,8 @@ void _rasterWorker(_Start start) {
 }
 
 /// One contact owns one worker, one raster packet in flight and at most
-/// four current plus four incoming tiles. Exact work never waits on it.
+/// four current plus four incoming tiles for ordinary paper. The Hybrid
+/// pigment grid allows up to 64 each. Exact work never waits on either.
 class ViewportInk {
   ViewportInk._(this.grid, this.size, this._repaint);
   final ViewportGrid grid;
@@ -320,12 +379,72 @@ class ViewportInk {
       color: doc.color,
       seed: doc.guideSeed,
       base: grid.sampleBase(doc),
+      pigment: null,
     ));
     return session;
   }
 
+  /// Hybrid has a separate, immutable pigment plane. Never sample paper,
+  /// pending guides or the editable geometry drawn above it.
+  static ViewportInk world({
+    required ViewportGrid grid,
+    required LibraryBrush brush,
+    required double diameter,
+    required int color,
+    required int seed,
+    required Map<int, Uint32List> pigment,
+    required List<RevealPoint> samples,
+    required ui.VoidCallback repaint,
+  }) {
+    final session = ViewportInk._(grid, diameter, repaint);
+    // Send the first packet as soon as the worker is ready. Do not wait
+    // for another stylus event or a display frame to start real pickup.
+    session._appendWorld(samples);
+    session._results.listen(session._receive);
+    session._start((
+      reply: session._results.sendPort,
+      grid: grid,
+      brush: brush,
+      size: diameter,
+      color: color,
+      seed: seed,
+      base: null,
+      pigment: pigment,
+    ));
+    return session;
+  }
+
+  // Read directly from the editor's contact log. No second input queue,
+  // discarded samples, or repeated prefix replay when a stamp takes time.
+  int _cursor = 0;
+  bool caughtUp(int samples) =>
+      !_closed && !_busy && !_more && _cursor == samples;
+
+  void _appendWorld(List<RevealPoint> samples) {
+    final end = math.min(samples.length, _cursor + 24);
+    if (end > _cursor) _points.addAll(samples.getRange(_cursor, end));
+    _cursor = end;
+  }
+
+  bool paintWorld(ui.Canvas canvas, List<RevealPoint> samples, bool lifted) {
+    if (_closed) return false;
+    if (!_busy && !_done && !_release && !_more && _requests != null) {
+      _appendWorld(samples);
+      _release = lifted && _cursor == samples.length;
+    }
+    request();
+    if (_images.isEmpty) return false;
+    _drawTiles(
+      canvas,
+      ui.Paint()
+        ..isAntiAlias = false
+        ..filterQuality = ui.FilterQuality.none,
+    );
+    return true;
+  }
+
   Future<void> _start(_Start request) async {
-    _launching = true;
+    if (request.pigment == null) _launching = true;
     try {
       final worker = await Isolate.spawn(
         _rasterWorker,
@@ -343,7 +462,7 @@ class ViewportInk {
       // Keep the pen guide when the platform can't launch a worker.
       dispose();
     } finally {
-      _launching = false;
+      if (request.pigment == null) _launching = false;
     }
   }
 
@@ -459,6 +578,14 @@ class ViewportInk {
           .withValues(alpha: math.min(.88, remaining * 2));
     canvas.save();
     canvas.translate(grid.origin.dx, grid.origin.dy);
+    _drawTiles(canvas, tint);
+    canvas.restore();
+    return true;
+  }
+
+  /// Origin already translated by the host (camera relative for large worlds).
+  void _drawTiles(ui.Canvas canvas, ui.Paint tint) {
+    canvas.save();
     canvas.scale(grid.step.toDouble());
     canvas.clipRect(
       ui.Rect.fromLTWH(0, 0, grid.width.toDouble(), grid.height.toDouble()),
@@ -469,7 +596,6 @@ class ViewportInk {
       canvas.drawImage(e.value, ui.Offset(x.toDouble(), y.toDouble()), tint);
     }
     canvas.restore();
-    return true;
   }
 
   void dispose() {

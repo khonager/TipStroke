@@ -61,6 +61,43 @@ extension LayerContent on Sketch {
 
   VectorSource? vectorSource(int i) => _layers[i].vectorSource;
 
+  /// The zoomed editor can display the paths themselves between paint planes.
+  /// Keep temporary media, animation and effect projections on the ordinary
+  /// tile compositor. This never changes the authoritative document pixels.
+  List<({int index, double opacity, LayerBlendMode mode})>? svgDisplayStack(
+    Rect visible,
+  ) {
+    if (!_layers.any((l) => l.vectorSource?.bounds.overlaps(visible) == true) ||
+        _hasOnionNeighbors ||
+        _motionLayer != null ||
+        _videoEdit != null ||
+        previewBase != null ||
+        previewMediaAbove.isNotEmpty ||
+        _fillPreview != null ||
+        guides.subject != null ||
+        guides.gesture != null ||
+        !mediaDrawingActive) {
+      return null;
+    }
+    final stack = <({int index, double opacity, LayerBlendMode mode})>[];
+    for (final layer in _dropPreviewOrder ?? _layers) {
+      if (!_displayVisible(layer) || layer.activePhoto?.coverageOnly == true) {
+        continue;
+      }
+      final draft = identical(layer, _layerPreview?.layer)
+          ? _layerPreview
+          : null;
+      final opacity = draft?.opacity ?? _displayOpacity(layer);
+      if (opacity <= 0) continue;
+      stack.add((
+        index: _layers.indexOf(layer),
+        opacity: opacity,
+        mode: draft?.mode ?? layer.blendMode,
+      ));
+    }
+    return stack;
+  }
+
   bool addPathLayer() {
     if (layerCount >= Sketch.maxLayers ||
         vectorFrames != null ||
