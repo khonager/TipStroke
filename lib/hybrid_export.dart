@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 // ignore: deprecated_member_use
@@ -18,11 +19,12 @@ Future<void> exportHybridRegion(
   BuildContext context,
   WorldBook book,
   Rect bounds,
+  bool Function() valid,
 ) async {
   final result = await showDialog<String>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _RegionDialog(book, bounds),
+    builder: (_) => _RegionDialog(book, bounds, valid),
   );
   if (context.mounted && result != null) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
@@ -30,7 +32,8 @@ Future<void> exportHybridRegion(
 }
 
 class _RegionDialog extends StatefulWidget {
-  const _RegionDialog(this.book, this.area);
+  const _RegionDialog(this.book, this.area, this.valid);
+  final bool Function() valid;
   final WorldBook book;
   final Rect area;
   @override
@@ -52,8 +55,31 @@ class _RegionState extends State<_RegionDialog> {
   int get _w => (widget.area.width * _scale).ceil();
   int get _h => (widget.area.height * _scale).ceil();
   bool get _newMix => _scale != 1 && _repaint && widget.book.paintedCells > 0;
+  Completer<void>? _waiting;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.book.busy) {
+      widget.book.settled.then((_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  void _stop() {
+    if (_cancel) return;
+    setState(() => _cancel = true);
+    _waiting?.complete(); // Wake only this export. Never cancel the stroke.
+  }
+
   void _check() {
     if (_cancel || !mounted) throw _Cancelled();
+    if (!widget.valid()) {
+      throw StateError(
+        'A canvas operation failed. Check the drawing before exporting again.',
+      );
+    }
   }
 
   // Keep the finalized PNG alive during recovery. Never write the picker URI
@@ -108,6 +134,13 @@ class _RegionState extends State<_RegionDialog> {
     String? receipt;
     File? stage;
     try {
+      if (widget.book.busy) {
+        final stop = _waiting = Completer<void>();
+        await Future.any([widget.book.settled, stop.future]);
+        _check();
+        setState(() => _waiting = null);
+      }
+      _check();
       const mime = 'image/png';
       final desktop =
           defaultTargetPlatform == TargetPlatform.windows ||
@@ -212,6 +245,7 @@ class _RegionState extends State<_RegionDialog> {
       if (mounted)
         setState(() {
           _busy = _rendering = false;
+          _waiting = null;
           _job = null;
         });
     }
@@ -223,7 +257,7 @@ class _RegionState extends State<_RegionDialog> {
     return PopScope(
       canPop: !_busy,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && _rendering) setState(() => _cancel = true);
+        if (!popped && (_waiting != null || _rendering)) _stop();
       },
       child: AlertDialog(
         title: const Text('Export visible canvas'),
@@ -233,7 +267,15 @@ class _RegionState extends State<_RegionDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('$_w × $_h px · PNG'),
-            if (_job case final job?) ...[
+            if (_waiting != null) ...[
+              const SizedBox(height: 12),
+              const Text('Finishing strokes before export…'),
+              const Text(
+                'Cancel stops the export only. Your drawing will keep processing.',
+              ),
+              const SizedBox(height: 12),
+              const LinearProgressIndicator(),
+            ] else if (_job case final job?) ...[
               const SizedBox(height: 10),
               HybridExportPreview(job, key: ObjectKey(job)),
             ] else ...[
@@ -257,7 +299,8 @@ class _RegionState extends State<_RegionDialog> {
                     ),
                 ],
               ),
-              if (_scale > 1 && widget.book.paintedCells > 0)
+              if (_scale > 1 &&
+                  (widget.book.paintedCells > 0 || widget.book.busy))
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Recompute watercolor'),
@@ -273,14 +316,16 @@ class _RegionState extends State<_RegionDialog> {
                 ),
               const SizedBox(height: 8),
               Text(
-                estimateLabel(
-                  _times.estimate(
-                    widget.area,
-                    widget.book.revision,
-                    _scale,
-                    _newMix,
-                  ),
-                ),
+                widget.book.busy
+                    ? 'Strokes are still processing. Save will wait.'
+                    : estimateLabel(
+                        _times.estimate(
+                          widget.area,
+                          widget.book.revision,
+                          _scale,
+                          _newMix,
+                        ),
+                      ),
                 key: const ValueKey('hybrid-png-estimate'),
               ),
               if (huge)
@@ -305,8 +350,8 @@ class _RegionState extends State<_RegionDialog> {
           TextButton(
             onPressed: !_busy
                 ? () => Navigator.pop(context)
-                : _rendering && !_cancel
-                ? () => setState(() => _cancel = true)
+                : (_rendering || _waiting != null) && !_cancel
+                ? _stop
                 : null,
             child: Text(_cancel ? 'Stopping…' : 'Cancel'),
           ),

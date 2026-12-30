@@ -335,6 +335,93 @@ void main() {
     },
   );
 
+  for (final (menu, cancel) in const [
+    (false, true),
+    (true, true),
+    (false, false),
+  ]) {
+    testWidgets(
+      'Pending wash opens export immediately (menu=$menu, cancel=$cancel)',
+      (t) async {
+        final e = await _Editor.mount(t, const Size(390, 700));
+        final out = (await t.runAsync(() => e.folder.createTemp('waiting ')))!;
+        final picker = FilePickerPlatform.instance;
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        FilePickerPlatform.instance = _Folder(out.uri);
+        try {
+          await e.open();
+          await e.press('Watercolor Wash');
+          final stroke = await t.startGesture(
+            e.center - const Offset(60, 0),
+            kind: ui.PointerDeviceKind.stylus,
+          );
+          await stroke.moveTo(e.center);
+          await stroke.moveTo(e.center + const Offset(60, 0));
+          await stroke.up();
+          expect(e.book.busy, isTrue);
+          // Pump UI frames only, leaving real disk/worker I/O pending.
+          Future<void> animate() async {
+            await t.pump();
+            await t.pump(const Duration(milliseconds: 400));
+            await t.pump();
+          }
+
+          if (menu) {
+            await t.tap(find.byTooltip('More'));
+            await animate();
+            await t.tap(find.text('Export visible canvas'));
+          } else {
+            await t.tap(find.byKey(const ValueKey('hybrid-export')));
+          }
+          await animate();
+          expect(find.text('390 × 700 px · PNG'), findsOneWidget);
+          await t.tap(find.byKey(const ValueKey('hybrid-save-png')));
+          await t.pump();
+          expect(find.text('Finishing strokes before export…'), findsOneWidget);
+          expect(find.byType(HybridExportPreview), findsNothing);
+          if (!cancel) {
+            await e.wait(() => find.byType(AlertDialog).evaluate().isEmpty);
+            final pixel = await t.runAsync(() => e.book.readPixel(0, 0));
+            expect(pixel! >>> 24, greaterThan(0));
+            final png = img.decodePng(
+              (out.listSync().single as File).readAsBytesSync(),
+            )!;
+            expect(png.getPixel(195, 350).a, pixel >>> 24);
+            await e.close();
+            return;
+          }
+          if (menu) {
+            await t.binding.handlePopRoute();
+          } else {
+            await t.tap(find.text('Cancel'));
+          }
+          await animate();
+          expect(find.byType(AlertDialog), findsNothing);
+          expect(e.book.busy, isTrue);
+          await e.wait(() => !e.book.busy && !e.state.pending);
+          expect(e.book.length, 1);
+          expect(out.listSync(), isEmpty);
+          final pixel = await t.runAsync(() => e.book.readPixel(0, 0));
+          expect(pixel! >>> 24, greaterThan(0));
+          await e.close();
+          await e.open();
+          expect(await t.runAsync(() => e.book.readPixel(0, 0)), pixel);
+          await e.press('Export visible canvas');
+          await t.tap(find.byKey(const ValueKey('hybrid-save-png')));
+          await e.wait(() => find.byType(AlertDialog).evaluate().isEmpty);
+          final png = img.decodePng(
+            (out.listSync().single as File).readAsBytesSync(),
+          )!;
+          expect(png.getPixel(195, 350).a, pixel >>> 24);
+          await e.close();
+        } finally {
+          FilePickerPlatform.instance = picker;
+          debugDefaultTargetPlatformOverride = null;
+        }
+      },
+    );
+  }
+
   testWidgets(
     'Cancel after real visible tiles keeps the drawing and destination intact',
     (t) async {

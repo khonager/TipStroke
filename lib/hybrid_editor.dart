@@ -206,18 +206,19 @@ class _HybridEditorState extends State<HybridEditor>
   /// A command takes a place after all lifted strokes. If a pending stroke
   /// failed, leave its warning visible instead of undoing an older edit.
   Future<void> _run(
-    Future<void> Function(WorldBook, WorldPadState) action,
-  ) async {
+    Future<void> Function(WorldBook, WorldPadState) action, {
+    bool waitForInk = true,
+  }) async {
     final book = _book, pad = _surface.currentState;
     if (_busy || book == null || pad == null || book.isClosed) return;
     if (pad.drawing) {
-      pad.cancelContact();
+      if (waitForInk) pad.cancelContact();
       return;
     }
     final errors = _errors;
     setState(() => _busy = true);
     try {
-      await book.settled;
+      if (waitForInk) await book.settled;
       if (mounted && _errors == errors) await action(book, pad);
     } catch (e) {
       _onError(e);
@@ -247,9 +248,16 @@ class _HybridEditorState extends State<HybridEditor>
   void _export() => _run((book, pad) async {
     final bounds = pad.visibleArea;
     if (bounds.isFinite && !bounds.isEmpty) {
-      await exportHybridRegion(context, book, bounds);
+      // Freeze the view now. Only Save needs the final pigment.
+      final errors = _errors;
+      await exportHybridRegion(
+        context,
+        book,
+        bounds,
+        () => mounted && _errors == errors && !book.isClosed,
+      );
     }
-  });
+  }, waitForInk: false);
 
   Future<void> _pick() async {
     if (_busy) return;
