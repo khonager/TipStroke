@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:ink_lab/drawing_time.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/gallery_page.dart';
 import 'package:ink_lab/gallery_store.dart';
@@ -15,6 +16,7 @@ import 'package:ink_lab/sprite_sheet.dart';
 import 'package:ink_lab/sprite_sheet_preview.dart';
 
 import 'support/editor_document.dart';
+import 'support/editor_io.dart';
 import 'support/photo_picker.dart' show waitFor;
 
 final class _File extends PlatformFile {
@@ -95,6 +97,7 @@ class _Gallery {
   final support = Directory.systemTemp.createTempSync('sheet-gallery-');
   late final store = GalleryStore(Directory('${support.path}/flutter-ink-lab'));
   GalleryProject? opened;
+  DrawingTime? clock;
 
   Future<void> open(Size size) async {
     final previous = FilePickerPlatform.instance;
@@ -102,7 +105,23 @@ class _Gallery {
     addTearDown(() async {
       FilePickerPlatform.instance = previous;
       await t.binding.setSurfaceSize(null);
-      await support.delete(recursive: true);
+      // Windows can retain the last thumbnail read handle briefly after
+      // unmount. Only retry ERROR_SHARING_VIOLATION on this disposable root.
+      for (var attempt = 0; ; attempt++) {
+        try {
+          await support.delete(recursive: true);
+          break;
+        } on FileSystemException catch (error) {
+          if (!Platform.isWindows ||
+              error.osError?.errorCode != 32 ||
+              attempt >= 8) {
+            rethrow;
+          }
+          await Future<void>.delayed(
+            Duration(milliseconds: 25 << (attempt > 3 ? 3 : attempt)),
+          );
+        }
+      }
     });
     await t.binding.setSurfaceSize(size);
     await t.pumpWidget(
@@ -114,6 +133,7 @@ class _Gallery {
             opened = project;
             return DrawingPage(
               sketchFile: project.sketchFile,
+              drawingTime: clock = DrawingTime(project.sketchFile.parent),
               title: project.name,
               brushDirectory: store.root,
             );
@@ -179,6 +199,9 @@ class _Gallery {
   }
 
   Future<void> close() async {
+    final dynamic editor = opened == null
+        ? null
+        : t.state(find.byType(DrawingPage));
     if (opened != null) {
       await t.tap(find.byType(BackButton).first);
       await t.pump();
@@ -186,6 +209,21 @@ class _Gallery {
       await idle();
     }
     await t.pumpWidget(const SizedBox());
+    if (editor != null) {
+      // Back can finish navigation before the editor's dispose writes drain.
+      await pumpUntilSaved(
+        t,
+        Future.wait<void>([
+          if (clock case final current?) current.pause(),
+          if (editor.writing case final Future<void> save) save,
+          editor.preferenceWrite as Future<void>,
+          if (editor.recording != null)
+            editor.recording.drained as Future<void>,
+          if (editor.brushPrefs != null)
+            editor.brushPrefs.drained as Future<void>,
+        ]).then<void>((_) {}),
+      );
+    }
   }
 }
 
