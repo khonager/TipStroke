@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'dart:typed_data';
@@ -8,6 +9,9 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/ink_mode.dart';
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/world/paint_patch.dart';
 import 'package:ink_lab/world/world_book.dart';
 import 'package:ink_lab/world/world_pad.dart';
 
@@ -111,7 +115,249 @@ class _Gate extends WorldBook {
   }
 }
 
+// Hold the *real* ordered commit at a deterministic boundary. Even on
+// a very fast host the second stroke must see the first before it is saved.
+class _SavingBook extends WorldBook {
+  final release = Completer<void>();
+  final received = <WorldStroke>[];
+  bool rejectFirst = false;
+
+  @override
+  Future<void> wash(WorldStroke command) async {
+    received.add(command);
+    await release.future;
+    if (rejectFirst && command == received.first) {
+      throw const FileSystemException('Fixture write failure');
+    }
+    return super.wash(command);
+  }
+}
+
+Future<void> _ready(_Surface s) async {
+  for (int i = 0; i < 500; i++) {
+    await s.tester.pump(const Duration(milliseconds: 12));
+    if (s.state.liveWashReady) return;
+    await s.tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 4)),
+    );
+  }
+  fail('No live pigment while held: ${s.events} ${s.errors}');
+}
+
+Future<Uint8List> _pixels(_Surface s) async {
+  final boundary =
+      s.shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  return (await s.tester.runAsync(() async {
+    final image = await boundary.toImage();
+    try {
+      return Uint8List.sublistView(
+        (await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba))!,
+      );
+    } finally {
+      image.dispose();
+    }
+  }))!;
+}
+
+Future<TestGesture> _crossDuringSave(_Surface s) async {
+  final t = s.tester;
+  await s.mount(wash: true, width: 86, color: 0xff001cff);
+  await s.settle();
+  final blue = await t.startGesture(_middle + const Offset(-28, -65));
+  await blue.moveBy(
+    const Offset(0, 130),
+    timeStamp: const Duration(milliseconds: 100),
+  );
+  await blue.up();
+  await s.mount(wash: true, width: 46, color: 0xffff1800);
+  final red = await t.startGesture(
+    _middle + const Offset(-77, 0),
+    kind: PointerDeviceKind.stylus,
+  );
+  await red.moveBy(
+    const Offset(78, 0),
+    timeStamp: const Duration(milliseconds: 40),
+  );
+  await _ready(s);
+  expect(s.events, contains('washReady2'));
+  final mid = await _pixels(s);
+  await red.moveBy(
+    const Offset(111, 0),
+    timeStamp: const Duration(milliseconds: 90),
+  );
+  await _ready(s);
+  final held = await _pixels(s);
+  expect(
+    held[(120 * 320 + 246) * 4 + 1],
+    lessThan(mid[(120 * 320 + 246) * 4 + 1]),
+  );
+  expect(s.state.drawing, isTrue);
+  expect(s.book.length, 0);
+  return red;
+}
+
 void main() {
+  testWidgets(
+    'Back-to-back wash uses prior uncommitted pigment and matches Pixel after lift',
+    (t) async {
+      final b = _SavingBook();
+      addTearDown(b.dispose);
+      final s = _Surface(t, b);
+      final red = await _crossDuringSave(s);
+      final held = await _pixels(s);
+      await red.up();
+      await t.pump();
+      expect(b.received, hasLength(2));
+      expect(b.length, 0);
+      b.release.complete();
+      await s.settle();
+      expect(b.length, 2);
+      expect(s.errors, isEmpty);
+      final placed = await _pixels(s);
+      var peak = 0;
+      for (int i = 0; i < held.length; i++) {
+        final diff = (placed[i] - held[i]).abs();
+        if (diff > peak) peak = diff;
+      }
+      expect(peak, lessThanOrEqualTo(2));
+
+      // Match the exact engine samples after any tool-side filtering.
+      final doc = Sketch(width: 512, height: 512)
+        ..inkMode = InkMode.baseline
+        ..tool = DrawingTool.pen;
+      doc.tips.useScreenSize = false;
+      for (final stroke in b.received) {
+        doc
+          ..libraryBrush = stroke.brush
+          ..size = stroke.width
+          ..tipOpacity = stroke.opacity
+          ..color = stroke.color;
+        for (final (index, p) in stroke.samples.indexed) {
+          doc.strokeSpeed = p.speed;
+          final at = p.point + const Offset(256, 256);
+          if (index == 0) {
+            doc.start(
+              at,
+              p.pressure,
+              p.tilt,
+              p.direction,
+              colorSeed: stroke.seed,
+            );
+          } else {
+            doc.extend(at, p.pressure, p.tilt, p.direction);
+          }
+        }
+        doc.finish();
+      }
+      int differences = 0;
+      for (int y = -120; y < 120; y++) {
+        for (int x = -160; x < 160; x++) {
+          if (doc.layerPixel(0, x + 256, y + 256) != b.nativePixel(x, y))
+            differences++;
+        }
+      }
+      debugPrint(
+        'QUEUED_WASH heldToFinalPeak=$peak PixelARGBDifferences=$differences',
+      );
+      expect(differences, 0);
+      final undo = b.undo();
+      await s.settle();
+      await undo;
+      expect(b.length, 1);
+      expect(b.nativePixel(86, 0), 0);
+      final redo = b.redo();
+      await s.settle();
+      await redo;
+      expect(listEquals(await _pixels(s), placed), isTrue);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final failFirst in [false, true]) {
+    testWidgets('Two lifts before any frame, failed first = $failFirst', (
+      t,
+    ) async {
+      final b = _SavingBook()..rejectFirst = failFirst;
+      addTearDown(b.dispose);
+      final s = _Surface(t, b);
+      await s.mount(wash: true, width: 48);
+      await s.settle();
+      for (final x in [-65.0, 65.0]) {
+        final pen = await t.startGesture(
+          _middle + Offset(x, -30),
+          kind: PointerDeviceKind.stylus,
+        );
+        await pen.moveBy(
+          const Offset(0, 60),
+          timeStamp: const Duration(milliseconds: 80),
+        );
+        await pen.up();
+      }
+      expect(s.state.drawing, isFalse);
+      expect(b.received, hasLength(2));
+      for (int i = 0; i < 500 && !s.events.contains('washReady2'); i++) {
+        await t.pump(const Duration(milliseconds: 12));
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 4)),
+        );
+      }
+      expect(s.events, contains('washReady2'));
+      expect(b.length, 0);
+      final pending = await _pixels(s);
+      b.release.complete();
+      await s.settle();
+      expect(b.length, failFirst ? 1 : 2);
+      expect(s.errors, hasLength(failFirst ? 1 : 0));
+      expect(b.nativePixel(-65, 0) != 0, !failFirst);
+      expect(b.nativePixel(65, 0), isNot(0));
+      expect(listEquals(await _pixels(s), pending), !failFirst);
+      await t.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('Cancelled successor leaves the still-saving wash untouched', (
+    t,
+  ) async {
+    final b = _SavingBook();
+    addTearDown(b.dispose);
+    final s = _Surface(t, b);
+    final red = await _crossDuringSave(s);
+    await red.cancel();
+    b.release.complete();
+    await s.settle();
+    expect(b.received, hasLength(1));
+    expect(b.length, 1);
+    expect(b.nativePixel(-28, 0) >>> 24, greaterThan(0));
+    expect(b.nativePixel(86, 0), 0);
+    expect(s.errors, isEmpty);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'Failed predecessor restarts the held preview on unmodified pigment',
+    (t) async {
+      final b = _SavingBook()..rejectFirst = true;
+      addTearDown(b.dispose);
+      final s = _Surface(t, b);
+      final red = await _crossDuringSave(s);
+      final before = await _pixels(s);
+      b.release.complete();
+      await t.pump();
+      await _ready(s);
+      expect(s.errors.single, isA<FileSystemException>());
+      expect(s.state.drawing, isTrue);
+      final corrected = await _pixels(s);
+      final tail = (120 * 320 + 180) * 4;
+      expect(before[tail], lessThan(corrected[tail]));
+      expect(before[tail + 2], greaterThan(corrected[tail + 2]));
+      await red.up();
+      await s.settle();
+      expect(b.length, 1);
+      expect(listEquals(await _pixels(s), corrected), isTrue);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'Held Wash transports blue across the tile boundary under pen geometry',
     (t) async {

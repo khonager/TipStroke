@@ -202,26 +202,40 @@ class WorldPadState extends State<WorldPad> {
     _ink.value++;
   }
 
-  // Start only on a complete preimage. If the previous lift is still being
-  // stored, _refresh retries with the same contact's original samples.
+  // A completed preview can supply the very next wash before the disk
+  // checkpoint lands. Bound this to one predecessor and one successor.
+  // Further contacts stay ordered in the book and keep their input traces.
   Future<void> _startLive() async {
-    final c = _drawing, book = widget.book;
+    final book = widget.book;
+    final previous = _pending.firstOrNull;
+    final c = _pending.length > 1 ? _pending[1] : _drawing;
     if (c == null ||
         !c.wash ||
         c.live != null ||
         c.starting ||
-        _pending.isNotEmpty ||
-        book.isClosed ||
-        book.busy)
+        c.done ||
+        book.isClosed)
       return;
     c.starting = true;
-    bool cancelled() => !mounted || _drawing != c || widget.book != book;
+    bool cancelled() =>
+        !mounted ||
+        widget.book != book ||
+        c.done ||
+        (_drawing != c && !_pending.contains(c));
     try {
       final grid = ViewportGrid.world(visibleArea, zoom * _dpr, c.width);
-      final pigment = book.paintedCells == 0
-          ? <int, Uint32List>{}
-          : await book.previewPigment(grid, cancelled);
-      if (cancelled() || pigment == null) return;
+      final Map<int, Uint32List>? pigment;
+      if (previous != null) {
+        pigment = previous.live?.pigmentFor(grid);
+        if (pigment == null) return;
+        c.previewParent = previous.id;
+      } else {
+        if (book.busy) return;
+        pigment = book.paintedCells == 0
+            ? <int, Uint32List>{}
+            : await book.previewPigment(grid, cancelled);
+        if (cancelled() || pigment == null) return;
+      }
       c.live = ViewportInk.world(
         grid: grid,
         brush: _wash,
@@ -231,9 +245,18 @@ class WorldPadState extends State<WorldPad> {
         pigment: pigment,
         samples: c.samples,
         repaint: () {
-          if (mounted && (_drawing == c || _pending.contains(c))) _ink.value++;
+          if (!mounted || (_drawing != c && !_pending.contains(c))) return;
+          _ink.value++;
+          if (c.live?.closed == true) {
+            c.live = null;
+            c.lastUpdate = -1;
+            widget.onEvent?.call('previewError', c.id);
+          } else if (c == _pending.firstOrNull && c.live?.hasPigment == true) {
+            unawaited(_startLive());
+          }
         },
       );
+      if (c != _drawing) c.live!.advanceWorld(lifted: true);
       _ink.value++;
     } catch (error) {
       // Do not abort a real stroke if the disposable preview is unavailable.
@@ -379,6 +402,7 @@ class WorldPadState extends State<WorldPad> {
     final c = _drawing;
     if (c == null || c.pointer != e.pointer) return;
     c.add(e, toWorld(e.localPosition));
+    c.live?.advanceWorld();
     _ink.value++;
   }
 
@@ -404,6 +428,7 @@ class WorldPadState extends State<WorldPad> {
     if (last != c.samples.last.point) c.add(e, last);
     _drawing = null;
     _pending.add(c);
+    c.live?.advanceWorld(lifted: true);
     _ink.value++;
     unawaited(_commit(widget.book, c));
   }
@@ -426,6 +451,15 @@ class WorldPadState extends State<WorldPad> {
     } catch (error, stack) {
       if (mounted && _pending.remove(c)) {
         c.live?.dispose();
+        // A failed lift invalidates the one speculative successor. Its
+        // samples remain intact for a fresh preview and the ordered commit.
+        final next = _pending.firstOrNull ?? _drawing;
+        if (next != null && next.previewParent == c.id) {
+          next.live?.dispose();
+          next.live = null;
+          next.previewParent = null;
+          next.lastUpdate = -1;
+        }
         _ink.value++;
         unawaited(_startLive());
         widget.onEvent?.call('error', c.id);
@@ -510,7 +544,7 @@ class WorldPadState extends State<WorldPad> {
         ..save()
         ..translate(at.dx, at.dy)
         ..scale(zoom);
-      final painted = live.paintWorld(canvas, c.samples, c != _drawing);
+      final painted = live.paintWorld(canvas);
       canvas.restore();
       if (painted) {
         if (c.lastUpdate != live.updates) {
@@ -652,6 +686,7 @@ class _Contact {
   bool shown = false, done = false, hasLength = false;
   bool starting = false;
   ViewportInk? live;
+  int? previewParent;
   int lastUpdate = -1;
 
   // Rectangles are ordinary closed line geometry and share exactly the
