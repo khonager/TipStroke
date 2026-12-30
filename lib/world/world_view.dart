@@ -53,6 +53,8 @@ Future<Image?> _image(
   _Key key,
   int revision,
   bool reuse,
+  void Function()? checkView,
+  Map<int, _Line>? paths,
 ) async {
   final r = key.padded;
   final d = key.density;
@@ -67,10 +69,17 @@ Future<Image?> _image(
   final c = Canvas(recorder);
   try {
     for (final i in lines) {
+      checkView?.call();
       final object = book._disk == null
           ? book._at(i)
-          : await book._disk.geometry(i);
+          : paths?[i] ?? await book._disk.geometry(i);
       _check(book, revision);
+      if (paths != null &&
+          paths.length < 8 &&
+          object is _Line &&
+          object.samples.length <= 256) {
+        paths[i] = object;
+      }
       if (object is _Logo) {
         await book._projection.draw(book, revision, c, r.topLeft, d, object);
         _check(book, revision);
@@ -78,6 +87,7 @@ Future<Image?> _image(
         object.draw(c, r.topLeft, d);
       }
     }
+    checkView?.call();
     final picture = recorder.endRecording();
     final Image image;
     try {
@@ -241,10 +251,12 @@ Future<Picture> _scene(
   ({Picture picture, int x, int y})? sharedWash,
   void Function()? cancel,
   void Function(Picture)? split,
+  bool overview = false,
 }) async {
   if (!area.isFinite || area.isEmpty || !d.isFinite || d <= 0)
     throw ArgumentError('Invalid window');
   final reusable = exportRevision == null;
+  final checkView = reusable ? cancel : null;
   final lod = reusable
       ? math.pow(2.0, (math.log(d) / math.ln2).ceil()).toDouble()
       : d;
@@ -266,6 +278,7 @@ Future<Picture> _scene(
       ..isAntiAlias = false
       ..filterQuality = lod == d ? FilterQuality.none : FilterQuality.low;
     try {
+      checkView?.call();
       _check(book, rev);
       final target = pigment == null ? c : (Canvas(pigment)..clipRect(clip));
       if (sharedWash == null) {
@@ -278,11 +291,31 @@ Future<Picture> _scene(
           ..restore();
       }
       _check(book, rev);
+      if (overview) {
+        // The entire overview is smaller than two display tiles per axis.
+        // Read each intersecting stroke once, without evicting sharp tiles.
+        for (final id in book._index.query(area)) {
+          cancel?.call();
+          final path = await book._disk!.geometry(id);
+          cancel?.call();
+          _check(book, rev);
+          path.draw(c, area.topLeft, d);
+        }
+        if (pigment != null) split!(pigment.endRecording());
+        return recorder.endRecording();
+      }
+      // Reading a stored path requires its record and source. A line crossing
+      // several tiles needs that read only once in this revision. Drop these
+      // references at the end of this frame, even on supersession.
+      final paths = reusable && book.adaptive && book._index.length > 0
+          ? <int, _Line>{}
+          : null;
       for (var y = top; y < bottom; y++) {
         for (var x = left; x < right; x++) {
           final key = (tx: x, ty: y, density: lod);
           // Reject a stale handle if another view evicted it before recording.
-          final tile = await _image(book, key, rev, reusable);
+          checkView?.call();
+          final tile = await _image(book, key, rev, reusable, checkView, paths);
           if (tile == null) continue;
           try {
             _check(book, rev);
@@ -310,6 +343,7 @@ Future<Picture> _scene(
         }
       }
       _check(book, rev);
+      checkView?.call();
       if (pigment != null) split!(pigment.endRecording());
       return recorder.endRecording();
     } on _Interrupted {

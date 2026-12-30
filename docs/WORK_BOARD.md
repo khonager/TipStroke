@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Adaptive pinch and pan** · The [editor fixture](../test/world_pad_test.dart) checks paint and a previously offscreen vector on the first pinch frame. [Display bounds](EDITABLE_STROKES.md) cover prefetch, cancellation and the exact handoff. After a fresh open or a long jump, an uncached edge still needs a disk read. Check fast reversals on a physical tablet and compare the first gesture with a repeat. No change to the Pixel default, storage or PNG sampling.
+
 **Oversized Adaptive washes** · [Tablet contact](../test/world_pad_test.dart) checks that fine blue pigment remains visible during a screen-filling red wash. [Grid tests](../test/world_adaptive_test.dart) cover a failed predecessor at the same revision, signed tile boundaries and filtered PNG strips. Compare pressure response and handoff on a physical tablet before extending the path to other brushes.
 
 **Adaptive Hybrid** · [Gallery, stylus and PNG](../test/hybrid_adaptive_gallery_test.dart) and [pixel and history tests](../test/world_adaptive_test.dart) cover the separate [working-grid format](PROJECT_FORMAT.md#adaptive-hybrid). Verify rapid alternating washes, pinch and pan across the same marks, then undo, reopen and export on a physical tablet. Inspect thin wet details when zooming. Pixel remains the default.

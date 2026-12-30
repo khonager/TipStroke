@@ -17,6 +17,23 @@ import 'world_book.dart';
 
 final _wash = paintPresets().singleWhere((tip) => tip.id == 'paint-wash-v1');
 
+// A cheap guard band for the next pinch. These pixels are derived from
+// committed artwork only and are never used by the brush, gallery or export.
+class _EdgeMap {
+  _EdgeMap(this.area, this.density);
+  final Rect area;
+  final double density;
+  ui.Image? wash, paths;
+
+  bool covers(Rect r) => area.intersect(r) == r;
+  void dispose() {
+    wash?.dispose();
+    paths?.dispose();
+  }
+}
+
+class _ViewSuperseded implements Exception {}
+
 /// Experimental drawing surface. The book is owned by the caller. Width and
 /// camera position are in world units; zoom is logical pixels per world unit.
 class WorldPad extends StatefulWidget {
@@ -72,6 +89,17 @@ class WorldPadState extends State<WorldPad> {
   bool get _hasView => _pigment != null || _lines != null;
   Offset _origin = Offset.zero;
   double _density = 1;
+  Rect _detail = Rect.zero;
+  Timer? _prefetch, _refine;
+  _EdgeMap? _edges;
+  bool _warming = false;
+  int _placed = -1;
+
+  @visibleForTesting
+  int get edgeBytes => [_edges?.wash, _edges?.paths].fold<int>(
+    0,
+    (n, image) => n + (image == null ? 0 : image.width * image.height * 4),
+  );
 
   Offset get center => _center;
   double get zoom => _zoom;
@@ -139,7 +167,8 @@ class WorldPadState extends State<WorldPad> {
     }
   }
 
-  bool get refreshing => _requested || _rendering;
+  bool get refreshing =>
+      _requested || _rendering || (_refine?.isActive ?? false);
   Rect get visibleArea => Rect.fromCenter(
     center: center,
     width: _size.width / zoom,
@@ -179,6 +208,7 @@ class WorldPadState extends State<WorldPad> {
   @override
   void dispose() {
     widget.book.removeListener(_changed);
+    _discardEdges();
     _disposeLive();
     _pigment?.dispose();
     _lines?.dispose();
@@ -345,15 +375,117 @@ class WorldPadState extends State<WorldPad> {
 
   int _revision = 0;
   void _changed() {
+    _discardEdges();
     _revision++;
     _request();
+  }
+
+  void _discardEdges() {
+    _refine?.cancel();
+    _prefetch?.cancel();
+    _edges?.dispose();
+    _edges = null;
+  }
+
+  // One low-resolution pair, at most 384 x 384 per plane. Use the same
+  // world-space paint sampling and vector tile renderer as a real camera.
+  // Do not build a mip pyramid or replay a single brush contact.
+  Future<void> _prepareEdges(Rect target) async {
+    final book = widget.book, rev = _revision;
+    if (!book.adaptive ||
+        pending ||
+        book.busy ||
+        book.isClosed ||
+        target.isEmpty ||
+        _warming)
+      return;
+    final outer = Rect.fromCenter(
+      center: target.center,
+      width: target.width * 6,
+      height: target.height * 6,
+    );
+    if (!outer.isFinite || !book.inkOutside(_detail, outer)) return;
+    final d = math.min(384 / outer.longestSide, zoom * _dpr / 2);
+    final width = (outer.width * d).ceil().clamp(1, 384);
+    final height = (outer.height * d).ceil().clamp(1, 384);
+    final map = _EdgeMap(outer, d);
+    // Give a visible request priority even if the prefetch had already
+    // started. The budgets are checked between reads and uploads. A dense
+    // neighborhood that runs out of time simply uses normal refinement.
+    final work = Stopwatch()..start(), waiting = Stopwatch();
+    void check() {
+      if ((_rendering || _requested) && !waiting.isRunning) waiting.start();
+      if (!mounted ||
+          book.isClosed ||
+          rev != _revision ||
+          pending ||
+          book.busy ||
+          !map.covers(visibleArea) ||
+          work.elapsedMilliseconds > 800 ||
+          waiting.elapsedMilliseconds > 45) {
+        throw _ViewSuperseded();
+      }
+    }
+
+    _warming = true;
+    try {
+      final (wash, paths) = await book.editorView(
+        outer,
+        d,
+        checkView: check,
+        overview: true,
+      );
+      try {
+        check();
+        map.wash = await wash?.toImage(width, height);
+        check();
+        map.paths = await paths?.toImage(width, height);
+        check();
+      } finally {
+        wash?.dispose();
+        paths?.dispose();
+      }
+      _edges?.dispose();
+      _edges = map;
+      if (!_detailContainsView) _scene.value++;
+      widget.onEvent?.call('edgeReady', edgeBytes);
+    } on _ViewSuperseded {
+      // A fresh view or new stroke owns the next request.
+    } catch (error) {
+      // A speculative read outside the viewport must never prevent editing.
+      // The real visible-region load still reports errors via _report.
+      if (mounted) widget.onEvent?.call('edgeUnavailable', 0);
+    } finally {
+      if (!identical(_edges, map)) map.dispose();
+      _warming = false;
+      if (mounted && _requested && !_rendering) _request();
+    }
+  }
+
+  bool get _detailContainsView => _detail.intersect(visibleArea) == visibleArea;
+
+  void _warmWhenIdle() {
+    if (!widget.book.adaptive ||
+        pending ||
+        widget.book.length == 0 ||
+        (_edges?.covers(visibleArea.inflate(visibleArea.shortestSide * .5)) ??
+            false))
+      return;
+    _prefetch?.cancel();
+    _prefetch = Timer(const Duration(milliseconds: 90), () {
+      if (mounted && !_requested && !_rendering && !pending) {
+        unawaited(_prepareEdges(visibleArea));
+      }
+    });
   }
 
   // One view in flight and one request for the latest viewport. While a
   // replacement is prepared, transform the last picture at input speed.
   void _request() {
+    _refine?.cancel();
+    _prefetch?.cancel();
     _requested = true;
-    if (_scheduled || _rendering) return;
+    if (_scheduled || _rendering || _warming) return;
     _scheduled = true;
     SchedulerBinding.instance.scheduleFrameCallback((_) {
       _scheduled = false;
@@ -365,11 +497,42 @@ class WorldPadState extends State<WorldPad> {
     _requested = false;
     if (_size.isEmpty || widget.book.isClosed) return;
     _rendering = true;
-    final book = widget.book, area = visibleArea, density = zoom * _dpr;
+    final book = widget.book;
     final revision = _revision;
     final ready = _pending.takeWhile((c) => c.done).length;
     try {
-      final (pigment, lines) = await book.editorView(area, density);
+      if (book.adaptive &&
+          _placed == revision &&
+          _hasView &&
+          !pending &&
+          !_detailContainsView &&
+          !(_edges?.covers(visibleArea) ?? false) &&
+          (_detail.intersect(visibleArea).size.isEmpty ||
+              visibleArea.width > _detail.width * 1.3)) {
+        await _prepareEdges(visibleArea);
+        if (!mounted || book.isClosed || revision != _revision) return;
+        _requested = false;
+      }
+      final area = visibleArea, density = zoom * _dpr;
+      void checkView() {
+        if (!mounted ||
+            revision != _revision ||
+            book.isClosed ||
+            (_requested &&
+                ready == 0 &&
+                !pending &&
+                ((_edges?.covers(visibleArea) ?? false) ||
+                    !area.overlaps(visibleArea) ||
+                    visibleArea.width > area.width * 1.3))) {
+          throw _ViewSuperseded();
+        }
+      }
+
+      final (pigment, lines) = await book.editorView(
+        area,
+        density,
+        checkView: book.adaptive ? checkView : null,
+      );
       if (!mounted || book.isClosed || _revision != revision) {
         pigment?.dispose();
         lines?.dispose();
@@ -381,6 +544,8 @@ class WorldPadState extends State<WorldPad> {
       _pigment = pigment;
       _lines = lines;
       _origin = area.topLeft;
+      _detail = area;
+      _placed = revision;
       _density = density;
       if (ready > 0) {
         _visible.addAll(_pending.take(ready).map((c) => c.id));
@@ -389,6 +554,9 @@ class WorldPadState extends State<WorldPad> {
       _scene.value++;
       unawaited(_startLive());
       if (first) widget.onFirstView?.call();
+      if (!_requested) _warmWhenIdle();
+    } on _ViewSuperseded {
+      // The latest camera or revision is already queued.
     } catch (error, stack) {
       if (mounted &&
           !book.isClosed &&
@@ -426,6 +594,19 @@ class WorldPadState extends State<WorldPad> {
     widget.onCamera?.call();
     _scene.value++;
     if (pending) _ink.value++;
+    // With a verified surround ready, input can advance both pictures
+    // immediately. Do not build and discard a full view per pinch sample.
+    if (!pending &&
+        !_requested &&
+        !_rendering &&
+        !_warming &&
+        (_touches.length == 2 || _trackpad != null || _drag != null) &&
+        zoom * _dpr <= _density &&
+        (_edges?.covers(visibleArea) ?? false)) {
+      _refine?.cancel();
+      _refine = Timer(const Duration(milliseconds: 42), _request);
+      return;
+    }
     _request();
   }
 
@@ -496,6 +677,7 @@ class WorldPadState extends State<WorldPad> {
   }
 
   void _end(PointerEvent e) {
+    if (_refine?.isActive ?? false) _request();
     _touches.remove(e.pointer);
     if (_drag == e.pointer) _drag = null;
     final c = _drawing;
@@ -579,8 +761,43 @@ class WorldPadState extends State<WorldPad> {
   void _drawScene(Canvas canvas, Size size, {bool includeLines = true}) {
     final frame = Offset.zero & size;
     canvas.drawRect(frame, Paint()..color = const Color(0xffffffff));
+    if (!includeLines) _drawEdges(canvas, size, false);
     _drawPlane(canvas, size, _pigment);
     if (includeLines) _drawPlane(canvas, size, _lines);
+  }
+
+  void _drawEdges(Canvas canvas, Size size, bool linework) {
+    final map = _edges;
+    final image = linework ? map?.paths : map?.wash;
+    if (map == null || image == null || _detailContainsView) return;
+    final old = _toView(_detail.topLeft) & (_detail.size * zoom);
+    // Only sample exposed strips. A full-screen difference clip can force
+    // a software mask for every pan and duplicate transparent color at joins.
+    final p = _toView(map.area.topLeft);
+    final coverage = (p & (map.area.size * zoom)).intersect(Offset.zero & size);
+    if (coverage.isEmpty) return;
+    final scale = map.density / zoom;
+    final ink = Paint()
+      ..isAntiAlias = false
+      ..filterQuality = FilterQuality.low;
+    void blit(Rect dest) {
+      if (dest.isEmpty) return;
+      final src = ((dest.topLeft - p) * scale) & (dest.size * scale);
+      canvas.drawImageRect(image, src, dest, ink);
+    }
+
+    if (!coverage.overlaps(old)) {
+      blit(coverage);
+    } else {
+      final r = coverage.intersect(old);
+      blit(Rect.fromLTRB(coverage.left, coverage.top, coverage.right, r.top));
+      blit(
+        Rect.fromLTRB(coverage.left, r.bottom, coverage.right, coverage.bottom),
+      );
+      blit(Rect.fromLTRB(coverage.left, r.top, r.left, r.bottom));
+      blit(Rect.fromLTRB(r.right, r.top, coverage.right, r.bottom));
+    }
+    widget.onEvent?.call('edgePaint', linework ? 1 : 0);
   }
 
   void _drawPlane(Canvas canvas, Size size, ui.Picture? pic) {
@@ -603,8 +820,10 @@ class WorldPadState extends State<WorldPad> {
     _visible.clear();
   }
 
-  void _paintLines(Canvas canvas, Size size) =>
-      _drawPlane(canvas, size, _lines);
+  void _paintLines(Canvas canvas, Size size) {
+    _drawEdges(canvas, size, true);
+    _drawPlane(canvas, size, _lines);
+  }
 
   void _paintInk(Canvas canvas, Size size) =>
       _contacts(canvas, size, wet: false);
@@ -706,7 +925,10 @@ class WorldPadState extends State<WorldPad> {
             _trackScale = e.scale;
           },
           onPointerPanZoomEnd: (e) {
-            if (_trackpad == e.pointer) _trackpad = null;
+            if (_trackpad == e.pointer) {
+              _trackpad = null;
+              if (_refine?.isActive ?? false) _request();
+            }
           },
           child: Stack(
             fit: StackFit.expand,
