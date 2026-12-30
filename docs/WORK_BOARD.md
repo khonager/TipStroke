@@ -1,6 +1,6 @@
 # TipStroke work board
 
-**Windows Development** · [Desktop x64](WINDOWS.md) tracks the e2a91216 editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
+**Windows Development** · [Desktop x64](WINDOWS.md) tracks the d700c49f editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
 
 **Oversized Adaptive washes** · [Tablet contact](../test/world_pad_test.dart) checks that fine blue pigment remains visible during a screen-filling red wash. [Grid tests](../test/world_adaptive_test.dart) cover a failed predecessor at the same revision, signed tile boundaries and filtered PNG strips. Compare pressure response and handoff on a physical tablet before extending the path to other brushes.
 
