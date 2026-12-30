@@ -28,6 +28,7 @@ class HybridProjects {
     : _root = Directory('${galleryRoot.path}/hybrid-v1');
 
   final Directory _root;
+  Directory get brushDirectory => _root.parent;
   static final _validId = RegExp(r'^(?:ah|h)-[0-9a-f]{32}$');
   static final _control = RegExp(r'[\x00-\x1f\x7f]');
   static Future<FileSystemEntityType> _type(FileSystemEntity file) =>

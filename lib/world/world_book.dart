@@ -36,8 +36,8 @@ enum WorldGrade {
   final String explanation;
 }
 
-/// This prototype only promises the exact native recipes exercised in
-/// comparative tests. A name, preset id or style alone is not a guarantee.
+/// The legacy native-density stream has recipe-specific pickup assumptions.
+/// Only Adaptive also runs arbitrary bounded dry stamps through ViewportRaster.
 String _fingerprint(LibraryBrush b) => jsonEncode(
   // Both are explicit per-contact overrides in WorldStroke.
   LibraryBrush.fromPackage(jsonDecode(jsonEncode(b.package()))).package()
@@ -47,14 +47,56 @@ String _fingerprint(LibraryBrush b) => jsonEncode(
 final _validated = {
   for (final tip in paintPresets())
     if (const {'paint-wash-v1', 'paint-flat-bristle-v1'}.contains(tip.id))
-      _fingerprint(tip),
+      tip.id: _fingerprint(tip),
 };
 
-WorldGrade gradeOf(LibraryBrush? tip) => tip == null
-    ? WorldGrade.scalable
-    : _validated.contains(_fingerprint(tip))
-    ? WorldGrade.hybrid
-    : WorldGrade.rasterOnly;
+// Skip expensive mask encoding for unrelated wet recipes while scrolling.
+bool _nativeWet(LibraryBrush tip) =>
+    _validated.containsKey(tip.id) && _validated[tip.id] == _fingerprint(tip);
+
+/// Null means the existing pigment grid can paint the complete recipe.
+/// This is a working-grid guarantee, not a claim of vector scalability.
+String? adaptiveStampIssue(LibraryBrush tip) {
+  final d = tip.dynamics;
+  if (tip.secondary != null) return 'Dual stamp';
+  if (tip.style != TipStyle.stamp ||
+      !tip.usesStamps ||
+      tip.pencil ||
+      tip.finish != null ||
+      tip.plume != null ||
+      tip.evenPaint ||
+      d == null) {
+    return 'Different paint engine';
+  }
+  if (tip.recursiveTransfer ||
+      d.wetPaint ||
+      d.value('dilution') != 0 ||
+      d.value('wetVariation') != 0) {
+    // Only the previously tested native wet recipes have a pickup contract.
+    // Compare their complete settings even for an edited built-in.
+    if (_nativeWet(tip)) return null;
+    return 'Wet mixing';
+  }
+  if (tip.stampBlend.storage != 'NORMAL') return 'Special blending';
+  // AdaptiveWindow reserves .75 diameters plus filtering space. An image
+  // rotating around its centre reaches at most sqrt(2)/2 diameters.
+  if (tip.aspect > 1 ||
+      tip.tiltSize != 0 ||
+      d.value('speedGrowth') != 0 ||
+      d.value('scatter') != 0 ||
+      d.value('lateralJitter') != 0 ||
+      d.value('linearJitter') != 0)
+    return 'Expanded stamp footprint';
+  return null;
+}
+
+WorldGrade gradeOf(LibraryBrush? tip, {bool adaptive = false}) {
+  if (tip == null) return WorldGrade.scalable;
+  final supported = adaptive
+      ? adaptiveStampIssue(tip) == null
+      : _nativeWet(tip);
+  return supported ? WorldGrade.hybrid : WorldGrade.rasterOnly;
+}
 
 typedef _Cell = (int, int);
 const _side = Sketch.tileSize;
@@ -372,7 +414,7 @@ class WorldBook extends ChangeNotifier {
     AdaptiveWindow? window,
     WetHandoff? handoff,
   }) {
-    if (gradeOf(command.brush) != WorldGrade.hybrid)
+    if (gradeOf(command.brush, adaptive: adaptive) != WorldGrade.hybrid)
       throw UnsupportedError('Unverified recipe. Open a paint drawing.');
     if (adaptive) {
       var w = window;

@@ -22,8 +22,8 @@ final class AdaptiveWindow {
   static AdaptiveWindow fit(Rect area, double density, double diameter) {
     if (!area.isFinite || !diameter.isFinite || diameter <= 0)
       throw ArgumentError('Invalid paint region');
-    // Watercolor Wash has no scattering outside its tip. Include the full
-    // pickup and edge support on every side, even for a very large stamp.
+    // The dry stamp admission rule in adaptiveStampIssue and the native
+    // paint recipes fit this margin, including rotated square masks.
     final r = area.inflate(diameter * .75);
     var step = sampling(density);
     while (step > 0 && step.isFinite) {

@@ -325,7 +325,7 @@ class _RegionState extends State<_RegionDialog> {
               ),
               if (widget.book.adaptive)
                 const Text(
-                  '1× uses screen pixels. Watercolor keeps its saved appearance. Larger exports scale the working pixels without adding wash detail.',
+                  '1× uses screen pixels. Watercolor and stamps keep their saved appearance. Larger exports scale the working pixels without adding detail.',
                 )
               else if (_scale > 1 &&
                   (widget.book.paintedCells > 0 || widget.book.busy))

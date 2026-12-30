@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../linux_pen.dart' show penAngles;
 import '../app_accents.dart';
+import '../brush_catalog.dart';
 import '../paint_presets.dart';
 import '../viewport_ink.dart';
 import '../sketch.dart' show RevealPoint;
@@ -41,6 +42,7 @@ class WorldPad extends StatefulWidget {
     super.key,
     required this.book,
     required this.wash,
+    this.brush,
     required this.color,
     required this.width,
     this.rectangle = false,
@@ -56,6 +58,7 @@ class WorldPad extends StatefulWidget {
 
   final WorldBook book;
   final bool wash, rectangle;
+  final LibraryBrush? brush;
   final VoidCallback? onCamera, onFirstView;
   final int color;
   final double width;
@@ -274,7 +277,7 @@ class WorldPadState extends State<WorldPad> {
         c.handoff = handoff;
         c.live = ViewportInk.world(
           grid: w.grid,
-          brush: _wash,
+          brush: c.brush,
           diameter: c.width / w.pitch,
           color: c.color,
           seed: c.id,
@@ -344,7 +347,7 @@ class WorldPadState extends State<WorldPad> {
       }
       c.live = ViewportInk.world(
         grid: grid,
-        brush: _wash,
+        brush: c.brush,
         diameter: c.width,
         color: c.color,
         seed: c.id,
@@ -699,7 +702,7 @@ class WorldPadState extends State<WorldPad> {
     try {
       if (c.wash) {
         final stroke = WorldStroke(
-          brush: _wash,
+          brush: c.brush,
           samples: c.samples,
           seed: c.id,
           color: c.color,
@@ -973,12 +976,17 @@ class _Painter extends CustomPainter {
 }
 
 class _Contact {
+  // The live worker and its final command must keep the same tool.
+  final LibraryBrush brush;
   _Contact(this.id, PointerDownEvent e, WorldPad pad)
     : pointer = e.pointer,
       start = e.timeStamp.inMicroseconds,
       width = pad.width,
       color = pad.color,
       wash = pad.wash,
+      brush = pad.book.adaptive && pad.wash && pad.brush != null
+          ? pad.brush!
+          : _wash,
       rectangle = pad.rectangle,
       guidePaint = (Paint()
         ..strokeWidth = pad.width

@@ -9,6 +9,8 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/brush_catalog.dart';
+import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/ink_mode.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/world/paint_patch.dart';
@@ -33,6 +35,7 @@ class _Surface {
 
   Future<void> mount({
     bool wash = false,
+    LibraryBrush? brush,
     Offset center = Offset.zero,
     double zoom = 1,
     double width = 16,
@@ -53,6 +56,7 @@ class _Surface {
                   book: book,
                   key: key,
                   wash: wash,
+                  brush: brush,
                   width: width,
                   color: color,
                   initialCenter: center,
@@ -201,6 +205,51 @@ Future<TestGesture> _crossDuringSave(_Surface s) async {
 }
 
 void main() {
+  testWidgets(
+    'a live dry mask survives a tool switch and places without a round substitute',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('live-dry-');
+      final book = (await t.runAsync(
+        () => WorldBook.open(dir, adaptive: true),
+      ))!;
+      addTearDown(() async {
+        if (!book.isClosed) book.dispose();
+        await dir.delete(recursive: true);
+      });
+      final tips = (await t.runAsync(() => BrushPreferences.load(dir)))!;
+      final brush = tips.brushes.singleWhere(
+        (b) => b.id == 'experimental-dry-rake-v1',
+      );
+      final s = _Surface(t, book);
+      await s.mount(wash: true, brush: brush, width: 54);
+      await s.settle();
+      final blank = await _pixels(s);
+      final g = await t.startGesture(
+        _middle - const Offset(72, 0),
+        kind: PointerDeviceKind.stylus,
+      );
+      await g.moveTo(_middle + const Offset(72, 0));
+      await _ready(s);
+      await t.pump();
+      final held = await _pixels(s);
+      expect(listEquals(blank, held), isFalse);
+      expect(book.length, 0);
+      await s.mount(wash: true, width: 12);
+      await g.up();
+      await s.settle();
+      final placed = await _pixels(s);
+      expect(book.length, 1);
+      expect(s.errors, isEmpty);
+      expect(listEquals(held, placed), isTrue);
+      await t.runAsync(book.undo);
+      await s.settle();
+      expect(listEquals(blank, await _pixels(s)), isTrue);
+      await t.runAsync(book.redo);
+      await s.settle();
+      expect(listEquals(placed, await _pixels(s)), isTrue);
+    },
+  );
+
   testWidgets(
     'pinching exposes saved Adaptive edges on the first frame, then refines without double paint',
     (t) async {
