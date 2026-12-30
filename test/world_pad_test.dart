@@ -205,6 +205,76 @@ Future<TestGesture> _crossDuringSave(_Surface s) async {
 }
 
 void main() {
+  for (final alpha in [255, 128]) {
+    testWidgets('Round pen 101 held and placed, dense overlap alpha $alpha', (
+      t,
+    ) async {
+      final dir = Directory.systemTemp.createTempSync('round-pad-');
+      final book = (await t.runAsync(
+        () => WorldBook.open(dir, adaptive: true),
+      ))!;
+      addTearDown(() async {
+        book.dispose();
+        await dir.delete(recursive: true);
+      });
+      final s = _Surface(t, book);
+      await s.mount(
+        width: 101,
+        zoom: 3.125,
+        center: const Offset(.375, -.125),
+        color: alpha << 24,
+      );
+      await s.settle();
+      final g = await t.startGesture(
+        _middle,
+        kind: alpha == 255 ? PointerDeviceKind.touch : PointerDeviceKind.mouse,
+      );
+      for (int i = 0; i < 260; i++) {
+        await g.moveTo(_middle + Offset(i.isEven ? 13 : -13, i % 5.0));
+      }
+      await t.pump();
+      final held = await s.centerPixel();
+      await g.up();
+      await s.settle();
+      final placed = await s.centerPixel();
+      // Direct group compositing over paper can round by one channel step
+      // compared with placing the transparent tile on white afterwards.
+      expect(held >> 24, closeTo(255 - alpha, alpha == 255 ? 0 : 1));
+      expect(placed >> 24, 255 - alpha);
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)
+        ..clipRect(const Rect.fromLTWH(0, 0, 320, 240));
+      final points = <RevealPoint>[
+        for (int i = 0; i < 260; i++)
+          (
+            point: Offset(160 + i % 3.0, 120),
+            pressure: 1.0,
+            tilt: 0.0,
+            direction: 0.0,
+            speed: 0.0,
+            micros: i,
+          ),
+      ];
+      drawRoundPen(canvas, Offset.zero, 1, points, 101, alpha << 24);
+      final picture = recorder.endRecording();
+      final data = await t.runAsync(() async {
+        final image = await picture.toImage(320, 240);
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes!;
+      });
+      picture.dispose();
+      expect(data!.getUint8(4 * (120 * 320 + 160) + 3), alpha);
+      expect(data.getUint8(4 * (120 * 320 + 100) + 3), 0);
+      await t.runAsync(book.undo);
+      await s.settle();
+      expect(await s.centerPixel(), 0xffffffff);
+      await t.runAsync(book.redo);
+      await s.settle();
+      expect(await s.centerPixel(), placed);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
   testWidgets(
     'a live dry mask survives a tool switch and places without a round substitute',
     (t) async {
