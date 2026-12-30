@@ -13,6 +13,8 @@ final class WorldIndex {
   int _serial = 0;
   int _visited = 0;
 
+  Rect? get extent => _root?.box;
+
   int get length => _leaves.length;
 
   /// Nodes whose bounds were tested, for diagnostics independent of timing.

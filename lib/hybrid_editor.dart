@@ -213,7 +213,7 @@ class _HybridEditorState extends State<HybridEditor>
         });
   }
 
-  // Never regenerate artwork on close just to make a gallery thumbnail.
+  // Only render a small full-art cover from committed data.
   Future<void> _cover() async {
     try {
       final cover = _file('cover.png');
@@ -337,7 +337,7 @@ class _HybridEditorState extends State<HybridEditor>
       zoomPercent: _zoomPercent,
       layerName: '',
       layerControl: IconButton(
-        tooltip: 'Reset view',
+        tooltip: book.length == 0 ? 'Reset view' : 'Fit artwork',
         onPressed: () => _surface.currentState?.resetView(),
         icon: const TipIcon(Icons.center_focus_strong),
       ),
