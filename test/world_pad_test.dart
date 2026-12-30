@@ -364,7 +364,16 @@ void main() {
       await t.runAsync(book.redo);
       await s.settle();
       expect(await s.centerPixel(), placed);
+      // Redo schedules a zero-delay surround read outside book.settled.
+      // Keep pumping its fake-async zone until the read and upload finish.
+      for (var i = 0; i < 300 && s.state.edgeBytes == 0; ++i) {
+        await t.pump(const Duration(milliseconds: 16));
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 4)));
+      }
+      expect(s.state.edgeBytes, greaterThan(0));
       await t.pumpWidget(const SizedBox());
+      await t.runAsync(book.close);
+      expect(book.isClosed, isTrue);
     });
   }
   testWidgets(
