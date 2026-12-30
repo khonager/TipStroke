@@ -33,12 +33,12 @@ final strokes = [
     ),
 ];
 
-Sketch native(int scale) {
+Sketch native(int scale, {List<WorldStroke>? commands}) {
   final ref = Sketch(width: 256 * scale, height: 256 * scale)
     ..inkMode = InkMode.baseline
     ..tool = DrawingTool.pen;
   ref.tips.useScreenSize = false;
-  for (final s in strokes) {
+  for (final s in commands ?? strokes) {
     ref
       ..libraryBrush = s.brush
       ..size = scale * s.width

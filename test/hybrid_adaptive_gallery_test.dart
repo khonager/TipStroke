@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:ink_lab/brush_preferences.dart';
+import 'package:ink_lab/procreate_import.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/gallery_page.dart';
 import 'package:ink_lab/gallery_store.dart';
@@ -138,6 +141,8 @@ void main() {
       );
       final center = t.getCenter(pad);
       Future<void> ink(double y, int count) async {
+        final book = t.widget<WorldPad>(pad).book;
+        final center = t.getCenter(pad);
         final gesture = await t.startGesture(
           center + Offset(-64, y),
           kind: PointerDeviceKind.stylus,
@@ -152,6 +157,60 @@ void main() {
         expect(book.length, count);
       }
 
+      // Install with the same converter and shelf API Pixel uses. The
+      // Adaptive picker must see the exact recipe without rewriting Pixel.
+      final shelf = File('${gallery.root.path}/brushes.json');
+      final saved = await t.runAsync(() async {
+        final prefs = await BrushPreferences.load(gallery.root);
+        final imported = await convertProcreate(
+          'DepthModes.brushset',
+          await File('test/fixtures/procreate/DepthModes.brushset')
+              .readAsBytes(),
+        );
+        prefs.installCollection(imported.pack);
+        await prefs.save();
+        return shelf.readAsBytes();
+      });
+      await t.tap(_key('hybrid-stamp'));
+      await _ready(t, _key('adaptive-search'));
+      await t.enterText(_key('adaptive-search'), 'Pair');
+      await _wait(
+        t,
+        () => find.text('Pixel only · Dual stamp').evaluate().isNotEmpty,
+      );
+      expect(
+        t.widget<ListTile>(find.widgetWithText(ListTile, 'Pair')).enabled,
+        isFalse,
+      );
+      await t.tap(find.widgetWithText(ListTile, 'Pair'));
+      await t.pump();
+      expect(find.byType(Dialog), findsOneWidget);
+      await t.enterText(_key('adaptive-search'), 'Moving');
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(ListTile, 'Moving'));
+      await t.pumpAndSettle();
+      expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
+      expect(find.textContaining('Moving · Adaptive'), findsOneWidget);
+      final stamp = await t.startGesture(
+        center - const Offset(60, -90),
+        kind: PointerDeviceKind.stylus,
+      );
+      await stamp.moveTo(center + const Offset(60, 90));
+      await _wait(t, () => state().liveWashReady);
+      expect(book.length, 0);
+      await stamp.up();
+      await _wait(
+        t,
+        () => !state().pending && !state().refreshing && !book.busy,
+      );
+      expect(book.length, 1);
+      await t.tap(find.byTooltip('Undo'));
+      await _wait(
+        t,
+        () => book.length == 0 && !book.busy && !state().refreshing,
+      );
+      await t.tap(_key('hybrid-pen'));
+      await t.pumpAndSettle();
       await ink(-80, 1);
       await t.tap(_key('hybrid-wash'));
       await t.pumpAndSettle();
@@ -240,6 +299,26 @@ void main() {
         () => restored.length == 2 && !restored.busy && !state().refreshing,
       );
       await t.pumpAndSettle();
+      await t.tap(_key('hybrid-stamp'), kind: PointerDeviceKind.mouse);
+      await _ready(t, _key('adaptive-search'));
+      await t.enterText(_key('adaptive-search'), 'Moving');
+      await _wait(
+        t,
+        () => find.widgetWithText(ListTile, 'Moving').evaluate().isNotEmpty,
+      );
+      await t.tap(
+        find.widgetWithText(ListTile, 'Moving'),
+        kind: PointerDeviceKind.mouse,
+      );
+      await t.pumpAndSettle();
+      await ink(70, 3);
+      await t.binding.handlePopRoute();
+      await _ready(t, card);
+      await t.tap(card);
+      await _ready(t, _key('hybrid-ready'));
+      expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
+      expect(t.widget<WorldPad>(pad).book.length, 3);
+      expect(await t.runAsync(shelf.readAsBytes), saved);
       await t.binding.handlePopRoute();
       await _ready(t, card);
       await disposePrototypeFixture(t, support);

@@ -7,6 +7,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'adaptive_tip_picker.dart';
+import 'brush_catalog.dart';
 import 'color_tools.dart';
 import 'editor_chrome.dart';
 import 'fine_slider.dart';
@@ -18,7 +20,8 @@ import 'world/world_pad.dart';
 enum _Tool {
   pen('Round pen', Icons.edit_outlined, 4, WorldGrade.scalable),
   rectangle('Rectangle', Icons.crop_square, 4, WorldGrade.scalable),
-  wash('Watercolor Wash', Icons.water_drop_outlined, 54, WorldGrade.hybrid);
+  wash('Watercolor Wash', Icons.water_drop_outlined, 54, WorldGrade.hybrid),
+  stamp('Tip Library', Icons.brush_outlined, 24, WorldGrade.hybrid);
 
   const _Tool(this.label, this.icon, this.width, this.grade);
   final String label;
@@ -35,8 +38,10 @@ class HybridEditor extends StatefulWidget {
     required this.directory,
     required this.title,
     this.adaptive = false,
+    this.brushDirectory,
   });
   final Directory directory;
+  final Directory? brushDirectory;
   final String title;
   final bool adaptive;
 
@@ -53,6 +58,8 @@ class _HybridEditorState extends State<HybridEditor>
   final _zoomPercent = ValueNotifier(100);
   final _widths = {for (final t in _Tool.values) t: t.width};
   _Tool _tool = _Tool.pen;
+  LibraryBrush? _stamp;
+  bool get _hasLibrary => widget.adaptive && widget.brushDirectory != null;
   var _ink = 0xff25232b;
   Offset _center = Offset.zero;
   double _zoom = 1;
@@ -121,10 +128,20 @@ class _HybridEditorState extends State<HybridEditor>
         }
         if (data['color'] case final int color) _ink = color | 0xff000000;
         for (final tool in _Tool.values) {
-          if (data['tool'] == tool.name) _tool = tool;
+          if (data['tool'] == tool.name && tool != _Tool.stamp) _tool = tool;
           if (data[tool.name] case final num size
               when size >= .25 && size <= 65536) {
             _widths[tool] = size.toDouble();
+          }
+        }
+        if (_hasLibrary && data['tool'] == _Tool.stamp.name) {
+          final library = await AdaptiveTips.load(widget.brushDirectory!);
+          final tip = library.byId(data['activeTip']);
+          if (tip != null) {
+            _stamp = tip;
+            _tool = _Tool.stamp;
+          } else {
+            warning ??= 'The last tip is unavailable. Round pen selected.';
           }
         }
       }
@@ -177,6 +194,7 @@ class _HybridEditorState extends State<HybridEditor>
       'zoom': _zoom,
       'color': _ink,
       'tool': _tool.name,
+      if (_tool == _Tool.stamp) 'activeTip': _stamp!.id,
       for (final e in _widths.entries) e.key.name: e.value,
     });
     return _viewSave = _viewSave
@@ -284,7 +302,7 @@ class _HybridEditorState extends State<HybridEditor>
 
   void _info() {
     final wash = widget.adaptive
-        ? 'Adaptive · Watercolor mixes at working resolution. Zooming in and large exports enlarge the saved pigment, so washes may look softer.'
+        ? 'Adaptive · Tap the brush to pick compatible tips from the Tip Library. Import and edit tips in Pixel. Watercolor and stamps share pigment at working resolution. Zooming in and large exports enlarge those samples.'
         : 'Hybrid · Watercolor Wash mixes with other washes at one pigment sample per canvas unit. A larger export can preserve the pigment or recompute it with a different result.';
     showDialog<void>(
       context: context,
@@ -293,7 +311,7 @@ class _HybridEditorState extends State<HybridEditor>
         content: SingleChildScrollView(
           child: Text(
             'Pinch to pan and zoom. With a mouse, scroll to zoom and drag with the right button to pan.\n\n'
-            'Scalable · Round pen and rectangles redraw at export size. They always sit above watercolor.\n\n'
+            'Scalable · Round pen and rectangles redraw at export size. They always sit above the pigment.\n\n'
             '$wash\n\n'
             'Other paint tips are available in regular drawings. Completed strokes save locally. Export captures the visible canvas only.',
           ),
@@ -354,6 +372,22 @@ class _HybridEditorState extends State<HybridEditor>
     ),
   );
 
+  Future<void> _pickTip() async {
+    final picked = await showDialog<LibraryBrush>(
+      context: context,
+      builder: (_) => AdaptiveTipPicker(
+        directory: widget.brushDirectory!,
+        selected: _tool == _Tool.stamp ? _stamp?.id : null,
+      ),
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      if (_stamp?.id != picked.id) _widths[_Tool.stamp] = picked.size;
+      _stamp = picked;
+      _tool = _Tool.stamp;
+    });
+  }
+
   Widget _dock() {
     final width = _widths[_tool]!;
     final rating = _tool.grade == WorldGrade.scalable
@@ -370,16 +404,19 @@ class _HybridEditorState extends State<HybridEditor>
           child: Row(
             children: [
               for (final tool in _Tool.values)
-                Semantics(
-                  selected: tool == _tool,
-                  child: IconButton(
-                    key: ValueKey('hybrid-${tool.name}'),
-                    tooltip: tool.label,
-                    onPressed: () => setState(() => _tool = tool),
-                    color: _tool == tool ? canvasAccent : null,
-                    icon: TipIcon(tool.icon, size: 22),
+                if (tool != _Tool.stamp || _hasLibrary)
+                  Semantics(
+                    selected: tool == _tool,
+                    child: IconButton(
+                      key: ValueKey('hybrid-${tool.name}'),
+                      tooltip: tool.label,
+                      onPressed: tool == _Tool.stamp
+                          ? _pickTip
+                          : () => setState(() => _tool = tool),
+                      color: _tool == tool ? canvasAccent : null,
+                      icon: TipIcon(tool.icon, size: 22),
+                    ),
                   ),
-                ),
               Expanded(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -389,7 +426,7 @@ class _HybridEditorState extends State<HybridEditor>
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          '${_tool.label} · $rating · $label',
+                          '${_tool == _Tool.stamp ? _stamp!.name : _tool.label} · $rating · $label',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -484,7 +521,8 @@ class _HybridEditorState extends State<HybridEditor>
                       initialCenter: _center,
                       initialZoom: _zoom,
                       onCamera: _cameraChanged,
-                      wash: _tool == _Tool.wash,
+                      wash: _tool == _Tool.wash || _tool == _Tool.stamp,
+                      brush: _tool == _Tool.stamp ? _stamp : null,
                       rectangle: _tool == _Tool.rectangle,
                       width: _widths[_tool]!,
                       color: _ink,

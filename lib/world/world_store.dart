@@ -451,7 +451,7 @@ class _Disk {
   Future<WorldStroke> wet(int i) async {
     final src = await _json((await _json(records[i].hash))['src']);
     final brush = LibraryBrush.fromPackage(await _json(src['recipe']));
-    if (gradeOf(brush) != WorldGrade.hybrid)
+    if (gradeOf(brush, adaptive: adaptive != null) != WorldGrade.hybrid)
       throw UnsupportedError('Brush version is not replayable');
     return WorldStroke(
       brush: brush,

@@ -13,6 +13,7 @@ Future<void> _visitHybrid(
     MaterialPageRoute(
       builder: (_) => HybridEditor(
         directory: project.canvas,
+        brushDirectory: projects.brushDirectory,
         title: project.title,
         adaptive: project.adaptive,
       ),
