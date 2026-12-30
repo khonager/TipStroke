@@ -72,24 +72,35 @@ class ViewportGrid {
         diameter <= 0) {
       throw ArgumentError('Invalid live pigment view');
     }
-    final r = area.inflate(math.min(diameter * .5 + 2, area.longestSide / 8));
+    // A dab can pick up pigment outside the camera and carry it back in.
+    // Prefer its entire footprint, but never coarsen the visible samples or
+    // exceed the existing worker budget just to extend the pickup margin.
+    final margin = diameter * .5 + 2;
+    final compact = area.inflate(math.min(margin, area.longestSide / 8));
+    final full = margin > area.longestSide / 8 ? area.inflate(margin) : null;
+    ViewportGrid? fit(ui.Rect r, int step) {
+      final span = step * side;
+      if (r.longestSide > 16 * span) return null;
+      final l = (r.left / span).floor(), t = (r.top / span).floor();
+      final cols = (r.right / span).ceil() - l;
+      final rows = (r.bottom / span).ceil() - t;
+      if (cols > 16 || rows > 16 || cols * rows > 64) return null;
+      return ViewportGrid._(
+        ui.Offset((l * span).toDouble(), (t * span).toDouble()),
+        step,
+        cols * side,
+        rows * side,
+      );
+    }
+
     var step = 1;
     while (step * density < 1) {
       step *= 2;
     }
     while (true) {
-      final span = step * side;
-      final l = (r.left / span).floor(), t = (r.top / span).floor();
-      final cols = (r.right / span).ceil() - l;
-      final rows = (r.bottom / span).ceil() - t;
-      if (cols * rows <= 64 && cols <= 16 && rows <= 16) {
-        return ViewportGrid._(
-          ui.Offset((l * span).toDouble(), (t * span).toDouble()),
-          step,
-          cols * side,
-          rows * side,
-        );
-      }
+      final grid =
+          (full == null ? null : fit(full, step)) ?? fit(compact, step);
+      if (grid != null) return grid;
       step *= 2;
     }
   }
@@ -143,7 +154,11 @@ class ViewportRaster {
                documentPixelsPerSample: grid.step,
                documentOrigin: grid.origin,
              )
-             ..inkMode = InkMode.sliced
+             // Hybrid replaces changed display samples over the existing
+             // pigment. Publish only at whole-dab boundaries, otherwise an
+             // interrupted dab shows a hard horizontal edge. This work runs
+             // on the disposable, bounded worker grid, never the UI isolate.
+             ..inkMode = pigment == null ? InkMode.sliced : InkMode.baseline
              ..tool = DrawingTool.pen
              ..libraryBrush = brush
              ..color = color
@@ -259,7 +274,11 @@ class ViewportRaster {
               ? overlay(prior[i], tile[i])
               : _worldDisplay(prior[i], tile[i]);
         }
-        out[k] = tileBgra(delta, Sketch.tileSize, 1);
+        // Hybrid deltas are exclusively opaque display colors or zero.
+        // They are already premultiplied BGRA words on little-endian hosts.
+        out[k] = pigment != null && Endian.host == Endian.little
+            ? Uint8List.sublistView(delta)
+            : tileBgra(delta, Sketch.tileSize, 1);
       }
     }
     return out;
@@ -282,6 +301,7 @@ typedef _Update = ({
   int dabs,
   bool more,
   bool done,
+  Map<int, Uint32List>? pigment,
 });
 
 void _rasterWorker(_Start start) {
@@ -299,12 +319,29 @@ void _rasterWorker(_Start start) {
   input.listen((message) {
     final packet = message as _Packet;
     final watch = Stopwatch()..start();
+    // Keep the first impression quick. When the Hybrid preview trails
+    // input, batch subsequent work on the isolate for up to one 60 Hz
+    // interval. An empty queue still publishes immediately.
+    final budget = start.pigment != null && raster.paint.guideIndex > 0
+        ? 16000
+        : 5000;
     raster.advance(
       packet.points,
       packet.lift,
-      () => watch.elapsedMicroseconds >= 5000,
+      () => watch.elapsedMicroseconds >= budget,
     );
-    start.reply.send((
+    // A second Hybrid contact may already be down while the first is
+    // being checkpointed. Return the final *straight* pigment, including
+    // untouched background tiles. Transferring the terminal packet on exit
+    // avoids copying the completed plane out of this worker.
+    final handoff = raster.done && start.pigment != null;
+    final _Update update = (
+      pigment: handoff
+          ? {
+              for (var k = 0; k < start.grid.count; k++)
+                if (raster.paint.rawPaintTile(k, 0) case final tile?) k: tile,
+            }
+          : null,
       // A partial first stamp can contain only its upper edge. Swapping
       // the guide for that strip would momentarily erase the contact.
       pixels: raster.paint.guideIndex == 0 && raster.more
@@ -313,7 +350,9 @@ void _rasterWorker(_Start start) {
       dabs: raster.paint.guideIndex,
       more: raster.more,
       done: raster.done,
-    ));
+    );
+    if (handoff) Isolate.exit(start.reply, update);
+    start.reply.send(update);
     if (raster.done) input.close();
   });
 }
@@ -399,6 +438,7 @@ class ViewportInk {
     final session = ViewportInk._(grid, diameter, repaint);
     // Send the first packet as soon as the worker is ready. Do not wait
     // for another stylus event or a display frame to start real pickup.
+    session._worldSamples = samples;
     session._appendWorld(samples);
     session._results.listen(session._receive);
     session._start((
@@ -417,6 +457,21 @@ class ViewportInk {
   // Read directly from the editor's contact log. No second input queue,
   // discarded samples, or repeated prefix replay when a stamp takes time.
   int _cursor = 0;
+  List<RevealPoint>? _worldSamples;
+  bool _worldLifted = false;
+  Map<int, Uint32List>? _pigment;
+  bool get hasPigment => _pigment != null;
+  bool get closed => _closed;
+
+  // Never resample or infer pigment from a white-composited screen image.
+  Map<int, Uint32List>? pigmentFor(ViewportGrid next) =>
+      next.origin == grid.origin &&
+          next.step == grid.step &&
+          next.width == grid.width &&
+          next.height == grid.height
+      ? _pigment
+      : null;
+
   bool caughtUp(int samples) =>
       !_closed && !_busy && !_more && _cursor == samples;
 
@@ -426,14 +481,22 @@ class ViewportInk {
     _cursor = end;
   }
 
-  bool paintWorld(ui.Canvas canvas, List<RevealPoint> samples, bool lifted) {
-    if (_closed) return false;
-    if (!_busy && !_done && !_release && !_more && _requests != null) {
+  // Keep one packet in flight. Never make completion of a worker
+  // slice wait for the next paint callback or another pointer event.
+  void advanceWorld({bool lifted = false}) {
+    _worldLifted |= lifted;
+    final samples = _worldSamples;
+    if (_closed || _busy || _done || _requests == null || samples == null)
+      return;
+    if (!_release && !_more && _points.isEmpty) {
       _appendWorld(samples);
-      _release = lifted && _cursor == samples.length;
+      _release = _worldLifted && _cursor == samples.length;
     }
     request();
-    if (_images.isEmpty) return false;
+  }
+
+  bool paintWorld(ui.Canvas canvas) {
+    if (_closed || _images.isEmpty) return false;
     _drawTiles(
       canvas,
       ui.Paint()
@@ -460,7 +523,7 @@ class ViewportInk {
       }
     } catch (_) {
       // Keep the pen guide when the platform can't launch a worker.
-      dispose();
+      _failed();
     } finally {
       if (request.pigment == null) _launching = false;
     }
@@ -529,16 +592,34 @@ class ViewportInk {
       return;
     }
     if (event is! _Update) {
-      dispose();
+      _failed();
       return;
     }
     final incoming = <int, ui.Image>{};
     try {
+      // Some engines need asynchronous decoding. Waiting on one tile at
+      // a time there delays even a short wash by several frames. Keep at
+      // most eight 128-square uploads in flight (512 KiB of BGRA input).
+      // Wait for all of them, even on error, before swapping or disposing.
+      Future<void> upload(MapEntry<int, Uint8List> item) async {
+        incoming[item.key] = await _decode(item.value);
+      }
+
+      final batch = <Future<void>>[];
       for (final item in event.pixels.entries) {
-        if (item.value.isNotEmpty)
+        if (item.value.isEmpty) continue;
+        if (_worldSamples != null && !_sync) {
+          batch.add(upload(item));
+          if (batch.length < 8) continue;
+          await Future.wait(batch);
+          batch.clear();
+        } else {
           incoming[item.key] = await _decode(item.value);
+        }
         if (_closed) return;
       }
+      if (batch.isNotEmpty) await Future.wait(batch);
+      if (_closed) return;
       // Swap a coherent batch. Old tiles stay visible throughout upload.
       for (final key in event.pixels.keys) {
         _images.remove(key)?.dispose();
@@ -550,10 +631,16 @@ class ViewportInk {
       _dabs = event.dabs;
       updates++;
       _busy = false;
-      if (_done) _results.close();
+      if (_done) {
+        _results.close();
+        _pigment = event.pigment;
+        _worldSamples = null;
+      } else if (_worldSamples != null) {
+        advanceWorld();
+      }
       _repaint();
     } catch (_) {
-      dispose();
+      _failed();
     } finally {
       for (final image in incoming.values) {
         image.dispose();
@@ -598,11 +685,20 @@ class ViewportInk {
     canvas.restore();
   }
 
+  void _failed() {
+    if (_closed) return;
+    final world = _worldSamples != null;
+    dispose();
+    if (world) _repaint();
+  }
+
   void dispose() {
     if (_closed) return;
     _closed = true;
     _results.close();
     _requests = null;
+    _worldSamples = null;
+    _pigment = null;
     _worker?.kill(priority: Isolate.immediate);
     _worker = null;
     _points.clear();
