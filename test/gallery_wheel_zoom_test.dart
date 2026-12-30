@@ -1,3 +1,4 @@
+import 'support/windows_scratch.dart';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
@@ -18,7 +19,7 @@ void main() {
       await t.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => t.binding.setSurfaceSize(null));
       final support = Directory.systemTemp.createTempSync('gallery-wheel');
-      addTearDown(() => support.deleteSync(recursive: true));
+      addTearDown(() => removeWindowsScratch(support));
       final store = GalleryStore(Directory('${support.path}/flutter-ink-lab'));
       final layout = GalleryLayout(store.root)..previewSize = .35;
       await t.runAsync(() async {

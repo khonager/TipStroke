@@ -1,3 +1,4 @@
+import 'support/windows_scratch.dart';
 import 'dart:async';
 import 'dart:io' show Directory, FileSystemException;
 import 'dart:convert';
@@ -213,8 +214,8 @@ void main() {
         () => WorldBook.open(dir, adaptive: true),
       ))!;
       addTearDown(() async {
-        book.dispose();
-        await dir.delete(recursive: true);
+        if (!book.isClosed) await book.close();
+        await removeWindowsScratch(dir);
       });
       final s = _Surface(t, book);
       await s.mount(width: 65536, center: const Offset(-80000, 30000));
@@ -305,8 +306,8 @@ void main() {
         () => WorldBook.open(dir, adaptive: true),
       ))!;
       addTearDown(() async {
-        book.dispose();
-        await dir.delete(recursive: true);
+        if (!book.isClosed) await book.close();
+        await removeWindowsScratch(dir);
       });
       final s = _Surface(t, book);
       await s.mount(
@@ -375,7 +376,7 @@ void main() {
       ))!;
       addTearDown(() async {
         if (!book.isClosed) book.dispose();
-        await dir.delete(recursive: true);
+        await removeWindowsScratch(dir);
       });
       final tips = (await t.runAsync(() => BrushPreferences.load(dir)))!;
       final brush = tips.brushes.singleWhere(
