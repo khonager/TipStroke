@@ -6,8 +6,8 @@ concurrency:
   group: windows-development
   cancel-in-progress: false
 env:
-  VERSION: 0.1.4-dev.220777176
-  EDITOR: d700c49f3b41241b9707b3bd2272c16168467d4a
+  VERSION: 0.1.4-dev.220800385
+  EDITOR: d5228d19a411632a8a427227939699990b1a5f5b
 permissions:
   contents: read
 jobs:

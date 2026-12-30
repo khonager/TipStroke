@@ -504,16 +504,51 @@ class WorldBook extends ChangeNotifier {
   Future<Picture> view(Rect area, double pixelsPerUnit) =>
       _scene(this, area, pixelsPerUnit);
 
+  /// Fast rejection only. The index contains conservative bounds, so the
+  /// actual stored pigment and geometry must still be read before display.
+  bool inkOutside(Rect inside, Rect outer) {
+    bool hits(Rect r) =>
+        !r.isEmpty &&
+        (_index.overlaps(r) || (_disk?.adaptive?._index.overlaps(r) ?? false));
+    if (!inside.overlaps(outer)) return hits(outer);
+    inside = inside.intersect(outer);
+    return hits(
+          Rect.fromLTRB(outer.left, outer.top, outer.right, inside.top),
+        ) ||
+        hits(
+          Rect.fromLTRB(outer.left, inside.bottom, outer.right, outer.bottom),
+        ) ||
+        hits(
+          Rect.fromLTRB(outer.left, inside.top, inside.left, inside.bottom),
+        ) ||
+        hits(
+          Rect.fromLTRB(inside.right, inside.top, outer.right, inside.bottom),
+        );
+  }
+
   /// The live pigment worker paints between the two passes. Record both at
   /// one revision so paths stay on top without redrawing or sampling them.
-  Future<(Picture?, Picture?)> editorView(Rect area, double density) async {
-    if (_index.length == 0) return (await view(area, density), null);
-    if (paintedCells == 0) return (null, await view(area, density));
+  Future<(Picture?, Picture?)> editorView(
+    Rect area,
+    double density, {
+    void Function()? checkView,
+    bool overview = false,
+  }) async {
+    if (overview && (!adaptive || checkView == null)) {
+      throw ArgumentError('Overview requires a cancellable Adaptive view');
+    }
+    Future<Picture> single() => checkView == null
+        ? view(area, density)
+        : _scene(this, area, density, cancel: checkView, overview: overview);
+    if (_index.length == 0) return (await single(), null);
+    if (paintedCells == 0) return (null, await single());
     Picture? pigment;
     final lines = await _scene(
       this,
       area,
       density,
+      cancel: checkView,
+      overview: overview,
       split: (picture) => pigment = picture,
     );
     return (pigment, lines);

@@ -202,6 +202,116 @@ Future<TestGesture> _crossDuringSave(_Surface s) async {
 
 void main() {
   testWidgets(
+    'pinching exposes saved Adaptive edges on the first frame, then refines without double paint',
+    (t) async {
+      final folder = Directory.systemTemp.createTempSync('tipstroke-pinch-');
+      final book = (await t.runAsync(
+        () => WorldBook.open(folder, adaptive: true),
+      ))!;
+      addTearDown(() async {
+        if (!book.isClosed) await book.close();
+        await folder.delete(recursive: true);
+      });
+      final s = _Surface(t, book);
+      await s.mount(wash: true, width: 65536);
+      await s.settle();
+      final blue = await t.startGesture(
+        _middle,
+        kind: PointerDeviceKind.stylus,
+      );
+      await blue.moveBy(const Offset(15, 18));
+      await blue.up();
+      await s.settle();
+
+      // This red vector is initially entirely outside the camera.
+      await t.runAsync(
+        () => book.pen(
+          [
+            for (final y in [-120.0, 120.0])
+              (
+                point: Offset(330, y),
+                pressure: 1.0,
+                tilt: 0.0,
+                direction: 0.0,
+                speed: 0.0,
+                micros: y < 0 ? 0 : 2000,
+              ),
+          ],
+          color: 0xffdc2911,
+          width: 60,
+        ),
+      );
+      await s.settle();
+      for (int i = 0; i < 300 && s.state.edgeBytes == 0; i++) {
+        await t.pump(const Duration(milliseconds: 16));
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 3)),
+        );
+      }
+      expect(s.state.edgeBytes, inInclusiveRange(1, 2 * 384 * 384 * 4));
+      final a = await t.startGesture(_middle - const Offset(120, 0));
+      final b = await t.startGesture(_middle + const Offset(120, 0));
+      await a.moveTo(_middle - const Offset(30, 0));
+      await b.moveTo(_middle + const Offset(30, 0));
+      await t.pump();
+      expect(s.state.zoom, closeTo(.25, 1e-8));
+      expect(s.state.refreshing, isTrue);
+      expect(s.events, contains('edgePaint0'));
+      expect(s.events, contains('edgePaint1'));
+      expect(await s.state.thumbnail(), isNull);
+      final held = await _pixels(s);
+      int channel(Uint8List rgba, int x, int c) =>
+          rgba[(320 * 120 + x) * 4 + c];
+      void check(Uint8List rgba) {
+        expect(channel(rgba, 242, 0), greaterThan(channel(rgba, 242, 2) + 100));
+        for (final x in [5, 53, 119, 120, 159, 199, 200, 306]) {
+          expect(channel(rgba, x, 2), greaterThan(channel(rgba, x, 0) + 4));
+        }
+      }
+
+      check(held);
+      await b.up();
+      await a.up();
+      await s.settle();
+      final placed = await _pixels(s);
+      check(placed);
+      for (final x in [119, 120, 159, 199, 200]) {
+        expect(channel(held, x, 0), closeTo(channel(placed, x, 0), 3));
+      }
+      expect(book.length, 2);
+      await t.runAsync(() => book.undo());
+      expect(s.state.edgeBytes, 0);
+      await s.settle();
+      final undone = await _pixels(s);
+      expect(channel(undone, 242, 2), greaterThan(channel(undone, 242, 0)));
+      await t.runAsync(() => book.redo());
+      await s.settle();
+      expect(listEquals(await _pixels(s), placed), isTrue);
+
+      // Supersede an idle fetch with a pan far beyond both the finite wash
+      // and the cached surround. Never stretch the last sample into paper.
+      await t.pump(const Duration(milliseconds: 95));
+      final pan = await t.startGesture(
+        _middle,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await pan.moveBy(const Offset(64000, 0));
+      await t.pump();
+      await pan.cancel();
+      await s.settle();
+      expect(await s.centerPixel(), 0xffffffff);
+      expect(book.length, 2);
+      s.state.resetView();
+      await s.settle();
+      expect((await s.centerPixel()) & 0xff, 255);
+      expect(await s.centerPixel(), isNot(0xffffffff));
+      expect(s.errors, isEmpty);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'a huge live Adaptive wash keeps a fine stripe visible before lift',
     (t) async {
       final folder = Directory.systemTemp.createTempSync('overscreen-wash-');
