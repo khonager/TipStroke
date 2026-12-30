@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'brush_catalog.dart';
@@ -473,11 +474,15 @@ class TipAdjustmentPreview extends StatelessWidget {
     required this.canvasScale,
     required this.viewport,
     required this.angle,
+    this.geometry = false,
+    this.readout,
   });
   final Sketch doc;
   final Offset center;
   final double canvasScale, angle;
   final Size viewport;
+  final bool geometry;
+  final String? readout;
   @override
   Widget build(BuildContext context) {
     final radius = doc.diameterAtScale(canvasScale) * canvasScale / 2;
@@ -491,7 +496,7 @@ class TipAdjustmentPreview extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (doc.onPathLayer)
+          if (geometry || doc.onPathLayer)
             CustomPaint(
               painter: _PathDiameter(
                 radius,
@@ -528,9 +533,10 @@ class TipAdjustmentPreview extends StatelessWidget {
                       vertical: 4,
                     ),
                     child: Text(
-                      doc.onPathLayer && doc.tool == DrawingTool.eraser
-                          ? '${doc.size.round()} $unit'
-                          : '${doc.size.round()} $unit  ·  ${(doc.tipOpacity * 100).round()}%',
+                      readout ??
+                          (doc.onPathLayer && doc.tool == DrawingTool.eraser
+                              ? '${doc.size.round()} $unit'
+                              : '${doc.size.round()} $unit  ·  ${(doc.tipOpacity * 100).round()}%'),
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,

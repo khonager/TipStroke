@@ -1,6 +1,8 @@
 # TipStroke work board
 
-**Windows Development** · [Desktop x64](WINDOWS.md) tracks the 5135c8b0 editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
+**Windows Development** · [Desktop x64](WINDOWS.md) tracks the d413fa19 editor. The packaging gate checks the extracted app, local media tools, 48 fps MP4 replay and audio without PATH codecs.
+
+**Hybrid width and magnification** · [Slider test](../test/hybrid_editor_test.dart) covers the shared Pixel adjustment preview, pen, Wash, zoom and cancellation. [Display tests](../test/world_adaptive_test.dart) distinguish filtered zoom from PNG sampling. Screen-relative locking remains open.
 
 **Adaptive Tip Library** · [Gallery, selection and reopen](../test/hybrid_adaptive_gallery_test.dart) and [Pixel comparisons](../test/adaptive_stamps_test.dart) cover a shared dry stamp family, imported texture and large working-grid contacts. The read-only picker explains unsupported recipes. Edit and import tips in Pixel. Device latency with large custom masks remains open.
 

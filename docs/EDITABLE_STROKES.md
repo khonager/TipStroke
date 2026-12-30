@@ -1,5 +1,7 @@
 # Editable strokes
 
+**Adaptive zoom and width** · The viewport filters enlarged pigment with adjacent samples, including native and subpixel grids. This softens magnification and cannot restore lost detail. PNG sampling, brush pickup and undo use the original data. The Hybrid slider uses Pixel’s isolated tip preview and displays nominal canvas diameter plus its current screen equivalent. Strokes still record canvas units at contact start.
+
 **Adaptive stamp admission** · [Tip Library](../lib/adaptive_tip_picker.dart) reads the current Pixel shelf. The canvas remembers the selected ID and width separately. During a contact the preview and saved command use the same tip. Existing content-addressed recipe records preserve the exact mask, grain, pressure response, opacity and seed if the shelf changes. Old drawings keep their own artwork.
 
 [Admission](../lib/world/world_book.dart) checks single-stamp dry Normal recipes against the working window margin. Dual masks, stroke expansion, alternate blending and unverified pickup stay in Pixel. Watercolor Wash and Flat Bristle retain their existing native checks. [Same-grid comparisons](../test/adaptive_stamps_test.dart) use two pressure paths, including imported stripe grain. Detail is limited to the recorded pitch. Higher export scales enlarge that pigment. Cross-pitch texture phase and original Procreate appearance remain unverified.

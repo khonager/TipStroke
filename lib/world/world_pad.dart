@@ -59,6 +59,9 @@ class WorldPad extends StatefulWidget {
   final WorldBook book;
   final bool wash, rectangle;
   final LibraryBrush? brush;
+  LibraryBrush get pigmentTip => book.adaptive && wash && brush != null
+      ? brush!
+      : _wash;
   final VoidCallback? onCamera, onFirstView;
   final int color;
   final double width;
@@ -984,9 +987,7 @@ class _Contact {
       width = pad.width,
       color = pad.color,
       wash = pad.wash,
-      brush = pad.book.adaptive && pad.wash && pad.brush != null
-          ? pad.brush!
-          : _wash,
+      brush = pad.pigmentTip,
       rectangle = pad.rectangle,
       guidePaint = (Paint()
         ..strokeWidth = pad.width

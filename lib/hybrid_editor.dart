@@ -13,6 +13,8 @@ import 'color_tools.dart';
 import 'editor_chrome.dart';
 import 'fine_slider.dart';
 import 'hybrid_export.dart';
+import 'sketch.dart' show DrawingTool, Sketch;
+import 'tip_adjustment_stamp.dart';
 import 'tip_icon.dart';
 import 'world/world_book.dart';
 import 'world/world_pad.dart';
@@ -59,6 +61,7 @@ class _HybridEditorState extends State<HybridEditor>
   final _widths = {for (final t in _Tool.values) t: t.width};
   _Tool _tool = _Tool.pen;
   LibraryBrush? _stamp;
+  Sketch? _sizing;
   bool get _hasLibrary => widget.adaptive && widget.brushDirectory != null;
   var _ink = 0xff25232b;
   Offset _center = Offset.zero;
@@ -388,6 +391,40 @@ class _HybridEditorState extends State<HybridEditor>
     });
   }
 
+  void _startSizing(double _) {
+    final pad = _surface.currentState;
+    if (pad == null || pad.drawing || _busy) return;
+    // A settings snapshot for the same isolated dab used by Pixel. No world
+    // tiles are read, resized, painted or checkpointed by the adjustment.
+    final sample = Sketch(width: 128, height: 128)
+      ..tool = DrawingTool.pen
+      ..libraryBrush = pad.widget.wash ? pad.widget.pigmentTip : null
+      ..size = _widths[_tool]!
+      ..color = _ink;
+    sample.tips.useScreenSize = false;
+    setState(() => _sizing = sample);
+  }
+
+  Widget _sizePreview(Sketch sample) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = sample.size;
+      String format(double v) =>
+          v < .1 ? '<0.1' : v.toStringAsFixed(v < 10 ? 1 : 0);
+      final unit = Theme.of(context).platform == TargetPlatform.iOS
+          ? 'pt'
+          : 'dp';
+      return TipAdjustmentPreview(
+        doc: sample,
+        center: _center,
+        canvasScale: _zoom,
+        viewport: constraints.biggest,
+        angle: 0,
+        geometry: sample.libraryBrush == null,
+        readout: '${format(width)} canvas · ${format(width * _zoom)} $unit',
+      );
+    },
+  );
+
   Widget _dock() {
     final width = _widths[_tool]!;
     final rating = _tool.grade == WorldGrade.scalable
@@ -445,8 +482,13 @@ class _HybridEditorState extends State<HybridEditor>
                           value: math.log(width),
                           semanticFormatterCallback: (v) =>
                               math.exp(v).toStringAsFixed(1),
-                          onChanged: (v) =>
-                              setState(() => _widths[_tool] = math.exp(v)),
+                          onChangeStart: _startSizing,
+                          onChanged: (v) => setState(() {
+                            final width = math.exp(v);
+                            _widths[_tool] = width;
+                            _sizing?.size = width;
+                          }),
+                          onChangeEnd: (_) => setState(() => _sizing = null),
                         ),
                       ),
                     ),
@@ -528,6 +570,7 @@ class _HybridEditorState extends State<HybridEditor>
                       color: _ink,
                       onError: _onError,
                     ),
+                    if (_sizing case final sample?) _sizePreview(sample),
                     if (_loading)
                       ColoredBox(
                         color: canvasDesk,
