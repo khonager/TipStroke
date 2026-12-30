@@ -176,6 +176,52 @@ void main() {
     expect(peak, lessThanOrEqualTo(1));
   });
 
+  test('No unfinished scanline of a later wash dab reaches the live image', () {
+    final grid = ViewportGrid.world(_area, 1, 224);
+    final brush = paintPresets().singleWhere((b) => b.id == 'paint-wash-v1');
+    final raster = ViewportRaster(
+      grid,
+      brush,
+      224,
+      0xff2277ff,
+      39,
+      null,
+      pigment: {},
+    );
+    final samples = [
+      for (final x in [-20.0, 140.0])
+        (
+          point: Offset(x, 0),
+          pressure: 1.0,
+          tilt: 0.0,
+          direction: 0.0,
+          speed: 170.0,
+          micros: x < 0 ? 0 : 100000,
+        ),
+    ];
+    var incomplete = 0, published = 0;
+    for (int i = 0; i < 1500; i++) {
+      final previous = raster.paint.guideIndex;
+      raster.advance(i == 0 ? samples : [], i == 0, () => true);
+      final changes = raster.dirty();
+      if (previous > 0 &&
+          raster.more &&
+          previous == raster.paint.guideIndex &&
+          changes.isNotEmpty) {
+        incomplete++;
+      }
+      if (changes.isNotEmpty) published++;
+      if (raster.done) break;
+    }
+    expect(raster.done, isTrue);
+    expect(published, greaterThan(1));
+    expect(
+      incomplete,
+      0,
+      reason: 'The visible image may advance only by complete impressions.',
+    );
+  });
+
   test('Pickup uses spare native tiles without coarsening huge contacts', () {
     final full = ViewportGrid.world(_area, 1, 512);
     expect(full.step, 1);

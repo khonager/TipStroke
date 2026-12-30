@@ -154,7 +154,11 @@ class ViewportRaster {
                documentPixelsPerSample: grid.step,
                documentOrigin: grid.origin,
              )
-             ..inkMode = InkMode.sliced
+             // Hybrid replaces changed display samples over the existing
+             // pigment. Publish only at whole-dab boundaries, otherwise an
+             // interrupted dab shows a hard horizontal edge. This work runs
+             // on the disposable, bounded worker grid, never the UI isolate.
+             ..inkMode = pigment == null ? InkMode.sliced : InkMode.baseline
              ..tool = DrawingTool.pen
              ..libraryBrush = brush
              ..color = color
