@@ -12,6 +12,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-flutter
       - name: Test Tip picker and persisted Adaptive contacts
-        run: flutter test --no-pub test/hybrid_editor_test.dart test/hybrid_adaptive_gallery_test.dart test/adaptive_stamps_test.dart
+        run: flutter test --no-pub test/hybrid_editor_test.dart test/hybrid_adaptive_gallery_test.dart test/adaptive_stamps_test.dart test/gallery_masonry_test.dart test/gallery_grid_test.dart test/gallery_wheel_zoom_test.dart
       - name: Shared editor regressions
         run: flutter test --no-pub

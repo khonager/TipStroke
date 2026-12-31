@@ -11,6 +11,8 @@ double stackDeflection(int count, double displacement) {
   return displacement.sign * flexibility * (1 - math.exp(-excess / 32));
 }
 
+enum GalleryCaptionLevel { none, name, compact, full }
+
 /// Place each successive drawing in the shortest column. The reading order
 /// (top to bottom, then across) follows the user's saved gallery order.
 class GalleryMasonryDelegate extends SliverGridDelegate {
@@ -20,6 +22,10 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
     required this.headers,
     required this.headerHeight,
     required this.caption,
+    required this.stackCaption,
+    required this.captionLevel,
+    required this.stackCaptionLevel,
+    required this.stackIndices,
     required this.ratios,
     required this.previewSize,
   }) : _widths = widths;
@@ -34,6 +40,7 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
     bool requireCaption = false,
     bool imagesOnly = false,
     double extraCaption = 0,
+    Set<int> stackIndices = const {},
   }) {
     final width = bounds.maxWidth;
     final usualGap = width < 600 || bounds.maxHeight < 500 ? 8.0 : 16.0;
@@ -43,8 +50,23 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
         ? 1
         : math.max(1, ((width - gap) / (cardWidth + gap)).floor());
     double gapFor(double cardWidth) => math.min(usualGap, cardWidth * .09);
-    double captionFor(double cardWidth) =>
-        requireCaption || cardWidth >= 112 ? fullCaption : 0;
+    GalleryCaptionLevel levelFor(double cardWidth, bool stack) {
+      if (imagesOnly) return GalleryCaptionLevel.none;
+      if (requireCaption || cardWidth >= 112) return GalleryCaptionLevel.full;
+      if (cardWidth >= 84) return GalleryCaptionLevel.compact;
+      if (cardWidth >= 60 || stack && cardWidth >= 40) {
+        return GalleryCaptionLevel.name;
+      }
+      return GalleryCaptionLevel.none;
+    }
+
+    double captionFor(double cardWidth, bool stack) =>
+        switch (levelFor(cardWidth, stack)) {
+          GalleryCaptionLevel.full => fullCaption,
+          GalleryCaptionLevel.compact => math.max(32.0, scaledCaption * .87),
+          GalleryCaptionLevel.name => math.max(17.0, scaledCaption * .53),
+          GalleryCaptionLevel.none => 0.0,
+        };
 
     final legacyColumns = columnsFor(preferredWidth.toDouble(), usualGap);
     final legacyWidth = math.max(
@@ -64,7 +86,7 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
         final w = equalWidth(n);
         final gap = gapFor(w);
         final rows = (ratios.length + n - 1) ~/ n;
-        return rows * (w / tallestRatio + captionFor(w) + gap) + gap <=
+        return rows * (w / tallestRatio + captionFor(w, stackIndices.isNotEmpty) + gap) + gap <=
             bounds.maxHeight;
       }
 
@@ -130,14 +152,17 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
         (content - fixed * cardWidth) / trailing,
       );
     }
+    final labelWidth = previewSize == null ? double.infinity : widths.reduce(math.min);
     return GalleryMasonryDelegate._(
       widths: widths,
       headers: headers,
       headerHeight: math.max(36, scaledCaption),
       gap: gap,
-      caption: previewSize == null
-          ? fullCaption
-          : captionFor(widths.reduce(math.min)),
+      caption: captionFor(labelWidth, false),
+      stackCaption: captionFor(labelWidth, true),
+      captionLevel: levelFor(labelWidth, false),
+      stackCaptionLevel: levelFor(labelWidth, true),
+      stackIndices: Set.unmodifiable(stackIndices),
       ratios: ratios,
       previewSize: size,
     );
@@ -148,7 +173,12 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
   final List<double> _widths;
   int get columns => _widths.length;
   double get widestCard => _widths.reduce(math.max);
-  final double gap, caption, previewSize;
+  final double gap, caption, stackCaption, previewSize;
+  final GalleryCaptionLevel captionLevel, stackCaptionLevel;
+  final Set<int> stackIndices;
+  double captionAt(int index) => stackIndices.contains(index) ? stackCaption : caption;
+  GalleryCaptionLevel captionLevelAt(int index) => stackIndices.contains(index)
+      ? stackCaptionLevel : captionLevel;
   final List<double> ratios;
 
   (double, AxisDirection)? _lastConstraints;
@@ -235,7 +265,7 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
         if (next[c] < next[column]) column = c;
       }
       final width = _widths[column];
-      final height = width / ratio + caption;
+      final height = width / ratio + captionAt(tiles.length);
       final top = next[column];
       tiles.add(
         SliverGridGeometry(

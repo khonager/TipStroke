@@ -119,13 +119,6 @@ class _HybridEditorState extends State<HybridEditor>
     // A damaged preference must never prevent access to the drawing.
     String? warning = book.recoveredFrom;
     _center = book.lastEditCenter ?? Offset.zero;
-    if (_hasLibrary) {
-      try {
-        _library = await AdaptiveTips.load(widget.brushDirectory!);
-      } catch (_) {
-        warning ??= 'Could not load tips. The Tip Library can retry.';
-      }
-    }
     try {
       await _colors.load(widget.directory);
       final file = _file('view.json');
@@ -149,6 +142,7 @@ class _HybridEditorState extends State<HybridEditor>
           }
         }
         if (_hasLibrary && data['tool'] == _Tool.stamp.name) {
+          _library = await AdaptiveTips.load(widget.brushDirectory!);
           final tip = _library?.byId(data['activeTip']);
           if (tip != null) {
             _stamp = LibraryBrush.fromPackage(tip.package());
@@ -175,6 +169,16 @@ class _HybridEditorState extends State<HybridEditor>
       _loading = book.length > 0;
     });
     if (warning != null) _notice(warning);
+    if (_hasLibrary && _library == null) unawaited(_refreshLibrary());
+  }
+
+  Future<void> _refreshLibrary() async {
+    try {
+      final library = await AdaptiveTips.load(widget.brushDirectory!);
+      if (mounted) setState(() => _library = library);
+    } catch (_) {
+      // A damaged shelf must not prevent opening a drawing. The picker retries.
+    }
   }
 
   void _notice(String message) {
@@ -411,12 +415,7 @@ class _HybridEditorState extends State<HybridEditor>
     if (!mounted || picked == null) return;
     _selectTip(picked);
     // The full picker reads the live library (including a newly imported tip).
-    try {
-      final library = await AdaptiveTips.load(widget.brushDirectory!);
-      if (mounted) setState(() => _library = library);
-    } catch (_) {
-      // A failure to refresh thumbnails must not discard the selected tip.
-    }
+    unawaited(_refreshLibrary());
   }
 
   void _selectTip(LibraryBrush picked) {
