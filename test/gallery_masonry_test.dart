@@ -81,4 +81,40 @@ void main() {
       }
     }
   });
+  test('captions compact gradually and stack titles survive the last zoom tier', () {
+    final ratios = List<double>.filled(180, 1.0);
+    var sawFull = false, sawCompact = false, sawNames = false, sawStackOnly = false;
+    for (var step = 0; step <= 100; step++) {
+      final grid = GalleryMasonryDelegate.forViewport(
+        const BoxConstraints.tightFor(width: 360, height: 740),
+        preferredWidth: 156,
+        scaledCaption: 36,
+        artworkRatios: ratios,
+        stackIndices: const {0},
+        previewSize: step / 100,
+      );
+      final normal = grid.captionLevelAt(1);
+      final stack = grid.captionLevelAt(0);
+      sawFull |= normal == GalleryCaptionLevel.full;
+      sawCompact |= normal == GalleryCaptionLevel.compact;
+      sawNames |= normal == GalleryCaptionLevel.name;
+      if (normal == GalleryCaptionLevel.none && stack == GalleryCaptionLevel.name) {
+        sawStackOnly = true;
+        expect(grid.captionAt(0), greaterThan(0));
+        expect(grid.captionAt(1), 0);
+      }
+    }
+    expect(sawFull, isTrue);
+    expect(sawCompact, isTrue);
+    expect(sawNames, isTrue);
+    expect(sawStackOnly, isTrue);
+    final imageOnly = GalleryMasonryDelegate.forViewport(
+      const BoxConstraints.tightFor(width: 360, height: 740),
+      preferredWidth: 156, scaledCaption: 36, artworkRatios: ratios,
+      stackIndices: const {0}, imagesOnly: true, previewSize: 1,
+    );
+    expect(imageOnly.captionAt(0), 0);
+    expect(imageOnly.captionAt(1), 0);
+  });
+
 }
