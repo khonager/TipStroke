@@ -271,12 +271,13 @@ void main() {
     await finishIO(t, (gallery.layout as GalleryLayout).drained);
     await t.tap(find.text('Apply'));
     await t.pump();
-    for (var n = 0; n < 600 && (find.byTooltip('Gallery options').evaluate().isEmpty ||
-        !t.widget<PopupMenuButton<String>>(find.byTooltip('Gallery options')).enabled); n++) {
+    final enabledMenu = find.byWidgetPredicate((w) =>
+        w is PopupMenuButton<String> && w.tooltip == 'Gallery options' && w.enabled);
+    for (var n = 0; n < 600 && enabledMenu.evaluate().isEmpty; n++) {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
       await t.pump(const Duration(milliseconds: 20));
     }
-    expect(find.byTooltip('Gallery options'), findsOneWidget);
+    expect(enabledMenu, findsOneWidget);
     final applied = cards().previewSize;
     await pinch(120, 65);
     expect(cards().previewSize, lessThan(applied));

@@ -2,6 +2,9 @@ name: Gallery Resize Qualification
 on:
   push:
     branches: [ci/gallery-info-resize]
+concurrency:
+  group: gallery-info-resize
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
