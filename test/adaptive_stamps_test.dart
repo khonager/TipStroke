@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/brush_preferences.dart';
+import 'package:ink_lab/layer_blend.dart';
 import 'package:ink_lab/procreate_import.dart';
 import 'package:ink_lab/world/world_book.dart';
 import 'package:ink_lab/world/paint_patch.dart';
@@ -143,4 +144,96 @@ void main() {
     await book.repairPigment();
     expect(await grid.export(book, region, 1 / scale, factor: 2), expected);
   });
+  test('linear Add with preimage pickup matches Pixel at identical working grids', () async {
+    // Use the repository-owned synthetic Moving fixture, not proprietary
+    // Procreate mask files. The emission/transfer parameters exercise the
+    // Lightpen recipe family while keeping personal imports out of GitHub.
+    final source = (await _import('DepthModes.brushset'))
+        .singleWhere((b) => b.name == 'Moving');
+    final light = LibraryBrush.fromPackage(source.package())
+      ..transfer = 'Intense blending'
+      ..stampBlend = LayerBlendMode.add
+      ..linearEmission = true
+      ..spacing = .0203238669;
+    light.dynamics!.values['pull'] = .5;
+    expect(light.emitsLinearLight, isTrue);
+    expect(adaptiveStampIssue(light), isNull);
+    final plainAdd = LibraryBrush.fromPackage(light.package())
+      ..linearEmission = false;
+    expect(adaptiveStampIssue(plainAdd), isNotNull);
+    final wet = LibraryBrush.fromPackage(light.package());
+    wet.dynamics!.wetPaint = true;
+    expect(adaptiveStampIssue(wet), 'Wet mixing');
+    final commands = [
+      pixel.strokes.first,
+      for (final (index, s) in pixel.strokes.indexed)
+        WorldStroke(
+          brush: light,
+          samples: s.samples,
+          seed: s.seed,
+          color: index == 0 ? 0xff00b42c : 0xffff0033,
+          width: 48,
+          opacity: .83,
+        ),
+    ];
+    final reference = pixel.native(1, commands: commands);
+    for (final scale in [1.0, 8.0, 1024.0]) {
+      final folder = await fixture.temp();
+      final book = await WorldBook.open(folder, adaptive: true, tileCapacity: 4);
+      try {
+        final region = Rect.fromLTWH(0, 0, 256 * scale, 256 * scale);
+        final window = AdaptiveWindow.fit(region, 1 / scale, 48 * scale);
+        for (final s in commands) {
+          await book.wash(grid.scaled(s, scale, Offset.zero), window: window);
+        }
+        final actual = (await book.prepareWash(window, () => false))!.base;
+        var differences = 0;
+        for (int y = 0; y < 256; y++) {
+          for (int x = 0; x < 256; x++) {
+            final p = window.grid.project(Offset(x.toDouble(), y.toDouble()));
+            final k = p.dy ~/ 128 * window.grid.columns + p.dx ~/ 128;
+            final value = actual[k]?[(y % 128) * 128 + x % 128] ?? 0;
+            if (value != reference.layerPixel(0, x, y)) differences++;
+          }
+        }
+        expect(differences, 0, reason: 'linear Add at scale $scale');
+      } finally {
+        await book.close();
+      }
+    }
+  });
+
+  test('linear Add mixed density remains reproducible across undo and repair', () async {
+    final source = (await _import('DepthModes.brushset'))
+        .singleWhere((b) => b.name == 'Moving');
+    final light = LibraryBrush.fromPackage(source.package())
+      ..transfer = 'Intense blending'
+      ..stampBlend = LayerBlendMode.add
+      ..linearEmission = true;
+    light.dynamics!.values['pull'] = .5;
+    final folder = await fixture.temp();
+    var book = await WorldBook.open(folder, adaptive: true, tileCapacity: 4);
+    addTearDown(() => book.close());
+    await book.wash(pixel.strokes.first, window: AdaptiveWindow.fit(grid.crop, 4, 48));
+    final prior = await grid.export(book, grid.crop, 1, factor: 4);
+    final lightStroke = WorldStroke(
+      brush: light,
+      samples: pixel.strokes.last.samples,
+      seed: 201,
+      color: 0xff00b42c,
+      width: 48,
+    );
+    await book.wash(lightStroke, window: AdaptiveWindow.fit(grid.crop, .5, 48));
+    final illuminated = await grid.export(book, grid.crop, 1, factor: 4);
+    expect(illuminated, isNot(prior));
+    await book.undo();
+    expect(await grid.export(book, grid.crop, 1, factor: 4), prior);
+    await book.redo();
+    expect(await grid.export(book, grid.crop, 1, factor: 4), illuminated);
+    await book.close();
+    book = await WorldBook.open(folder, adaptive: true, tileCapacity: 4);
+    await book.repairPigment();
+    expect(await grid.export(book, grid.crop, 1, factor: 4), illuminated);
+  });
+
 }

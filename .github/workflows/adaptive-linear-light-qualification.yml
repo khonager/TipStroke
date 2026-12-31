@@ -1,0 +1,14 @@
+name: Adaptive Linear Light Qualification
+on:
+  push:
+    branches: [ci/adaptive-linear-light]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter test --no-pub test/adaptive_stamps_test.dart test/world_adaptive_test.dart test/stamp_blending_test.dart

@@ -68,7 +68,15 @@ String? adaptiveStampIssue(LibraryBrush tip) {
       d == null) {
     return 'Different paint engine';
   }
-  if (tip.recursiveTransfer ||
+  // Qualification candidate: linear Add uses the same isolated light accumulator
+  // as Pixel. Its pickup reads the contact's preimage, not the emitted result.
+  // This is intentionally narrower than general additive or recursive paint.
+  final linearAdd = tip.emitsLinearLight &&
+      tip.stampBlend.storage == 'ADD' &&
+      !d.wetPaint &&
+      d.value('dilution') == 0 &&
+      d.value('wetVariation') == 0;
+  if ((tip.recursiveTransfer && !linearAdd) ||
       d.wetPaint ||
       d.value('dilution') != 0 ||
       d.value('wetVariation') != 0) {
@@ -77,7 +85,7 @@ String? adaptiveStampIssue(LibraryBrush tip) {
     if (_nativeWet(tip)) return null;
     return 'Wet mixing';
   }
-  if (tip.stampBlend.storage != 'NORMAL') return 'Special blending';
+  if (tip.stampBlend.storage != 'NORMAL' && !linearAdd) return 'Special blending';
   // AdaptiveWindow reserves .75 diameters plus filtering space. An image
   // rotating around its centre reaches at most sqrt(2)/2 diameters.
   if (tip.aspect > 1 ||
