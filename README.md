@@ -8,6 +8,22 @@ TipStroke is a local-first raster drawing app. Android, iPhone, iPad and native 
 
 The current milestone is a local drawing library with editable layered canvases. Stylus input draws on the selected paint layer; configurable finger gestures can navigate, smudge, pick color, undo, redo, or do nothing. Image layers retain their original source pixels while scale, opacity, and a non-destructive erase mask remain editable. Rectangular selections can constrain drawing or erasing on either layer type.
 
+## Screenshots
+
+Development captures of the shared editor. The watercolor screenshot is an earlier Hybrid prototype, not a feature-complete stable canvas.
+
+<img src="docs/screenshots/tipstroke-canvas-color.webp" alt="Development phone editor: canvas background color picker" width="360">
+
+*Development phone editor: canvas background color picker.*
+
+![Development phone editor: layer blend mode comparison with a sample landscape](docs/screenshots/tipstroke-blend-modes.webp)
+
+*Development phone editor: layer blend mode comparison with a sample landscape.*
+
+![Earlier experimental Hybrid canvas: watercolor wash test](docs/screenshots/tipstroke-hybrid-wash.webp)
+
+*Earlier experimental Hybrid canvas: watercolor wash test.*
+
 ## Run from the repository root
 
 Use Flutter 3.50.1. On NixOS, enter `nix develop` first for Flutter, JDK 17 and Linux build dependencies.
