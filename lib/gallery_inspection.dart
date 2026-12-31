@@ -479,6 +479,7 @@ class GalleryPinch extends StatefulWidget {
     required this.child,
     required this.cache,
     required this.enabled,
+    this.allowInspection = true,
     this.onStart,
     this.onScale,
     this.onEnd,
@@ -486,6 +487,7 @@ class GalleryPinch extends StatefulWidget {
   final Widget child;
   final InspectionCache cache;
   final bool enabled;
+  final bool allowInspection;
   final ValueChanged<Offset>? onStart;
   final ValueChanged<double>? onScale;
   final ValueChanged<bool>? onEnd;
@@ -517,6 +519,9 @@ class _GalleryPinchState extends State<GalleryPinch> {
     focal = (context.findRenderObject()! as RenderBox).globalToLocal(
       (a + b) / 2,
     );
+    // In the drawing-info preview, a two-finger gesture always sizes the
+    // grid, even when both fingers are on one drawing.
+    if (!widget.allowInspection) return;
     final hit = HitTestResult();
     WidgetsBinding.instance.hitTestInView(hit, a, View.of(context).viewId);
     for (final entry in hit.path.whereType<BoxHitTestEntry>()) {

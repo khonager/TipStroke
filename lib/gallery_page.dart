@@ -109,6 +109,10 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   GalleryIndex? _previewIndex;
   Set<GalleryField>? _infoDraft;
   bool get editingView => _sortDraft != null || _infoDraft != null;
+  // Drawing-info settings are a live preview, including its zoom tiers.
+  // Sorting, selection and rearranging still lock the gallery geometry.
+  bool get _canResizeGallery =>
+      !busy && !selecting && !reordering && _sortDraft == null;
   Set<GalleryField> get _infoFields => _infoDraft ?? layout.fields;
   GalleryInspector? _inspector;
   List<GalleryProject>? _inspected;
@@ -330,8 +334,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     }
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
       event.respond(allowPlatformDefault: false);
-      if (!mounted || !_gridScroll.hasClients || busy || selecting || reordering ||
-          editingView || _gridContacts.isNotEmpty || _carried != null ||
+      if (!mounted || !_gridScroll.hasClients || !_canResizeGallery ||
+          _gridContacts.isNotEmpty || _carried != null ||
           _dragLayout != null || _previewSizeDraft != null) return;
       final current = _wheelTarget ?? grid.previewSize;
       final next = (current - event.scrollDelta.dy / 1400).clamp(0.0, 1.0);

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gallery_facts.dart';
 import 'package:ink_lab/gallery_layout.dart';
+import 'package:ink_lab/gallery_masonry.dart';
 import 'package:ink_lab/gallery_page.dart';
 import 'package:ink_lab/gallery_sort.dart';
 import 'package:ink_lab/gallery_store.dart';
@@ -12,6 +13,8 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/studio_activity.dart';
 import 'package:ink_lab/year_review.dart';
+
+import 'support/pending_io.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -209,6 +212,81 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('drawing info keeps pinch resizing live before and after Apply', (t) async {
+    await t.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.runAsync(() async {
+      await store.initialize();
+      for (var n = 0; n < 12; n++) {
+        await make('Card $n', Sketch(width: 128, height: 96));
+      }
+      final layout = GalleryLayout(store.root)..previewSize = .55;
+      await layout.save();
+    });
+    final grid = find.byType(GridView);
+    GalleryMasonryDelegate cards() =>
+        t.widget<GridView>(grid).gridDelegate as GalleryMasonryDelegate;
+    await t.pumpWidget(MaterialApp(
+      home: GalleryPage(supportDirectory: support, editor: (_) => const SizedBox()),
+    ));
+    for (var n = 0; n < 600 && grid.evaluate().isEmpty; n++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    expect(grid, findsOneWidget);
+    Future<void> pinch(double from, double to) async {
+      final center = t.getCenter(grid);
+      final a = await t.startGesture(center - Offset(from, 0));
+      final b = await t.startGesture(center + Offset(from, 0));
+      await a.moveTo(center - Offset(to, 0));
+      await b.moveTo(center + Offset(to, 0));
+      await a.up();
+      await b.up();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 250));
+      expect(find.byTooltip('Close preview'), findsNothing);
+      expect(t.takeException(), isNull);
+    }
+
+    await t.tap(find.byTooltip('Gallery options'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Drawing info'));
+    await t.pumpAndSettle();
+    for (final field in GalleryField.values.where((f) => !defaultGalleryFields.contains(f))) {
+      final chip = find.widgetWithText(FilterChip, field.label);
+      await t.ensureVisible(chip);
+      await t.pumpAndSettle();
+      await t.tap(chip);
+      await t.pump();
+    }
+    final initial = cards().previewSize;
+    await pinch(120, 65);
+    expect(cards().previewSize, lessThan(initial));
+    final smaller = cards().previewSize;
+    await pinch(65, 120);
+    expect(cards().previewSize, greaterThan(smaller));
+    expect(find.text('Drawing info'), findsOneWidget);
+    final dynamic gallery = t.state(find.byType(GalleryPage));
+    await finishIO(t, (gallery.layout as GalleryLayout).drained);
+    await t.tap(find.text('Apply'));
+    await t.pump();
+    for (var n = 0; n < 600 && (find.byTooltip('Gallery options').evaluate().isEmpty ||
+        !t.widget<PopupMenuButton<String>>(find.byTooltip('Gallery options')).enabled); n++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.byTooltip('Gallery options'), findsOneWidget);
+    final applied = cards().previewSize;
+    await pinch(120, 65);
+    expect(cards().previewSize, lessThan(applied));
+    await finishIO(t, (gallery.layout as GalleryLayout).drained);
+    final saved = GalleryLayout(store.root);
+    await t.runAsync(saved.load);
+    expect(saved.fields, GalleryField.values.toSet());
+    expect(saved.previewSize, closeTo(cards().previewSize, .001));
+    await t.pumpWidget(const SizedBox());
+  });
 
   testWidgets('year review counts saved projects only when expanded', (
     t,
