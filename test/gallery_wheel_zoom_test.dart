@@ -97,6 +97,31 @@ void main() {
       } finally {
         await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       }
+      // Info editing is a live caption preview, not a geometry lock.
+      await t.tap(find.byTooltip('Gallery options'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Drawing info'));
+      await t.pumpAndSettle();
+      final chip = find.widgetWithText(FilterChip, 'File size');
+      await t.ensureVisible(chip);
+      await t.pumpAndSettle();
+      await t.tap(chip);
+      await t.pump();
+      final beforeInfoWheel = cards().previewSize;
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      try {
+        await t.sendEventToBinding(PointerScrollEvent(
+          position: t.getCenter(grid),
+          scrollDelta: const Offset(0, -140),
+        ));
+        await t.pumpAndSettle();
+        expect(cards().previewSize, greaterThan(beforeInfoWheel));
+        expect(find.text('Drawing info'), findsOneWidget);
+      } finally {
+        await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      }
+      await t.tap(find.byTooltip('Cancel drawing info'));
+      await t.pumpAndSettle();
       final target = cards().previewSize;
       final dynamic gallery = t.state(find.byType(GalleryPage));
       await finishIO(t, (gallery.layout as GalleryLayout).drained);
