@@ -261,7 +261,13 @@ extension _GalleryGrid on _GalleryPageState {
         preferredWidth: layout.cardWidth,
         scaledCaption: MediaQuery.textScalerOf(context).scale(36),
         headers: headers.keys.toSet(),
-        requireCaption: inSamples || details.isNotEmpty,
+        requireCaption: inSamples,
+        stackIndices: {
+          for (var i = 0; i < cells.length; i++)
+            if (layout.stacks.containsKey(cells[i]) ||
+                cells[i] == SampleLibrary.stackId ||
+                cells[i] == _prototypeGroup || cells[i] == _hybridGroup) i,
+        },
         extraCaption: math.max(0, lines - 2) * scaler.scale(19),
         imagesOnly: fields.isEmpty,
         artworkRatios: cells.map((id) {
@@ -277,7 +283,6 @@ extension _GalleryGrid on _GalleryPageState {
                 ? layout.previewSize ?? (showSamples && ids.isEmpty ? 0.0 : null)
                 : layout.stackPreviewSizes[stack]),
       );
-      final showCaption = masonry.caption > 0;
       final pixelWidth = masonry.widestCard * View.of(context).devicePixelRatio;
       if (_zoomAnchor != null) {
         final anchor = _zoomAnchor!;
@@ -323,6 +328,14 @@ extension _GalleryGrid on _GalleryPageState {
             );
           }
           final id = cells[index];
+          final captionHeight = masonry.captionAt(index);
+          final captionLevel = masonry.captionLevelAt(index);
+          final showCaption = captionHeight > 0;
+          final fullCaption = captionLevel == GalleryCaptionLevel.full;
+          final showSecondary = fullCaption || captionLevel == GalleryCaptionLevel.compact;
+          final nameStyle = fullCaption ? null : const TextStyle(fontSize: 11, height: 1.15);
+          final secondaryStyle = fullCaption ? Theme.of(context).textTheme.bodySmall
+              : const TextStyle(fontSize: 10, height: 1.15);
           if (_isSpecialCell(id)) {
             final hybrid = _isHybridCell(id);
             final board = boards[id];
@@ -381,15 +394,15 @@ extension _GalleryGrid on _GalleryPageState {
                   children: [
                     Expanded(child: cover),
                     if (showCaption && fields.isNotEmpty)
-                      SizedBox(height: masonry.caption, child: Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 8),
+                      SizedBox(height: captionHeight, child: Padding(
+                        padding: EdgeInsetsDirectional.only(start: fullCaption ? 8 : 2),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall),
+                            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: nameStyle),
+                            if (showSecondary) Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: secondaryStyle),
                           ],
                         ),
                       )),
@@ -419,7 +432,7 @@ extension _GalleryGrid on _GalleryPageState {
             if (sample != null) {
               _openSample(sample);
             } else if (project == null) {
-              _openStack(id, masonry.tileBounds(index, Scrollable.of(context).position.pixels), masonry.caption);
+              _openStack(id, masonry.tileBounds(index, Scrollable.of(context).position.pixels), captionHeight);
             } else {
               _perform(() async {
                 await _open(project);
@@ -473,7 +486,7 @@ extension _GalleryGrid on _GalleryPageState {
             face = _StackCover(members, thumbnailEdge, _stackMotion, masonry, index,
                 samples: sampleStack ? samples : null);
           }
-          if (trash && project != null && !showCaption) {
+          if (trash && project != null && !fullCaption) {
             // Keep the entire thumbnail tappable when the restore row is hidden.
             face = PopupMenuButton<String>(
               enabled: !busy,
@@ -485,7 +498,7 @@ extension _GalleryGrid on _GalleryPageState {
               child: ExcludeSemantics(child: face),
             );
           }
-          if (selecting && !showCaption && checked) {
+          if (selecting && !fullCaption && checked) {
             face = Stack(fit: StackFit.expand, children: [
               face,
               ColoredBox(
@@ -535,7 +548,7 @@ extension _GalleryGrid on _GalleryPageState {
               ),
           ];
           final imageOnly = fields.isEmpty;
-          if (imageOnly && masonry.widestCard >= 112 && actions.isNotEmpty && !selecting && !trash) {
+          if ((imageOnly || !fullCaption) && masonry.widestCard >= 112 && actions.isNotEmpty && !selecting && !trash) {
             face = Stack(fit: StackFit.expand, children: [
               face,
               Align(alignment: AlignmentDirectional.topEnd, child: Material(
@@ -557,7 +570,7 @@ extension _GalleryGrid on _GalleryPageState {
                   child: ColoredBox(
                     color: project == null ? Colors.transparent : const Color(0xff292b30),
                     child:
-                        project != null && (!trash || !showCaption) && !reordering && !selecting
+                        project != null && (!trash || !fullCaption) && !reordering && !selecting
                         ? face
                         : trash || reordering
                             ? ExcludeSemantics(child: face)
@@ -573,14 +586,14 @@ extension _GalleryGrid on _GalleryPageState {
                   ),
                 ),
                 if (showCaption && !imageOnly) SizedBox(
-                  height: masonry.caption,
+                  height: captionHeight,
                   child: Row(
                     children: [
                       Expanded(
                         child: InkWell(
                           onTap: busy || trash || reordering ? null : open,
                           child: Padding(
-                            padding: const EdgeInsets.only(left: 8),
+                            padding: EdgeInsets.only(left: fullCaption ? 8 : 2),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -589,8 +602,9 @@ extension _GalleryGrid on _GalleryPageState {
                                   name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
+                                  style: nameStyle,
                                 ),
-                                if (date || project == null) Text(
+                                if (showSecondary && (date || project == null)) Text(
                                   sampleStack
                                       ? _drawingCount(samples.entries.length)
                                       : sample != null
@@ -604,9 +618,9 @@ extension _GalleryGrid on _GalleryPageState {
                                         ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodySmall,
+                                  style: secondaryStyle,
                                 ),
-                                if (project != null && details.isNotEmpty)
+                                if (fullCaption && project != null && details.isNotEmpty)
                                   DrawingFactsLabel(
                                     inspector: _cardInspector(fields),
                                     project: project,
@@ -617,7 +631,7 @@ extension _GalleryGrid on _GalleryPageState {
                           ),
                         ),
                       ),
-                      ...actions,
+                      if (fullCaption) ...actions,
                     ],
                   ),
                 ),
@@ -1031,9 +1045,9 @@ class _BehindDrawings extends CustomClipper<Path> {
     for (final rect in grid.neighbors(index, area)) {
       path.addRect(area.intersect(rect));
     }
-    if (grid.caption > 0)
+    if (grid.captionAt(index) > 0)
       path.addRect(
-        Rect.fromLTWH(0, size.height, size.width, grid.caption).intersect(area),
+        Rect.fromLTWH(0, size.height, size.width, grid.captionAt(index)).intersect(area),
       );
     return path;
   }
