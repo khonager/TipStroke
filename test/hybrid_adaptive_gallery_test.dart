@@ -131,6 +131,10 @@ void main() {
       await t.enterText(field, 'Wash study');
       await t.tap(find.text('Create'));
       await _ready(t, _key('hybrid-ready'));
+      expect(_key('adaptive-tip-shelf'), findsOneWidget);
+      expect(_key('hybrid-rectangle'), findsNothing);
+      expect(_key('hybrid-pen'), findsOneWidget);
+      expect(_key('hybrid-wash'), findsOneWidget);
       final pad = find.byType(WorldPad);
       WorldPadState state() => t.state<WorldPadState>(pad);
       final book = t.widget<WorldPad>(pad).book;
@@ -190,6 +194,7 @@ void main() {
       await t.tap(find.widgetWithText(ListTile, 'Moving'));
       await t.pumpAndSettle();
       expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
+      expect(_key('hybrid-opacity'), findsOneWidget);
       expect(find.textContaining('Moving · Adaptive'), findsOneWidget);
       final stamp = await t.startGesture(
         center - const Offset(60, -90),

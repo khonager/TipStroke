@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 
 import 'adaptive_tip_picker.dart';
 import 'brush_catalog.dart';
+import 'brush_specimen.dart';
+import 'paint_presets.dart';
 import 'color_tools.dart';
 import 'editor_chrome.dart';
 import 'fine_slider.dart';
@@ -61,6 +63,8 @@ class _HybridEditorState extends State<HybridEditor>
   final _widths = {for (final t in _Tool.values) t: t.width};
   _Tool _tool = _Tool.pen;
   LibraryBrush? _stamp;
+  AdaptiveTips? _library;
+  late final _nativeWash = paintPresets().firstWhere((b) => b.id == 'paint-wash-v1');
   Sketch? _sizing;
   bool get _hasLibrary => widget.adaptive && widget.brushDirectory != null;
   var _ink = 0xff25232b;
@@ -115,6 +119,13 @@ class _HybridEditorState extends State<HybridEditor>
     // A damaged preference must never prevent access to the drawing.
     String? warning = book.recoveredFrom;
     _center = book.lastEditCenter ?? Offset.zero;
+    if (_hasLibrary) {
+      try {
+        _library = await AdaptiveTips.load(widget.brushDirectory!);
+      } catch (_) {
+        warning ??= 'Could not load tips. The Tip Library can retry.';
+      }
+    }
     try {
       await _colors.load(widget.directory);
       final file = _file('view.json');
@@ -138,10 +149,13 @@ class _HybridEditorState extends State<HybridEditor>
           }
         }
         if (_hasLibrary && data['tool'] == _Tool.stamp.name) {
-          final library = await AdaptiveTips.load(widget.brushDirectory!);
-          final tip = library.byId(data['activeTip']);
+          final tip = _library?.byId(data['activeTip']);
           if (tip != null) {
-            _stamp = tip;
+            _stamp = LibraryBrush.fromPackage(tip.package());
+            if (data['stampOpacity'] case final num opacity
+                when opacity >= 0.05 && opacity <= 1) {
+              _stamp!.opacity = opacity.toDouble();
+            }
             _tool = _Tool.stamp;
           } else {
             warning ??= 'The last tip is unavailable. Round pen selected.';
@@ -198,6 +212,7 @@ class _HybridEditorState extends State<HybridEditor>
       'color': _ink,
       'tool': _tool.name,
       if (_tool == _Tool.stamp) 'activeTip': _stamp!.id,
+      if (_tool == _Tool.stamp) 'stampOpacity': _stamp!.opacity,
       for (final e in _widths.entries) e.key.name: e.value,
     });
     return _viewSave = _viewSave
@@ -366,10 +381,20 @@ class _HybridEditorState extends State<HybridEditor>
       more: PopupMenuButton<String>(
         tooltip: 'More',
         icon: const TipIcon(Icons.more_horiz),
-        onSelected: (choice) => choice == 'export' ? _export() : _info(),
-        itemBuilder: (c) => const [
-          PopupMenuItem(value: 'export', child: Text('Export visible canvas')),
-          PopupMenuItem(value: 'info', child: Text('Hybrid canvas help')),
+        onSelected: (choice) {
+          if (choice == 'export') {
+            _export();
+          } else if (choice == 'rectangle') {
+            setState(() => _tool = _Tool.rectangle);
+          } else {
+            _info();
+          }
+        },
+        itemBuilder: (c) => [
+          const PopupMenuItem(value: 'export', child: Text('Export visible canvas')),
+          if (_hasLibrary)
+            const PopupMenuItem(value: 'rectangle', child: Text('Rectangle tool')),
+          const PopupMenuItem(value: 'info', child: Text('Hybrid canvas help')),
         ],
       ),
     ),
@@ -384,11 +409,33 @@ class _HybridEditorState extends State<HybridEditor>
       ),
     );
     if (!mounted || picked == null) return;
+    _selectTip(picked);
+    // The full picker reads the live library (including a newly imported tip).
+    try {
+      final library = await AdaptiveTips.load(widget.brushDirectory!);
+      if (mounted) setState(() => _library = library);
+    } catch (_) {
+      // A failure to refresh thumbnails must not discard the selected tip.
+    }
+  }
+
+  void _selectTip(LibraryBrush picked) {
+    if (_busy || _surface.currentState?.drawing == true) return;
     setState(() {
-      if (_stamp?.id != picked.id) _widths[_Tool.stamp] = picked.size;
-      _stamp = picked;
+      if (_stamp?.id != picked.id) {
+        _widths[_Tool.stamp] = picked.size.clamp(.25, 65536).toDouble();
+        _stamp = LibraryBrush.fromPackage(picked.package());
+      }
       _tool = _Tool.stamp;
     });
+  }
+
+  void _setStampOpacity(double value) {
+    final current = _stamp;
+    if (current == null || _surface.currentState?.drawing == true) return;
+    // Never mutate an in-flight contact's recipe or Pixel's shared library.
+    setState(() => _stamp = LibraryBrush.fromPackage(current.package())
+      ..opacity = value);
   }
 
   void _startSizing(double _) {
@@ -425,7 +472,177 @@ class _HybridEditorState extends State<HybridEditor>
     },
   );
 
+
+  // The old engine-specific shortcut row is replaced by one tip shelf.
+  // Existing analytic pen and native watercolor recipes remain real tips;
+  // the rectangle remains an editing tool in More, not a brush shortcut.
+  Widget _adaptiveDock() {
+    final width = _widths[_tool]!;
+    final rating = _tool.grade == WorldGrade.scalable ? 'Scalable' : 'Adaptive';
+    final label = width.toStringAsFixed(width < 10 ? 1 : 0);
+    final active = _tool == _Tool.stamp ? _stamp : null;
+    final nativeWash = _nativeWash;
+    final shelf = <LibraryBrush>[
+      if (active != null) _library?.byId(active.id) ?? active,
+      for (final (tip, reason) in _library?.rows ?? const <(LibraryBrush, String?)>[])
+        if (reason == null && tip.id != active?.id && tip.id != nativeWash.id)
+          tip,
+    ];
+    Widget tile({
+      required Key key,
+      required bool selected,
+      required String name,
+      required VoidCallback select,
+      required Widget sample,
+    }) => SizedBox(
+      width: 65,
+      child: Semantics(
+        selected: selected,
+        button: true,
+        label: name,
+        child: Tooltip(
+          message: name,
+          child: InkWell(
+            key: key,
+            onTap: select,
+            borderRadius: BorderRadius.circular(9),
+            child: Container(
+              margin: const EdgeInsets.all(2),
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(
+                  color: selected ? canvasAccent : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: sample,
+            ),
+          ),
+        ),
+      ),
+    );
+    Widget widthControl() => Semantics(
+      label: 'Brush width',
+      child: SizedBox(
+        height: 34,
+        child: FineSlider(
+          key: const ValueKey('hybrid-width'),
+          min: math.log(.25),
+          max: math.log(65536),
+          value: math.log(width),
+          semanticFormatterCallback: (v) => math.exp(v).toStringAsFixed(1),
+          onChangeStart: _startSizing,
+          onChanged: (v) => setState(() {
+            final width = math.exp(v);
+            _widths[_tool] = width;
+            _sizing?.size = width;
+          }),
+          onChangeEnd: (_) => setState(() => _sizing = null),
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: ChromeIsland(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '${active?.name ?? _tool.label} · $rating · $label',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(child: widthControl()),
+                  if (active != null)
+                    Expanded(
+                      child: Semantics(
+                        label: 'Tip opacity',
+                        child: SizedBox(
+                          height: 34,
+                          child: FineSlider(
+                            key: const ValueKey('hybrid-opacity'),
+                            min: .05,
+                            max: 1,
+                            value: active.opacity.clamp(.05, 1).toDouble(),
+                            semanticFormatterCallback: (v) => '${(v * 100).round()}%',
+                            onChanged: _setStampOpacity,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              SizedBox(
+                height: 50,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ListView.builder(
+                        key: const ValueKey('adaptive-tip-shelf'),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: shelf.length + 2,
+                        itemBuilder: (context, index) {
+                          if (index == 0) {
+                            return tile(
+                              key: const ValueKey('hybrid-pen'),
+                              selected: _tool == _Tool.pen,
+                              name: _Tool.pen.label,
+                              select: () => setState(() => _tool = _Tool.pen),
+                              sample: const SpecimenFrame(
+                                height: 36,
+                                color: 0xffe6e5e3,
+                                child: CustomPaint(painter: _RoundPenSpecimen()),
+                              ),
+                            );
+                          }
+                          if (index == 1) {
+                            return tile(
+                              key: const ValueKey('hybrid-wash'),
+                              selected: _tool == _Tool.wash,
+                              name: _Tool.wash.label,
+                              select: () => setState(() => _tool = _Tool.wash),
+                              sample: BrushSpecimen(brush: nativeWash, revision: 0, height: 36),
+                            );
+                          }
+                          final tip = shelf[index - 2];
+                          return tile(
+                            key: ValueKey('adaptive-quick-${tip.id}'),
+                            selected: active?.id == tip.id,
+                            name: tip.name,
+                            select: () => _selectTip(tip),
+                            sample: BrushSpecimen(brush: tip, revision: 0, height: 36),
+                          );
+                        },
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('hybrid-stamp'),
+                      tooltip: 'Open Tip Library',
+                      onPressed: _pickTip,
+                      icon: const TipIcon(Icons.brush_outlined),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _dock() {
+    if (_hasLibrary) return _adaptiveDock();
     final width = _widths[_tool]!;
     final rating = _tool.grade == WorldGrade.scalable
         ? 'Scalable'
@@ -615,4 +832,25 @@ class _HybridEditorState extends State<HybridEditor>
       ),
     );
   }
+}
+
+class _RoundPenSpecimen extends CustomPainter {
+  const _RoundPenSpecimen();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(size.width * .1, size.height * .63)
+      ..quadraticBezierTo(size.width * .38, size.height * .18,
+                          size.width * .52, size.height * .57)
+      ..quadraticBezierTo(size.width * .71, size.height * .86,
+                          size.width * .9, size.height * .35);
+    canvas.drawPath(path, Paint()
+      ..color = const Color(0xffe6e5e3)
+      ..strokeWidth = 2.8
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round);
+  }
+
+  @override
+  bool shouldRepaint(_RoundPenSpecimen oldDelegate) => false;
 }
