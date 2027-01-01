@@ -131,6 +131,10 @@ void main() {
       await t.enterText(field, 'Wash study');
       await t.tap(find.text('Create'));
       await _ready(t, _key('hybrid-ready'));
+      expect(_key('adaptive-tip-shelf'), findsOneWidget);
+      expect(_key('hybrid-rectangle'), findsNothing);
+      expect(_key('hybrid-pen'), findsOneWidget);
+      expect(_key('hybrid-wash'), findsOneWidget);
       final pad = find.byType(WorldPad);
       WorldPadState state() => t.state<WorldPadState>(pad);
       final book = t.widget<WorldPad>(pad).book;
@@ -160,7 +164,11 @@ void main() {
       // Install with the same converter and shelf API Pixel uses. The
       // Adaptive picker must see the exact recipe without rewriting Pixel.
       final shelf = File('${gallery.root.path}/brushes.json');
-      final saved = await t.runAsync(() async {
+      // The dock has already requested the shared asset/activity futures
+      // in the widget zone. Blocking that zone with runAsync while awaiting
+      // the same futures deadlocks the fixture. Pump until installation ends.
+      List<int>? saved;
+      Future<void> install() async {
         final prefs = await BrushPreferences.load(gallery.root);
         final imported = await convertProcreate(
           'DepthModes.brushset',
@@ -169,8 +177,12 @@ void main() {
         );
         prefs.installCollection(imported.pack);
         await prefs.save();
-        return shelf.readAsBytes();
-      });
+        saved = await shelf.readAsBytes();
+      }
+
+      final installing = install();
+      await _wait(t, () => saved != null);
+      await installing;
       await t.tap(_key('hybrid-stamp'));
       await _ready(t, _key('adaptive-search'));
       await t.enterText(_key('adaptive-search'), 'Pair');
@@ -190,6 +202,7 @@ void main() {
       await t.tap(find.widgetWithText(ListTile, 'Moving'));
       await t.pumpAndSettle();
       expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
+      expect(_key('hybrid-opacity'), findsOneWidget);
       expect(find.textContaining('Moving · Adaptive'), findsOneWidget);
       final stamp = await t.startGesture(
         center - const Offset(60, -90),
@@ -311,6 +324,16 @@ void main() {
         kind: PointerDeviceKind.mouse,
       );
       await t.pumpAndSettle();
+      await t.tap(_key('hybrid-opacity'), kind: PointerDeviceKind.mouse);
+      await t.pumpAndSettle();
+      await t.tapAt(
+        t.getCenter(_key('hybrid-width')) - const Offset(42, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await t.pumpAndSettle();
+      final savedWidth = t.widget<WorldPad>(pad).width;
+      final savedOpacity = t.widget<WorldPad>(pad).brush!.opacity;
+      expect(savedOpacity, closeTo(.525, .03));
       await ink(70, 3);
       await t.binding.handlePopRoute();
       await _ready(t, card);
@@ -318,6 +341,8 @@ void main() {
       await _ready(t, _key('hybrid-ready'));
       expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
       expect(t.widget<WorldPad>(pad).book.length, 3);
+      expect(t.widget<WorldPad>(pad).width, savedWidth);
+      expect(t.widget<WorldPad>(pad).brush!.opacity, savedOpacity);
       expect(await t.runAsync(shelf.readAsBytes), saved);
       await t.binding.handlePopRoute();
       await _ready(t, card);
