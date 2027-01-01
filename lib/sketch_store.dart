@@ -613,9 +613,12 @@ class SketchStore {
         if ((tiles as Map).isNotEmpty) ink.add(id);
       });
     }
-    for (var i=0;i<frames.length;i++) {
+    // Trim unpainted ends, keeping deliberate internal pauses.
+    final first = frames.indexWhere((frame) => ink.contains(frame['id']));
+    if (first < 0) return;
+    final last = frames.lastIndexWhere((frame) => ink.contains(frame['id']));
+    for (var i=first;i<=last;i++) {
       final frame = frames[i];
-      if (!ink.contains(frame['id'])) continue;
       final duration = frame['durationUs'] as int? ??
           (frame['exposure'] as int) * 1000000 ~/ fps;
       total += max(1,duration);

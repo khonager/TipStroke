@@ -44,8 +44,12 @@ void main(){
       await wait(()=>find.byType(LinearProgressIndicator).evaluate().isEmpty,'settle'); await t.pump(const Duration(milliseconds:450));
       if(run==0){await t.tap(find.byKey(const ValueKey('hybrid-wash')));await wait(()=>find.byType(LinearProgressIndicator).evaluate().isEmpty,'settle'); await t.pump(const Duration(milliseconds:450));}
       expect(t.widget<WorldPad>(pad).wash,isTrue);
-      await t.drag(pad,const Offset(38,10),kind:PointerDeviceKind.stylus);
-      await wait(()=>!t.state<WorldPadState>(pad).pending && !t.widget<WorldPad>(pad).book.busy,'ink');
+      final book=t.widget<WorldPad>(pad).book;
+      final length=book.length;
+      final pen=await t.startGesture(t.getCenter(pad)-const Offset(60,0),kind:PointerDeviceKind.stylus);
+      await pen.moveBy(const Offset(80,0));
+      await pen.up();
+      await wait(()=>book.length>length && !t.state<WorldPadState>(pad).pending && !t.widget<WorldPad>(pad).book.busy,'ink');
       await t.binding.handlePopRoute();
       await wait(()=>pad.evaluate().isEmpty && pixel.evaluate().isNotEmpty,'return');
       await wait(()=>find.byType(LinearProgressIndicator).evaluate().isEmpty,'settle'); await t.pump(const Duration(milliseconds:450));

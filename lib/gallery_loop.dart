@@ -36,6 +36,7 @@ class _Pool with WidgetsBindingObserver {
   bool running=false;
   int renders=0;
   int cooldown=0;
+  int generation=0;
   void add(_LoopState card){
     if(cards.isEmpty){
       WidgetsBinding.instance.addObserver(this);
@@ -69,6 +70,7 @@ class _Pool with WidgetsBindingObserver {
   @override
   void didHaveMemoryPressure(){clear();cooldown=20;}
   void clear(){
+    generation++;
     for(final entry in cache.values){for(final f in entry){f.image.dispose();}}
     cache.clear();
     for(final c in cards){c.reset();}
@@ -100,7 +102,8 @@ class _Pool with WidgetsBindingObserver {
   Future<void> generate(_LoopState card) async {
     running=true;
     final id=card.id;
-    bool active()=>card.mounted && card.id==id && foreground && card.visible && cooldown==0;
+    final token=generation;
+    bool active()=>card.mounted && card.id==id && foreground && card.visible && generation==token;
     final frames=<_Frame>[];
     try{
       await SketchStore(card.widget.file).gallerySamples(active:active,emit:(doc,us) async{
@@ -112,7 +115,9 @@ class _Pool with WidgetsBindingObserver {
         frames.add((image:image,end:(frames.isEmpty?0:frames.last.end)+us,turns:doc.galleryRotationQuarterTurns));
         renders++;
         if(frames.length==1 && active())card.show(frames.first);
-        await Future<void>.delayed(const Duration(milliseconds:16));
+        do {
+          await Future<void>.delayed(const Duration(milliseconds:32));
+        } while(active() && cooldown>0);
       });
     }catch(_){
       // An unavailable or unsupported preview must not affect editing.
