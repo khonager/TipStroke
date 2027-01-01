@@ -95,7 +95,7 @@ void main() {
     await tap(menu);
     expect(find.text('Import tip or pack'), findsOneWidget);
     expect(find.text('Export Pens & Pencils pack'), findsOneWidget);
-    await tap(find.text('Manage tip groups'));
+    await tap(find.text('Manage tips'));
     expect(find.text('Other library tools'), findsNothing);
     await tap(find.byTooltip('Create category'));
     await t.enterText(find.byType(TextFormField), 'Sketching');
@@ -118,7 +118,8 @@ void main() {
     await tap(find.byTooltip('Done'));
     expect(prefs.categories.containsKey('Sketching'), isTrue);
     await tap(menu);
-    await tap(find.text('Edit groups'));
+    await tap(find.text('Manage tips'));
+    await tap(find.byTooltip('Groups for active tip'));
     final check = find.byKey(const ValueKey('include-in-Sketching'));
     await t.scrollUntilVisible(
       check,
@@ -136,6 +137,7 @@ void main() {
       find.byKey(const ValueKey('tip-button-category:Sketching')),
       findsOneWidget,
     );
+    await tap(find.byTooltip('Done'));
     final favorite = prefs.favorites.contains('ink-v1');
     await tap(menu);
     await tap(

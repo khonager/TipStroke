@@ -282,7 +282,7 @@ final class FlutterGalleryTests: XCTestCase {
         }
         tap("New drawing")
         let layout = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS 'Pixel canvas' OR value == 'Pixel canvas' OR label == 'Canvas type'")
+            NSPredicate(format: "label CONTAINS 'Pixel' OR value == 'Pixel' OR label == 'Canvas type'")
         ).firstMatch
         ready(layout)
         layout.tap()

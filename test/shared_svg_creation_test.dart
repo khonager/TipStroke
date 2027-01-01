@@ -65,15 +65,15 @@ void main() {
     await t.pumpAndSettle();
   }
 
-  testWidgets('Vector · SVG creates a layered drawing in the shared editor', (
+  testWidgets('Vector creates a layered drawing in the shared editor', (
     t,
   ) async {
     await launch(t);
     await t.tap(find.text('New drawing'));
-    await waitFor(t, () => find.text('Pixel canvas').evaluate().isNotEmpty);
+    await waitFor(t, () => find.text('Pixel').evaluate().isNotEmpty);
     await t.pumpAndSettle();
-    await tap(t, find.text('Pixel canvas'));
-    await tap(t, find.text('Vector · SVG').last);
+    await tap(t, find.text('Pixel'));
+    await tap(t, find.text('Vector').last);
     await tap(t, find.text('Square · 1:1'));
     await tap(t, find.text('Portrait · 9:16').last);
     await t.tap(find.text('Create'));

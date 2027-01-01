@@ -368,7 +368,7 @@ void main() {
           ),
         ),
       );
-      await libraryAction(tester, 'Manage tip groups');
+      await libraryAction(tester, 'Manage tips');
       for (final accept in [false, true]) {
         await tester.tap(find.byTooltip('Choose tips in /share'));
         await tester.pump(const Duration(milliseconds: 500));
@@ -440,11 +440,15 @@ void main() {
           ),
         ),
       );
-      await libraryAction(tester, 'Edit groups');
+      await libraryAction(tester, 'Manage tips');
+      await tester.tap(find.byTooltip('Groups for active tip'));
+      await tester.pumpAndSettle();
     }
 
     Future<void> done() async {
       await tester.tap(find.widgetWithText(TextButton, 'Done'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Done'));
       await tester.pumpAndSettle();
     }
 
@@ -504,7 +508,7 @@ void main() {
         ),
       ),
     );
-    await libraryAction(tester, 'Manage tip groups');
+    await libraryAction(tester, 'Manage tips');
     await tester.pumpAndSettle();
     Future<void> waitForSave() async {
       final done = find.byWidgetPredicate(

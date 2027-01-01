@@ -608,12 +608,12 @@ void main() {
       'create',
     );
     await capture('creator');
-    await t.tap(find.text('Pixel canvas'));
+    await t.tap(find.text('Pixel'));
     await t.pumpAndSettle();
     expect(find.text('Prototype · linked pages'), findsNothing);
     expect(find.textContaining('Pages · '), findsNothing);
     await capture('renderer');
-    await t.tap(find.text('Pixel canvas').last);
+    await t.tap(find.text('Pixel').last);
     await t.pumpAndSettle();
     await t.enterText(find.widgetWithText(TextField, 'Drawing name'), 'Fresh');
     await t.tap(find.text('Create'));

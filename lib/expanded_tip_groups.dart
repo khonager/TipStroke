@@ -313,8 +313,8 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
   }
 
   Widget tile(String name, LibraryBrush brush) {
-    final deleting=edit.mode==TipLibraryEdit.deleteTips;
-    final picking = edit.choosingTips||deleting;
+    final deleting = edit.mode == TipLibraryEdit.deleteTips;
+    final picking = edit.choosingTips || deleting;
     final selected = picking
         ? edit.chosen.contains(brush.id)
         : data.activeRow == name && widget.picker.active == brush.id;
@@ -395,9 +395,6 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
         ),
       ),
     );
-    if(deleting && !data.library.custom.contains(brush.id)){
-      return IgnorePointer(child:Opacity(opacity:.36,child:child));
-    }
     if (edit.mode != null ||
         searching ||
         !data.library.categories.containsKey(name))
@@ -535,21 +532,25 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
               child: Row(
                 children: [
                   Expanded(
-                    child: InkWell(
-                      onTap: () => setState(() => edit.tapName(data, name)),
-                      child: Container(
-                        alignment: Alignment.centerLeft,
-                        padding: const EdgeInsets.only(left: 7),
-                        child: Text(
-                          data.library.groupLabel(name),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: data.activeRow == name
-                                ? canvasAccent
-                                : Colors.white,
+                    child: edit.titleHandle(
+                      this,
+                      name,
+                      InkWell(
+                        onTap: () => setState(() => edit.tapName(data, name)),
+                        child: Container(
+                          alignment: Alignment.centerLeft,
+                          padding: const EdgeInsets.only(left: 7),
+                          child: Text(
+                            data.library.groupLabel(name),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: data.activeRow == name
+                                  ? canvasAccent
+                                  : Colors.white,
+                            ),
                           ),
                         ),
                       ),
@@ -648,7 +649,10 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                       selected.style.label,
                       overflow: TextOverflow.ellipsis,
                       maxLines: 2,
-                      style: const TextStyle(fontSize: 12, color: Colors.white60),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.white60,
+                      ),
                     ),
                   ),
                 ],
@@ -677,201 +681,223 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
       }
     }
     final matches = results.entries.toList(growable: false);
-    return ScrollConfiguration(
-      behavior: ScrollConfiguration.of(context).copyWith(
-        dragDevices: PointerDeviceKind.values.toSet(),
-        scrollbars: false,
-      ),
-      child: IconTheme(
-        data: const IconThemeData(color: Colors.white),
-        child: Column(
-          children: [
-            SizedBox(
-              height: 48,
-              child: LayoutBuilder(
-                builder: (_, constraints) => FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: SizedBox(
-                    width: math.max(
-                      edit.mode != null || searching ? 240 : 288,
-                      constraints.maxWidth,
-                    ),
-                    height: 48,
-                    child: edit.mode != null
-                        ? edit.header(this)
-                        : Row(
-                            children: [
-                              IconButton(
-                                tooltip: 'Collapse library',
-                                icon: const TipIcon(Icons.chevron_left),
-                                onPressed: data.toggle,
-                              ),
-                              if (searching) ...[
-                                Expanded(
-                                  child: TextField(
-                                    controller: query,
-                                    autofocus: true,
-                                    style: const TextStyle(color: Colors.white),
-                                    decoration: const InputDecoration(
-                                      hintText: 'Search tips',
-                                      hintStyle: TextStyle(
-                                        color: Colors.white60,
-                                      ),
-                                    ),
-                                    onChanged: (_) => setState(() {}),
-                                  ),
-                                ),
-                                PopupMenuButton<String>(
-                                  tooltip: 'Filter tips',
-                                  initialValue: section,
-                                  icon: TipIcon(
-                                    Icons.filter_list,
-                                    color: section.isEmpty
-                                        ? Colors.white
-                                        : canvasAccent,
-                                  ),
-                                  onSelected: (value) =>
-                                      setState(() => section = value),
-                                  itemBuilder: (_) => [
-                                    for (final entry in filters.entries)
-                                      CheckedPopupMenuItem(
-                                        value: entry.key,
-                                        checked: section == entry.key,
-                                        child: Text(entry.value),
-                                      ),
-                                  ],
-                                ),
+    return PopScope(
+      canPop: edit.mode == null,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && mounted && edit.mode != null)
+          setState(
+            edit.selectedRows.isEmpty ? edit.close : edit.selectedRows.clear,
+          );
+      },
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(
+          dragDevices: PointerDeviceKind.values.toSet(),
+          scrollbars: false,
+        ),
+        child: IconTheme(
+          data: const IconThemeData(color: Colors.white),
+          child: Column(
+            children: [
+              SizedBox(
+                height: 48,
+                child: LayoutBuilder(
+                  builder: (_, constraints) => FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: SizedBox(
+                      width: math.max(
+                        edit.mode != null || searching ? 240 : 288,
+                        constraints.maxWidth,
+                      ),
+                      height: 48,
+                      child: edit.mode != null
+                          ? edit.header(this)
+                          : Row(
+                              children: [
                                 IconButton(
-                                  tooltip: 'Close search',
-                                  onPressed: () => setState(() {
-                                    section = '';
-                                    searching = false;
-                                    query.clear();
-                                  }),
-                                  icon: const TipIcon(Icons.close),
+                                  tooltip: 'Collapse library',
+                                  icon: const TipIcon(Icons.chevron_left),
+                                  onPressed: data.toggle,
                                 ),
-                              ] else ...[
-                                Expanded(
-                                  child: LayoutBuilder(
-                                    builder: (_, c) => c.maxWidth < 60
-                                        ? const SizedBox.shrink()
-                                        : Text(
-                                            data.erasing
-                                                ? 'Eraser tips'
-                                                : 'Tip library',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.bold,
+                                if (searching) ...[
+                                  Expanded(
+                                    child: TextField(
+                                      controller: query,
+                                      autofocus: true,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                      ),
+                                      decoration: const InputDecoration(
+                                        hintText: 'Search tips',
+                                        hintStyle: TextStyle(
+                                          color: Colors.white60,
+                                        ),
+                                      ),
+                                      onChanged: (_) => setState(() {}),
+                                    ),
+                                  ),
+                                  PopupMenuButton<String>(
+                                    tooltip: 'Filter tips',
+                                    initialValue: section,
+                                    icon: TipIcon(
+                                      Icons.filter_list,
+                                      color: section.isEmpty
+                                          ? Colors.white
+                                          : canvasAccent,
+                                    ),
+                                    onSelected: (value) =>
+                                        setState(() => section = value),
+                                    itemBuilder: (_) => [
+                                      for (final entry in filters.entries)
+                                        CheckedPopupMenuItem(
+                                          value: entry.key,
+                                          checked: section == entry.key,
+                                          child: Text(entry.value),
+                                        ),
+                                    ],
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Close search',
+                                    onPressed: () => setState(() {
+                                      section = '';
+                                      searching = false;
+                                      query.clear();
+                                    }),
+                                    icon: const TipIcon(Icons.close),
+                                  ),
+                                ] else ...[
+                                  Expanded(
+                                    child: LayoutBuilder(
+                                      builder: (_, c) => c.maxWidth < 60
+                                          ? const SizedBox.shrink()
+                                          : Text(
+                                              data.erasing
+                                                  ? 'Eraser tips'
+                                                  : 'Tip library',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.bold,
+                                              ),
                                             ),
-                                          ),
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Show tip names',
-                                  onPressed: data.toggleNames,
-                                  icon: Text(
-                                    'Aa',
-                                    style: TextStyle(
-                                      color: data.names
-                                          ? canvasAccent
-                                          : Colors.white,
                                     ),
                                   ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Search tips',
-                                  onPressed: () =>
-                                      setState(() => searching = true),
-                                  icon: const TipIcon(Icons.search),
-                                ),
-                                originMenu(),
-                                IconButton(
-                                  tooltip: 'Toolbar pins',
-                                  onPressed: () =>
-                                      organize(TipLibraryEdit.pins),
-                                  icon: const TipIcon(Icons.push_pin_outlined),
-                                ),
-                                data.manage(organize),
+                                  IconButton(
+                                    tooltip: 'Show tip names',
+                                    onPressed: data.toggleNames,
+                                    icon: Text(
+                                      'Aa',
+                                      style: TextStyle(
+                                        color: data.names
+                                            ? canvasAccent
+                                            : Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Search tips',
+                                    onPressed: () =>
+                                        setState(() => searching = true),
+                                    icon: const TipIcon(Icons.search),
+                                  ),
+                                  originMenu(),
+                                  IconButton(
+                                    tooltip: 'Toolbar pins',
+                                    onPressed: () =>
+                                        organize(TipLibraryEdit.pins),
+                                    icon: const TipIcon(
+                                      Icons.push_pin_outlined,
+                                    ),
+                                  ),
+                                  data.manage(organize),
+                                ],
                               ],
-                            ],
-                          ),
+                            ),
+                    ),
                   ),
                 ),
               ),
-            ),
-            // Leave the opening six tips against the bottom dock.
-            if (widget.infoAbove) info,
-            Expanded(
-              key: const ValueKey('tip-rows'),
-              child: LayoutBuilder(
-                builder: (_, c) {
-                  final bottom = math.max(
-                    0.0,
-                    c.maxHeight -
-                        initialTop -
-                        (names.length - opening) * widget.compact.height,
-                  );
-                  return Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Offstage(
-                        offstage: searching || edit.choosingTips,
-                        child: ReorderableListView.builder(
-                          key: flow,
-                          scrollController: scroll,
-                          buildDefaultDragHandles: false,
-                          onReorderItem: (from, to) =>
-                              setState(() => edit.move(from, to)),
-                          itemExtent: widget.compact.height,
-                          padding: EdgeInsets.only(
-                            top: initialPadding,
-                            bottom: bottom,
-                          ),
-                          itemCount: names.length,
-                          itemBuilder: (_, i) => KeyedSubtree(
-                            key: ValueKey('group-row-${names[i]}'),
-                            child: row(i, names[i], c.maxWidth),
+              // Leave the opening six tips against the bottom dock.
+              if (widget.infoAbove) info,
+              Expanded(
+                key: const ValueKey('tip-rows'),
+                child: LayoutBuilder(
+                  builder: (_, c) {
+                    final bottom = math.max(
+                      0.0,
+                      c.maxHeight -
+                          initialTop -
+                          (names.length - opening) * widget.compact.height,
+                    );
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Offstage(
+                          offstage: searching || edit.choosingTips,
+                          child: ReorderableListView.builder(
+                            key: flow,
+                            scrollController: scroll,
+                            buildDefaultDragHandles: false,
+                            onReorderItem: (from, to) =>
+                                setState(() => edit.move(from, to)),
+                            itemExtent: widget.compact.height,
+                            padding: EdgeInsets.only(
+                              top: initialPadding,
+                              bottom: bottom,
+                            ),
+                            itemCount: names.length,
+                            itemBuilder: (_, i) => KeyedSubtree(
+                              key: ValueKey('group-row-${names[i]}'),
+                              child: edit.groupTarget(
+                                this,
+                                names[i],
+                                row(i, names[i], c.maxWidth),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                      if (names.isEmpty && !searching && edit.mode == null)
-                        Center(
-                          child: TextButton(
-                            onPressed: () =>
-                                changeFilter(data.library.hiddenOrigins.clear),
-                            child: const Text('No tips match · Show all'),
-                          ),
-                        ),
-                      if (edit.choosingTips) edit.grid(this),
-                      if (searching)
-                        if (results.isEmpty)
-                          const Center(
-                            child: Text(
-                              'No matching tips',
-                              style: TextStyle(color: Colors.white70),
+                        if (names.isEmpty && !searching && edit.mode == null)
+                          Center(
+                            child: TextButton(
+                              onPressed: () => changeFilter(
+                                data.library.hiddenOrigins.clear,
+                              ),
+                              child: const Text('No tips match · Show all'),
                             ),
-                          )
-                        else
-                          GridView.builder(
-                            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 115,
-                              mainAxisExtent: 62,
-                            ),
-                            itemCount: matches.length,
-                            itemBuilder: (_, index) {
-                              final entry = matches[index];
-                              return tile(entry.value, data.visible[entry.key]!);
-                            },
                           ),
-                    ],
-                  );
-                },
+                        if (edit.choosingTips) edit.grid(this),
+                        if (searching)
+                          if (results.isEmpty)
+                            const Center(
+                              child: Text(
+                                'No matching tips',
+                                style: TextStyle(color: Colors.white70),
+                              ),
+                            )
+                          else
+                            GridView.builder(
+                              gridDelegate:
+                                  const SliverGridDelegateWithMaxCrossAxisExtent(
+                                    maxCrossAxisExtent: 115,
+                                    mainAxisExtent: 62,
+                                  ),
+                              itemCount: matches.length,
+                              itemBuilder: (_, index) {
+                                final entry = matches[index];
+                                return tile(
+                                  entry.value,
+                                  data.visible[entry.key]!,
+                                );
+                              },
+                            ),
+                      ],
+                    );
+                  },
+                ),
               ),
-            ),
-            if (!widget.infoAbove) info,
-          ],
+              if (!widget.infoAbove) info,
+            ],
+          ),
         ),
       ),
     );

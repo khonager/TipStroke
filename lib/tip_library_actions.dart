@@ -419,12 +419,8 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           await showBrushPerformance(context, [
             for (final b in shelf.brushesIn(null)) BrushProbe.library(b),
           ], scope: 'Visible tips');
-        case 'bulk':
-          widget.organize(TipLibraryEdit.deleteTips);
         case 'groups':
           widget.organize(TipLibraryEdit.groups);
-        case 'membership':
-          widget.organize(TipLibraryEdit.membership);
         case 'edit':
         case 'duplicate':
           final edited = await editInStudio(
@@ -529,7 +525,7 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
             ),
           ),
         const PopupMenuItem(value: 'create', child: Text('Create tip')),
-        const PopupMenuItem(value: 'groups', child: Text('Manage tip groups')),
+        const PopupMenuItem(value: 'groups', child: Text('Manage tips')),
         const PopupMenuItem(
           value: 'import',
           child: Column(
@@ -565,11 +561,6 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
               ],
             ),
           ),
-        if (shelf.custom.isNotEmpty)
-          const PopupMenuItem(
-            value: 'bulk',
-            child: Text('Delete multiple tips'),
-          ),
         if (row.isNotEmpty)
           PopupMenuItem(value: 'pack', child: Text('Export $row pack')),
         if (shelf.hasHidden)
@@ -579,7 +570,6 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           enabled: false,
           child: Text(tip.name, maxLines: 2, overflow: TextOverflow.ellipsis),
         ),
-        const PopupMenuItem(value: 'membership', child: Text('Edit groups')),
         if (!widget.erasing && shelf.custom.contains(tip.id))
           const PopupMenuItem(value: 'edit', child: Text('Edit tip')),
         const PopupMenuItem(

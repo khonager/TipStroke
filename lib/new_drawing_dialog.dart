@@ -391,13 +391,13 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
         helperMaxLines: 2,
       ),
       items: [
-        if (!standalone) const DropdownMenuItem(value: 'single', child: Text('Pixel canvas')),
+        if (!standalone) const DropdownMenuItem(value: 'single', child: Text('Pixel')),
         if (widget.onHybrid != null)
           const DropdownMenuItem(value: 'hybrid', child: Text('Hybrid')),
         if (standalone || widget.prototypeOnly)
           const DropdownMenuItem(value: 'prototype', child: Text('Prototype · linked pages')),
         if (widget.onVector != null)
-          const DropdownMenuItem(value: 'vector', child: Text('Vector · SVG')),
+          const DropdownMenuItem(value: 'vector', child: Text('Vector')),
         if (standalone) for (final layout in PageLayout.values)
           DropdownMenuItem(value: layout.name, child: Text('Pages · ${layout.label}')),
       ],

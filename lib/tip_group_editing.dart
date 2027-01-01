@@ -14,7 +14,130 @@ enum TipLibraryEdit {
 
 /// Only transient edits live here. The library owns the scroll position,
 /// preview tiles and stable row keys throughout an edit.
+class _HeldGroup {
+  _HeldGroup(this.name);
+  final String name;
+}
+
 class _GroupEditor {
+  final selectedRows = <String>{};
+  final sources = <String, String>{};
+
+  void selectRow(String name) {
+    if (!selectedRows.remove(name)) selectedRows.add(name);
+  }
+
+  Widget groupTarget(_ExpandedGroupsState view, String name, Widget child) {
+    final data = view.data;
+    final prefs = data.library;
+    if (mode != TipLibraryEdit.groups || !prefs.categories.containsKey(name))
+      return child;
+    return DragTarget<_HeldGroup>(
+      onAcceptWithDetails: (d) {
+        final from = d.data.name;
+        final names = prefs.categories.keys.toList();
+        if (!names.contains(from) ||
+            !names.contains(name) ||
+            mode != TipLibraryEdit.groups)
+          return;
+        if (from == name) {
+          view.update(() => selectRow(name));
+        } else {
+          prefs.moveCategory(from, names.indexOf(name) - names.indexOf(from));
+          data.changed();
+        }
+      },
+      builder: (_, hover, _) => ColoredBox(
+        color: hover.isNotEmpty || selectedRows.contains(name)
+            ? canvasAccent.withValues(alpha: .24)
+            : Colors.transparent,
+        child: child,
+      ),
+    );
+  }
+
+  Widget titleHandle(_ExpandedGroupsState view, String name, Widget child) {
+    if (mode != TipLibraryEdit.groups ||
+        !view.data.library.categories.containsKey(name))
+      return child;
+    return Semantics(
+      selected: selectedRows.contains(name),
+      onLongPress: () => view.update(() => selectRow(name)),
+      child: LongPressDraggable<_HeldGroup>(
+        key: ValueKey('hold-group-$name'),
+        data: _HeldGroup(name),
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        maxSimultaneousDrags: 1,
+        feedback: Material(
+          color: const Color(0xff212227),
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Text(name, style: const TextStyle(color: Colors.white)),
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+
+  Future<void> organizeSelected(_ExpandedGroupsState view) async {
+    final prefs = view.data.library;
+    final dest = await showDialog<(String, bool)>(
+      context: view.context,
+      builder: (ctx) => SimpleDialog(
+        title: Text('Organize ${chosen.length} tips'),
+        children: [
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Move removes tips only from the groups where you selected them. Other memberships stay.',
+            ),
+          ),
+          for (final e in prefs.categories.entries)
+            ListTile(
+              title: Text(e.key),
+              subtitle: e.value.union(chosen).length > maxBrushPackMembers
+                  ? const Text('Group full')
+                  : Wrap(
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, (e.key, false)),
+                          child: const Text('Add'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, (e.key, true)),
+                          child: const Text('Move'),
+                        ),
+                      ],
+                    ),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (dest == null || !view.mounted || mode != TipLibraryEdit.deleteTips)
+      return;
+    final destIds = prefs.categories[dest.$1];
+    if (destIds == null || destIds.union(chosen).length > maxBrushPackMembers)
+      return;
+    destIds.addAll(chosen);
+    if (dest.$2) {
+      for (final id in chosen) {
+        final source = sources[id];
+        if (source == null || source == dest.$1) continue;
+        prefs.categories[source]?.remove(id);
+        if (prefs.categoryDefaults[source] == id)
+          prefs.categoryDefaults.remove(source);
+      }
+    }
+    view.update(close);
+    view.data.changed();
+  }
+
   TipLibraryEdit? mode, returnTo;
   final chosen = <String>{};
   final order = <String>[];
@@ -26,6 +149,8 @@ class _GroupEditor {
   bool get sortable =>
       mode == TipLibraryEdit.order || mode == TipLibraryEdit.pins;
   void reset() {
+    selectedRows.clear();
+    sources.clear();
     mode = returnTo = null;
     error = null;
     input = target = '';
@@ -101,9 +226,16 @@ class _GroupEditor {
 
   void toggle(TipGroupData data, String name, String id) {
     error = null;
+    if (mode == TipLibraryEdit.groups && selectedRows.isEmpty) {
+      start(TipLibraryEdit.deleteTips, data, active);
+    }
     if (mode == TipLibraryEdit.deleteTips) {
-      if (data.library.custom.contains(id) && !chosen.remove(id))
+      if (chosen.remove(id)) {
+        sources.remove(id);
+      } else {
         chosen.add(id);
+        sources[id] = name;
+      }
       return;
     }
     if (choosingTips) {
@@ -123,6 +255,10 @@ class _GroupEditor {
   }
 
   void tapName(TipGroupData data, String name) {
+    if (mode == TipLibraryEdit.groups && selectedRows.isNotEmpty) {
+      if (data.library.categories.containsKey(name)) selectRow(name);
+      return;
+    }
     if (mode == TipLibraryEdit.pins || mode == TipLibraryEdit.membership) {
       toggle(data, name, '');
     } else if ((mode == null || mode == TipLibraryEdit.groups) &&
@@ -208,9 +344,11 @@ class _GroupEditor {
   Future<void> confirmRemoval(
     _ExpandedGroupsState view, {
     String? group,
+    bool bulk = false,
   }) async {
     final prefs = view.data.library;
     final messenger = ScaffoldMessenger.of(view.context);
+    final removing = bulk ? Set.of(selectedRows) : <String>{};
     final members = group == null
         ? Set.of(chosen)
         : Set.of(prefs.categories[group]!);
@@ -224,26 +362,41 @@ class _GroupEditor {
         .toSet();
     if (group != null) ids.removeAll(shared);
     final count = ids.length;
-    if (group == null && count == 0) return;
+    if (!bulk && group == null && count == 0) return;
     final label = '$count custom ${count == 1 ? "tip" : "tips"}';
     final action = await showDialog<String>(
       context: view.context,
       builder: (ctx) => AlertDialog(
         scrollable: true,
-        title: Text(group == null ? 'Delete $label?' : 'Remove $group?'),
-        content: Text(
-          [
-            if (group != null)
-              'Only in this group · $label. Shared and built-in tips stay in your library.',
-            if (group == null) 'The selected tips will be removed from all groups and favorites.',
-            'Existing drawings keep their painted strokes.',
-          ].join(' '),
+        title: Text(
+          bulk
+              ? 'Remove ${removing.length} groups?'
+              : group == null
+              ? 'Delete $label?'
+              : 'Remove $group?',
         ),
+        content: bulk
+            ? Text(
+                '${removing.join(", ")}\nAll tips stay in the library and in their other groups.',
+              )
+            : Text(
+                [
+                  if (group != null)
+                    'Only in this group · $label. Shared and built-in tips stay in your library.',
+                  if (group == null) 'The selected tips will be removed from all groups and favorites.',
+                  'Existing drawings keep their painted strokes.',
+                ].join(' '),
+              ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Cancel'),
           ),
+          if (bulk)
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, 'keep'),
+              child: const Text('Remove groups only'),
+            ),
           if (group != null)
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'keep'),
@@ -264,13 +417,20 @@ class _GroupEditor {
       final undo = prefs.removeTips(
         action == 'delete' ? ids : <String>{},
         group: group,
+        groups: removing,
       );
       view.update(reset);
       view.data.changed();
       messenger.clearSnackBars();
       messenger.showSnackBar(
         SnackBar(
-          content: Text(action == 'keep' ? 'Group removed' : 'Deleted $label'),
+          content: Text(
+            bulk
+                ? 'Groups removed'
+                : action == 'keep'
+                ? 'Group removed'
+                : 'Deleted $label',
+          ),
           action: SnackBarAction(
             label: 'Undo',
             onPressed: () {
@@ -342,8 +502,12 @@ class _GroupEditor {
           onPressed: () => view.update(() {
             if (all) {
               chosen.removeAll(eligible);
+              sources.removeWhere((id, _) => eligible.contains(id));
             } else {
               chosen.addAll(eligible);
+              for (final id in eligible) {
+                sources.putIfAbsent(id, () => name);
+              }
             }
           }),
         );
@@ -361,6 +525,13 @@ class _GroupEditor {
       );
     }
     if (mode == TipLibraryEdit.groups) {
+      if (selectedRows.isNotEmpty) {
+        yield Checkbox(
+          value: selectedRows.contains(name),
+          onChanged: (_) => view.update(() => selectRow(name)),
+        );
+        return;
+      }
       yield IconButton(
         tooltip: 'Choose tips in $name',
         icon: const TipIcon(Icons.checklist),
@@ -398,10 +569,11 @@ class _GroupEditor {
     final prefs = view.data.library;
     final title = switch (mode) {
       TipLibraryEdit.pins => 'Toolbar pins',
-      TipLibraryEdit.membership => 'Edit groups',
+      TipLibraryEdit.membership => 'Tip membership',
       TipLibraryEdit.members => 'Tips in $target',
       TipLibraryEdit.order => 'Arrange groups',
-      TipLibraryEdit.groups => 'Manage tip groups',
+      TipLibraryEdit.groups =>
+        selectedRows.isEmpty ? 'Manage tips' : '${selectedRows.length} groups',
       TipLibraryEdit.restore => 'Hidden tips',
       TipLibraryEdit.deleteTips => '${chosen.length} selected',
       TipLibraryEdit.defaults => 'Add a default group',
@@ -444,7 +616,18 @@ class _GroupEditor {
                   ),
                 ),
         ),
-        if (mode == TipLibraryEdit.groups) ...[
+        if (mode == TipLibraryEdit.groups && selectedRows.isNotEmpty) ...[
+          IconButton(
+            tooltip: 'Remove selected groups',
+            icon: const TipIcon(Icons.delete_outline),
+            onPressed: () => confirmRemoval(view, bulk: true),
+          ),
+          IconButton(
+            tooltip: 'Clear selection',
+            icon: const TipIcon(Icons.close),
+            onPressed: () => view.update(selectedRows.clear),
+          ),
+        ] else if (mode == TipLibraryEdit.groups) ...[
           if (prefs.categories.length > 1)
             IconButton(
               tooltip: 'Arrange categories',
@@ -467,12 +650,21 @@ class _GroupEditor {
             icon: const TipIcon(Icons.check),
             onPressed: apply,
           )
-        else if (mode == TipLibraryEdit.deleteTips)
+        else if (mode == TipLibraryEdit.deleteTips) ...[
+          IconButton(
+            tooltip: 'Add or move tips',
+            icon: const TipIcon(Icons.drive_file_move_outline),
+            onPressed: chosen.isEmpty || prefs.categories.isEmpty
+                ? null
+                : () => organizeSelected(view),
+          ),
           TextButton(
-            onPressed: chosen.isEmpty ? null : () => confirmRemoval(view),
+            onPressed: chosen.isEmpty || !chosen.every(prefs.custom.contains)
+                ? null
+                : () => confirmRemoval(view),
             child: Text('Delete ${chosen.length}'),
-          )
-        else if (mode != TipLibraryEdit.defaults)
+          ),
+        ] else if (mode != TipLibraryEdit.defaults)
           TextButton(
             onPressed: mode == TipLibraryEdit.restore && chosen.isEmpty
                 ? null
@@ -517,10 +709,15 @@ class _GroupEditor {
                         TipLibraryEdit.membership =>
                           data.visible[active]?.name ?? '',
                         TipLibraryEdit.order => 'Drag a group by its handle',
-                        TipLibraryEdit.groups => 'Tap a name to rename',
+                        TipLibraryEdit.groups =>
+                          selectedRows.isEmpty
+                              ? 'Hold group to select or drag'
+                              : 'Tap groups to select',
                         TipLibraryEdit.defaults => 'Add a copy to your groups',
                         TipLibraryEdit.deleteTips =>
-                          'Select custom tips or a whole group',
+                          chosen.every(data.library.custom.contains)
+                              ? 'Tap tips to select'
+                              : 'Built-in tips cannot be deleted',
                         _ => target.isEmpty ? 'New group' : 'Rename group',
                       },
                   overflow: TextOverflow.ellipsis,
@@ -534,7 +731,13 @@ class _GroupEditor {
                 onPressed: () => view.update(chosen.clear),
                 child: const Text('Unpin all'),
               ),
-            if (mode == TipLibraryEdit.groups)
+            if (mode == TipLibraryEdit.groups && selectedRows.isEmpty)
+              IconButton(
+                tooltip: 'Groups for active tip',
+                icon: const TipIcon(Icons.folder_copy_outlined),
+                onPressed: () => view.organize(TipLibraryEdit.membership),
+              ),
+            if (mode == TipLibraryEdit.groups && selectedRows.isEmpty)
               Flexible(
                 flex: 2,
                 child: FittedBox(

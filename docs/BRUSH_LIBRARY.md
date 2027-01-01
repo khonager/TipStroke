@@ -31,10 +31,17 @@ Each file import creates a separate group. Repeated names get a number.
 ZIPs with several sets use separate rows for the sets. Import the source or
 its converted pack once to avoid duplicate copies.
 
-In **Manage tip groups**, tap the trash icon. Keep all tips with **Remove
+In **Manage tips**, hold a group name and release to select it. Tap other
+group names to select more, or hold and drag a name onto another group to
+reorder. Removing multiple groups always keeps the tips. Tap individual
+tips and use **Add or move tips** to choose a destination. Move removes
+each tip from the row where you selected it, preserving other memberships.
+Built-in tips can move but cannot be deleted.
+
+For a single group, tap the trash icon. Keep all tips with **Remove
 group only**, or confirm deletion of the group and its exclusive custom tips.
 Built-ins and tips shared with other groups stay in the library. To delete
-specific custom tips across groups and favorites, choose **Delete multiple tips**,
+specific custom tips across groups and favorites, choose **Manage tips**,
 tap individual tips or select a whole row, then review the count and confirm.
 Use **Undo** immediately before making other library changes. Existing painted
 strokes retain their brush data.
@@ -92,7 +99,7 @@ In the expanded Tip library, use the funnel beside Search to filter by origin. S
 
 A new copy belongs to My tips. Imported tips keep their origin through edits. Opening a shared pack creates imported entries on the receiving shelf. The origin, filter and marks stay local to your library.
 
-In the expanded Tip library, open the folder and choose **Manage tip groups** to create, rename and arrange groups or choose their tips. Use the pin icon to pin rows, unpin them or drag their handles. Preview strokes remain visible until you apply or cancel. The starting collection includes Pens & Pencils, Light & Fire, Airbrushes, Digital, Manga, Textures & Stamps, Nature & Weather, Glass & Bubbles, and Paint. Each uses the same controls as a group you create.
+In the expanded Tip library, open the folder and choose **Manage tips** to create, rename and arrange groups or choose their tips. Use the pin icon to pin rows, unpin them or drag their handles. Preview strokes remain visible until you apply or cancel. The starting collection includes Pens & Pencils, Light & Fire, Airbrushes, Digital, Manga, Textures & Stamps, Nature & Weather, Glass & Bubbles, and Paint. Each uses the same controls as a group you create.
 
 An upgrade adds missing groups once and keeps existing groups in their original order. **Remove group only** leaves its tips in the library. **Add a default group** restores a fresh copy without replacing your edits.
 
@@ -111,7 +118,7 @@ and ordinary editable settings. No source files are required.
 
 On upgrade, a name collision creates a numbered Paint group. With automatic
 groups pinned, Paint starts in the full library to preserve their dock slots.
-Use Manage tip groups to pin it. Removing it is remembered.
+Use Manage tips to pin it. Removing it is remembered.
 
 ### Sort and hide tips on this device
 
@@ -123,7 +130,7 @@ Tap a named group’s chevron to expand the picker. Each visible group keeps its
 
 Hold a tip and drag it to its new position. Within a group it takes the destination slot. Drop it on a tip in another group to insert it before that tip, or on the group heading or empty space to append it. Moving the selected tip makes it the destination group’s default. Unpinned groups stay in the library. Tips outside all groups appear under Ungrouped.
 
-The folder menu applies to the selected tip and group. Use **Edit groups** to include the same tip in several groups. **Duplicate and edit** opens Tip Studio and saves the copy in the current group if there is room. Use the folder to import a tip or pack, export the active group, share or export a single tip, change favorites and run performance tests.
+The folder menu applies to the selected tip and group. Use **Manage tips → Groups for active tip** to include the same tip in several groups. **Duplicate and edit** opens Tip Studio and saves the copy in the current group if there is room. Use the folder to import a tip or pack, export the active group, share or export a single tip, change favorites and run performance tests.
 
 In Search, open **Filter tips** to narrow results to Favorites, Custom or Experimental. A matching tip appears once even when several groups contain it. Closing search restores the previous rows.
 
@@ -409,7 +416,7 @@ Library cards show edit, category, export, share and (for custom tips) duplicate
 
 Open **Tips → Groups** to search the directory. Tap a name to browse its members, or
 **Edit** to rename the group, add or remove tips, and change their order. Done saves the
-draft. Removing only the group keeps its tips and favorites. The tip menu's **Edit groups**
+draft. Removing only the group keeps its tips and favorites. The tip menu's **Manage tips → Groups for active tip**
 changes one tip's membership across multiple groups.
 
 ## Manga tips

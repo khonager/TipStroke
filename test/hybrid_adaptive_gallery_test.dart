@@ -119,8 +119,8 @@ void main() {
       );
       await _ready(t, find.text('No drawings yet'));
       await t.tap(find.byTooltip('New drawing'));
-      await _ready(t, find.text('Pixel canvas'));
-      await t.tap(find.text('Pixel canvas'));
+      await _ready(t, find.text('Pixel'));
+      await t.tap(find.text('Pixel'));
       await t.pumpAndSettle();
       expect(find.text('Hybrid · open canvas'), findsNothing);
       await t.tap(find.text('Hybrid').last);

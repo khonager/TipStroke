@@ -1,4 +1,10 @@
 import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart' show FontLoader;
+
+import 'package:flutter/rendering.dart';
+
 import 'dart:convert';
 
 import 'package:ink_lab/brush_exchange.dart';
@@ -124,6 +130,118 @@ void main() {
       expect(prefs.categories.containsKey('New'), true);
     },
   );
+  testWidgets(
+    'stationary hold, drag, selection and move persist independently',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 760);
+      addTearDown(t.view.reset);
+      final stock = prefs.brushes.first;
+      final a = prefs.create('Sunrise', stock);
+      for (final n in ['Sketch', 'Keep', 'Ink']) prefs.category(n);
+      prefs.categories['Sketch']!.addAll([a.id, stock.id]);
+      prefs.categories['Keep']!.add(a.id);
+      final capture = Platform.environment['TIP_CAPTURE'] == '1';
+      if (capture)
+        await t.runAsync(() async {
+          for (final f in {
+            'Capture': '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+            'MaterialIcons':
+                'build/unit_test_assets/fonts/MaterialIcons-Regular.otf',
+          }.entries) {
+            final loader = FontLoader(f.key)
+              ..addFont(
+                File(f.value).readAsBytes().then((b) => b.buffer.asByteData()),
+              );
+            await loader.load();
+          }
+        });
+      final key = GlobalKey();
+      await t.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: capture
+              ? tipStrokeTheme().copyWith(
+                  textTheme: tipStrokeTheme().textTheme.apply(
+                    fontFamily: 'Capture',
+                  ),
+                )
+              : tipStrokeTheme(),
+          home: RepaintBoundary(
+            key: key,
+            child: Scaffold(
+              body: libraryMenu(
+                library: prefs,
+                active: stock,
+                initialCategory: 'Sketch',
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> tap(Finder f) async {
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      Finder handle(String n) => find.byKey(ValueKey('hold-group-$n'));
+      await libraryAction(t, 'Manage tips');
+      await t.longPress(handle('Sketch'));
+      await t.pumpAndSettle();
+      await tap(handle('Keep'));
+      expect(find.text('2 groups'), findsOneWidget);
+      if (capture) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 500)),
+        );
+        await t.pumpAndSettle();
+        final boundary =
+            key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+        await t.runAsync(() async {
+          final img = await boundary.toImage(pixelRatio: 2);
+          File('${Directory.systemTemp.path}/manage-tips.png').writeAsBytesSync(
+            (await img.toByteData(format: ui.ImageByteFormat.png))!.buffer
+                .asUint8List(),
+          );
+          img.dispose();
+        });
+      }
+      await tap(find.byTooltip('Remove selected groups'));
+      await tap(find.text('Cancel'));
+      expect(prefs.categories.length, 3);
+      await tap(find.byTooltip('Remove selected groups'));
+      await tap(find.text('Remove groups only'));
+      expect(prefs.categories.keys, ['Ink']);
+      expect(prefs.custom, contains(a.id));
+      await tap(find.text('Undo'));
+      await settleWrites(t, prefs);
+      await libraryAction(t, 'Manage tips');
+      final g = await t.startGesture(t.getCenter(handle('Sketch')));
+      await t.pump(const Duration(milliseconds: 600));
+      await g.moveTo(t.getCenter(handle('Keep')));
+      await t.pump();
+      await g.up();
+      await t.pumpAndSettle();
+      expect(prefs.categories.keys, ['Keep', 'Sketch', 'Ink']);
+      expect(prefs.categories['Sketch'], contains(a.id));
+      await tap(find.byKey(ValueKey('expanded-Sketch-${a.id}')));
+      await tap(find.byKey(ValueKey('expanded-Sketch-${stock.id}')));
+      expect(
+        t
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Delete 2'))
+            .onPressed,
+        isNull,
+      );
+      await tap(find.byTooltip('Add or move tips'));
+      await tap(find.text('Move').last);
+      await settleWrites(t, prefs);
+      final r = (await t.runAsync(() => BrushPreferences.load(dir)))!;
+      expect(r.categories.keys, ['Keep', 'Sketch', 'Ink']);
+      expect(r.categories['Keep'], contains(a.id));
+      expect(r.categories['Sketch'], isEmpty);
+      expect(r.categories['Ink'], containsAll([a.id, stock.id]));
+    },
+  );
   for (final size in [const Size(360, 760), const Size(1120, 820)]) {
     testWidgets(
       'bulk, cancel, undo and remove group protect stock and shared tips at $size',
@@ -165,7 +283,7 @@ void main() {
           await t.pumpAndSettle();
         }
 
-        await libraryAction(t, 'Delete multiple tips');
+        await libraryAction(t, 'Manage tips');
         await tap(find.byKey(ValueKey('expanded-Sketch-${a.id}')));
         expect(find.text('Delete 1'), findsOneWidget);
         await tap(find.byTooltip('Select all in Sketch'));
@@ -179,7 +297,7 @@ void main() {
         await settleWrites(t, prefs);
         expect(prefs.custom, hasLength(2));
         expect(prefs.favorites, contains(a.id));
-        await libraryAction(t, 'Manage tip groups');
+        await libraryAction(t, 'Manage tips');
         await tap(find.byTooltip('Remove Sketch'));
         await tap(find.text('Cancel'));
         expect(prefs.categories.containsKey('Sketch'), true);
@@ -194,7 +312,7 @@ void main() {
         expect(restored.custom, contains(b.id));
         expect(restored.custom, isNot(contains(a.id)));
         expect(restored.brushes.any((tip) => tip.id == stock.id), true);
-        await libraryAction(t, 'Manage tip groups');
+        await libraryAction(t, 'Manage tips');
         await tap(find.byTooltip('Remove Keep'));
         await tap(find.text('Remove group only'));
         await settleWrites(t, prefs);

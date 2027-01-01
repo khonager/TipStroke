@@ -531,9 +531,10 @@ class BrushPreferences {
 
   /// One short-lived undo snapshot. Brush objects and masks are shared, not
   /// cloned. Reject a stale undo after another library edit.
-  bool Function() removeTips(Set<String> selected, {String? group}) {
+  bool Function() removeTips(Set<String> selected, {String? group, Set<String> groups = const {}}) {
+    final removing = {...groups, if(group!=null) group};
     final ids = custom.intersection(selected);
-    if (group != null && !categories.containsKey(group))
+    if (!removing.every(categories.containsKey))
       throw const FormatException('Group no longer exists.');
     if (ids.isNotEmpty &&
         !brushes.any((b) => !ids.contains(b.id) && !isHidden(b))) {
@@ -558,7 +559,7 @@ class BrushPreferences {
     };
     final pen = penId, eraser = eraserId;
     _deleteCustom(ids);
-    if (group != null) {
+    for (final group in removing) {
       categories.remove(group);
       categoryDefaults.remove(group);
       hiddenDockCategories.remove(group);

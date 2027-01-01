@@ -161,8 +161,8 @@ void main() {
       await _ready(t, _key('gallery-hybrid'));
       expect(await t.runAsync(() => projects.list()), isEmpty);
       await t.tap(find.byTooltip('New drawing'));
-      await _ready(t, find.text('Pixel canvas'));
-      await t.tap(find.text('Pixel canvas'));
+      await _ready(t, find.text('Pixel'));
+      await t.tap(find.text('Pixel'));
       await t.pumpAndSettle();
       await t.tap(find.text('Hybrid').last);
       await t.pumpAndSettle();
@@ -242,15 +242,15 @@ void main() {
     await _home(t,support,const Size(860,900),target:album);
     Future<void> menu() async {
       await t.tap(find.text('New drawing'));
-      await _ready(t,find.text('Pixel canvas'));
-      await t.tap(find.text('Pixel canvas'));
+      await _ready(t,find.text('Pixel'));
+      await t.tap(find.text('Pixel'));
       await t.pumpAndSettle();
       expect(find.text('Prototype · linked pages'),findsNothing);
       expect(find.textContaining('Pages · '),findsNothing);
       expect(find.text('Animation'),findsNothing);
       expect(find.text('Hybrid · open canvas'),findsNothing);
       expect(find.text('Adaptive Hybrid'),findsNothing);
-      for (final label in ['Pixel canvas','Hybrid','Vector · SVG']) {
+      for (final label in ['Pixel','Hybrid','Vector']) {
         expect(find.text(label),findsWidgets);
       }
     }
@@ -279,7 +279,7 @@ void main() {
         for (final label in ['Pages · Left to right','Pages · Right to left','Pages · Top to bottom']) {
           expect(find.text(label),findsWidgets);
         }
-        expect(find.text('Pixel canvas'), findsNothing);
+        expect(find.text('Pixel'), findsNothing);
       } else {
         await menu();
       }
