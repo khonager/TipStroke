@@ -942,9 +942,9 @@ class _PreviewTab extends StatelessWidget {
             // reveal the image once the neck has pinched shut. Both stages
             // follow drag distance, including on reversal and reduced motion.
             const split = .87;
-            final taper = Curves.easeInOut.transform(
-              ((progress - .33) / (split - .33)).clamp(0.0, 1.0),
-            );
+            // The contour already tapers cubically. Easing twice leaves a
+            // long subpixel thread with only antialiased outline visible.
+            final taper = ((progress - .33) / (split - .33)).clamp(0.0, 1.0);
             final frame = RRect.fromRectAndRadius(rect, Radius.circular(radius));
             final outline = progress >= split
                 ? (Path()..addRRect(frame))
