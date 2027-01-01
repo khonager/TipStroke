@@ -361,6 +361,28 @@ void main() {
       expect(t.widget<WorldPad>(pad).width, savedWidth);
       expect(t.widget<WorldPad>(pad).brush!.opacity, savedOpacity);
       expect(await t.runAsync(shelf.readAsBytes), saved);
+      await _wait(t, () => !state().refreshing);
+      final baseline = state().zoom;
+      await t.tap(_key('hybrid-pen'));
+      await t.pumpAndSettle();
+      expect(state().zoom, baseline);
+      final fixedPoint = state().center;
+      final slider = _key('hybrid-width');
+      final finger = await t.startGesture(t.getCenter(slider));
+      await finger.moveBy(const Offset(-320, 0));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 220));
+      expect(state().zoom, greaterThan(baseline));
+      expect(state().center, fixedPoint);
+      expect(t.widget<WorldPad>(pad).width * state().zoom, closeTo(12, .01));
+      // CAPTURE_ADAPTIVE
+      final retained = state().zoom;
+      await finger.cancel();
+      await _wait(t, () => !state().refreshing);
+      expect(state().zoom, retained);
+      expect(t.widget<WorldPad>(pad).book.length, 3);
+      await ink(0, 4);
+      expect(t.widget<WorldPad>(pad).book.length, 4);
       await t.binding.handlePopRoute();
       await _ready(t, card);
       await disposePrototypeFixture(t, support);
