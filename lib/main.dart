@@ -1576,11 +1576,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     return sampled;
   }
 
-  void _queueDrawingPalette() {
+  void _queueDrawingPalette({bool opening = false}) {
     _paletteTimer?.cancel();
     final request = ++_paletteRequest;
     bool cancelled() => !mounted || request != _paletteRequest;
-    _paletteTimer = Timer(const Duration(milliseconds: 300), () async {
+    _paletteTimer = Timer(opening ? Duration.zero : const Duration(milliseconds: 300), () async {
       final result = await backgroundDrawingPalette(
         doc,
         colors.drawingCount,
@@ -3904,6 +3904,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             key: _canvasPreview,
             dock: _previewDock,
             palette: _previewMean,
+            onPullDirty: () {
+              if (_paletteTimer?.isActive == true) _queueDrawingPalette(opening: true);
+            },
             onHandleBounds: defaultTargetPlatform == TargetPlatform.android
                 ? stylusHost.setPreviewHandle
                 : null,

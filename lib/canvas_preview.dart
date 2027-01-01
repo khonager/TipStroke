@@ -19,11 +19,13 @@ class CanvasPreview extends StatefulWidget {
     required this.doc,
     required this.changes,
     this.palette,
+    this.onPullDirty,
     this.dock,
     this.onHandleBounds,
     required this.onRemove,
   });
 
+  final VoidCallback? onPullDirty;
   final PreviewDock? dock;
   final Sketch doc;
   final Listenable changes;
@@ -241,6 +243,7 @@ class CanvasPreviewState extends State<CanvasPreview>
         return;
       }
       if (_pending || _published != widget.doc.artworkRevision) {
+        widget.onPullDirty?.call();
         _image?.dispose();
         setState(() => _image = null);
         _invalidate();

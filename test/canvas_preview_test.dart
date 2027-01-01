@@ -37,13 +37,21 @@ void main() {
       }
       final raw=t.widget<RawImage>(image.evaluate().isEmpty?finder.first:image.first).image!;
       final bytes=await t.runAsync(()=>raw.toByteData());
-      expect(bytes!.getUint8(2),255);
-      expect(bytes.getUint8(0),0);
+      final offset = (8 * 16 + 8) * 4;
+      expect(bytes!.getUint8(offset+2),255);
+      expect(bytes.getUint8(offset),0);
+      expect(bytes.getUint8(0),255);
     }
     await t.drag(window,const Offset(820,0));
     await t.pumpAndSettle();
     final captures=doc.captures;
-    doc.setBackground(0xff0000ff,1);
+    doc
+      ..tool=DrawingTool.pen
+      ..color=0xff0000ff
+      ..size=8
+      ..start(const Offset(2,8),1,0,0)
+      ..extend(const Offset(14,8),1,0,0)
+      ..finish();
     changes.value++;
     changes.value++;
     await t.pump(const Duration(milliseconds:350));

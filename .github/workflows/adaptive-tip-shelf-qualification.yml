@@ -16,3 +16,4 @@ jobs:
       - name: Check sample and preview
         run: |
           flutter test --no-pub -r expanded test/preview_mean_test.dart test/sample_select_actions_test.dart test/mean_capture_test.dart test/canvas_preview_test.dart test/preview_bridge_test.dart test/preview_touch_test.dart test/preview_dock_test.dart test/sample_edit_copy_test.dart test/color_session_test.dart
+          flutter analyze --no-pub --no-fatal-infos lib/adaptive_study.dart lib/canvas_preview.dart lib/drawing_palette.dart lib/hybrid_projects.dart test/preview_mean_test.dart test/canvas_preview_test.dart test/sample_select_actions_test.dart

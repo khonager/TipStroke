@@ -1,5 +1,8 @@
 import 'dart:math' as math;
 import 'dart:convert';
+import 'dart:io';
+import 'package:ink_lab/adaptive_study.dart';
+import 'package:ink_lab/hybrid_projects.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -11,6 +14,16 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/canvas_preview.dart';
 
 void main() {
+  test('capture generated study',()async{
+    final dir=await Directory.systemTemp.createTemp();
+    try{
+      final item=await openAdaptiveStudy(HybridProjects(dir));
+      final encoded=base64Encode(await item.cover!.readAsBytes());
+      for(int i=0;i<encoded.length;i+=1000) {
+        print('BRIDGE-study-true-1-$i=' + encoded.substring(i,(i+1000).clamp(0,encoded.length)));
+      }
+    }finally{await dir.delete(recursive:true);}
+  });
   for (final right in [false, true]) {
     testWidgets('diagonal pull stays joined and reverses on the ${right ? "right" : "left"}', (t) async {
       final doc=Sketch(width:6,height:1);
