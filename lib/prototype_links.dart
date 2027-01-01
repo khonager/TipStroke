@@ -18,8 +18,10 @@ class PrototypeLinks extends StatefulWidget {
     this.play = false,
     this.alternate = false,
     this.turnedEditor = false,
+    this.worldImage,
   });
 
+  final Future<ui.Image> Function(String id)? worldImage;
   final PrototypeProject project;
   final String pageId;
   final bool play;
@@ -107,20 +109,25 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
     while (mounted) {
       final source = _source;
       try {
-        final file = widget.project.artwork(
-          source.id,
-          alternate: source.alternate,
-        );
-        // A missing manifest is an empty new sketch to the regular editor.
-        // Here it means an existing screen is unavailable.
-        if (!await file.exists() &&
-            !await File('${file.path}.previous').exists()) {
-          throw const FormatException('Screen artwork is missing.');
+        final ui.Image image;
+        if (widget.worldImage case final render?) {
+          image = await render(source.id);
+        } else {
+          final file = widget.project.artwork(
+            source.id,
+            alternate: source.alternate,
+          );
+          // A missing manifest is an empty new sketch to the regular editor.
+          // Here it means an existing screen is unavailable.
+          if (!await file.exists() &&
+              !await File('${file.path}.previous').exists()) {
+            throw const FormatException('Screen artwork is missing.');
+          }
+          if (!mounted || source != _source) continue;
+          final bytes = await galleryArtworkFile(file, 2048);
+          if (!mounted || source != _source) continue;
+          image = await decodeImageFromList(bytes);
         }
-        if (!mounted || source != _source) continue;
-        final bytes = await galleryArtworkFile(file, 2048);
-        if (!mounted || source != _source) continue;
-        final image = await decodeImageFromList(bytes);
         if (!mounted || source != _source) {
           image.dispose();
           continue;
@@ -419,7 +426,10 @@ class _PrototypeLinksState extends State<PrototypeLinks> {
                   RepaintBoundary(
                     child: RotatedBox(
                       quarterTurns: _rotated ? 1 : 0,
-                      child: RawImage(image: image, fit: BoxFit.contain),
+                      child: ColoredBox(
+                        color: widget.worldImage == null ? Colors.transparent : Colors.white,
+                        child: RawImage(image: image, fit: BoxFit.contain),
+                      ),
                     ),
                   ),
                   if (!widget.play) ...[

@@ -8,6 +8,8 @@ import 'page_book.dart';
 import 'sketch.dart';
 import 'sketch_store.dart';
 
+part 'world_pages.dart';
+
 class BoardCopyCancelled implements Exception { const BoardCopyCancelled(); }
 
 class PrototypeLink {
@@ -156,13 +158,16 @@ class PrototypeProject {
     draft._mode = value;
   });
 
-  Future<PageBook> comic() => PageBook.forBoard(
+  Future<PageBook> comic() => _world != null
+      ? throw UnsupportedError('Hybrid views share the native page order.')
+      : PageBook.forBoard(
     directory, width, height, [for (final p in pages) p.id], canvasAnchor: _canvas ? anchor : null,
   );
   // The anchor is virtual. The original drawing stays in its gallery folder.
   // Only opt-in sidecars may reference it. A normal board cannot address its parent.
   static const anchor = '00000000000000000000000000000000';
   bool _canvas = false;
+  _WorldIndex? _world;
   static Directory views(Directory root) => Directory('${root.path}/canvas-views-v1');
   static Future<PrototypeProject> attach(Directory root, String title, int width, int height) async {
     _size(width,height);
@@ -220,6 +225,7 @@ class PrototypeProject {
     title = _name(title);
     final ids = pages.map((p) => p.id).toSet();
     final artworkIds = {...ids};
+    _world?.validate(ids);
     final links = <String>{};
     if ((_canvas && !ids.contains(anchor)) || ids.length != pages.length ||
         !ids.contains(start) ||
@@ -396,7 +402,7 @@ class PrototypeProject {
     return header.readAsString();
   }
 
-  static Future<PrototypeProject> open(Directory directory,{bool canvas=false}) async {
+  static Future<PrototypeProject> open(Directory directory,{bool canvas=false, bool world=false}) async {
     final text = await _readHeader(File('${directory.path}/prototype.json'));
     final data = jsonDecode(text);
     if (canvas != (data is Map && data['canvasViews']==1)) throw const FormatException('Unexpected canvas index.');
@@ -409,7 +415,7 @@ class PrototypeProject {
           'start': String start,
           'pages': List pages,
         }
-        when version == 1 || version == 2) {
+        when world ? version == 3 && !canvas : (version == 1 || version == 2) && !data.containsKey('world')) {
       return PrototypeProject._(
           directory,
           title,
@@ -418,6 +424,7 @@ class PrototypeProject {
           start,
           pages.map(PrototypePage._read).toList(),
         )
+        .._world = world ? _WorldIndex.read(data['world']) : null
         .._canvas = canvas
         .._published = text
         .._mode = data['activeMode'] == null ? null : ProjectMode.values.byName(data['activeMode'])
@@ -477,6 +484,7 @@ class PrototypeProject {
   );
 
   File _file(String id) {
+    if (_world != null) throw UnsupportedError('Hybrid pages require WorldBook.');
     if (!_validId.hasMatch(id)) throw const FormatException('Invalid page ID.');
     if (_canvas && id==anchor) return File('${directory.parent.path}/sketch.bin');
     return File('${directory.path}/projects/$id/sketch.bin');
@@ -513,7 +521,7 @@ class PrototypeProject {
     final temp = File('$path.${PageBook.newId()}.tmp');
     final draft = PrototypeProject._(directory, title, width, height, start, [
       for (final p in pages) p._draft(),
-    ]).._version = _version.._mode = _mode.._canvas = _canvas;
+    ]).._version = _version.._mode = _mode.._canvas = _canvas.._world = _world?.copy();
     try {
       if ((await _header.exists() ? await _readHeader(_header) : null) !=
           _published) {
@@ -524,6 +532,7 @@ class PrototypeProject {
       final text = jsonEncode({
         'version': draft._version,
         if (_canvas) 'canvasViews':1,
+        if (draft._world case final world?) 'world':world.json,
         if (draft._mode != null) 'activeMode': draft._mode!.name,
         'title': draft.title,
         'width': width,
@@ -538,6 +547,7 @@ class PrototypeProject {
       draft._staged.clear();
       _published = text;
       _mode = draft._mode;
+      _world = draft._world;
       _version = draft._version;
       title = draft.title;
       start = draft.start;

@@ -12,7 +12,7 @@ Future<void> _visitHybrid(
   Future<void>? recorded;
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
-      builder: (_) => HybridEditor(
+      builder: (_) => HybridPageHost(
         directory: project.canvas,
         onReady: () { recorded ??= recordGalleryOpen(project.canvas.parent); },
         brushDirectory: projects.brushDirectory,

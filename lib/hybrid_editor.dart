@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'dart:ui' as ui;
+import 'page_book.dart';
+import 'gallery_store.dart' show ProjectMode;
+import 'prototype_project.dart';
+import 'prototype_links.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -24,6 +29,8 @@ import 'tip_icon.dart';
 import 'world/world_book.dart';
 import 'world/world_pad.dart';
 
+part 'hybrid_views.dart';
+
 enum _Tool {
   pen('Round pen', Icons.edit_outlined, 4, WorldGrade.scalable),
   rectangle('Rectangle', Icons.crop_square, 4, WorldGrade.scalable),
@@ -46,8 +53,12 @@ class HybridEditor extends StatefulWidget {
     required this.title,
     this.adaptive = false,
     this.onReady,
+    this.views,
+    this.onViews,
     this.brushDirectory,
   });
+  final PrototypeProject? views;
+  final ValueChanged<PrototypeProject>? onViews;
   final Directory directory;
   final Directory? brushDirectory;
   final String title;
@@ -445,7 +456,9 @@ class _HybridEditorState extends State<HybridEditor>
         tooltip: 'More',
         icon: const TipIcon(Icons.more_horiz),
         onSelected: (choice) {
-          if (choice == 'export') {
+          if (choice == 'views') {
+            _views();
+          } else if (choice == 'export') {
             _export();
           } else if (choice == 'rectangle') {
             setState(() => _tool = _Tool.rectangle);
@@ -454,6 +467,8 @@ class _HybridEditorState extends State<HybridEditor>
           }
         },
         itemBuilder: (c) => [
+          if (widget.onViews != null)
+            const PopupMenuItem(value: 'views', child: Text('Canvas view')),
           const PopupMenuItem(
             value: 'export',
             child: Text('Export visible canvas'),
@@ -915,6 +930,7 @@ class _HybridEditorState extends State<HybridEditor>
                       child: Column(
                         children: [
                           _header(book),
+                          if (widget.views case final board?) _pageStrip(board),
                           const Spacer(),
                           SizeChangedLayoutNotifier(
                             key: _noticeDock,
