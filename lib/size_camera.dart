@@ -66,8 +66,8 @@ class _SizeCameraState extends State<SizeCamera> {
     _frame = null;
     final v = widget.read(), a = _assist;
     if (v == null || a == null || v.tip != a.start.tip ||
-        v.bounds != a.start.bounds || v.anchor != a.start.anchor ||
-        v.angle != a.start.angle || (v.scale / _expected - 1).abs() > 1e-6 ||
+        v.bounds != a.start.bounds || (v.anchor - a.start.anchor).distance > .01 ||
+        (v.angle - a.start.angle).abs() > 1e-8 || (v.scale / _expected - 1).abs() > 1e-6 ||
         (v.world - a.start.world).distance * v.scale > .01) {
       _stop();
       return;

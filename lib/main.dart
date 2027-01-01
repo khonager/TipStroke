@@ -5795,7 +5795,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (factor != 1 && viewportPending && fitStart == null) {
         _fitTileStep = overviewStep(physicalScale * zoom, Sketch.tileSize);
       }
-      if (!widget.gestures.rotationLocked) {
+      if (!sizing && !widget.gestures.rotationLocked) {
         rotation += angle;
         rotation = math.atan2(math.sin(rotation), math.cos(rotation));
       }

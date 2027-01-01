@@ -8,7 +8,7 @@ import 'support/canvas_snapshot.dart';
 void main() {
   test('farthest corner, reversal, hysteresis and zoom limits', () {
     DiameterAssist start(Offset anchor) => DiameterAssist((
-      tip: 'ink', width: 40, scale: 1, minimum: .08, maximum: 256,
+      tip: 'ink', width: 40.0, scale: 1.0, minimum: .08, maximum: 256.0,
       anchor: anchor, bounds: const Rect.fromLTWH(0, 0, 360, 720),
       angle: .7,
     ));

@@ -17,12 +17,20 @@ jobs:
           from pathlib import Path
           for name, marker in [('size_camera','PIXEL'),('hybrid_adaptive_gallery','ADAPTIVE')]:
             p=Path('test/'+name+'_test.dart')
-            s="import 'dart:convert' as codec;\nimport 'dart:ui' as capture;\nimport 'package:flutter/rendering.dart' as render;\n"+p.read_text()
+            s="import 'dart:io' as files;\nimport 'package:flutter/services.dart' as services;\nimport 'dart:convert' as codec;\nimport 'dart:ui' as capture;\nimport 'package:flutter/rendering.dart' as render;\n"+p.read_text()
+            s=s.replace('void main() {',"""void main() {
+              setUp(() async {
+                for(final item in {'MaterialIcons':'${files.Platform.environment["FLUTTER_ROOT"]}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf','Roboto':'/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf','Ahem':'/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'}.entries){
+                  final file=files.File(item.value);
+                  if(file.existsSync()) await (services.FontLoader(item.key)..addFont(Future.value(file.readAsBytesSync().buffer.asByteData()))).load();
+                }
+              });
+            """)
             p.write_text(s.replace('// CAPTURE_'+marker, '''
               await t.runAsync(() async {
                 final root = t.binding.renderViews.first;
                 final image = await (root.debugLayer! as render.OffsetLayer).toImage(
-                    Offset.zero & root.size, pixelRatio: 1);
+                    Offset.zero & ('MARKER'=='PIXEL' ? const Size(360,721)*t.view.devicePixelRatio : t.view.physicalSize), pixelRatio: 1 / t.view.devicePixelRatio);
                 final png = await image.toByteData(format: capture.ImageByteFormat.png);
                 final data = codec.base64Encode(png!.buffer.asUint8List());
                 for(int i=0;i<data.length;i+=1000) {
