@@ -94,6 +94,23 @@ void main() {
       }
 
       await open();
+      if (!existing) {
+        for (final grouped in [true, false]) {
+          await t.tap(find.byTooltip('Gallery options'));
+          await t.pumpAndSettle();
+          await t.tap(find.text('Sort and group'));
+          await t.pumpAndSettle();
+          await t.tap(find.text('Group by category'));
+          await ready();
+          expect(find.byKey(const ValueKey('gallery-prototypes')), grouped ? findsOneWidget : findsNothing);
+          expect(find.byKey(const ValueKey('gallery-hybrid')), grouped ? findsOneWidget : findsNothing);
+          await t.tap(find.text('Apply'));
+          await t.pumpAndSettle();
+          await ready();
+          await t.runAsync(layout.load);
+          expect(layout.view.grouped, grouped);
+        }
+      }
       await t.tap(find.byTooltip('Gallery options'));
       await t.pumpAndSettle();
       await t.tap(find.text('Select drawings'));
@@ -116,7 +133,7 @@ void main() {
       final members = [existing ? d : b, a, c];
       final other = existing ? b : d;
       expect(layout.order.where((id) => layout.membership[id] == stack), members);
-      expect([...layout.order, ...layout.stacks.keys.where((id) => !layout.order.contains(id))].where((id) => layout.membership[id] == null), existing ? [other, stack] : [stack, other]);
+      expect(layout.order.where((id) => layout.membership[id] == null), [stack, other]);
       await t.pumpWidget(const SizedBox.shrink());
       await open();
       expect(find.text('3 drawings'), findsOneWidget);
@@ -124,9 +141,35 @@ void main() {
       await t.runAsync(layout.load);
       expect(layout.order.where((id) => layout.membership[id] == stack), [...members, other]);
       expect(layout.order.toSet().length, layout.order.length);
+      await t.tap(card(stack));
+      await t.pumpAndSettle();
+      await ready();
+      expect(card(a), findsOneWidget);
+      expect(card(c), findsOneWidget);
+      if (!existing) {
+        Future<void> action(String name, String command) async {
+          await t.tap(find.byTooltip('Options for $name'));
+          await t.pumpAndSettle();
+          await t.tap(find.text(command));
+          await t.pumpAndSettle();
+          await ready();
+        }
+        await action('C', 'Move out of stack');
+        await t.runAsync(layout.load);
+        expect(layout.membership.containsKey(c), isFalse);
+        expect(card(c), findsNothing);
+        await action('A', 'Duplicate');
+        expect(find.text('A copy'), findsOneWidget);
+        await action('A copy', 'Move to Trash');
+        expect(find.text('A copy'), findsNothing);
+        await t.tap(find.text('Undo'));
+        await t.pumpAndSettle();
+        await ready();
+        expect(find.text('A copy'), findsOneWidget);
+      }
       await t.runAsync(() async {
         expect((await HybridProjects(store.root).list()).single.title, 'C');
-        expect((await PrototypeProject.list(Directory('${store.root.path}/prototypes'))).single.title, 'A');
+        expect((await PrototypeProject.list(Directory('${store.root.path}/prototypes'))).map((p) => p.title), unorderedEquals(['A', if (!existing) 'A copy']));
         final saved = await store.list();
         expect(saved.length, projects.length);
         for (final p in saved) {

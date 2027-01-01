@@ -57,6 +57,7 @@ typedef _Input = ({
   String path,
   String sketch,
   bool book,
+  GalleryCategory? linked,
   int modified,
 });
 
@@ -88,15 +89,15 @@ Map<String, _Info> _inspect(({GalleryView view, List<_Input> files}) request) {
   final sort = request.view.sort;
   for (final p in request.files) {
     num value = 0;
-    var category = p.book ? GalleryCategory.comic : GalleryCategory.drawing;
+    var category = p.linked ?? (p.book ? GalleryCategory.comic : GalleryCategory.drawing);
     try {
-      if (request.view.grouped ||
+      if (p.linked == null && (request.view.grouped ||
           const {
             GallerySort.duration,
             GallerySort.layers,
             GallerySort.resolution,
             GallerySort.ratio,
-          }.contains(sort)) {
+          }.contains(sort))) {
         final data = jsonDecode(File(p.sketch).readAsStringSync()) as Map;
         final timeline = data['timeline'] as Map?;
         final frames = timeline?['frames'] as List? ?? [];
@@ -206,8 +207,14 @@ class GalleryIndex {
     }
     final files = <_Input>[];
     for (final p in projects) {
-      if (p is CategorizedProject) {
-        _info[p.id] = (category: (p as CategorizedProject).category, value: 0);
+      final linked = p is CategorizedProject ? (p as CategorizedProject).category : null;
+      if (linked != null && view.sort != GallerySort.size) {
+        _info[p.id] = (category: linked, value: switch (view.sort) {
+          GallerySort.created => p.modified.microsecondsSinceEpoch,
+          GallerySort.ratio => p.aspectRatio,
+          GallerySort.color => 24,
+          _ => 0,
+        });
         continue;
       }
       if (view.sort != GallerySort.opened &&
@@ -219,6 +226,7 @@ class GalleryIndex {
         path: p.directory.path,
         sketch: p.sketchFile.path,
         book: p.book != null,
+        linked: linked,
         modified: p.modified.microsecondsSinceEpoch,
       ));
     }

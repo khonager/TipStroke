@@ -595,6 +595,10 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
         try {
           // Keep the outgoing cards, controls and preview size together until
           // the destination is ready. A busy frame can paint during any await.
+          if (_refreshLinkedAfterAction) {
+            await _refreshGroups();
+            _refreshLinkedAfterAction = false;
+          }
           final nextTrash = destinationTrash ?? trash;
           var nextProjects = await store.list(trash: nextTrash);
           if (nextTrash) {
@@ -689,6 +693,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     final order = b.modified.compareTo(a.modified);
     return order == 0 ? a.name.compareTo(b.name) : order;
   });
+
+  bool _refreshLinkedAfterAction = false;
 
   bool get _linkedSelection =>
       projects.any((p) => p is LinkedProject && selected.contains(p.id));
@@ -1123,8 +1129,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   Future<void> _moveProject(GalleryProject p, {required bool toTrash}) async {
     if (p is LinkedProject) {
+      _refreshLinkedAfterAction = true;
       await p.moveIn(store, toTrash: toTrash);
-      await _refreshGroups();
     } else {
       await store.move(p, toTrash: toTrash);
     }
@@ -1192,8 +1198,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   Future<void> _duplicateProject(GalleryProject project) async {
     if (project is LinkedProject) {
+      _refreshLinkedAfterAction = true;
       final id = await project.duplicateIn(store.root);
-      await _refreshGroups();
       if (stack != null) {
         layout.move(id, stack);
         await layout.save();

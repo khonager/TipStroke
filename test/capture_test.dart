@@ -57,7 +57,9 @@ void main() {
         final hybrid = await HybridProjects(store.root).create('Clouds', adaptive: true);
         final board = await PrototypeProject.create(Directory('${store.root.path}/prototypes'), 'Storyboard', width: 128, height: 64);
         final art = board.artwork(board.start);
-        final page = Sketch(width: 128, height: 64)..setBackground(0xff465ca0,1);
+        final page = Sketch(width: 128, height: 64);
+        expect(await SketchStore(art).open(page),isTrue);
+        page.setBackground(0xff465ca0,1);
         await SketchStore(art).save(page);
         await saveGalleryThumbnail(page,art);
         await File('${projects.first.directory.path}/thumbnail.png').copy('${hybrid.canvas.path}/cover.png');
