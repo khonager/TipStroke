@@ -70,7 +70,7 @@ void main() {
     await until(t,()=>find.text('Page 3').evaluate().isNotEmpty,'add in animation');
     final added = board.pages.last.id;
     await pageAction('Move earlier');
-    await until(t,()=>board.pages[1].id==added,'move shared page');
+    await until(t,()=>board.pages[1].id==added && t.widget<ListTile>(find.widgetWithText(ListTile,'Two')).enabled && t.getTopLeft(find.text('Two')).dy > t.getTopLeft(find.text('Page 3')).dy,'move shared page');
     expect(board.mode, ProjectMode.animation);
     await t.tap(find.text('Two'));
     await until(t,()=>find.byType(TimelinePanel).evaluate().isNotEmpty,'timeline editor');
@@ -84,7 +84,7 @@ void main() {
     expect(board.pages[1].id,added);
     await pageAction('Delete page');
     await t.tap(find.text('Delete'));
-    await until(t,()=>find.text('Page 3').evaluate().isEmpty,'delete in comic');
+    await until(t,()=>find.text('Page 3').evaluate().isEmpty && t.widget<ListTile>(find.widgetWithText(ListTile,'Open comic')).enabled,'delete in comic');
     expect(board.mode, ProjectMode.comic);
     expect(board.pages.length,2);
     await t.tap(find.text('Open comic'));
