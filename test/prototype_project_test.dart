@@ -38,6 +38,8 @@ void main() {
     await store.open(doc);
     doc..addLayer()..start(const Offset(13, 14), 1, 0, 0)..finish()..addFrame()..setExposure(5);
     await store.save(doc);
+    expect(doc.setFrameMediaTiming(1, durationUs: 123456), isTrue);
+    await store.save(doc);
     final original = await source.readAsBytes();
     await board.activate(ProjectMode.prototype);
     board = await PrototypeProject.open(folder);
@@ -51,6 +53,8 @@ void main() {
     expect(board.mode, ProjectMode.comic);
     final comic = await board.comic();
     expect(comic.artwork(a).path, source.path);
+    const swatch = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    comic.setColor(swatch,(name: 'Azure',rgb: 0xff123456));
     await comic.edit('arrange',order:[1,0]);
     await expectLater(comic.edit('delete'),throwsStateError);
     await comic.finishSession();
@@ -67,7 +71,9 @@ void main() {
     await SketchStore(source).open(reopened);
     expect(reopened.frameCount,2);
     expect(reopened.frameExposure(1),5);
-    expect(await (await board.comic()).idAt(0),b);
+    final back = await board.comic();
+    expect(back.colors[swatch]?.rgb,0xff123456);
+    expect(await back.idAt(0),b);
   });
 
   test(
