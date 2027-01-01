@@ -257,12 +257,49 @@ class GalleryStore {
     if (nextExpiry == null || deadline.isBefore(nextExpiry!)) nextExpiry = deadline;
   }
 
+  // Only the top-level gallery supplies a reader for multi-file formats.
+  // Other stores (including prototype pages) never enumerate them.
+  Directory get linkedTrash => Directory('${root.path}/.project-trash-v1');
+  Future<List<GalleryProject>> Function(Directory)? linkedCatalog;
+  Future<List<GalleryProject>> linkedDiscarded() async {
+    final read = linkedCatalog;
+    if (read == null || await FileSystemEntity.type(linkedTrash.path, followLinks: false) != FileSystemEntityType.directory) return [];
+    return read(linkedTrash);
+  }
+
+  Future<void> markLinkedTrash(Directory dir) async {
+    final now = _clock().toUtc();
+    await _stamp(dir, now);
+    _track(now.add(retention));
+  }
+
+  Future<void> clearLinkedStamp(Directory dir) async {
+    final file = _timestamp(dir);
+    if (await file.exists()) await file.delete();
+  }
+
   Future<void> purgeExpired() => _purge(all: false);
   Future<void> emptyTrash() => _purge(all: true);
 
   Future<void> _purge({required bool all}) async {
     final now = _clock().toUtc();
     nextExpiry = null;
+    for (final item in await linkedDiscarded()) {
+      final dir = item.directory;
+      if (dir.parent.parent.path != linkedTrash.path ||
+          await FileSystemEntity.type(dir.parent.path, followLinks: false) != FileSystemEntityType.directory) continue;
+      final stamp = _timestamp(dir);
+      if (await FileSystemEntity.type(stamp.path, followLinks: false) != FileSystemEntityType.file) continue;
+      final deleted = DateTime.tryParse(await stamp.readAsString())?.toUtc();
+      if (deleted == null) continue;
+      final deadline = deleted.add(retention);
+      if (!all && now.isBefore(deadline)) {
+        _track(deadline);
+        continue;
+      }
+      await dir.delete(recursive: true);
+      removedIds.add(item.id);
+    }
     await for (final dir in _trash.list(followLinks: false)) {
       if (dir is! Directory) continue;
       final id = dir.uri.pathSegments.lastWhere((part) => part.isNotEmpty);

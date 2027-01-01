@@ -14,8 +14,8 @@ jobs:
       - uses: ./.github/actions/setup-flutter
       - name: Gallery checks
         run: |
-          flutter analyze --no-pub lib/gallery_grid.dart lib/gallery_sort.dart lib/gallery_page.dart lib/hybrid_gallery.dart test/gallery_mixed_test.dart || echo "See diagnostics"
-          flutter test --no-pub -r expanded test/gallery*test.dart test/hybrid*gallery_test.dart test/prototype_flow_test.dart
+          flutter analyze --no-pub --no-fatal-infos lib/gallery_grid.dart lib/gallery_linked.dart lib/gallery_store.dart lib/gallery_sort.dart lib/gallery_page.dart lib/hybrid_gallery.dart test/gallery_mixed_test.dart
+          flutter test --no-pub -r expanded test/gallery_mixed_test.dart test/gallery_prototypes_test.dart test/gallery_exchange_sort_test.dart test/gallery_trash_test.dart test/gallery_multidrag_test.dart test/hybrid*gallery_test.dart test/prototype_flow_test.dart
       - name: Matched gallery captures
         if: always()
         run: |

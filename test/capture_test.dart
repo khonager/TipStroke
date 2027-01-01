@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
@@ -31,12 +32,20 @@ void main() {
       final projects = <GalleryProject>[];
       final original = <String, String>{};
       await t.runAsync(() async {
+        final fonts = Platform.environment['FLUTTER_ROOT']!;
+        for (final (family, file) in [
+          ('Roboto', 'Roboto-Regular.ttf'), ('MaterialIcons', 'MaterialIcons-Regular.otf'),
+        ]) {
+          final data = File('$fonts/bin/cache/artifacts/material_fonts/$file').readAsBytesSync();
+          await (FontLoader(family)..addFont(Future.value(ByteData.sublistView(data)))).load();
+        }
         await store.initialize();
         for (final name in ['Study', 'Draft']) {
           final p = await store.create(
             name,
             initializeDrawing: (file) async {
               final doc = Sketch(width: 48, height: 32);
+              doc.setBackground(name == 'Study' ? 0xff177b8c : 0xffbc6248, 1);
               await SketchStore(file).save(doc);
               await saveGalleryThumbnail(doc, file);
             },
@@ -47,6 +56,11 @@ void main() {
         if (existing) layout.move(projects.last.id, layout.addStack('Album'));
         final hybrid = await HybridProjects(store.root).create('Clouds', adaptive: true);
         final board = await PrototypeProject.create(Directory('${store.root.path}/prototypes'), 'Storyboard', width: 128, height: 64);
+        final art = board.artwork(board.start);
+        final page = Sketch(width: 128, height: 64)..setBackground(0xff465ca0,1);
+        await SketchStore(art).save(page);
+        await saveGalleryThumbnail(page,art);
+        await File('${projects.first.directory.path}/thumbnail.png').copy('${hybrid.canvas.path}/cover.png');
         final id = board.directory.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
         layout.order.addAll(['gallery-prototype:$id', projects.first.id, 'gallery-hybrid:${hybrid.id}', projects.last.id]);
         await layout.save();
@@ -74,7 +88,7 @@ void main() {
       final boundary = GlobalKey();
       Future<void> open() async {
         await t.pumpWidget(
-          RepaintBoundary(key: boundary, child: MaterialApp(theme:tipStrokeTheme(),
+          RepaintBoundary(key: boundary, child: MaterialApp(debugShowCheckedModeBanner:false,theme:tipStrokeTheme(),
             home: GalleryPage(
               supportDirectory: support,
               editor: (_) => const SizedBox(),
@@ -86,6 +100,10 @@ void main() {
 
 
       await open();
+      for(int i=0;i<12;i++){
+        await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:40)));
+        await t.pump(const Duration(milliseconds:50));
+      }
       final layer = boundary.currentContext!.findRenderObject() as RenderRepaintBoundary;
       await t.runAsync(() async {
         final image = await layer.toImage();

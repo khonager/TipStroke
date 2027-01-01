@@ -1,3 +1,4 @@
+import 'package:ink_lab/gallery_linked.dart';
 import 'package:ink_lab/hybrid_projects.dart';
 import 'package:ink_lab/prototype_project.dart';
 import 'dart:io';
@@ -105,7 +106,7 @@ void main() {
       await drag(a, c);
       await drag(c, destination, cancel: true);
       expect(find.text('2 selected'), findsOneWidget);
-      expect(t.widget<IconButton>(find.byTooltip('Export selected drawings')).onPressed, isNull);
+      expect(t.widget<IconButton>(find.byWidgetPredicate((w) => w is IconButton && (w.tooltip?.startsWith('Export Hybrid') ?? false))).onPressed, isNull);
       await t.runAsync(layout.load);
       expect(layout.membership.keys, existing ? [d] : isEmpty);
       await drag(existing ? c : a, destination);
@@ -136,4 +137,52 @@ void main() {
     });
   }
 
+  test('whole-project copies, reversible Trash, expiry and layout IDs', () async {
+    final root = await Directory.systemTemp.createTemp('linked-gallery');
+    addTearDown(() => root.delete(recursive: true));
+    var now = DateTime.utc(2027);
+    final store = GalleryStore(root, clock: () => now)..linkedCatalog = LinkedProject.catalog;
+    await store.initialize();
+    final board = await PrototypeProject.create(Directory('${root.path}/prototypes'), 'Checkout', width: 96, height: 64);
+    final page = await board.add('Confirm', const Offset(132, 0));
+    await board.addAlternate(page.id);
+    await board.putLink(board.start, page.id, const Rect.fromLTWH(.1,.2,.3,.4));
+    final alternate = await board.artwork(page.id, alternate: true).readAsBytes();
+    final original = await File('${board.directory.path}/prototype.json').readAsBytes();
+    final canvas = await HybridProjects(root).create('Clouds', adaptive: true);
+    final paint = await Directory('${canvas.canvas.path}/tiles').create();
+    final bytes = [23, 43, 67, 88];
+    await File('${paint.path}/pigment').writeAsBytes(bytes);
+    final items = await LinkedProject.catalog(root);
+    expect(items, hasLength(2));
+    final copies = <String>{};
+    for (final item in items) {
+      copies.add(await item.duplicateIn(root));
+      await item.moveIn(store, toTrash: true);
+    }
+    final live = await LinkedProject.catalog(root);
+    expect(live.map((p) => p.id), unorderedEquals(copies));
+    final cloned = await PrototypeProject.open(live.first.directory);
+    expect(cloned.start, board.start);
+    expect(cloned.page(cloned.start).links.single.target, page.id);
+    expect(await cloned.artwork(page.id, alternate: true).readAsBytes(), alternate);
+    final tile = File('${live.last.hybrid!.canvas.path}/tiles/pigment');
+    expect(await tile.readAsBytes(), bytes);
+    await tile.writeAsBytes([99]);
+    final reopened = GalleryStore(root, clock: () => now)..linkedCatalog = LinkedProject.catalog;
+    await reopened.initialize();
+    expect((await reopened.linkedDiscarded()).map((v) => v.id), unorderedEquals(items.map((v) => v.id)));
+    for (final item in await reopened.linkedDiscarded()) {
+      await (item as LinkedProject).moveIn(reopened, toTrash: false);
+    }
+    expect(await File('${paint.path}/pigment').readAsBytes(), bytes);
+    expect(await File('${board.directory.path}/prototype.json').readAsBytes(), original);
+    for (final item in live) {
+      await item.moveIn(reopened, toTrash: true);
+    }
+    now = now.add(GalleryStore.retention);
+    await reopened.purgeExpired();
+    expect(reopened.removedIds, copies);
+    expect((await LinkedProject.catalog(root)).map((p) => p.id), unorderedEquals(items.map((p) => p.id)));
+  });
 }

@@ -25,6 +25,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter/services.dart' show HardwareKeyboard, MethodChannel, PlatformException, SystemNavigator;
 import 'gallery_store.dart';
+import 'gallery_linked.dart';
 import 'sample_drawings.dart';
 import 'page_book.dart';
 import 'hybrid_editor.dart';
@@ -418,7 +419,9 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       List<GalleryProject> next;
       if (file == null) {
         next = await store.list(trash: trash);
-        if (!trash) {
+        if (trash) {
+          next.addAll(await store.linkedDiscarded());
+        } else {
           await _refreshGroups();
           next = _withLinked(next);
           await _index.prepare(next, layout.view);
@@ -500,6 +503,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       support =
           widget.supportDirectory ?? await getApplicationSupportDirectory();
       store = GalleryStore(Directory('${support.path}/flutter-ink-lab'));
+      store.linkedCatalog = LinkedProject.catalog;
       await store.initialize();
       samples = SampleLibrary(store);
       try {
@@ -593,7 +597,11 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           // the destination is ready. A busy frame can paint during any await.
           final nextTrash = destinationTrash ?? trash;
           var nextProjects = await store.list(trash: nextTrash);
-          if (!nextTrash) nextProjects = _withLinked(nextProjects);
+          if (nextTrash) {
+            nextProjects.addAll(await store.linkedDiscarded());
+          } else {
+            nextProjects = _withLinked(nextProjects);
+          }
           await layout.drained;
           await layout.load();
           if (!nextTrash) await _index.prepare(nextProjects, layout.view);
@@ -675,15 +683,15 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   List<GalleryProject> _withLinked(List<GalleryProject> drawings) => [
     ...drawings,
-    for (final board in _boards) _LinkedProject.prototype(board),
-    for (final item in _canvases) _LinkedProject.canvas(item),
+    for (final board in _boards) LinkedProject.prototype(board),
+    for (final item in _canvases) LinkedProject.canvas(item),
   ]..sort((a, b) {
     final order = b.modified.compareTo(a.modified);
     return order == 0 ? a.name.compareTo(b.name) : order;
   });
 
   bool get _linkedSelection =>
-      projects.any((p) => p is _LinkedProject && selected.contains(p.id));
+      projects.any((p) => p is LinkedProject && selected.contains(p.id));
 
   Future<void> _refreshGroups() => Future.wait([
     _refreshPrototypes(),
@@ -1006,7 +1014,23 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   });
 
   Future<void> _action(GalleryProject p, String action) async {
-    if (p is _LinkedProject && action != 'move' && action != 'moveOut') {
+    if (p is LinkedProject && action != 'move' && action != 'moveOut') {
+      if (action == 'duplicate') {
+        await _perform(() => _duplicateProject(p));
+      } else if (action == 'delete' || action == 'restore') {
+        await _perform(() async {
+          await _moveProject(p, toTrash: !trash);
+          if (mounted && !trash) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text('Moved ${p.name} to Trash'),
+              action: SnackBarAction(label: 'Undo', onPressed: () => _perform(() async {
+                final item = (await store.linkedDiscarded()).firstWhere((v) => v.id == p.id);
+                await _moveProject(item, toTrash: false);
+              })),
+            ));
+          }
+        });
+      }
       if (action == 'manage') {
         if (p.board == null) {
           _openHybrids();
@@ -1097,8 +1121,16 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     }, reloadGallery: false);
   }
 
+  Future<void> _moveProject(GalleryProject p, {required bool toTrash}) async {
+    if (p is LinkedProject) {
+      await p.moveIn(store, toTrash: toTrash);
+      await _refreshGroups();
+    } else {
+      await store.move(p, toTrash: toTrash);
+    }
+  }
+
   Future<void> _changeSelection({required bool duplicate}) async {
-    if (_linkedSelection) return;
     final chosen = projects.where((p) => selected.contains(p.id)).toList();
     final bundled = _selectedSamples;
     final count = chosen.length + bundled.length;
@@ -1131,7 +1163,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           if (duplicate) {
             await _duplicateProject(p);
           } else {
-            await store.move(p, toTrash: true);
+            await _moveProject(p, toTrash: true);
           }
           selected.remove(p.id);
         } catch (e) {
@@ -1159,6 +1191,15 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   }
 
   Future<void> _duplicateProject(GalleryProject project) async {
+    if (project is LinkedProject) {
+      final id = await project.duplicateIn(store.root);
+      await _refreshGroups();
+      if (stack != null) {
+        layout.move(id, stack);
+        await layout.save();
+      }
+      return;
+    }
     final copy = await store.duplicate(project);
     if (stack != null) {
       layout.move(copy.id, stack);
@@ -1533,7 +1574,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                 }),
               ),
               IconButton(
-                tooltip: 'Export selected drawings',
+                tooltip: drawingsOnly ? 'Export selected drawings' : 'Export Hybrid artwork from its editor. Linked projects cannot be exported as drawings.',
                 icon: const TipIcon(Icons.ios_share),
                 onPressed: busy || !drawingsOnly || selected.isEmpty
                     ? null
@@ -1543,19 +1584,19 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                 IconButton(
                   tooltip: 'Duplicate selected drawings',
                   icon: const StudioIcon(StudioGlyph.duplicate),
-                  onPressed: busy || !drawingsOnly || selected.isEmpty
+                  onPressed: busy || selected.isEmpty
                       ? null : () => _changeSelection(duplicate: true),
                 ),
                 IconButton(
                   tooltip: 'Move selected drawings to Trash',
                   icon: const TipIcon(Icons.delete_outline),
-                  onPressed: busy || !drawingsOnly || selected.isEmpty
+                  onPressed: busy || selected.isEmpty
                       ? null : () => _changeSelection(duplicate: false),
                 ),
               ] else
                 PopupMenuButton<String>(
                   tooltip: 'Selection actions',
-                  enabled: !busy && drawingsOnly && selected.isNotEmpty,
+                  enabled: !busy && selected.isNotEmpty,
                   onSelected: (value) =>
                       _changeSelection(duplicate: value == 'duplicate'),
                   itemBuilder: (_) => const [
@@ -1584,7 +1625,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                   } else if (s == 'restoreSamples') {
                     _perform(samples.restore, reloadGallery: false);
                   } else if (s == 'review') {
-                    _perform(() => showYearReview(context, store, projects), reloadGallery: false);
+                    _perform(() => showYearReview(context, store, projects.where((p) => p is! LinkedProject).toList()), reloadGallery: false);
                   } else if (s == 'info') {
                     setState(() => _infoDraft = layout.fields);
                   } else if (s == 'sort') {
