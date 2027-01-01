@@ -939,7 +939,7 @@ class _PreviewTab extends StatelessWidget {
             final radius = 7 + math.sin(math.pi * form) * 24;
             final outline = _fluidOutline(size, rect, radius, right, form);
             return CustomPaint(
-              painter: _FluidPaint(outline, tint, form, false),
+              painter: _FluidPaint(outline, tint, form, false, frame: RRect.fromRectAndRadius(rect, Radius.circular(radius))),
               foregroundPainter: _FluidPaint(outline, tint, form, true),
               child: Stack(
                 clipBehavior: Clip.none,
@@ -947,15 +947,14 @@ class _PreviewTab extends StatelessWidget {
                 children: [
                   Positioned.fromRect(
                     rect: rect,
-                    child: Material(
+                    child: ClipRRect(
                       key: const ValueKey('canvas-preview-forming'),
-                      animationDuration: Duration.zero,
-                      elevation: 3 * form * form * form,
-                      shadowColor: Colors.black.withValues(alpha: form * form),
                       borderRadius: BorderRadius.circular(radius),
                       clipBehavior: Clip.antiAlias,
-                      color: Color.lerp(tint, const Color(0xff45464a), form),
-                      child: Opacity(opacity: form, child: artwork),
+                      child: ColoredBox(
+                        color: Color.lerp(tint, const Color(0xff45464a), form)!,
+                        child: Opacity(opacity: form, child: artwork),
+                      ),
                     ),
                   ),
                 ],
@@ -977,7 +976,7 @@ Path _fluidOutline(Size size, Rect frame, double radius, bool right, double t) {
   final far = x + frame.width;
   final top = frame.top, bottom = frame.bottom;
   final mid = y.clamp(top + r, bottom - r);
-  final neck = 6.912 * (1 - t * t);
+  final neck = (6.912 + 4 * t) * (1 - t * t * t);
   final opening = math.min(r, 7 + 5 * t) * (1 - t * t * t);
   final arc = Radius.circular(r);
   final path = Path()..moveTo(0, y - neck);
@@ -986,10 +985,14 @@ Path _fluidOutline(Size size, Rect frame, double radius, bool right, double t) {
   void join(bool upper) {
     final sign = upper ? -1.0 : 1.0;
     final cy = upper ? top + r : bottom - r;
-    final gap = (opening - (cy - mid).abs()).clamp(0.0, r);
+    // A steep pull needs room on the facing corner. Spread the join
+    // around that arc so the two curves do not collapse to a hairline.
+    final rise = (sign * (y - cy)).clamp(0.0, r);
+    final reach = opening + (r - opening) * .94 * (rise / r) * (1 - t * t * t * t);
+    final gap = (reach - (cy - mid).abs()).clamp(0.0, r);
     final sine = gap / r;
     final cosine = math.sqrt(math.max(0.0, 1 - sine * sine));
-    final px = x + r * (1 - cosine), py = mid + sign * opening;
+    final px = x + r * (1 - cosine), py = mid + sign * reach;
     final control = math.min(px * .45, opening * .9);
     final cx = px - control * sine, by = py - sign * control * cosine;
     final edge = y + sign * neck;
@@ -1023,7 +1026,8 @@ Path _fluidOutline(Size size, Rect frame, double radius, bool right, double t) {
 }
 
 class _FluidPaint extends CustomPainter {
-  const _FluidPaint(this.path, this.color, this.t, this.stroke);
+  const _FluidPaint(this.path, this.color, this.t, this.stroke, {this.frame});
+  final RRect? frame;
   final Path path;
   final Color color;
   final double t;
@@ -1031,13 +1035,16 @@ class _FluidPaint extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = color.withValues(alpha: 1 - t * t);
+    final paint = Paint()..color = color.withValues(alpha: 1 - t * t * t);
     if (stroke) {
       final line = color.computeLuminance() < .35 ? Colors.white24 : Colors.black26;
       paint
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1
         ..color = line.withValues(alpha: line.a * (1 - t * t));
+    }
+    if (!stroke && t > .75) {
+      canvas.drawShadow(Path()..addRRect(frame!), Colors.black, 3 * (t - .75) * 4, false);
     }
     canvas.drawPath(path, paint);
   }
