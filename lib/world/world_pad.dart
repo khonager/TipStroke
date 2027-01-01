@@ -613,6 +613,14 @@ class WorldPadState extends State<WorldPad> {
     }
   }
 
+  bool get canSizeCamera => !pending && _touches.isEmpty && _trackpad == null && _drag == null;
+
+  void sizeCamera(double scale) {
+    if (!canSizeCamera) return;
+    final anchor = _size.center(Offset.zero);
+    _camera(anchor, anchor, scale / zoom);
+  }
+
   void _camera(Offset from, Offset to, double scale) {
     if (!scale.isFinite || scale <= 0 || !to.isFinite) return;
     final focus = toWorld(from);

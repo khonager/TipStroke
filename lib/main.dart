@@ -77,6 +77,7 @@ import 'brush_preferences.dart';
 import 'tip_controls.dart';
 import 'quick_tip_adjustments.dart';
 import 'size_lock.dart';
+import 'size_camera.dart';
 import 'branch_picker.dart';
 import 'tip_adjustment_stamp.dart';
 import 'tool_dock.dart';
@@ -318,6 +319,27 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _adjustTip(fromRail: true, anchor: anchor);
     },
     beforeResize: () => surface.currentState?.prepareResize(),
+    sizeRail: (child) => SizeCamera(
+      read: () {
+        final p = surface.currentState;
+        if (p == null || p.active != null || p.pointers.isNotEmpty || p.navigating || p.fitStart != null ||
+            p.widget.navigationOnly || doc.wetStroke || _awaitingInk ||
+            !doc.supportsScreenSize || doc.tips.useScreenSize) return null;
+        final scale = p.base * p.zoom;
+        final density = View.of(p.context).devicePixelRatio;
+        final anchor = p.sizeAnchor;
+        return (tip: doc.adjustmentId, width: doc.diameterAtScale(scale),
+          scale: scale, minimum: .08 / density, maximum: 256 / density,
+          anchor: anchor, world: p.logical(anchor), bounds: p._fitViewport,
+          angle: p.rotation);
+      },
+      apply: (scale) {
+        final p = surface.currentState!;
+        final anchor = p.sizeAnchor;
+        p._navigate(anchor, anchor, scale / (p.base * p.zoom), 0, sizing: true);
+      },
+      child: child,
+    ),
     adjustAfterInk: _adjustAfterInk,
     onPenHover: () {
       if (defaultTargetPlatform != TargetPlatform.android) return;
@@ -5521,6 +5543,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     return Offset(c * p.dx - s * p.dy, s * p.dx + c * p.dy);
   }
 
+  Offset get sizeAnchor {
+    final hover = hoverPoint.value;
+    return hover == null ? area.center(Offset.zero) : origin + rotate(hover * (base * zoom), rotation);
+  }
+
   Offset get scaledCenter =>
       Offset(widget.doc.width / 2, widget.doc.height / 2) * (base * zoom);
   Offset logical(Offset screen) =>
@@ -5748,7 +5775,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     Offset startCenter,
     Offset endCenter,
     double factor,
-    double angle,
+    double angle, {bool sizing = false}
   ) {
     if (kDebugMode && _inkTrials != null && factor != 1) {
       final sample = _zoomSample ??= _ZoomSample();
@@ -5756,7 +5783,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     final before = logical(startCenter);
     final physicalScale = base * View.of(context).devicePixelRatio;
-    if (factor != 1 && active == null && !widget.navigationOnly) {
+    if (!sizing && factor != 1 && active == null && !widget.navigationOnly) {
       widget.board?.update(zoom * factor);
     }
     setState(() {

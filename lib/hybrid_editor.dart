@@ -15,6 +15,7 @@ import 'color_tools.dart';
 import 'editor_chrome.dart';
 import 'editor_panel.dart';
 import 'size_lock.dart';
+import 'size_camera.dart';
 import 'fine_slider.dart';
 import 'hybrid_export.dart';
 import 'sketch.dart' show DrawingTool, Sketch;
@@ -586,7 +587,20 @@ class _HybridEditorState extends State<HybridEditor>
         ),
       ),
     );
-    Widget widthControl() => Semantics(
+    Widget widthControl() => SizeCamera(
+      read: () {
+        final p = _surface.currentState;
+        if (_screen || _busy || p == null || !p.canSizeCamera) return null;
+        final size = p.context.size!;
+        return (tip: (_tool, _stamp?.id), width: _canvasWidth, scale: p.zoom,
+          minimum: 1 / 4096, maximum: 4096.0, anchor: size.center(Offset.zero),
+          world: p.center, bounds: Offset.zero & size, angle: 0.0);
+      },
+      apply: (scale) {
+        _surface.currentState!.sizeCamera(scale);
+        if (mounted) setState(() {});
+      },
+      child: Semantics(
       label: 'Brush width',
       child: SizedBox(
         height: 34,
@@ -605,7 +619,7 @@ class _HybridEditorState extends State<HybridEditor>
           onChangeEnd: (_) => setState(() => _sizing = null),
         ),
       ),
-    );
+    ));
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
       child: ConstrainedBox(

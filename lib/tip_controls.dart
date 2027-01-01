@@ -88,7 +88,7 @@ class TipDockReadout extends StatelessWidget {
 
 /// Routes a continuous press-and-slide from the dock to the mounted sliders.
 class TipPanelDrag {
-  TipPanelDrag({this.onAdjust, this.beforeResize, this.onPenHover, this.adjustAfterInk});
+  TipPanelDrag({this.sizeRail, this.onAdjust, this.beforeResize, this.onPenHover, this.adjustAfterInk});
   final void Function(bool size, VoidCallback change)? adjustAfterInk;
   void _adjust(bool size, VoidCallback change) {
     final defer = adjustAfterInk;
@@ -100,6 +100,7 @@ class TipPanelDrag {
   }
   final VoidCallback? onPenHover;
   final ValueChanged<BuildContext>? onAdjust;
+  final Widget Function(Widget)? sizeRail;
   final VoidCallback? beforeResize;
 
   void stepSize(bool larger) {
@@ -334,7 +335,7 @@ class _PrecisionControls extends StatelessWidget {
       onFinished();
     }
 
-    final size = _PrecisionSlider(
+    final rail = _PrecisionSlider(
       marks: [
         for (final v in doc.tips.marks(sizeKey))
           if (v >= minSize && v <= maxSize) math.log(v / minSize) / sizeRange,
@@ -374,6 +375,7 @@ class _PrecisionControls extends StatelessWidget {
       },
       onFinished: onFinished,
     );
+    final size = drag?.sizeRail?.call(rail) ?? rail;
     // SVG erasing removes complete objects, with a real hit diameter and
     // no opacity channel. Leave the entire rail available for precision.
     if (doc.onPathLayer && doc.tool == DrawingTool.eraser) return size;
