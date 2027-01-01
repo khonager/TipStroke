@@ -9,7 +9,7 @@ void main() {
   test('farthest corner, reversal, hysteresis and zoom limits', () {
     DiameterAssist start(Offset anchor) => DiameterAssist((
       tip: 'ink', width: 40.0, scale: 1.0, minimum: .08, maximum: 256.0,
-      anchor: anchor, bounds: const Rect.fromLTWH(0, 0, 360, 720),
+      anchor: anchor, world: Offset.zero, bounds: const Rect.fromLTWH(0, 0, 360, 720),
       angle: .7,
     ));
     final a = start(const Offset(180, 360));
