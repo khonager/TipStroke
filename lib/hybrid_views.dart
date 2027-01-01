@@ -87,156 +87,20 @@ Future<void> _checkWorld(Directory dir, bool adaptive) async {
 }
 
 extension _HybridViews on _HybridEditorState {
-  Widget _pageStrip(PrototypeProject b) {
-    final i = b.pages.indexWhere((p) => p.id == b.selectedWorld);
-    final vertical = b.direction == PageLayout.down,
-        rtl = b.direction == PageLayout.left;
-    final prev = IconButton(
-      tooltip: 'Previous page',
-      onPressed: i == 0 ? null : () => _views('page:${b.pages[i - 1].id}'),
-      icon: Icon(
-        vertical
-            ? Icons.keyboard_arrow_up
-            : rtl
-            ? Icons.chevron_right
-            : Icons.chevron_left,
-      ),
-    );
-    final next = IconButton(
-      tooltip: 'Next page',
-      onPressed: i + 1 == b.pages.length
-          ? null
-          : () => _views('page:${b.pages[i + 1].id}'),
-      icon: Icon(
-        vertical
-            ? Icons.keyboard_arrow_down
-            : rtl
-            ? Icons.chevron_left
-            : Icons.chevron_right,
-      ),
-    );
-    return ChromeIsland(
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          rtl ? next : prev,
-          TextButton(
-            onPressed: () => _views(),
-            child: Text(
-              '${switch (b.mode) {
-                ProjectMode.animation => 'Animation',
-                ProjectMode.comic => 'Comic',
-                ProjectMode.prototype => 'Prototype',
-                null => 'Pages',
-              }} · ${i + 1}/${b.pages.length}',
-            ),
-          ),
-          rtl ? prev : next,
-        ],
-      ),
-    );
-  }
-
-  Future<String?> _viewChoices(PrototypeProject? b) =>
-      showModalBottomSheet<String>(
-        context: context,
-        useSafeArea: true,
-        isScrollControlled: true,
-        builder: (ctx) {
-          Widget item(String label, String value, {bool selected = false}) =>
-              ListTile(
-                title: Text(label),
-                selected: selected,
-                onTap: () => Navigator.pop(ctx, value),
-              );
-          return FractionallySizedBox(
-            heightFactor: .84,
-            child: ListView(
-              children: [
-                ListTile(
-                  title: const Text('Canvas view'),
-                  subtitle: Text(
-                    b == null
-                        ? 'The current window sets the shared playback frame. Your full artwork stays editable. Older versions show only page one.'
-                        : 'Shared Hybrid pages · Playback uses the original view frame. PNG exports the visible canvas only.',
-                  ),
-                ),
-                for (final entry in const [
-                  ('Drawing / Pages', 'drawing'),
-                  ('Comic', 'comic'),
-                  ('Prototype', 'prototype'),
-                  ('Animation', 'animation'),
-                ])
-                  item(
-                    entry.$1,
-                    entry.$2,
-                    selected: (b?.mode?.name ?? 'drawing') == entry.$2,
-                  ),
-                if (b?.mode == ProjectMode.prototype) ...[
-                  item('Edit links', 'links'),
-                  item('Play prototype', 'play'),
-                ],
-                if (b?.mode == ProjectMode.comic) item('Read comic', 'play'),
-                if (b?.mode == ProjectMode.animation) ...[
-                  item('Preview animation', 'play'),
-                  item(
-                    'Frame duration · ${b!.duration(b.selectedWorld)} ms',
-                    'duration',
-                  ),
-                ],
-                const Divider(),
-                item('Add page', 'add'),
-                if (b != null)
-                  for (final (index, p) in b.pages.indexed)
-                    ListTile(
-                      title: Text(p.title),
-                      selected: p.id == b.selectedWorld,
-                      onTap: () => Navigator.pop(ctx, 'page:${p.id}'),
-                      trailing: PopupMenuButton<String>(
-                        tooltip: 'Options for ${p.title}',
-                        onSelected: (value) =>
-                            Navigator.pop(ctx, '$value:${p.id}'),
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(
-                            value: 'rename',
-                            child: Text('Rename page'),
-                          ),
-                          if (index > 0)
-                            const PopupMenuItem(
-                              value: 'earlier',
-                              child: Text('Move earlier'),
-                            ),
-                          if (index + 1 < b.pages.length)
-                            const PopupMenuItem(
-                              value: 'later',
-                              child: Text('Move later'),
-                            ),
-                          if (b.mode == ProjectMode.prototype &&
-                              p.id != b.start)
-                            const PopupMenuItem(
-                              value: 'start',
-                              child: Text('Set as start page'),
-                            ),
-                        ],
-                      ),
-                    ),
-                const Divider(),
-                const ListTile(title: Text('Page direction')),
-                for (final d in PageLayout.values)
-                  item(
-                    d.label,
-                    'dir:${d.name}',
-                    selected: d == (b?.direction ?? PageLayout.right),
-                  ),
-              ],
-            ),
-          );
-        },
-      );
+  Future<String?> _viewChoices(PrototypeProject? b) => chooseCanvasMode(
+    context,
+    b?.mode,
+    b == null
+        ? 'The current window sets the playback frame. Your full artwork stays editable. Older versions show only page one.'
+        : 'Playback uses the original view frame. PNG exports the visible canvas only.',
+  );
 
   void _views([String? choice]) => _run((book, pad) async {
     final command = choice ?? await _viewChoices(widget.views);
-    if (!mounted || command == null) return;
+    if (!mounted ||
+        command == null ||
+        command == (widget.views?.mode?.name ?? 'drawing'))
+      return;
     final area = pad.visibleArea;
     final b =
         widget.views ??
@@ -250,7 +114,10 @@ extension _HybridViews on _HybridEditorState {
         );
     if (!mounted) return;
     widget.onViews!(b);
-    final parts = command.split(':'), id = parts.last;
+    final resolved = command.startsWith('index:')
+        ? 'page:${b.pages[int.parse(command.split(':').last)].id}'
+        : command;
+    final parts = resolved.split(':'), id = parts.last;
     final current = b.selectedWorld;
     switch (parts.first) {
       case 'page':

@@ -1,3 +1,4 @@
+import 'canvas_view_controls.dart';
 import 'paper_preview.dart';
 import 'text_tool.dart';
 import 'app_accents.dart' show AppAccents;
@@ -4137,7 +4138,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           key: _deskKey,
           fit: StackFit.expand,
           children: [
-            if (widget.book case final book?)
+            if (widget.book case final book? when !_hasViews || widget.mode == ProjectMode.comic)
               PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
             else if (vector == null) paper,
             if (_photoSession case final session?) session.child,
@@ -4507,17 +4508,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                if (widget.book case final book? when (!_hasViews || widget.mode != ProjectMode.animation) && !_replacing && !_controlsHidden && _strokeViewport == null && _photoSession == null)
-                  PageControls(
-                    book: book, desk: _pages, turn: _turnPage, manage: _managePages,
-                    add: () => _changePage(() => book.edit('add')),
-                    viewIcon: !_hasViews ? null : switch (widget.mode) {
-                      ProjectMode.comic => Icons.menu_book_outlined,
-                      ProjectMode.prototype => Icons.account_tree_outlined,
-                      _ => Icons.layers_outlined,
-                    },
-                    chooseView: () => _canvasAction('canvas-views'),
-                  ),
+                if (widget.book case final book? when !_replacing && !_controlsHidden && _strokeViewport == null && _photoSession == null)
+                  if (!_hasViews)
+                    PageControls(book: book, desk: _pages, turn: _turnPage, manage: _managePages,
+                      add: () => _changePage(() => book.edit('add')))
+                  else if (widget.mode != null && !animationPlaying)
+                    CanvasViewControls(board: widget.canvasSession!.board!, book: book,
+                      id: book.currentId, desk: _pages, command: _chooseView),
                 if (error != null && _strokeViewport == null) Text(error!),
                 if (_replacing && !tablet)
                   const Spacer()

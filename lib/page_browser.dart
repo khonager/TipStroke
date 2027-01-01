@@ -224,11 +224,12 @@ class PageControls extends StatelessWidget {
     required this.turn,
     required this.manage,
     required this.add,
-    this.viewIcon, this.chooseView,
+    this.viewIcon, this.chooseView, this.sharedComic = false,
   });
   final PageBook book;
   final GlobalKey<PageDeskState> desk;
   final ValueChanged<int> turn;
+  final bool sharedComic;
   final IconData? viewIcon;
   final VoidCallback? chooseView;
   final VoidCallback manage, add;
@@ -296,6 +297,7 @@ class PageControls extends StatelessWidget {
                 ? () => desk.currentState?.cancel()
                 : null,
             child: TextButton(
+              key: sharedComic ? const ValueKey('manage-view') : null,
               onPressed: manage,
               child: UprightControl(child: Text(
                 '${book.selected + 1} / ${book.count}',
@@ -304,6 +306,9 @@ class PageControls extends StatelessWidget {
             ),
           ),
           rtl ? previous : next,
+          if (sharedComic)
+            IconButton(tooltip: 'Add page', onPressed: add,
+              icon: const UprightControl(child: TipIcon(Icons.add))),
         ],
       ),
     );

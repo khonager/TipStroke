@@ -109,7 +109,7 @@ class _CanvasEditorState extends State<CanvasEditor> {
 }
 
 extension _CanvasViews on _DrawingPageState {
-  Future<void> _chooseView() async {
+  Future<void> _chooseView([String? command]) async {
     final session = widget.canvasSession!;
     if (!ready ||
         store == null ||
@@ -126,99 +126,36 @@ extension _CanvasViews on _DrawingPageState {
     final b = session.board;
     final book = session.pages;
     final active = b?.mode ?? (timelineVisible ? ProjectMode.animation : null);
-    final id = book?.currentId;
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (ctx) => FractionallySizedBox(
-        heightFactor: .82,
-        child: ListView(
-          children: [
-            const ListTile(
-              title: Text('Canvas view'),
-              subtitle: Text(
-                'Views share the same pages and layers. Export an editable project to keep every page and link. Multi-view files require a current TipStroke version.',
-              ),
-            ),
-            for (final row in const [
-              ('drawing', 'Drawing / Pages', Icons.layers_outlined),
-              ('comic', 'Comic', Icons.menu_book_outlined),
-              ('prototype', 'Prototype', Icons.account_tree_outlined),
-              ('animation', 'Animation', Icons.movie_outlined),
-            ])
-              ListTile(
-                leading: Icon(row.$3),
-                title: Text(row.$2),
-                selected: row.$1 == (active?.name ?? 'drawing'),
-                onTap: () => Navigator.pop(ctx, row.$1),
-              ),
-            const Divider(),
-            if (active == ProjectMode.prototype) ...[
-              ListTile(
-                title: const Text('Edit links'),
-                onTap: () => Navigator.pop(ctx, 'links'),
-              ),
-              ListTile(
-                title: const Text('Play prototype'),
-                onTap: () => Navigator.pop(ctx, 'play'),
-              ),
-            ],
-            ListTile(
-              leading: const Icon(Icons.add),
-              title: const Text('Add page'),
-              onTap: () => Navigator.pop(ctx, 'add'),
-            ),
-            if (b != null)
-              for (final p in b.pages)
-                ListTile(
-                  title: Text(p.title),
-                  selected: p.id == id,
-                  onTap: () => Navigator.pop(ctx, 'page:${p.id}'),
-                  trailing: PopupMenuButton<String>(
-                    tooltip: 'Options for ${p.title}',
-                    onSelected: (action) =>
-                        Navigator.pop(ctx, '$action:${p.id}'),
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
-                        value: 'rename',
-                        child: Text('Rename page'),
-                      ),
-                      if (p.id != b.start)
-                        const PopupMenuItem(
-                          value: 'start',
-                          child: Text('Set as start page'),
-                        ),
-                      if (p.id != PrototypeProject.anchor && p.id != id)
-                        const PopupMenuItem(
-                          value: 'remove',
-                          child: Text('Remove page'),
-                        ),
-                    ],
-                  ),
-                ),
-            const Divider(),
-            const ListTile(title: Text('Page direction')),
-            for (final direction in PageLayout.values)
-              ListTile(
-                title: Text(direction.label),
-                selected: (book?.layout ?? PageLayout.right) == direction,
-                onTap: () => Navigator.pop(ctx, 'direction:${direction.name}'),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (choice == null || !mounted || exiting) return;
+    final choice =
+        command ??
+        await chooseCanvasMode(
+          context,
+          active,
+          'Views share the same artwork. Use an editable project to keep every page and link. Multi-view files require a current TipStroke version.',
+        );
+    if (choice == null ||
+        !mounted ||
+        exiting ||
+        choice == (active?.name ?? 'drawing'))
+      return;
     final key = choice.split(':').last;
     try {
-      if (choice.startsWith('page:')) {
-        for (int i = 0; i < book!.count; i++) {
-          if (await book.idAt(i) == key) {
-            if (i != book.selected && mounted) await _turnPage(i);
-            return;
-          }
+      if (choice == 'arrange') return await _managePages();
+      if (choice.startsWith('index:')) return await _turnPage(int.parse(key));
+      if (choice.startsWith('earlier:') || choice.startsWith('later:')) {
+        final current = book!;
+        final order = List<int>.generate(current.count, (i) => i);
+        final i = await current.indexOf(key);
+        final to = i + (choice.startsWith('earlier:') ? -1 : 1);
+        if (to >= 0 && to < current.count && mounted) {
+          order.insert(to, order.removeAt(i));
+          await _changePage(() => current.edit('arrange', order: order));
         }
+        return;
+      }
+      if (choice.startsWith('page:')) {
+        final i = await book!.indexOf(key);
+        if (i != book.selected && mounted) await _turnPage(i);
         return;
       }
       if (choice.startsWith('rename:')) {
@@ -285,7 +222,7 @@ extension _CanvasViews on _DrawingPageState {
       final pages = session.pages!;
       if (b == null &&
           active == ProjectMode.animation &&
-          (choice == 'add' || choice.startsWith('direction:'))) {
+          (choice == 'add' || choice.startsWith('dir:'))) {
         await board.activate(ProjectMode.animation);
       }
       if (choice == 'add' || choice.startsWith('remove:')) {
@@ -312,7 +249,7 @@ extension _CanvasViews on _DrawingPageState {
         }
         return;
       }
-      if (choice.startsWith('direction:')) {
+      if (choice.startsWith('dir:')) {
         final before = pages.layout;
         pages.layout = PageLayout.values.byName(key);
         try {

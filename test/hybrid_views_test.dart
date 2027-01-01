@@ -167,16 +167,36 @@ void main() {
 
       Future<void> menu(String label) async {
         await ready();
-        await t.tap(find.byTooltip('More'));
-        await t.pumpAndSettle();
-        await t.tap(find.text('Canvas view'));
-        await t.pumpAndSettle();
-        if (label == 'Top to bottom') await shot('menu');
+        if (['Drawing', 'Animation', 'Comic', 'Prototype'].contains(label)) {
+          await t.tap(find.byTooltip('More'));
+          await t.pumpAndSettle();
+          await t.tap(find.text('Canvas view'));
+          await t.pumpAndSettle();
+          expect(find.text('Page direction'), findsNothing);
+          expect(find.text('Edit links'), findsNothing);
+          expect(find.text('Add page'), findsNothing);
+          if (label == 'Animation') await shot('selector');
+        } else if (label.startsWith('Add ')) {
+          await t.tap(find.byTooltip(label));
+          await t.pump();
+          return;
+        } else {
+          await t.tap(key('manage-view'));
+          await t.pumpAndSettle();
+          if (label == 'Edit links') await shot('screens');
+          if (label == 'Top to bottom') await shot('menu');
+          if (editor().views?.mode != ProjectMode.comic)
+            expect(find.text('Page direction'), findsNothing);
+        }
         for (var i = 0; i < 5 && find.text(label).evaluate().isEmpty; i++) {
           await t.drag(find.byType(BottomSheet).last, const Offset(0, -210));
           await t.pumpAndSettle();
         }
-        final target = find.text(label).last;
+        final target = label.startsWith('Page ')
+            ? key(
+                'view-item:${editor().views!.pages.singleWhere((p) => p.title == label).id}',
+              )
+            : find.text(label).last;
         await t.ensureVisible(target);
         await t.pumpAndSettle();
         await t.tap(target);
@@ -311,9 +331,8 @@ void main() {
       await menu('Animation');
       await ready();
       expect(b.pages.map((p) => p.id), sequence);
-      await t.tap(find.byTooltip('More'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Canvas view'));
+      await shot('frames');
+      await t.tap(key('manage-view'));
       await t.pumpAndSettle();
       final options = find.byTooltip('Options for Page 2');
       await t.ensureVisible(options);
@@ -336,7 +355,7 @@ void main() {
       await shot('animation');
       await t.binding.handlePopRoute();
       await ready();
-      await menu('Add page');
+      await menu('Add frame');
       await until(
         () =>
             pad.evaluate().isNotEmpty &&
@@ -368,6 +387,7 @@ void main() {
       await ready();
       await menu('Prototype');
       await ready();
+      await shot('storyboard');
       await menu('Edit links');
       await until(() => key('prototype-artwork').evaluate().isNotEmpty, 'link');
       await shot('links');
@@ -399,8 +419,6 @@ void main() {
       );
       await t.binding.handlePopRoute();
       await ready();
-      await menu('Drawing / Pages');
-      await ready();
       await menu('Page 1');
       await until(
         () =>
@@ -410,6 +428,10 @@ void main() {
       );
       await ready();
       expect(await pixels(), before);
+      await menu('Drawing');
+      await ready();
+      expect(key('manage-view'), findsNothing);
+      await shot('drawing');
       await t.tap(find.byTooltip('Undo'));
       await until(() => book().length == 0, 'undo');
       await ready();
@@ -434,6 +456,8 @@ void main() {
       expect(saved.direction, PageLayout.down);
       expect(saved.mode, isNull);
       expect(await pixels(), before);
+      await menu('Prototype');
+      await ready();
       await menu('Page 3');
       await until(
         () =>

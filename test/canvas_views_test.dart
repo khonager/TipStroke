@@ -1,3 +1,5 @@
+import 'package:ink_lab/page_browser.dart' show PageDesk;
+
 import 'dart:io';
 
 import 'package:flutter/services.dart' show FontLoader, MethodChannel;
@@ -344,10 +346,29 @@ void main() {
             .isNotEmpty,
         'interactive',
       );
-      await t.tap(find.byTooltip('Canvas actions'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Canvas view'));
-      await t.pumpAndSettle();
+      if (['Drawing', 'Animation', 'Comic', 'Prototype'].contains(name)) {
+        await t.tap(find.byTooltip('Canvas actions'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Canvas view'));
+        await t.pumpAndSettle();
+        expect(find.text('Page direction'), findsNothing);
+        expect(find.text('Add page'), findsNothing);
+        expect(find.text('Edit links'), findsNothing);
+      } else if (name == 'Add page') {
+        await t.tap(find.byTooltip(name));
+        await t.pump();
+        return;
+      } else {
+        await t.tap(find.byKey(const ValueKey('manage-view')));
+        await wait(
+          () => find.byType(BottomSheet).evaluate().isNotEmpty,
+          'page actions',
+        );
+        await t.pumpAndSettle();
+        if (t.widget<DrawingPage>(find.byType(DrawingPage)).mode !=
+            ProjectMode.comic)
+          expect(find.text('Page direction'), findsNothing);
+      }
       if (name == 'Animation') await capture('menu');
       final target = find.text(name).last;
       for (int i = 0; i < 6 && find.text(name).evaluate().isEmpty; i++) {
@@ -400,10 +421,8 @@ void main() {
     await wait(() => page().book!.layout == PageLayout.down, 'vertical');
     await choose('Prototype');
     await wait(() => page().mode == ProjectMode.prototype, 'prototype');
-    await t.tap(find.byTooltip('Switch canvas view'));
-    await t.pumpAndSettle();
-    await t.ensureVisible(find.text('Edit links'));
-    await t.tap(find.text('Edit links'));
+    expect(find.byType(PageDesk), findsNothing);
+    await t.tap(find.byTooltip('Edit links'));
     await t.pumpAndSettle();
     await wait(
       () => find.byType(PrototypeLinks).evaluate().isNotEmpty,
@@ -411,9 +430,13 @@ void main() {
     );
     await t.binding.handlePopRoute();
     await wait(() => find.byType(PrototypeLinks).evaluate().isEmpty, 'back');
-    await choose('Drawing / Pages');
+    await choose('Drawing');
     await wait(() => page().mode == null, 'drawing');
+    await capture('drawing');
     expect(editorDocument(t), same(second));
+    expect(find.byKey(const ValueKey('manage-view')), findsNothing);
+    await choose('Comic');
+    await wait(() => page().mode == ProjectMode.comic, 'return to pages');
     await choose('Page 1');
     await wait(
       () =>
@@ -466,6 +489,15 @@ void main() {
     await choose('Prototype');
     await wait(() => page().mode == ProjectMode.prototype, 'phone links');
     await capture('phone-links');
+    await t.tap(find.byKey(const ValueKey('manage-view')));
+    await wait(
+      () => find.text('Edit links').evaluate().isNotEmpty,
+      'storyboard',
+    );
+    await t.pumpAndSettle();
+    await capture('storyboard');
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
     final phoneFirst = editorDocument(t);
     await choose('Page 2');
     await wait(
@@ -626,12 +658,54 @@ void main() {
     for (final (label, mode) in const [
       ('Comic', ProjectMode.comic),
       ('Animation', ProjectMode.animation),
-      ('Drawing / Pages', null),
+      ('Drawing', null),
     ]) {
       await choose(label);
       await wait(() => page().mode == mode, label);
       expect(editorDocument(t), same(live));
       expect(page().sketchFile!.path, original);
+    }
+    final anchor = page().book!.currentId;
+    await choose('Prototype');
+    await wait(() => page().mode == ProjectMode.prototype, 'screens');
+    await t.tap(find.byTooltip('Add screen'));
+    await wait(
+      () =>
+          surface.evaluate().isNotEmpty &&
+          editorDocument(t) != live &&
+          page().book?.selected == 1 &&
+          page().book?.currentId != anchor,
+      'add screen',
+    );
+    final screen = page().book!.currentId;
+    final secondPage = editorDocument(t);
+    await choose('Animation');
+    await wait(() => page().mode == ProjectMode.animation, 'frames');
+    await t.tap(find.byTooltip('Add frame').first);
+    await wait(
+      () =>
+          surface.evaluate().isNotEmpty &&
+          editorDocument(t) != secondPage &&
+          page().book?.selected == 2,
+      'third',
+    );
+    final frame = page().book!.currentId;
+    for (final (label, mode) in const [
+      ('Comic', ProjectMode.comic),
+      ('Prototype', ProjectMode.prototype),
+      ('Animation', ProjectMode.animation),
+      ('Drawing', null),
+    ]) {
+      await choose(label);
+      await wait(() => page().mode == mode, label);
+      final book = page().book!;
+      expect(book.count, 3);
+      expect(
+        await t.runAsync(
+          () => Future.wait([for (int i = 0; i < 3; i++) book.idAt(i)]),
+        ),
+        [anchor, screen, frame],
+      );
     }
     await t.binding.handlePopRoute();
     await wait(() => surface.evaluate().isEmpty, 'closed');

@@ -93,6 +93,31 @@ void main() {
     await t.drag(surface, const Offset(64, 42));
     await waitFor(t, () => doc.undoCount == 1);
     expect(doc.vectorSource(1)!.frame().marks, hasLength(1));
+    for (final mode in [
+      ProjectMode.comic,
+      ProjectMode.prototype,
+      ProjectMode.animation,
+      null,
+    ]) {
+      await tap(t, find.byTooltip('Canvas actions'));
+      await tap(t, find.text('Canvas view'));
+      await tap(
+        t,
+        find.text(switch (mode) {
+          ProjectMode.comic => 'Comic',
+          ProjectMode.prototype => 'Prototype',
+          ProjectMode.animation => 'Animation',
+          null => 'Drawing',
+        }).last,
+      );
+      await waitFor(
+        t,
+        () => t.widget<DrawingPage>(find.byType(DrawingPage)).mode == mode,
+      );
+      await t.pumpAndSettle();
+      expect(editorDocument(t), same(doc));
+      expect(doc.vectorSource(1)!.frame().marks, hasLength(1));
+    }
     await tap(t, find.byTooltip('Undo'));
     expect(doc.vectorSource(1)!.frame().marks, isEmpty);
     await tap(t, find.byTooltip('Layers'));

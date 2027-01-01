@@ -1,3 +1,4 @@
+import 'canvas_view_controls.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 import 'page_book.dart';
@@ -930,7 +931,7 @@ class _HybridEditorState extends State<HybridEditor>
                       child: Column(
                         children: [
                           _header(book),
-                          if (widget.views case final board?) _pageStrip(board),
+                          if (widget.views case final board? when board.mode!=null) CanvasViewControls(board: board, id: board.selectedWorld, command: _views),
                           const Spacer(),
                           SizeChangedLayoutNotifier(
                             key: _noticeDock,
