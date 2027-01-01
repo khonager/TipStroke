@@ -99,7 +99,9 @@ import 'selection_geometry.dart';
 import 'selection_panel.dart';
 import 'selection_transform_editor.dart';
 import 'gallery_page.dart';
-import 'gallery_store.dart' show SampleEdit, ProjectMode;
+import 'gallery_store.dart' show SampleEdit, ProjectMode, GalleryProject;
+import 'prototype_project.dart' show PrototypeProject;
+import 'prototype_links.dart' show PrototypeLinks;
 import 'display_rotation.dart';
 import 'display_edges.dart';
 import 'editor_panel.dart';
@@ -120,6 +122,7 @@ import 'quick_fit_pinch.dart';
 import 'layer_thumbnail.dart';
 
 part 'ink_device.dart';
+part 'canvas_views.dart';
 part 'vector_layer_actions.dart';
 part 'svg_tip_controls.dart';
 part 'svg_display.dart';
@@ -169,14 +172,7 @@ class _InkLabState extends State<InkLab> {
       incomingProjects: Platform.isAndroid || Platform.isIOS
           ? const MethodChannel('dev.tipstroke/incoming-projects')
           : null,
-      editor: (project) => project.book != null
-          ? BookEditor(book: project.book!, title: project.name)
-          : DrawingPage(
-        sketchFile: project.sketchFile,
-        mode: project.mode,
-        title: project.name,
-        brushDirectory: project.preferencesRoot ?? project.directory.parent.parent,
-      ),
+      editor: galleryEditor,
     );
     return IconScope(
       notifier: _icons,
@@ -243,6 +239,7 @@ class _BookEditorState extends State<BookEditor> {
 class DrawingPage extends StatefulWidget {
   const DrawingPage({
     super.key,
+    this.canvasSession,
     this.sketchFile,
     this.drawingTime,
     this.mode,
@@ -257,6 +254,7 @@ class DrawingPage extends StatefulWidget {
   });
   final bool iconDraft;
   final String? glyphGuide;
+  final _CanvasEditorState? canvasSession;
   final File? sketchFile;
   final DrawingTime? drawingTime;
   final ProjectMode? mode;
@@ -835,7 +833,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   bool? timelinePreference;
-  bool get _allowsTimeline => widget.mode == null || widget.mode == ProjectMode.animation;
+  bool get _hasViews => widget.canvasSession?.board != null;
+  bool get _allowsTimeline => widget.mode == null && !_hasViews || widget.mode == ProjectMode.animation;
   bool get timelineVisible => _allowsTimeline && (timelinePreference ?? (widget.mode == ProjectMode.animation || doc.hasAnimationTimeline));
   bool animationPlaying = false;
   final clipPlayback = ClipPlayback();
@@ -1486,7 +1485,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         if (brushPrefs case final prefs?) _resolveDrawingTips(prefs);
       }
       store = opened;
-      timelinePreference = widget.mode == null ? await opened.readTimelinePreference() : null;
+      timelinePreference = widget.mode == null && !_hasViews ? await opened.readTimelinePreference() : null;
       doc.setOnionPreview(timelineVisible);
       try {
         final history = ProgressRecording(
@@ -2720,7 +2719,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
-  final _pages = GlobalKey<PageDeskState>();
+  var _pages = GlobalKey<PageDeskState>();
   bool turningPage = false;
   bool _layersOpen = false;
   final _blending = ValueNotifier(false);
@@ -2893,6 +2892,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         await surface.currentState?.placeMove() != true)
       return;
     if (!mounted) return;
+    if (v == 'canvas-views') return _chooseView();
     if (v == 'character') {
       if (animationPlaying || doc.liveRecording) return;
       surface.currentState?.abort();
@@ -4247,7 +4247,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                             value: 'export',
                             child: Text('Export artwork'),
                           ),
-                          if (widget.mode == null) const PopupMenuItem(
+                          if (widget.mode == null && !_hasViews) const PopupMenuItem(
                             value: 'projectExport',
                             child: Text('Export editable project'),
                           ),
@@ -4317,6 +4317,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         }
                       },
                       itemBuilder: (_) => [
+                        if (widget.canvasSession != null && !animationPlaying)
+                          const PopupMenuItem(value:'canvas-views',child:Text('Canvas view')),
                         if (doc.canEditLastStroke && !animationPlaying)
                           PopupMenuItem(value: 'last-stroke', child: Text(doc.editableStrokeCount > 1 ? 'Edit strokes' : 'Edit last stroke')),
                         if (!widget.iconDraft && !animationPlaying && !doc.liveRecording)
@@ -4325,7 +4327,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           const PopupMenuItem(value: 'legend', child: Text('Icon legend')),
                         if (exportInMenu) ...[
                           const PopupMenuItem(value: 'export', child: Text('Export artwork')),
-                          if (widget.mode == null) const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
+                          if (widget.mode == null && !_hasViews) const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
                           if (_allowsTimeline) const PopupMenuItem(value: 'export-animation', child: Text('Export animation')),
                           if (_allowsTimeline && doc.videoEdit == null && doc.hasAnimationTimeline)
                             const PopupMenuItem(value: 'export-sheet', child: Text('Sprite sheet')),
@@ -4490,8 +4492,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                if (widget.book case final book? when !_replacing && !_controlsHidden && _strokeViewport == null && _photoSession == null)
-                  PageControls(book: book, desk: _pages, turn: _turnPage, manage: _managePages, add: ()=>_changePage(()=>book.edit('add'))),
+                if (widget.book case final book? when (!_hasViews || widget.mode != ProjectMode.animation) && !_replacing && !_controlsHidden && _strokeViewport == null && _photoSession == null)
+                  PageControls(
+                    book: book, desk: _pages, turn: _turnPage, manage: _managePages,
+                    add: () => _changePage(() => book.edit('add')),
+                    viewIcon: !_hasViews ? null : switch (widget.mode) {
+                      ProjectMode.comic => Icons.menu_book_outlined,
+                      ProjectMode.prototype => Icons.account_tree_outlined,
+                      _ => Icons.layers_outlined,
+                    },
+                    chooseView: () => _canvasAction('canvas-views'),
+                  ),
                 if (error != null && _strokeViewport == null) Text(error!),
                 if (_replacing && !tablet)
                   const Spacer()

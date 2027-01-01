@@ -279,7 +279,25 @@ Future<void> exportGallerySelection(
   BuildContext context,
   List<GalleryProject> projects, {
   GalleryLayout? layout,
-}) {
+}) async {
+  for (final project in projects) {
+    if (!await Directory('${project.directory.path}/canvas-views-v1').exists()) continue;
+    if (!context.mounted) return;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Export original page only?'),
+        content: const Text('For canvases with multiple views, the gallery exports only the original page. Other pages, reading order and links stay in TipStroke. Open another page to export its artwork.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continue')),
+        ],
+      ),
+    );
+    if (accepted != true) return;
+    break;
+  }
+  if (!context.mounted) return;
   final byId = {for (final project in projects) project.id: project};
   final ordered = <GalleryProject>[];
   final stacks = <ProjectPackageStack>[];

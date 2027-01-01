@@ -45,10 +45,11 @@ class PageBook {
   }
 
   bool _shared = false;
+  String? _canvasAnchor;
   bool get sharedPages => _shared;
   File get _header => File('${directory.path}/${sharedPages ? 'comic-index' : 'pages'}.json');
   File _blockFile(String id) => File('${directory.path}/order/${_id(id)}');
-  Directory folder(String id) =>
+  Directory folder(String id) => id == _canvasAnchor ? directory.parent :
       Directory('${directory.path}/${sharedPages ? 'projects' : 'pages'}/${_id(id)}');
   File artwork(String id) => File('${folder(id).path}/sketch.bin');
   int get count => _blocks.fold(0, (n, b) => n + b.count);
@@ -81,7 +82,7 @@ class PageBook {
 
   // A board owns page lifetime. Comic mode owns its reading order, layout
   // and shared palette only. Alternate layouts never enter this list.
-  static Future<PageBook> forBoard(Directory root, int width, int height, List<String> pages) async {
+  static Future<PageBook> forBoard(Directory root, int width, int height, List<String> pages, {String? canvasAnchor}) async {
     final live = pages.map(_id).toSet();
     if (live.isEmpty || live.length != pages.length) throw const FormatException('Invalid board pages.');
     final fresh = PageBook._(root).._shared = true;
@@ -89,6 +90,7 @@ class PageBook {
     final book = existing ? await open(root, shared: true) : (fresh
       ..width = width ..height = height ..layout = PageLayout.right
       ..currentId = pages.first ..selected = 0 .._blocks = []);
+    book._canvasAnchor = canvasAnchor;
     if (book.width != width || book.height != height) {
       throw const FormatException('Comic page dimensions changed.');
     }

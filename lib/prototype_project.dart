@@ -152,13 +152,42 @@ class PrototypeProject {
   // Null preserves the legacy board's original timeline preferences.
   ProjectMode? _mode;
   ProjectMode? get mode => _mode;
-  Future<void> activate(ProjectMode value) => _edit((draft) {
+  Future<void> activate(ProjectMode? value) => _edit((draft) {
     draft._mode = value;
   });
 
   Future<PageBook> comic() => PageBook.forBoard(
-    directory, width, height, [for (final p in pages) p.id],
+    directory, width, height, [for (final p in pages) p.id], canvasAnchor: _canvas ? anchor : null,
   );
+  // The anchor is virtual. The original drawing stays in its gallery folder.
+  // Only opt-in sidecars may reference it. A normal board cannot address its parent.
+  static const anchor = '00000000000000000000000000000000';
+  bool _canvas = false;
+  static Directory views(Directory root) => Directory('${root.path}/canvas-views-v1');
+  static Future<PrototypeProject> attach(Directory root, String title, int width, int height) async {
+    _size(width,height);
+    final dir = views(root);
+    if (!await File('${root.path}/sketch.bin').exists()) {
+      throw StateError('Save the drawing first.');
+    }
+    if (await File('${dir.path}/prototype.json').exists()) {
+      final board = await open(dir, canvas:true);
+      if (board.width!=width || board.height!=height) throw StateError('Page dimensions differ from the original canvas.');
+      return board;
+    }
+    if (await dir.exists()) throw StateError('The view index is missing. Original artwork preserved.');
+    final pending=await root.createTemp('.new-views-');
+    try {
+      final board=PrototypeProject._(pending,title,width,height,anchor,
+        [PrototypePage(anchor,'Page 1',Offset.zero,[])]).._canvas=true;
+      await board._store.initialize();
+      await board._edit((_) {});
+      await pending.rename(dir.path);
+    } finally {
+      if(await pending.exists()) await pending.delete(recursive:true);
+    }
+    return open(dir,canvas:true);
+  }
   final _staged = <GalleryProject>[];
 
   // Bound the UTF-8 index, not the number of screens or interactions.
@@ -192,7 +221,7 @@ class PrototypeProject {
     final ids = pages.map((p) => p.id).toSet();
     final artworkIds = {...ids};
     final links = <String>{};
-    if (ids.length != pages.length ||
+    if ((_canvas && !ids.contains(anchor)) || ids.length != pages.length ||
         !ids.contains(start) ||
         !ids.every(_validId.hasMatch)) {
       throw const FormatException('Invalid prototype page index.');
@@ -367,9 +396,10 @@ class PrototypeProject {
     return header.readAsString();
   }
 
-  static Future<PrototypeProject> open(Directory directory) async {
+  static Future<PrototypeProject> open(Directory directory,{bool canvas=false}) async {
     final text = await _readHeader(File('${directory.path}/prototype.json'));
     final data = jsonDecode(text);
+    if (canvas != (data is Map && data['canvasViews']==1)) throw const FormatException('Unexpected canvas index.');
     if (data
         case {
           'version': int version,
@@ -388,6 +418,7 @@ class PrototypeProject {
           start,
           pages.map(PrototypePage._read).toList(),
         )
+        .._canvas = canvas
         .._published = text
         .._mode = data['activeMode'] == null ? null : ProjectMode.values.byName(data['activeMode'])
         .._version = version
@@ -447,6 +478,7 @@ class PrototypeProject {
 
   File _file(String id) {
     if (!_validId.hasMatch(id)) throw const FormatException('Invalid page ID.');
+    if (_canvas && id==anchor) return File('${directory.parent.path}/sketch.bin');
     return File('${directory.path}/projects/$id/sketch.bin');
   }
 
@@ -481,7 +513,7 @@ class PrototypeProject {
     final temp = File('$path.${PageBook.newId()}.tmp');
     final draft = PrototypeProject._(directory, title, width, height, start, [
       for (final p in pages) p._draft(),
-    ]).._version = _version.._mode = _mode;
+    ]).._version = _version.._mode = _mode.._canvas = _canvas;
     try {
       if ((await _header.exists() ? await _readHeader(_header) : null) !=
           _published) {
@@ -491,6 +523,7 @@ class PrototypeProject {
       draft._validate();
       final text = jsonEncode({
         'version': draft._version,
+        if (_canvas) 'canvasViews':1,
         if (draft._mode != null) 'activeMode': draft._mode!.name,
         'title': draft.title,
         'width': width,
@@ -588,6 +621,7 @@ class PrototypeProject {
     Offset at, {
     PrototypePage? source,
   }) async {
+    if (_canvas && source?.id==anchor) throw StateError('Cannot duplicate the canvas into itself.');
     late PrototypePage added;
     await _edit((draft) async {
       final item = source == null
@@ -627,6 +661,7 @@ class PrototypeProject {
   ];
 
   Future<void> remove(String id) async {
+    if (_canvas && id==anchor) throw StateError('Keep the original drawing.');
     if (pages.length == 1) throw StateError('Keep at least one page.');
     final items = await _drawings(id);
     await _edit((draft) {
@@ -652,7 +687,7 @@ class PrototypeProject {
 
   Future<void> rename(String id, String title) async {
     final name = _name(title);
-    final items = await _drawings(id);
+    final items = _canvas && id==anchor ? <GalleryProject>[] : await _drawings(id);
     await _edit((draft) {
       draft.page(id).title = name;
     });

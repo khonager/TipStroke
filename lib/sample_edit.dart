@@ -15,6 +15,8 @@ class SampleEdit {
   File get _name => File('${directory.path}/name.txt');
   File get _view => File('${directory.path}/$_marker');
 
+  static bool isViewing(Directory directory) => _active.containsKey(directory.absolute.path);
+
   static SketchStore storeFor(File file, PageBook? book) {
     final session = _active[(book?.directory ?? file.parent).absolute.path];
     if (session == null) return SketchStore(file);

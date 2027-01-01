@@ -224,10 +224,13 @@ class PageControls extends StatelessWidget {
     required this.turn,
     required this.manage,
     required this.add,
+    this.viewIcon, this.chooseView,
   });
   final PageBook book;
   final GlobalKey<PageDeskState> desk;
   final ValueChanged<int> turn;
+  final IconData? viewIcon;
+  final VoidCallback? chooseView;
   final VoidCallback manage, add;
   @override
   Widget build(BuildContext context) {
@@ -263,6 +266,9 @@ class PageControls extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (viewIcon case final icon?)
+            IconButton(tooltip: 'Switch canvas view', onPressed: chooseView,
+              icon: UprightControl(child: TipIcon(icon))),
           rtl ? next : previous,
           GestureDetector(
             onHorizontalDragStart: vertical
