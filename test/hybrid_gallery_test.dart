@@ -212,7 +212,7 @@ void main() {
     }))!;
     await _home(t,support,const Size(860,900),target:album);
     Future<void> menu() async {
-      await t.tap(find.byTooltip('New drawing'));
+      await t.tap(find.text('New drawing'));
       await _ready(t,find.text('Single canvas'));
       await t.tap(find.text('Single canvas'));
       await t.pumpAndSettle();
@@ -224,12 +224,13 @@ void main() {
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       await t.tap(find.text('Cancel'));
-      await _ready(t,find.byTooltip('New drawing'));
+      await _ready(t,find.text('New drawing'));
     }
     await menu();
     await cancel();
-    await t.tap(_key(album));
+    await t.tap(find.text('Collection'));
     await _ready(t,find.text('First'));
+    await t.pumpAndSettle();
     await menu();
     await cancel();
     for (final name in ['Adaptive Hybrid','Prototype · linked pages']) {
