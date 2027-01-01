@@ -35,8 +35,8 @@ extension _HybridGroup on _GalleryPageState {
     }
   }
 
-  Future<void> _createHybrid(String name, {bool adaptive = false}) async {
-    final created = await _hybrids.create(name, adaptive: adaptive, publish: _publishNew);
+  Future<void> _createHybrid(String name) async {
+    final created = await _hybrids.create(name, adaptive: true, publish: _publishNew);
     try {
       if (mounted) await _visitHybrid(context, _hybrids, created.id);
     } finally {
@@ -48,7 +48,7 @@ extension _HybridGroup on _GalleryPageState {
     final name = await _name(
       'New Hybrid',
       'Create',
-      HybridProjects.nextTitle(_canvases),
+      HybridProjects.nextTitle(_canvases, adaptive: true),
     );
     if (mounted && name != null) await _createHybrid(name);
   });
@@ -179,11 +179,11 @@ class _HybridShelfState extends State<_HybridShelf> {
       builder: (_) => _NameDialog(
         title: 'New Hybrid',
         action: 'Create',
-        value: HybridProjects.nextTitle(_items),
+        value: HybridProjects.nextTitle(_items, adaptive: true),
       ),
     );
     if (!mounted || name == null) return;
-    final item = await widget.projects.create(name);
+    final item = await widget.projects.create(name, adaptive: true);
     if (mounted) await _visitHybrid(context, widget.projects, item.id);
   });
 

@@ -122,8 +122,8 @@ void main() {
       await _ready(t, find.text('Pixel canvas'));
       await t.tap(find.text('Pixel canvas'));
       await t.pumpAndSettle();
-      expect(find.text('Hybrid · open canvas'), findsWidgets);
-      await t.tap(find.text('Adaptive Hybrid').last);
+      expect(find.text('Hybrid · open canvas'), findsNothing);
+      await t.tap(find.text('Hybrid').last);
       await t.pumpAndSettle();
       expect(find.textContaining('working resolution'), findsOneWidget);
       final field = find.widgetWithText(TextField, 'Drawing name');

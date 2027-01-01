@@ -16,9 +16,8 @@ Future<NewDrawing?> showNewDrawingDialog(
   Future<void> Function()? fromImage,
   Future<void> Function(NewDrawing)? fromVector,
   Future<void> Function(NewDrawing)? standalonePrototype,
-  Future<void> Function(String, {required bool adaptive})? fromHybrid,
-  String hybridTitle = 'Hybrid canvas',
-  String adaptiveTitle = 'Adaptive Hybrid',
+  Future<void> Function(String)? fromHybrid,
+  String hybridTitle = 'Adaptive Hybrid',
   bool prototypeOnly = false,
 }) async {
   final display = View.of(context).physicalSize;
@@ -28,7 +27,7 @@ Future<NewDrawing?> showNewDrawingDialog(
   await presets.load();
   if (!context.mounted) return null;
   bool imageRequested = false, vectorRequested = false, prototypeRequested = false;
-  ({String name, bool adaptive})? hybridRequested;
+  String? hybridRequested;
   final choice = await showDialog<NewDrawing>(
     context: context,
     builder: (dialog) => _NewDrawingDialog(
@@ -37,7 +36,6 @@ Future<NewDrawing?> showNewDrawingDialog(
       budget,
       prototypeOnly: prototypeOnly,
       hybridTitle: hybridTitle,
-      adaptiveTitle: adaptiveTitle,
       onHybrid: fromHybrid == null
           ? null
           : (choice) => hybridRequested = choice,
@@ -53,10 +51,7 @@ Future<NewDrawing?> showNewDrawingDialog(
   );
   if (imageRequested && context.mounted) await fromImage!();
   if (hybridRequested != null && context.mounted) {
-    await fromHybrid!(
-      hybridRequested!.name,
-      adaptive: hybridRequested!.adaptive,
-    );
+    await fromHybrid!(hybridRequested!);
     return null;
   }
   if (prototypeRequested && choice != null && context.mounted) {
@@ -80,14 +75,13 @@ class _NewDrawingDialog extends StatefulWidget {
     this.onPrototype,
     this.onHybrid,
     required this.hybridTitle,
-    required this.adaptiveTitle,
     required this.prototypeOnly,
   });
   final int budget;
   final VoidCallback? fromImage, onVector, onPrototype;
   final bool prototypeOnly;
-  final ValueChanged<({String name, bool adaptive})>? onHybrid;
-  final String hybridTitle, adaptiveTitle;
+  final ValueChanged<String>? onHybrid;
+  final String hybridTitle;
   final CanvasPresets preferences;
   final List<DrawingPreset> builtIns;
   @override
@@ -102,11 +96,8 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
       presetName = TextEditingController();
   PageLayout? pageLayout;
   bool vector = false;
-  String? hybridKind;
-  bool get hybrid => hybridKind != null;
-  bool get adaptive => hybridKind == 'adaptive';
-  String get hybridTitle =>
-      adaptive ? widget.adaptiveTitle : widget.hybridTitle;
+  bool hybrid = false;
+  String get hybridTitle => widget.hybridTitle;
   // The separate compatibility dialog retains standalone boards and books.
   bool get standalone => widget.onPrototype != null;
   late bool prototype = widget.prototypeOnly || standalone;
@@ -386,7 +377,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
     final projectKind = DropdownButtonFormField<String>(
       isExpanded: true,
       initialValue:
-          hybridKind ??
+          hybrid ? 'hybrid' :
           (prototype
               ? 'prototype'
               : vector
@@ -401,13 +392,8 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
       ),
       items: [
         if (!standalone) const DropdownMenuItem(value: 'single', child: Text('Pixel canvas')),
-        if (widget.onHybrid != null) ...[
-          const DropdownMenuItem(value: 'hybrid', child: Text('Hybrid · open canvas')),
-          const DropdownMenuItem(
-            value: 'adaptive',
-            child: Text('Adaptive Hybrid'),
-          ),
-        ],
+        if (widget.onHybrid != null)
+          const DropdownMenuItem(value: 'hybrid', child: Text('Hybrid')),
         if (standalone || widget.prototypeOnly)
           const DropdownMenuItem(value: 'prototype', child: Text('Prototype · linked pages')),
         if (widget.onVector != null)
@@ -420,9 +406,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
           : (value) => setState(() {
               final defaultName =
                   name.text == (hybrid ? hybridTitle : 'Untitled');
-              hybridKind = value == 'hybrid' || value == 'adaptive'
-                  ? value
-                  : null;
+              hybrid = value == 'hybrid';
               if (defaultName) name.text = hybrid ? hybridTitle : 'Untitled';
               vector = value == 'vector';
               prototype = value == 'prototype';
@@ -465,11 +449,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                   children: [
                     nameField, projectKind,
                     const SizedBox(height: 16),
-                    Text(
-                      adaptive
-                          ? 'The pressure-sensitive pen and shapes scale freely. Watercolor mixes at working resolution and can look softer when enlarged.'
-                          : 'Draw beyond the screen with scalable lines and watercolor. No fixed canvas size.',
-                    ),
+                    const Text('The pressure-sensitive pen and shapes scale freely. Watercolor mixes at working resolution and can look softer when enlarged.'),
                     const SizedBox(height: 8),
                     Text('Experimental · Saved separately in Hybrid on this device.',
                         style: Theme.of(context).textTheme.bodySmall),
@@ -527,10 +507,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
               : () {
                   if (hybrid) {
                     final title = name.text.trim();
-                    widget.onHybrid!((
-                      name: title.isEmpty ? hybridTitle : title,
-                      adaptive: adaptive,
-                    ));
+                    widget.onHybrid!(title.isEmpty ? hybridTitle : title);
                     Navigator.pop(context);
                     return;
                   }

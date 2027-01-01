@@ -164,15 +164,16 @@ void main() {
       await _ready(t, find.text('Pixel canvas'));
       await t.tap(find.text('Pixel canvas'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Hybrid · open canvas').last);
+      await t.tap(find.text('Hybrid').last);
       await t.pumpAndSettle();
       expect(find.text('Width'), findsNothing);
-      expect(t.widget<TextField>(field).controller!.text, 'Hybrid canvas');
+      expect(t.widget<TextField>(field).controller!.text, 'Adaptive Hybrid');
       await t.enterText(field, 'Line study');
       await t.tap(find.text('Create'));
       await _ready(t, _key('hybrid-ready'));
       final editor = t.widget<HybridEditor>(find.byType(HybridEditor));
       expect(editor.title, 'Line study');
+      expect(editor.adaptive, isTrue);
       final pad = find.byType(WorldPad);
       expect(t.getRect(pad), const Rect.fromLTWH(0, 0, 390, 844));
       final book = t.widget<WorldPad>(pad).book;
@@ -247,7 +248,9 @@ void main() {
       expect(find.text('Prototype · linked pages'),findsNothing);
       expect(find.textContaining('Pages · '),findsNothing);
       expect(find.text('Animation'),findsNothing);
-      for (final label in ['Pixel canvas','Hybrid · open canvas','Adaptive Hybrid','Vector · SVG']) {
+      expect(find.text('Hybrid · open canvas'),findsNothing);
+      expect(find.text('Adaptive Hybrid'),findsNothing);
+      for (final label in ['Pixel canvas','Hybrid','Vector · SVG']) {
         expect(find.text(label),findsWidgets);
       }
     }
@@ -264,7 +267,7 @@ void main() {
     await t.pumpAndSettle();
     await menu();
     await cancel();
-    for (final name in ['Adaptive Hybrid','Prototype · linked pages']) {
+    for (final name in ['Hybrid','Prototype · linked pages']) {
       final proto = name.startsWith('Prototype');
       if (proto) {
         await t.tap(find.byTooltip('Gallery options'));
@@ -295,9 +298,9 @@ void main() {
       expect((await projects.list()).length,2);
     });
     await _home(t,support,const Size(860,900),target:album);
-    expect(find.text('Inside Adaptive Hybrid'),findsNothing);
+    expect(find.text('Inside Hybrid'),findsNothing);
     await t.tap(_key(album));
-    await _ready(t,find.text('Inside Adaptive Hybrid'));
+    await _ready(t,find.text('Inside Hybrid'));
     expect(find.text('Inside Prototype · linked pages'),findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
@@ -394,6 +397,7 @@ void main() {
     const mouse = PointerDeviceKind.mouse;
     await t.tap(_key('gallery-hybrid:${item.id}'), kind: mouse);
     await _ready(t, _key('hybrid-ready'));
+    expect(t.widget<HybridEditor>(find.byType(HybridEditor)).adaptive,isFalse);
     expect(
       t.widget<HybridEditor>(find.byType(HybridEditor)).directory.path,
       item.canvas.path,

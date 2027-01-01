@@ -286,7 +286,7 @@ final class FlutterGalleryTests: XCTestCase {
         ).firstMatch
         ready(layout)
         layout.tap()
-        tap("Hybrid · open canvas")
+        tap("Hybrid")
         tap("Create")
         tap("Watercolor Wash")
         let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: 0.5))

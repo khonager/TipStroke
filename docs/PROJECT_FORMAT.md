@@ -12,7 +12,7 @@ A single import or export is limited to 4,194,304 sheet pixels, 8,192 pixels per
 
 ## Adaptive Hybrid
 
-Choose **New drawing → Canvas type → Adaptive Hybrid** in Development. This opt-in experiment uses a separate `hybrid-v1/ah-…` folder with `format` set to `adaptive-1`. Its `tip-world-adaptive-1` store uses format 2 checkpoints. Older builds skip these gallery entries. Existing Pixel and Hybrid projects retain their previous formats.
+Choose **New drawing → Canvas type → Hybrid** in Development. This opt-in experiment uses a separate `hybrid-v1/ah-…` folder with `format` set to `adaptive-1`. Its `tip-world-adaptive-1` store uses format 2 checkpoints. Older builds skip these gallery entries. Existing Pixel and Hybrid projects retain their previous formats.
 
 Each wash records the world samples, pen axes, timing, color, brush recipe, seed and its world-aligned working grid. A sample spans a power-of-two distance chosen from the screen density and complete brush footprint. Adjusting the sample spacing keeps the grid within 64 tiles of 128 × 128 samples. The brush can extend beyond the screen. When a path outgrows its grid the complete contact is replayed on a fitting grid. There is no later native-area paint pass. A busy pen may briefly show the thin input trace while earlier contacts finish.
 
@@ -26,7 +26,7 @@ The export crop is the visible world rectangle. 1× corresponds to its physical 
 
 ## Experimental Hybrid canvas
 
-In a Development build, choose **New drawing → Canvas type → Hybrid · open canvas**. Each canvas has its own local directory under `hybrid-v1/h-<32 hexadecimal digits>`. The index checks the directory ID and metadata version before opening, renaming or deleting. The gallery never passes these directories to the regular drawing reader. Stable does not list them. Switching channels is an in-place app update only when the signer matches and the build number advances. Uninstalling can erase local projects.
+Existing fixed-density Hybrid drawings still open with their original engine. New Hybrid drawings always use Adaptive. Each canvas has its own local directory under `hybrid-v1/h-<32 hexadecimal digits>`. The index checks the directory ID and metadata version before opening, renaming or deleting. The gallery never passes these directories to the regular drawing reader. Stable does not list them. Switching channels is an in-place app update only when the signer matches and the build number advances. Uninstalling can erase local projects.
 
 Each completed contact publishes immutable objects and a checksummed pointer to the active history. The reader checks the newest of two alternating heads and can recover a prior complete checkpoint. A single writer owns a canvas. Restart may lose an uncommitted contact. Undo/redo moves the history cursor. Object and history storage can grow over time. The gallery cover and camera are derived or optional. Neither is an artwork backup.
 
