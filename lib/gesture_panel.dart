@@ -78,6 +78,7 @@ Future<void> showGestureSettings(
   TipAdjustments tips, {
   Directory? progressRoot,
   SettingsSection? initial,
+  ValueChanged<bool>? onSizeUnit,
 }) {
   var section = initial;
   return showEditorSheet<void>(
@@ -139,7 +140,13 @@ Future<void> showGestureSettings(
                   tips.useScreenSize,
                 );
                 if (screen != null && context.mounted) {
-                  setState(() => tips.useScreenSize = screen);
+                  setState(() {
+                    if (onSizeUnit == null) {
+                      tips.useScreenSize = screen;
+                    } else {
+                      onSizeUnit(screen);
+                    }
+                  });
                 }
               },
             ),

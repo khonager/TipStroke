@@ -229,6 +229,18 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining('Watercolor Wash · Adaptive'), findsOneWidget);
       await ink(0, 2);
+      final beforeLock = t.widget<WorldPad>(pad).width;
+      await t.tap(_key('hybrid-adjust'));
+      await t.pumpAndSettle();
+      await t.tap(_key('lock-screen'));
+      await t.pumpAndSettle();
+      expect(t.widget<WorldPad>(pad).screenWidth, isTrue);
+      expect(
+        t.widget<WorldPad>(pad).width / state().zoom,
+        closeTo(beforeLock, 1e-6),
+      );
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       final a = await t.startGesture(center - const Offset(96, 0), pointer: 41);
       final b = await t.startGesture(center + const Offset(96, 0), pointer: 42);
       await a.moveTo(center - const Offset(24, 0));
@@ -300,6 +312,11 @@ void main() {
       expect(restored.adaptive, isTrue);
       expect(restored.length, 2);
       expect(t.widget<WorldPad>(pad).wash, isTrue);
+      expect(t.widget<WorldPad>(pad).screenWidth, isTrue);
+      expect(
+        t.widget<WorldPad>(pad).width / state().zoom,
+        closeTo(beforeLock * 4, 1e-6),
+      );
       expect(state().zoom, closeTo(.25, 1e-6));
       await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await t.sendKeyEvent(LogicalKeyboardKey.keyZ);

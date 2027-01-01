@@ -17,6 +17,7 @@ Future<bool> showQuickTipAdjustments(
   required int color,
   required VoidCallback changed,
   ValueChanged<int>? selectInk,
+  Widget Function(VoidCallback refresh)? lockControl,
 }) async {
   final original = brush.preferences();
   final history = StudioHistory();
@@ -92,6 +93,7 @@ Future<bool> showQuickTipAdjustments(
                     color: color,
                     height: 48,
                   ),
+                  if (lockControl != null) lockControl(() => refresh(() => revision++)),
                   if (recipes.isNotEmpty)
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,

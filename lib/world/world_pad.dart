@@ -47,6 +47,7 @@ class WorldPad extends StatefulWidget {
     required this.color,
     required this.width,
     this.rectangle = false,
+    this.screenWidth = false,
     this.onCamera,
     this.onFirstView,
     this.initialCenter = Offset.zero,
@@ -58,7 +59,7 @@ class WorldPad extends StatefulWidget {
        assert(initialZoom > 0 && initialZoom < double.infinity);
 
   final WorldBook book;
-  final bool wash, rectangle;
+  final bool wash, rectangle, screenWidth;
   final LibraryBrush? brush;
   LibraryBrush get pigmentTip =>
       book.adaptive && wash && brush != null ? brush! : _wash;
@@ -666,7 +667,12 @@ class WorldPadState extends State<WorldPad> {
       }
       if (e.buttons != kPrimaryButton) return;
     }
-    final c = _drawing = _Contact(++_number, e, widget);
+    final c = _drawing = _Contact(
+      ++_number,
+      e,
+      widget,
+      widget.screenWidth ? widget.width / zoom : widget.width,
+    );
     widget.onEvent?.call('down', c.id);
     if (widget.book.adaptive && c.wash) {
       c.window = AdaptiveWindow.fit(visibleArea, zoom * _dpr, c.width);
@@ -1031,16 +1037,16 @@ class _Painter extends CustomPainter {
 class _Contact {
   // The live worker and its final command must keep the same tool.
   final LibraryBrush brush;
-  _Contact(this.id, PointerDownEvent e, WorldPad pad)
+  _Contact(this.id, PointerDownEvent e, WorldPad pad, double diameter)
     : pointer = e.pointer,
       start = e.timeStamp.inMicroseconds,
-      width = pad.width,
+      width = diameter,
       color = pad.color,
       wash = pad.wash,
       brush = pad.pigmentTip,
       rectangle = pad.rectangle,
       guidePaint = (Paint()
-        ..strokeWidth = pad.width
+        ..strokeWidth = diameter
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
         ..color = AppAccents.processingTrail);

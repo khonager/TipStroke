@@ -76,6 +76,7 @@ import 'brush_catalog.dart';
 import 'brush_preferences.dart';
 import 'tip_controls.dart';
 import 'quick_tip_adjustments.dart';
+import 'size_lock.dart';
 import 'branch_picker.dart';
 import 'tip_adjustment_stamp.dart';
 import 'tool_dock.dart';
@@ -2216,6 +2217,25 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (mounted && choice != null) await _chooseDrawingTool(choice);
   }
 
+  double get _tipScale {
+    final paper = surface.currentState;
+    return paper == null ? 1 : paper.base * paper.zoom;
+  }
+
+  void _switchSizeUnit(bool screen) {
+    if (screen == doc.tips.useScreenSize || doc.wetStroke) return;
+    if (doc.supportsScreenSize && doc.activePixelTip == null) {
+      final next = convertedSize(doc.size, _tipScale, screen);
+      if (next < 1 || next > 65536) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Adjust size or zoom before switching to keep the same width.')));
+        return;
+      }
+      doc.changeTipSize(next);
+    }
+    setState(() => doc.tips.useScreenSize = screen);
+  }
+
   Future<void> _adjustTip({bool fromRail = false, BuildContext? anchor, bool studio = false}) async {
     if (_awaitingInk && !await _afterInk()) return;
     if (anchor != null && !anchor.mounted) return;
@@ -2247,6 +2267,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           brush: brush,
           color: _eraserSelected ? 0xffffffff : doc.color,
           selectInk: _eraserSelected ? null : _tipInkSelection,
+          lockControl: doc.supportsScreenSize && doc.activePixelTip == null
+              ? (refresh) => SizeLock(
+                  screen: doc.tips.useScreenSize, value: doc.size, scale: _tipScale,
+                  changed: (screen) {
+                    _switchSizeUnit(screen);
+                    refresh();
+                  },
+                ) : null,
           changed: () => setState(() {
             doc.size = brush.size;
             _tunedTipRevisions[brush.id] = ++_brushPreviewRevision;
@@ -2970,12 +2998,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (v == 'brush-size-unit' && brushPrefs != null) {
       final screen = await chooseBrushSizeUnit(context, doc.tips.useScreenSize);
       if (screen == null || !mounted) return;
-      setState(() => doc.tips.useScreenSize = screen);
+      _switchSizeUnit(screen);
       await _saveBrushPreferences();
     } else if (v == 'export-settings') {
       await showExportSettings(context);
     } else if (v == 'gestures' && brushPrefs != null) {
       await showGestureSettings(surface.currentContext ?? context, brushPrefs!.gestures, doc.tips,
+          onSizeUnit: _switchSizeUnit,
           progressRoot: recording?.settingsRoot, initial: SettingsSection.gestures);
       await recording?.reloadSettings();
       if (!mounted) return;
