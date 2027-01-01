@@ -299,6 +299,8 @@ class WorldPadState extends State<WorldPad> {
           color: c.color,
           seed: c.id,
           pigment: handoff.base,
+          relative: !overscreen && handoff.base.isNotEmpty &&
+              book.hasOtherPitch(w, visibleArea),
           crop: overscreen
               ? WetCrop.inside(
                   w.grid,
