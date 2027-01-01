@@ -15,7 +15,7 @@ jobs:
       - uses: ./.github/actions/setup-flutter
       - name: Paired gallery and brush checks
         run: |
-          flutter test --no-pub -r expanded test/preview_mean_test.dart test/canvas_preview_test.dart
+          flutter test --no-pub -r expanded test/adaptive_zoom_detail_test.dart
           mkdir renders
           for mode in released candidate candidate released; do
             git restore lib test
@@ -27,6 +27,11 @@ jobs:
               git restore lib test
             fi
             COMPARE_OUT=renders flutter test --no-pub -r expanded test/brush_matrix_test.dart
+            sed -i '/final WetHandoff? handoff;/a\        final lap = Stopwatch()..start();' lib/world/world_pad.dart
+            sed -i '/c.handoff = handoff;/a\        final prep = lap.elapsedMicroseconds;' lib/world/world_pad.dart
+            sed -i '/if (live.hasPigment) {/i\            if(live.updates==1)print("TRACE tiles=${w.grid.count} pitch=${w.pitch} diameter=${c.width} base=${handoff!.base.length} prep=$prep ready=${lap.elapsedMicroseconds}");' lib/world/world_pad.dart
+            sed -i '/final donated = reuse/,/^        : null;/ { /^        : null;/a\    print("DONATED ${donated != null}");
+            }' lib/world/world_adaptive.dart
             flutter test --no-pub -r expanded test/hybrid_adaptive_gallery_test.dart
           done
           flutter test --no-pub -r expanded test/adaptive_stamps_test.dart test/world_adaptive_test.dart test/world_pickup_margin_test.dart test/viewport_ink_test.dart

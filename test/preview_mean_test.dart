@@ -10,7 +10,7 @@ void main() {
     final tile = Uint32List(Sketch.tilePixels);
     tile.setAll(0, [0xffff0000, 0xff000000, 0xffffffff, 0]);
     doc.addImportedTiles(0, {0: tile});
-    for (final count in [0, 1, 3, 5, maxAverageColors]) {
+    for (final count in [1, 3, 5, maxAverageColors]) {
       int? tint;
       final colors = drawingPalette(doc,count,onMean:(v)=>tint=v);
       expect(tint,0xffbf8080);

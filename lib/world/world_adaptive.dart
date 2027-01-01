@@ -26,10 +26,10 @@ final class AdaptiveWindow {
     // paint recipes fit this margin, including rotated square masks.
     final r = area.inflate(diameter * .75);
     var step = sampling(density);
-    // Keep a sample within 1.5 display pixels near a density transition.
-    // Only promote small contacts on compact windows (512 Ki samples).
-    // Never change a recorded pitch or enlarge an already expensive contact.
-    if (step * density >= 1.5 && diameter <= 64 * step) {
+    // When zooming out, avoid a nearly two-display-pixel sample if the
+    // finer lattice fits 512 Ki samples and a 128-sample brush footprint.
+    // Never supersample past native density or change a recorded grid.
+    if (step > 1 && step * density >= 1.5 && diameter <= 64 * step) {
       final fine = _fit(r, step / 2);
       if (fine != null && fine.grid.count <= 32) {
         return fine;
@@ -449,6 +449,7 @@ class _Adaptive {
     void Function() guard,
   ) async {
     final out = <int, Uint32List>{};
+    if (_active.isEmpty) return out;
     for (int i = 0; i < window.grid.count; i++) {
       final key = window.cell(i);
       if (!_index.overlaps(key.area)) continue;
