@@ -206,7 +206,8 @@ extension _GalleryGrid on _GalleryPageState {
       }
       final fields = inSamples ? defaultGalleryFields : _infoFields;
       final details = DrawingFactsLabel.lines(fields);
-      final lines = details.length + fields.where(defaultGalleryFields.contains).length;
+      final lines = details.length + (fields.contains(GalleryField.name) || fields.contains(GalleryField.canvasType) ? 1 : 0) +
+          (fields.contains(GalleryField.modified) ? 1 : 0);
       final scaler = MediaQuery.textScalerOf(context);
       final masonry = GalleryMasonryDelegate.forViewport(
         c,
@@ -499,7 +500,7 @@ extension _GalleryGrid on _GalleryPageState {
               children: [
                 Expanded(
                   child: ColoredBox(
-                    color: project == null ? Colors.transparent : const Color(0xff292b30),
+                    color: project == null || project is LinkedProject ? Colors.transparent : const Color(0xff292b30),
                     child:
                         project != null && (project is! LinkedProject || trash) && (!trash || !fullCaption) && !reordering && !selecting
                         ? face
@@ -529,7 +530,23 @@ extension _GalleryGrid on _GalleryPageState {
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (title || project == null) Text(
+                                if (project != null && fields.contains(GalleryField.canvasType))
+                                  SizedBox(
+                                    height: scaler.scale(17),
+                                    child: Row(children: [
+                                      Flexible(
+                                        flex: 0,
+                                        child: FittedBox(fit: BoxFit.scaleDown,
+                                          child: _canvasType(project, _cardInspector(fields))),
+                                      ),
+                                      if (title) Expanded(child: Padding(
+                                        padding: const EdgeInsetsDirectional.only(start: 4),
+                                        child: Text(name, maxLines: 1,
+                                            overflow: TextOverflow.ellipsis, style: nameStyle),
+                                      )),
+                                    ]),
+                                  )
+                                else if (title || project == null) Text(
                                   name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -828,28 +845,34 @@ extension _GalleryGrid on _GalleryPageState {
   );
 }
 
-Widget _boardCover(PrototypeSummary board) => ColoredBox(
-  color: const Color(0xff292b30),
-  child: Stack(fit: StackFit.expand, children: [
-    PrototypeThumbnail(
-      // A page can be redrawn without changing the board index or its date.
-      // Reload only when a fresh catalog replaces this summary.
-      key: ObjectKey(board),
-      artwork: board.startFile,
-    ),
-    Align(
-      alignment: AlignmentDirectional.bottomStart,
-      child: FittedBox(child: DecoratedBox(
-        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(4)),
-        child: const Padding(padding: EdgeInsets.all(5),
-          child: TipIcon(Icons.account_tree_outlined, size: 18, color: Colors.white)),
-      )),
-    ),
-  ]),
+Widget _boardCover(PrototypeSummary board) => PrototypeThumbnail(
+  key: ObjectKey(board),
+  artwork: board.startFile,
 );
 
-/// The front sheet determines the layout. Back sheets may spill into the gaps,
-/// but never across the artwork or captions of surrounding cards.
+Widget _canvasType(GalleryProject project, GalleryInspector inspector) {
+  Widget icon(String label, IconData glyph) => Tooltip(
+    message: label,
+    child: TipIcon(glyph, size: 14),
+  );
+  if (project is LinkedProject) {
+    return project.board == null
+        ? icon(project.hybrid!.adaptive ? 'Adaptive Hybrid' : 'Hybrid', Icons.all_inclusive)
+        : icon('Prototype', Icons.account_tree_outlined);
+  }
+  if (project.book != null) return icon('Comic', Icons.menu_book_outlined);
+  return FutureBuilder<GalleryFacts>(
+    future: inspector.read(project),
+    builder: (_, snapshot) {
+      final facts = snapshot.data;
+      if (facts == null || facts.frames == null) return const SizedBox.shrink();
+      if (facts.frames! > 1) return icon('Animation', Icons.movie_outlined);
+      if (facts.vector) return icon('Vector', Icons.polyline_outlined);
+      return icon('Pixel', Icons.grid_on_outlined);
+    },
+  );
+}
+
 class _StackCover extends StatelessWidget {
   const _StackCover(
     this.members,

@@ -292,7 +292,7 @@ class _HybridEditorState extends State<HybridEditor>
   Future<void> _cover() async {
     try {
       final cover = _file('cover.png');
-      final png = await _surface.currentState?.thumbnail();
+      final png = await _surface.currentState?.thumbnail(fitBounds: true);
       if (png == null) {
         if (_book?.length == 0 && await cover.exists()) await cover.delete();
         return;

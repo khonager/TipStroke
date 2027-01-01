@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 /// Only gallery metadata. The Hybrid editor owns every file under [canvas].
 class HybridProject {
@@ -10,11 +11,13 @@ class HybridProject {
     this.canvas,
     this.modified,
     this.cover,
+    this.aspectRatio,
   );
   final String id, title;
   final Directory canvas;
   final DateTime modified;
   final File? cover;
+  final double aspectRatio;
 
   // Older versions enumerate only h- IDs. They must never mount a working
   // pigment grid as a native-density canvas, even before its first stroke.
@@ -89,12 +92,35 @@ class HybridProjects {
     var modified = await file.lastModified();
     final edited = await (hasCover ? cover.stat() : canvas.stat());
     if (edited.modified.isAfter(modified)) modified = edited.modified;
+    // Read just the PNG signature and IHDR, never open the pigment store.
+    double aspect = 1;
+    if (hasCover) {
+      try {
+        final file = await cover.open();
+        try {
+          final bytes = await file.read(24);
+          if (bytes.length == 24) {
+            final header = ByteData.sublistView(bytes);
+            final w = header.getUint32(16), h = header.getUint32(20);
+            if (header.getUint32(0) == 0x89504e47 &&
+                header.getUint32(12) == 0x49484452 && w > 0 && h > 0) {
+              aspect = w / h;
+            }
+          }
+        } finally {
+          await file.close();
+        }
+      } on FileSystemException {
+        // A cover refresh must not hide an otherwise valid drawing.
+      }
+    }
     return HybridProject._(
       id,
       _title(data['title'] as String),
       canvas,
       modified,
       hasCover ? cover : null,
+      aspect,
     );
   }
 

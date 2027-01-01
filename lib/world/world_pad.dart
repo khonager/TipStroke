@@ -157,17 +157,18 @@ class WorldPadState extends State<WorldPad> {
   }
 
   /// Derived gallery cover. Never draw the uncommitted input guide.
-  Future<Uint8List?> thumbnail() async {
+  Future<Uint8List?> thumbnail({bool fitBounds = false}) async {
     final book = widget.book;
     final bounds = book.contentBounds;
     if (drawing || book.busy || bounds == null || _touches.isNotEmpty)
       return null;
     final area = Rect.fromCenter(
       center: bounds.center,
-      width: bounds.longestSide * 1.12,
-      height: bounds.longestSide * 1.12,
+      width: (fitBounds ? bounds.width : bounds.longestSide) * 1.12,
+      height: (fitBounds ? bounds.height : bounds.longestSide) * 1.12,
     );
-    final art = await book.view(area, 240 / area.width);
+    final scale = 240 / area.longestSide;
+    final art = await book.view(area, scale);
     final recorder = ui.PictureRecorder();
     Canvas(recorder)
       ..drawColor(const Color(0xffffffff), BlendMode.src)
@@ -175,7 +176,8 @@ class WorldPadState extends State<WorldPad> {
     final picture = recorder.endRecording();
     art.dispose();
     try {
-      final image = await picture.toImage(240, 240);
+      final image = await picture.toImage((area.width * scale).ceil().clamp(1,240),
+          (area.height * scale).ceil().clamp(1,240));
       try {
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
         return data?.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);

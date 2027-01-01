@@ -119,7 +119,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   GalleryInspector? _inspector;
   List<GalleryProject>? _inspected;
   GalleryInspector _cardInspector(Set<GalleryField> fields) {
-    final metadata = fields.any((v) => !defaultGalleryFields.contains(v) && v != GalleryField.storage);
+    final metadata = fields.contains(GalleryField.canvasType) || fields.any((v) => !defaultGalleryFields.contains(v) && v != GalleryField.storage);
     final storage = fields.contains(GalleryField.storage);
     if (!identical(_inspected, projects) || _inspector?.metadata != metadata ||
         _inspector?.storage != storage) {

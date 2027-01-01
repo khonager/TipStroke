@@ -36,7 +36,9 @@ class GalleryLayout {
     final saved = data?['fields'];
     fields = saved is List ? {
       for (final field in GalleryField.values)
-        if (saved.contains(field.name)) field,
+        if (saved.contains(field.name) ||
+            (field == GalleryField.canvasType && data?['typeOption'] != true &&
+                saved.contains('name'))) field,
     } : defaultGalleryFields;
     if (data == null) return;
     view = (
@@ -79,6 +81,7 @@ class GalleryLayout {
     final staging = File('${root.path}/organization.json.tmp');
     await staging.writeAsString(
       jsonEncode({
+        'typeOption': true,
         'fields': [for (final field in fields) field.name],
         'sort': view.sort.name,
         'descending': view.descending,
