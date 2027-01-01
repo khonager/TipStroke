@@ -16,7 +16,7 @@ jobs:
           mkdir renders
           dart format test/brush_matrix_test.dart
           base64 -w 3000 test/brush_matrix_test.dart | sed 's/^/FORMAT /'
-          BASELINE=1 COMPARE_OUT=renders flutter test --no-pub -r expanded test/brush_matrix_test.dart
+          COMPARE_OUT=renders flutter test --no-pub -r expanded test/brush_matrix_test.dart
           for f in renders/*64.0.png; do base64 -w 3000 "$f" | sed "s|^|IMG $f |"; done
       - name: Verify gallery and editor entry
         run: flutter test --no-pub -r expanded test/hybrid_adaptive_gallery_test.dart test/adaptive_stamps_test.dart test/world_adaptive_test.dart

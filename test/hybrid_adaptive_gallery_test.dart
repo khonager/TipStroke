@@ -204,6 +204,7 @@ void main() {
       expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
       expect(_key('hybrid-opacity'), findsOneWidget);
       expect(find.textContaining('Moving · Adaptive'), findsOneWidget);
+      final wall=Stopwatch()..start();
       final stamp = await t.startGesture(
         center - const Offset(60, -90),
         kind: PointerDeviceKind.stylus,
@@ -211,11 +212,14 @@ void main() {
       await stamp.moveTo(center + const Offset(60, 90));
       await _wait(t, () => state().liveWashReady);
       expect(book.length, 0);
+      final readyUs=wall.elapsedMicroseconds;
+      wall.reset();
       await stamp.up();
       await _wait(
         t,
         () => !state().pending && !state().refreshing && !book.busy,
       );
+      print('EDITOR withPolling readyUs=$readyUs liftUs=${wall.elapsedMicroseconds} rss=${ProcessInfo.currentRss}');
       expect(book.length, 1);
       await t.tap(find.byTooltip('Undo'));
       await _wait(

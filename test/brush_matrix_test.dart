@@ -66,7 +66,7 @@ void main(){
  final pixelUs=watch.elapsedMicroseconds;
  final truth=Uint32List.fromList(List.generate(65536,(i)=>ref.layerPixel(0,i%256,i~/256)));
  final rows=[truth];
- for(final density in [1.0,.99,.5]){
+ for(final density in [1.0,.99,.99*1.02,.5]){
  final folder=await fixture.temp();
  var book=await WorldBook.open(folder,adaptive:true);
  try{
@@ -87,17 +87,6 @@ void main(){
  }
  await wait(()=>live.updates>0&&live.caughtUp(pts.length));
  final first=watch.elapsedMicroseconds;
- if(name=='Moving'&&width==16&&density==1){
- final raster=ViewportRaster(w.grid,s.brush,width,s.color,s.seed,null,pigment:h.base);
- raster.advance(pts,false,()=>false);
- final bytes=raster.dirty();
- print('RAW ${w.grid.origin} ${live.completedDabs} ${bytes.map((k,v)=>MapEntry(k,v.where((x)=>x!=0).length))}');
- final r=PictureRecorder();final cc=Canvas(r); live.paintWorld(cc);
- final picture=r.endRecording();final full=await picture.toImage(w.grid.width,w.grid.height);
- final bb=(await full.toByteData())!.buffer.asUint8List();
- print('FULL ${bb.where((x)=>x>0).length} ${bb.indexWhere((x)=>x>0)} ${bb.length}');
- full.dispose();picture.dispose();
- }
  final rec=PictureRecorder();
  final c=Canvas(rec);
  c.drawColor(const Color(0xffffffff),BlendMode.src);
@@ -110,8 +99,8 @@ void main(){
  decodeImageFromPixels(baseBytes,256,256,PixelFormat.rgba8888,ready.complete);
  final prior=await ready.future;
  c.drawImage(prior,Offset.zero,Paint());
- c..scale(w.pitch)..translate(-w.grid.origin.dx,-w.grid.origin.dy);
- print('TRANS ${c.getTransform()}'); final painted=live.paintWorld(c);expect(painted,true);
+ c..scale(w.pitch)..translate(w.grid.origin.dx,w.grid.origin.dy);
+ final painted=live.paintWorld(c);expect(painted,true);
  final pic=rec.endRecording();
  final im=await pic.toImage(256,256);
  final rgba=(await im.toByteData())!.buffer.asUint8List();
@@ -136,16 +125,12 @@ void main(){
  err+=(actual-channel(truth[i])).abs();
  if(j<3 && (actual+255-(out[i]>>24)-rgba[i*4+j]).abs()>1)bad=true;
  }
- if(bad){
- if(liveDiff==0)print('PROBE $i ${base[i].toRadixString(16)} ${out[i].toRadixString(16)} ${rgba.sublist(i*4,i*4+4)}');
- liveDiff++;
+ if(bad)liveDiff++;
  }
- }
- print('RED ${[for(int i=0;i<65536;i++)if(rgba[i*4]>rgba[i*4+2])i].length}');
- print('PAIR $name $width $alpha pitch=${w.pitch} changed=$changed diff=$diff live=$liveDiff mae=${err/262144} pixelBothUs=$pixelUs readyUs=$first liftUs=$lift rss=${ProcessInfo.currentRss}');
+ print('PAIR $name $width $alpha density=$density pitch=${w.pitch} changed=$changed diff=$diff live=$liveDiff mae=${err/262144} pixelBothUs=$pixelUs readyUs=$first liftUs=$lift rss=${ProcessInfo.currentRss}');
  expect(changed,greaterThan(0));
- if(density==1)expect(diff,0);
- if(density==1 && !Platform.environment.containsKey('BASELINE'))expect(liveDiff,0);
+ if(w.pitch==1)expect(diff,0);
+ if(w.pitch==1)expect(liveDiff,0);
  final png=await grid.export(book,grid.crop,1);
  await book.undo();expect(await read(book),base);
  await book.redo();await book.close();
