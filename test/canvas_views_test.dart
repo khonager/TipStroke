@@ -1,6 +1,12 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter/services.dart' show FontLoader, MethodChannel;
+import 'package:archive/archive_io.dart';
+import 'package:ink_lab/gallery_export.dart';
+import 'package:ink_lab/canvas_package.dart';
+import 'package:ink_lab/native_package_picker.dart';
+
+import 'dart:convert';
 
 import 'dart:ui' as ui;
 
@@ -99,6 +105,100 @@ void main() {
       expect(check.frameId(1), frame);
       expect(check.frameExposure(1), 7);
     }
+    await board.activate(ProjectMode.prototype);
+    await board.addAlternate(b);
+    await File('${item.directory.path}/private.txt')
+        .writeAsString('not artwork');
+    final attachment = File('${support.path}/transfer.tipstroke');
+    final exported = await encodeGallerySelection(
+      [item],
+      BatchFormat.editable,
+      1024,
+      (_, _) {},
+    );
+    await attachment.writeAsBytes(exported.bytes);
+    if (Platform.environment['CANVAS_CAPTURE'] == '1')
+      await attachment.copy('/tmp/ts-public-roundtrip.tipstroke');
+    final zip = ZipDecoder().decodeBytes(exported.bytes);
+    final header = jsonDecode(
+      utf8.decode(zip.findFile('tipstroke.json')!.content),
+    );
+    expect(header['version'], 3);
+    expect(header['canvases']['0']['renderer'], 'pixel');
+    expect(header.containsKey('drawings'), false);
+    expect(
+      zip.any(
+        (e) => e.name.endsWith('private.txt') || e.name.endsWith('.previous'),
+      ),
+      false,
+    );
+    await expectLater(openNativePackage(attachment), throwsFormatException);
+    final other = GalleryStore(Directory('${support.path}/received'));
+    await other.initialize();
+    Future<void> receive(File file) => visitNativePackage(
+      file,
+      (_, _, _, _) async => fail('flattened'),
+      visitBook: (_, _) async => fail('book'),
+      visitCanvas: (dir, name) async {
+        await other.create(
+          name,
+          initializeDrawing: (file) => restoreCanvas(dir, file.parent),
+        );
+      },
+    );
+    await receive(attachment);
+    final received = (await other.list()).single;
+    final transferred = await PrototypeProject.open(
+      PrototypeProject.views(received.directory),
+      canvas: true,
+    );
+    expect(transferred.mode, ProjectMode.prototype);
+    expect(transferred.targetAt(a, box.center), b);
+    expect(transferred.hasAlternate(b), true);
+    final order = await transferred.comic();
+    expect(order.layout, PageLayout.left);
+    expect(await order.idAt(0), b);
+    expect(order.currentId, book.currentId);
+    for (final id in [a, b]) {
+      expect(
+        await transferred.artwork(id).readAsBytes(),
+        await board.artwork(id).readAsBytes(),
+      );
+    }
+    final d = Sketch();
+    final imported = SketchStore(transferred.artwork(b));
+    await imported.open(d);
+    expect(d.frameDurationUs(1), 125000);
+    expect(d.frameExposure(1), 7);
+    expect(d.frameId(1), frame);
+    expect(d.layerName(1), 'Line art');
+    d.addLayer();
+    d.undo();
+    d.redo();
+    await imported.save(d);
+    final reopened = Sketch();
+    await SketchStore(transferred.artwork(b)).open(reopened);
+    expect(reopened.layerCount, 3);
+    final badOrder = Archive();
+    for (final e in zip) {
+      if (e.name.contains('/order/')) {
+        final order = jsonDecode(utf8.decode(e.content)) as List;
+        order[1] = order[0];
+        badOrder.addFile(ArchiveFile.string(e.name, jsonEncode(order)));
+      } else {
+        badOrder.addFile(e);
+      }
+    }
+    await attachment.writeAsBytes(ZipEncoder().encode(badOrder));
+    await expectLater(receive(attachment), throwsFormatException);
+    expect((await other.list()).length, 1);
+    final broken = Archive();
+    for (final e in zip) {
+      if (!e.name.contains('sketch.bin.tiles/')) broken.addFile(e);
+    }
+    await attachment.writeAsBytes(ZipEncoder().encode(broken));
+    await expectLater(receive(attachment), throwsFormatException);
+    expect((await other.list()).length, 1);
     expect(await item.sketchFile.readAsBytes(), bytes);
     expect((await gallery.list()).single.id, item.id);
     final copy = await gallery.duplicate(item);
@@ -115,6 +215,52 @@ void main() {
       throwsFormatException,
     );
   });
+  test('Mixed selection keeps native drawing, legacy book and multi-view routes distinct', () async {
+    final plain = await gallery.duplicate(item);
+    final book = await gallery.create(
+      'Book',
+      initializeDrawing: (file) async {
+        await PageBook.create(file.parent, 64, 64, PageLayout.down);
+      },
+    );
+    final canvas = await PrototypeProject.attach(
+      item.directory,
+      item.name,
+      320,
+      240,
+    );
+    await canvas.comic();
+    final mixed = await encodeGallerySelection(
+      [plain, book, item],
+      BatchFormat.editable,
+      1024,
+      (_, _) {},
+    );
+    final file = await File('${support.path}/mixed.tipstroke')
+        .writeAsBytes(mixed.bytes);
+    var regular = 0, legacy = 0, views = 0;
+    await visitNativePackage(
+      file,
+      (_, name, sketch, _) async {
+        expect(sketch.layerName(1), 'Line art');
+        regular++;
+      },
+      visitBook: (root, _) async {
+        expect((await PageBook.open(root)).layout, PageLayout.down);
+        legacy++;
+      },
+      visitCanvas: (root, _) async {
+        final restored = await PrototypeProject.open(
+          PrototypeProject.views(root),
+          canvas: true,
+        );
+        expect(restored.start, canvas.start);
+        views++;
+      },
+    );
+    expect([regular, legacy, views], [1, 1, 1]);
+  });
+
   testWidgets('ordinary drawing to animation, comic and prototype and back', (
     t,
   ) async {
@@ -216,9 +362,9 @@ void main() {
     }
 
     DrawingPage page() => t.widget<DrawingPage>(find.byType(DrawingPage));
-    Future<void> mark() async {
+    Future<void> mark([double offset = 0]) async {
       await t.dragFrom(
-        t.getCenter(surface) - const Offset(34, 0),
+        t.getCenter(surface) - Offset(34, offset),
         const Offset(68, 0),
         kind: ui.PointerDeviceKind.stylus,
       );
@@ -247,7 +393,7 @@ void main() {
           page().book?.selected == 1,
       'second',
     );
-    await mark();
+    await mark(64);
     final second = editorDocument(t);
     expect(second.layerName(1), 'Line art');
     await choose('Top to bottom');
@@ -320,6 +466,48 @@ void main() {
     await choose('Prototype');
     await wait(() => page().mode == ProjectMode.prototype, 'phone links');
     await capture('phone-links');
+    final phoneFirst = editorDocument(t);
+    await choose('Page 2');
+    await wait(
+      () =>
+          surface.evaluate().isNotEmpty &&
+          page().book!.selected == 1 &&
+          editorDocument(t) != phoneFirst &&
+          find.byTooltip('Export').hitTestable().evaluate().isNotEmpty,
+      'export from second page',
+    );
+    await wait(() {
+      final dynamic paper = t.state(
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Paper'),
+      );
+      return paper.pending.isEmpty == true;
+    }, 'second before export');
+    final attachment = File('${support.path}/received.bin');
+    const media = MethodChannel('dev.tipstroke/media'),
+        incoming = MethodChannel('dev.tipstroke/incoming-projects');
+    final messenger = t.binding.defaultBinaryMessenger;
+    bool sent = false;
+    messenger.setMockMethodCallHandler(media, (call) async {
+      if (call.method != 'saveFileFromPath') return null;
+      await File(call.arguments['path']).copy(attachment.path);
+      sent = true;
+      return true;
+    });
+    await t.tap(find.byTooltip('Export'));
+    await t.pumpAndSettle();
+    await capture('portable');
+    await t.tap(find.text('Export editable project'));
+    await wait(
+      () => find.text('Continue').evaluate().isNotEmpty,
+      'export confirmation',
+    );
+    await t.tap(find.text('Continue'));
+    await wait(
+      () =>
+          sent && find.byTooltip('Export').hitTestable().evaluate().isNotEmpty,
+      'editable delivery',
+    );
+    messenger.setMockMethodCallHandler(media, null);
     expect(page().book!.count, 2);
     expect(page().book!.layout, PageLayout.down);
     expect(editorDocument(t).allocatedTileCount, greaterThan(0));
@@ -327,6 +515,72 @@ void main() {
     await wait(() => surface.evaluate().isEmpty, 'closed');
     await t.pumpWidget(const SizedBox());
     expect((await t.runAsync(() => gallery.list()))!.single.id, item.id);
+    messenger.setMockMethodCallHandler(
+      incoming,
+      (call) async => attachment.path,
+    );
+    final other = Directory('${support.path}/fresh');
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: captures
+              ? tipStrokeTheme().copyWith(
+                  textTheme: tipStrokeTheme().textTheme.apply(
+                    fontFamily: 'ViewsCapture',
+                  ),
+                )
+              : tipStrokeTheme(),
+          home: GalleryPage(
+            supportDirectory: other,
+            incomingProjects: incoming,
+            editor: galleryEditor,
+          ),
+        ),
+      ),
+    );
+    await wait(() => surface.evaluate().isNotEmpty, 'portable restore');
+    expect(page().mode, ProjectMode.prototype);
+    expect(page().book!.layout, PageLayout.down);
+    expect(page().book!.count, 2);
+    expect(page().book!.selected, 1);
+    expect(editorDocument(t).allocatedTileCount, greaterThan(0));
+    final restoredSecond = editorDocument(t);
+    expect(
+      restoredSecond.compositePixel(160, 120),
+      isNot(first.compositePixel(160, 120)),
+    );
+    await wait(() {
+      final dynamic paper = t.state(
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Paper'),
+      );
+      return paper.pending.isEmpty == true;
+    }, 'second uploaded');
+    await capture('restored-second');
+    await choose('Page 1');
+    await wait(
+      () =>
+          surface.evaluate().isNotEmpty &&
+          page().book!.selected == 0 &&
+          editorDocument(t) != restoredSecond,
+      'restored page 1',
+    );
+    expect(
+      editorDocument(t).compositePixel(160, 120),
+      first.compositePixel(160, 120),
+    );
+    await wait(() {
+      final dynamic paper = t.state(
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Paper'),
+      );
+      return paper.pending.isEmpty == true;
+    }, 'restored textures');
+    await capture('restored');
+    await t.binding.handlePopRoute();
+    await wait(() => surface.evaluate().isEmpty, 'closed');
+    await t.pumpWidget(const SizedBox());
+    messenger.setMockMethodCallHandler(incoming, null);
     await t.pumpWidget(
       MaterialApp(
         theme: tipStrokeTheme(),

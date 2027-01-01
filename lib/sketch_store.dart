@@ -722,6 +722,12 @@ class SketchStore {
     }
   });
 
+  // Verify every cel without touching recovery generations.
+  Future<Set<String>> readPublishedPage(Sketch doc) async {
+    await _load(doc, file, openingForChanges: true);
+    return Set.unmodifiable(_currentBlobs);
+  }
+
   Future<bool> open(Sketch doc) => _exclusive(() async {
     _recoveredBackup = false;
     String? revision;

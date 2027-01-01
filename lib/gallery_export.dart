@@ -99,6 +99,9 @@ Future<T> _withGalleryClip<T>(
   });
 }
 
+bool _hasViews(GalleryProject p) => Directory('${p.directory.path}/canvas-views-v1').existsSync();
+bool _isBook(GalleryProject p) => p.book != null || _hasViews(p);
+
 Future<void> _writeEditableBooks(
   File output,
   List<GalleryProject> projects,
@@ -107,11 +110,11 @@ Future<void> _writeEditableBooks(
 ) async {
   File? drawings;
   try {
-    if (projects.any((p) => p.book == null)) {
+    if (projects.any((p) => !_isBook(p))) {
       final indices = <int, int>{};
       final inputs = <ProjectPackageInput>[], covers = <int, Uint8List>{};
       for (final (i, project) in projects.indexed) {
-        if (project.book != null) continue;
+        if (_isBook(project)) continue;
         indices[i] = inputs.length;
         progress(i, project.name);
         final doc = Sketch();
@@ -148,7 +151,7 @@ Future<void> _writeEditableBooks(
     }
     await writePageArchive(output, [
       for (final p in projects)
-        if (p.book != null) (directory: p.directory, title: p.name),
+        if (_isBook(p)) (directory: p.directory, title: p.name),
     ], drawings: drawings);
   } finally {
     if (drawings != null && await drawings.exists()) await drawings.delete();
@@ -169,7 +172,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
   final package = <ProjectPackageInput>[], covers = <int, Uint8List>{};
   ZipFileEncoder? zip;
   try {
-    if(format==BatchFormat.editable && projects.any((p)=>p.book!=null)){
+    if(format==BatchFormat.editable && projects.any(_isBook)){
       final file=File('${temp.path}/books.tipstroke');
       await _writeEditableBooks(file,projects,stacks,progress);
       return (bytes:await file.readAsBytes(),name:projects.length==1?'${safeExportName(projects.first.name)}.tipstroke':'Drawings.tipstroke',mime:format.mime);
@@ -280,24 +283,6 @@ Future<void> exportGallerySelection(
   List<GalleryProject> projects, {
   GalleryLayout? layout,
 }) async {
-  for (final project in projects) {
-    if (!await Directory('${project.directory.path}/canvas-views-v1').exists()) continue;
-    if (!context.mounted) return;
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Export original page only?'),
-        content: const Text('For canvases with multiple views, the gallery exports only the original page. Other pages, reading order and links stay in TipStroke. Open another page to export its artwork.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continue')),
-        ],
-      ),
-    );
-    if (accepted != true) return;
-    break;
-  }
-  if (!context.mounted) return;
   final byId = {for (final project in projects) project.id: project};
   final ordered = <GalleryProject>[];
   final stacks = <ProjectPackageStack>[];
@@ -469,7 +454,7 @@ class _BatchState extends State<_Batch> {
       }
 
       bool saved;
-      if (format == BatchFormat.editable && widget.projects.any((p) => p.book != null)) {
+      if (format == BatchFormat.editable && widget.projects.any(_isBook)) {
         final tmp = await Directory.systemTemp.createTemp('tipstroke-mixed-');
         try {
           final filename=widget.projects.length==1?'${safeExportName(widget.projects.single.name)}.tipstroke':'Drawings.tipstroke';
@@ -570,8 +555,10 @@ class _BatchState extends State<_Batch> {
           ),
           if (format == BatchFormat.editable) ...[
             const Text(editableNotice),
-            if (widget.projects.any((p) => p.book != null))
-              const Text('Books are exported separately from drawing stacks.'),
+            if (widget.projects.any(_isBook))
+              const Text('All pages are included. Multi-page canvases and books travel outside their gallery stacks. Open multi-view files with a current TipStroke version.'),
+          ] else if (widget.projects.any(_hasViews)) ...[
+            const Text('Gallery media exports use the original page. To export another page, open it in the editor.'),
           ],
           if (format == BatchFormat.mp4 || format == BatchFormat.progressMp4)
             Text(

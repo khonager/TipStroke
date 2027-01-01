@@ -46,6 +46,7 @@ class PageBook {
 
   bool _shared = false;
   String? _canvasAnchor;
+  Iterable<File> get publishedOrder => _blocks.map((b) => _blockFile(b.id));
   bool get sharedPages => _shared;
   File get _header => File('${directory.path}/${sharedPages ? 'comic-index' : 'pages'}.json');
   File _blockFile(String id) => File('${directory.path}/order/${_id(id)}');

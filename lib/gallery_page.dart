@@ -38,6 +38,7 @@ import 'adaptive_study.dart';
 import 'ink_mode.dart' show showInkExperiments;
 import 'hybrid_projects.dart';
 import 'prototype_project.dart';
+import 'canvas_package.dart';
 import 'prototype_board.dart';
 import 'gallery_masonry.dart';
 import 'gallery_thumbnail.dart';
@@ -907,7 +908,11 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           stackId: item.stackId,
           stackName: stackName,
         ));
-      }, incoming: incoming, temporary: !dropped, onModified: (date) => modified = date, visitBook: (source, name) async {
+      }, incoming: incoming, temporary: !dropped, onModified: (date) => modified = date, visitCanvas: (source, name) async {
+        final project = await store.create(_importTitle(name,'Untitled drawing'), publish: _publishNew,
+          initializeDrawing: (file) => restoreCanvas(source,file.parent));
+        copied.add((project:project,stackId:null,stackName:null));
+      }, visitBook: (source, name) async {
         final project = await store.create(name, publish: _publishNew, initializeDrawing: (file) async {
           final book = await PageBook.open(source);
           await book.copyPublishedTo(file.parent,validate:true);

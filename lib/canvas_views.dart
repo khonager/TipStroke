@@ -138,7 +138,7 @@ extension _CanvasViews on _DrawingPageState {
             const ListTile(
               title: Text('Canvas view'),
               subtitle: Text(
-                'Views share the same pages and layers. Older versions and drawing exports from the gallery show only the original page.',
+                'Views share the same pages and layers. Export an editable project to keep every page and link. Multi-view files require a current TipStroke version.',
               ),
             ),
             for (final row in const [

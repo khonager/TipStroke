@@ -2947,11 +2947,26 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       await recording?.drained;
       if (!mounted || !await confirmEditableExport(context) || !mounted) return;
       if (widget.book case final book?) {
-        await _saveBeforeExit();
+        if (turningPage || exiting) return;
+        setState(() => turningPage = true);
         try {
-          if (mounted) await sharePageBook(context, book, _projectTitle);
+          _timelineKey.currentState?.finishMotion();
+          if (doc.stopLiveRecording()) _changed();
+          await _saveBeforeExit();
+          if (!mounted || _awaitingInk || _saveFailed) return;
+          if (_hasViews) {
+            final project = widget.canvasSession!.project;
+            final destination = await chooseExportDestination(context, 'application/octet-stream');
+            if (mounted && destination != null) {
+              await deliverPageBooks(context, destination, [(directory: project.directory, title: project.name)]);
+            }
+          } else {
+            await sharePageBook(context, book, _projectTitle);
+          }
         } catch (failure) {
           if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not export project. $failure')));
+        } finally {
+          if (mounted) setState(() => turningPage = false);
         }
       } else {
         await exportEditableProject(context, doc, _projectTitle);
@@ -4247,7 +4262,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                             value: 'export',
                             child: Text('Export artwork'),
                           ),
-                          if (widget.mode == null && !_hasViews) const PopupMenuItem(
+                          if (widget.mode == null || _hasViews) const PopupMenuItem(
                             value: 'projectExport',
                             child: Text('Export editable project'),
                           ),
@@ -4327,7 +4342,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           const PopupMenuItem(value: 'legend', child: Text('Icon legend')),
                         if (exportInMenu) ...[
                           const PopupMenuItem(value: 'export', child: Text('Export artwork')),
-                          if (widget.mode == null && !_hasViews) const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
+                          if (widget.mode == null || _hasViews) const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
                           if (_allowsTimeline) const PopupMenuItem(value: 'export-animation', child: Text('Export animation')),
                           if (_allowsTimeline && doc.videoEdit == null && doc.hasAnimationTimeline)
                             const PopupMenuItem(value: 'export-sheet', child: Text('Sprite sheet')),
