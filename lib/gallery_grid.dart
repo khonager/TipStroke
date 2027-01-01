@@ -486,14 +486,14 @@ extension _GalleryGrid on _GalleryPageState {
           ];
           final imageOnly = fields.isEmpty;
           final floating = (imageOnly || !fullCaption) && actions.isNotEmpty && !selecting && !trash;
-          final compact = floating && masonry.tileBounds(index, 0).width < 160;
-          if (floating && !compact) {
-            face = Stack(fit: StackFit.expand, children: [
-              face,
+          if (floating) {
+            final art = face;
+            face = LayoutBuilder(builder: (_, bounds) => bounds.maxWidth < 160 ? art : Stack(fit: StackFit.expand, children: [
+              art,
               Align(alignment: AlignmentDirectional.topEnd, child: Material(
                 color: Colors.black54, shape: const CircleBorder(), child:actions.single,
               )),
-            ]);
+            ]));
           }
           Widget card = Material(
             key: ValueKey(id),
@@ -620,32 +620,33 @@ extension _GalleryGrid on _GalleryPageState {
               },
             );
           }
-          Future<void> options([Offset? position]) async {
+          Future<void> options(BuildContext anchor, [Offset? position]) async {
             if (busy || !context.mounted) return;
-            final box = context.findRenderObject() as RenderBox;
+            final box = anchor.findRenderObject() as RenderBox;
             final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-            final anchor = overlay.globalToLocal(position ?? box.localToGlobal(box.size.center(Offset.zero)));
+            final point = overlay.globalToLocal(position ?? box.localToGlobal(box.size.center(Offset.zero)));
             final choice = await showMenu<String>(context: context,
-              position: RelativeRect.fromSize(anchor & Size.zero, overlay.size),
+              position: RelativeRect.fromSize(point & Size.zero, overlay.size),
               items: [for (final (value, label) in opts) PopupMenuItem(value: value, child: Text(label))]);
             if (choice != null && context.mounted && !busy) choose(choice);
           }
-          if (compact && !busy) {
-            card = Semantics(
-              customSemanticsActions: {CustomSemanticsAction(label: 'Options for $name'): () => options()},
+          if (floating && !busy) {
+            final original = card;
+            card = LayoutBuilder(builder: (target, bounds) => bounds.maxWidth >= 160 ? original : Semantics(
+              customSemanticsActions: {CustomSemanticsAction(label: 'Options for $name'): () => options(target)},
               child: CallbackShortcuts(
                 bindings: {
-                  const SingleActivator(LogicalKeyboardKey.contextMenu): () => options(),
-                  const SingleActivator(LogicalKeyboardKey.f10, shift: true): () => options(),
+                  const SingleActivator(LogicalKeyboardKey.contextMenu): () => options(target),
+                  const SingleActivator(LogicalKeyboardKey.f10, shift: true): () => options(target),
                 },
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
-                  onSecondaryTapUp: (details) => options(details.globalPosition),
-                  onLongPress: sampleStack || sample != null ? () => options() : null,
-                  child: card,
+                  onSecondaryTapUp: (details) => options(target, details.globalPosition),
+                  onLongPress: sampleStack || sample != null ? () => options(target) : null,
+                  child: original,
                 ),
               ),
-            );
+            ));
           }
           if (editingView) return IgnorePointer(child: card);
           // A drag to the pinned last card still moves a drawing to the end
@@ -719,7 +720,8 @@ extension _GalleryGrid on _GalleryPageState {
               },
               dragAnchorStrategy: (_, context, position) {
                 final box = context.findRenderObject()! as RenderBox;
-                if (compact && project == null && !reordering) _heldStack = (id: id, open: () => options(position));
+                final compact = floating && box.size.width < 160;
+                if (compact && project == null && !reordering) _heldStack = (id: id, open: () => options(context, position));
                 if ((project != null || compact) && !reordering) {
                   _heldDrawing = (id: id, origin: position);
                 }
