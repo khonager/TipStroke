@@ -1,3 +1,5 @@
+import 'gallery_loop.dart';
+import 'gallery_facts.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'dart:math' as math;
@@ -616,7 +618,9 @@ class _GalleryPinchState extends State<GalleryPinch> {
 }
 
 class PinchArtwork extends StatelessWidget {
+  final Future<GalleryFacts>? facts;
   const PinchArtwork({
+    this.facts,
     super.key,
     required this.project,
     required this.cache,
@@ -646,11 +650,18 @@ class PinchArtwork extends StatelessWidget {
       excludeSemantics: true,
       child: InkWell(
         onTap: enabled ? open : null,
-        child: artworkImage(
+        child: galleryMotion(project,facts,artworkImage(
           galleryThumbnail(project, maxEdge: thumbnailEdge),
           fit: BoxFit.cover,
-        ),
+        )),
       ),
     ),
   );
+}
+
+Widget galleryMotion(GalleryProject project, Future<GalleryFacts>? facts, Widget still) {
+  if (facts == null || project.book != null) return still;
+  return FutureBuilder<GalleryFacts>(future:facts,builder:(_,data) =>
+    (data.data?.frames ?? 0)>1 ? GalleryLoop(file:project.sketchFile,
+      revision:'${project.artworkRevision}:${project.modified.microsecondsSinceEpoch}',child:still) : still);
 }

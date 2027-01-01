@@ -411,6 +411,7 @@ extension _GalleryGrid on _GalleryPageState {
               project: project,
               open: open,
               cache: inspectionCache,
+              facts: busy || editingView || project.book != null ? null : _cardInspector(fields).read(project),
               enabled: !busy && !editingView,
               thumbnailEdge: thumbnailEdge,
             );
@@ -421,7 +422,10 @@ extension _GalleryGrid on _GalleryPageState {
             );
           } else {
             face = _StackCover(members, thumbnailEdge, _stackMotion, masonry, index,
-                samples: sampleStack ? samples : null);
+                samples: sampleStack ? samples : null,
+                facts: sampleStack || busy || editingView || trash || members.isEmpty ||
+                    members.first is LinkedProject || members.first.book != null
+                    ? null : _cardInspector(fields).read(members.first));
           }
           if (trash && project != null && !fullCaption) {
             // Keep the entire thumbnail tappable when the restore row is hidden.
@@ -892,10 +896,11 @@ extension _GalleryGrid on _GalleryPageState {
   );
 }
 
-Widget _boardCover(PrototypeSummary board) => PrototypeThumbnail(
-  key: ObjectKey(board),
-  artwork: board.startFile,
-);
+Widget _boardCover(PrototypeSummary board) {
+  final still = PrototypeThumbnail(key:ObjectKey(board), artwork:board.startFile);
+  return board.mode == ProjectMode.animation ? GalleryLoop(file:board.startFile,
+    revision:board.modified.microsecondsSinceEpoch.toString(),fit:BoxFit.contain,child:still) : still;
+}
 
 Widget _canvasType(GalleryProject project, GalleryInspector inspector) {
   Widget icon(String label, IconData glyph) => Tooltip(
@@ -905,7 +910,11 @@ Widget _canvasType(GalleryProject project, GalleryInspector inspector) {
   if (project is LinkedProject) {
     return project.board == null
         ? icon(project.hybrid!.adaptive ? 'Adaptive Hybrid' : 'Hybrid', Icons.all_inclusive)
-        : icon('Prototype', Icons.account_tree_outlined);
+        : switch(project.board!.mode) {
+            ProjectMode.animation => icon('Animation',Icons.movie_outlined),
+            ProjectMode.comic => icon('Comic',Icons.menu_book_outlined),
+            _ => icon('Prototype', Icons.account_tree_outlined),
+          };
   }
   if (project.book != null) return icon('Comic', Icons.menu_book_outlined);
   return FutureBuilder<GalleryFacts>(
@@ -927,9 +936,10 @@ class _StackCover extends StatelessWidget {
     this.motion,
     this.grid,
     this.index, {
-    this.samples,
+    this.samples, this.facts,
   });
 
+  final Future<GalleryFacts>? facts;
   final SampleLibrary? samples;
   int get count => samples?.entries.length ?? members.length;
   final List<GalleryProject> members;
@@ -956,10 +966,10 @@ class _StackCover extends StatelessWidget {
           : i < members.length
           ? members[i] is LinkedProject
               ? (members[i] as LinkedProject).cover
-              : artworkImage(
+              : galleryMotion(members[i],i==0?facts:null,artworkImage(
               galleryThumbnail(members[i], maxEdge: thumbnailEdge),
               fit: BoxFit.cover,
-            )
+            ))
           : const SizedBox.expand(),
     ),
   );

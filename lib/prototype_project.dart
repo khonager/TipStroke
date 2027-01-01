@@ -110,7 +110,8 @@ class PrototypePage {
 /// not retained by the gallery, and a card only opens the board by directory.
 class PrototypeSummary {
   PrototypeSummary._(PrototypeProject book, this.modified)
-    : directory = book.directory,
+    : mode = book.mode,
+      directory = book.directory,
       title = book.title,
       width = book.width,
       height = book.height,
@@ -121,6 +122,7 @@ class PrototypeSummary {
   final DateTime modified;
   final String title;
   final int width, height, count;
+  final ProjectMode? mode;
   final File startFile;
   String get id => directory.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
   String get pageCount => count == 1 ? '1 page' : '$count pages';
