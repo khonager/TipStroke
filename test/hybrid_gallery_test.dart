@@ -42,7 +42,7 @@ Future<void> _ready(WidgetTester t, Finder target) async {
   await t.pump(const Duration(milliseconds: 300));
 }
 
-Future<void> _home(WidgetTester t, Directory support, Size size) async {
+Future<void> _home(WidgetTester t, Directory support, Size size, {String target = 'gallery-hybrid'}) async {
   await t.binding.setSurfaceSize(size);
   addTearDown(() => t.binding.setSurfaceSize(null));
   await t.pumpWidget(
@@ -53,7 +53,7 @@ Future<void> _home(WidgetTester t, Directory support, Size size) async {
       ),
     ),
   );
-  await _ready(t, _key('gallery-hybrid'));
+  await _ready(t, _key(target));
 }
 
 void main() {
@@ -218,7 +218,7 @@ void main() {
       }
     }))!;
     for (var i = 0; i < 2; i++) {
-      await _home(t, support, const Size(1280, 1000));
+      await _home(t, support, const Size(1280, 1000), target: 'gallery-hybrid:${pair.$1}');
       final fit = _key('fit-cover-${pair.$1}');
       await _wait(t, () => fit.evaluate().isNotEmpty);
       expect(_key('fit-cover-${pair.$2}'), findsNothing);
