@@ -42,12 +42,14 @@ void main(){
       await t.tap(card);
       await wait(()=>find.byKey(const ValueKey('hybrid-ready')).evaluate().isNotEmpty,'hybrid');
       await wait(()=>find.byType(LinearProgressIndicator).evaluate().isEmpty,'settle'); await t.pump(const Duration(milliseconds:450));
+      await wait(()=>ModalRoute.of(t.element(pad))?.animation?.isCompleted==true && !t.state<WorldPadState>(pad).refreshing,'camera');
       if(run==0){await t.tap(find.byKey(const ValueKey('hybrid-wash')));await wait(()=>find.byType(LinearProgressIndicator).evaluate().isEmpty,'settle'); await t.pump(const Duration(milliseconds:450));}
       expect(t.widget<WorldPad>(pad).wash,isTrue);
       final book=t.widget<WorldPad>(pad).book;
       final length=book.length;
       final pen=await t.startGesture(t.getCenter(pad)-const Offset(60,0),kind:PointerDeviceKind.stylus);
-      await pen.moveBy(const Offset(80,0));
+      await pen.moveBy(const Offset(60,0));
+      await pen.moveBy(const Offset(60,0));
       await pen.up();
       await wait(()=>book.length>length && !t.state<WorldPadState>(pad).pending && !t.widget<WorldPad>(pad).book.busy,'ink');
       await t.binding.handlePopRoute();
@@ -74,6 +76,20 @@ void main(){
       await wait(()=>editor.brushPrefs!=null,'shelf');
       expect(d.activeBrush?.id,'pixel-line-v1');
       final next=await contact();
+      if(run==0){
+        final group=find.byKey(const ValueKey('tip-button-category:Pixel art'));
+        await t.scrollUntilVisible(group,120,scrollable:find.descendant(of:find.byKey(const ValueKey('brush-shortcuts')),matching:find.byType(Scrollable)));
+        await t.pumpAndSettle();
+        await t.tap(group);
+        await t.pumpAndSettle();
+        final line=find.byKey(const ValueKey('group-tip-pixel-line-v1'));
+        if(line.evaluate().isEmpty){await t.tap(group);await t.pumpAndSettle();}
+        await t.tap(line);
+        await t.pumpAndSettle();
+        if(line.evaluate().isNotEmpty){await t.tap(group);await t.pumpAndSettle();}
+        final reselected=await contact();
+        expect(List.generate(first.length,(i)=>first[i]!=reselected[i]?1:0).reduce((a,b)=>a+b),0);
+      }
       expect(first.where((p)=>p!=0),isNotEmpty);
       expect(List.generate(first.length,(i)=>first[i]!=next[i]?1:0).reduce((a,b)=>a+b),0);
       await t.binding.handlePopRoute();
