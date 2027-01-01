@@ -38,17 +38,17 @@ void main(){
     final pad=find.byType(WorldPad);
     for(int run=0;run<2;run++){
       await wait(()=>card.evaluate().isNotEmpty,'gallery');
-      await t.pumpAndSettle();
+      await wait(()=>find.byType(LinearProgressIndicator).evaluate().isEmpty,'settle'); await t.pump(const Duration(milliseconds:450));
       await t.tap(card);
       await wait(()=>find.byKey(const ValueKey('hybrid-ready')).evaluate().isNotEmpty,'hybrid');
-      await t.pumpAndSettle();
-      if(run==0){await t.tap(find.byKey(const ValueKey('hybrid-wash')));await t.pumpAndSettle();}
+      await wait(()=>find.byType(LinearProgressIndicator).evaluate().isEmpty,'settle'); await t.pump(const Duration(milliseconds:450));
+      if(run==0){await t.tap(find.byKey(const ValueKey('hybrid-wash')));await wait(()=>find.byType(LinearProgressIndicator).evaluate().isEmpty,'settle'); await t.pump(const Duration(milliseconds:450));}
       expect(t.widget<WorldPad>(pad).wash,isTrue);
       await t.drag(pad,const Offset(38,10),kind:PointerDeviceKind.stylus);
       await wait(()=>!t.state<WorldPadState>(pad).pending && !t.widget<WorldPad>(pad).book.busy,'ink');
       await t.binding.handlePopRoute();
       await wait(()=>pad.evaluate().isEmpty && pixel.evaluate().isNotEmpty,'return');
-      await t.pumpAndSettle();
+      await wait(()=>find.byType(LinearProgressIndicator).evaluate().isEmpty,'settle'); await t.pump(const Duration(milliseconds:450));
       await t.tap(pixel);
       final surface=find.byKey(const ValueKey('drawing-surface'));
       await wait(()=>surface.evaluate().isNotEmpty,'pixel');
