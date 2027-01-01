@@ -16,7 +16,7 @@ class LinkedProject extends GalleryProject implements CategorizedProject {
       super(item.directory, item.title, item.modified, aspectRatio: item.ratio);
   LinkedProject.canvas(HybridProject item)
     : board = null, hybrid = item,
-      super(item.canvas.parent, item.title, item.modified, aspectRatio: 1.35);
+      super(item.canvas.parent, item.title, item.modified, aspectRatio: item.aspectRatio);
 
   final PrototypeSummary? board;
   final HybridProject? hybrid;

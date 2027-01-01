@@ -79,9 +79,7 @@ class _HybridCover extends StatelessWidget {
     const fallback = Center(
       child: FittedBox(child: TipIcon(Icons.all_inclusive, size: 38)),
     );
-    return ColoredBox(
-      color: const Color(0xff292b30),
-      child: item?.cover == null
+    return item?.cover == null
           ? fallback
           : Image.file(
               item!.cover!,
@@ -89,8 +87,7 @@ class _HybridCover extends StatelessWidget {
               fit: BoxFit.contain,
               excludeFromSemantics: true,
               errorBuilder: (_, _, _) => fallback,
-            ),
-    );
+            );
   }
 }
 

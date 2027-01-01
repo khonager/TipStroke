@@ -10,6 +10,7 @@ import 'page_book.dart';
 
 enum GalleryField {
   name('Name'),
+  canvasType('Canvas type'),
   modified('Date'),
   content('Content'),
   storage('File size'),
@@ -22,7 +23,7 @@ enum GalleryField {
   final String label;
 }
 
-const defaultGalleryFields = {GalleryField.name, GalleryField.modified};
+const defaultGalleryFields = {GalleryField.name, GalleryField.canvasType, GalleryField.modified};
 
 enum DrawingContent {
   empty('Empty'),
@@ -36,6 +37,7 @@ enum DrawingContent {
 
 class GalleryFacts {
   const GalleryFacts({
+    this.vector = false,
     this.activeMs,
     this.content,
     this.bytes,
@@ -47,6 +49,7 @@ class GalleryFacts {
   });
 
   final DrawingContent? content;
+  final bool vector;
   final int? activeMs;
   final int? bytes, layers, width, height, frames, pages;
 
@@ -89,6 +92,7 @@ class GalleryFacts {
 // that a project is empty. No paint, photo or recording data is decoded here.
 class _Artwork {
   int layers = 0, frames = 0, width = 0, height = 0;
+  bool vector = false;
   bool visible = false, hidden = false, media = false;
 
   void read(File file) {
@@ -108,6 +112,8 @@ class _Artwork {
     media |=
         timeline?['videoEdit'] != null ||
         (timeline?['sounds'] as List? ?? const []).isNotEmpty;
+    vector |= data['vectorFrames'] != null ||
+        list.any((layer) => layer['vectorFile'] != null);
     for (final svg in data['vectorFrames'] as List? ?? const []) {
       if (!RegExp(r'^<svg[^>]*>\s*</svg>$').hasMatch(svg as String))
         visible = true;
@@ -172,6 +178,7 @@ Future<GalleryFacts> _inspect(
       art.read(File('${project.folder}/sketch.bin'));
     }
     return GalleryFacts(
+      vector: art.vector,
       activeMs: (await DrawingTime.read(folder)).values.fold<int>(0,(a,b)=>a+b),
       content: art.content,
       bytes: bytes,
@@ -195,8 +202,7 @@ Future<List<GalleryFacts>> _readBatch(_Request request) async => [
     await _inspect(project, request.metadata, request.storage),
 ];
 
-/// Batch visible cards together. Opening the normal gallery never starts an
-/// inspector. A new list of saved projects invalidates the corresponding cards.
+/// Batch visible cards together. Only visible sketches request their type or details. A new list of saved projects invalidates the corresponding cards.
 class GalleryInspector {
   GalleryInspector({required this.metadata, required this.storage});
   final bool metadata, storage;

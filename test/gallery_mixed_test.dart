@@ -94,7 +94,25 @@ void main() {
       }
 
       await open();
+      expect(find.byTooltip('Adaptive Hybrid'), findsOneWidget);
+      expect(find.byTooltip('Prototype'), findsOneWidget);
+      expect(find.descendant(of:card(a), matching:find.byType(Tooltip)), findsWidgets);
       if (!existing) {
+        await t.tap(find.byTooltip('Gallery options'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Drawing info'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Name'));
+        await t.pumpAndSettle();
+        expect(find.byTooltip('Prototype'), findsOneWidget);
+        await t.tap(find.text('Canvas type'));
+        await t.pumpAndSettle();
+        expect(find.byTooltip('Prototype'), findsNothing);
+        await t.tap(find.text('Name'));
+        await t.tap(find.text('Apply'));
+        await ready();
+        await t.runAsync(layout.load);
+        expect(layout.fields.any((f)=>f.name=='canvasType'),isFalse);
         for (final grouped in [true, false]) {
           await t.tap(find.byTooltip('Gallery options'));
           await t.pumpAndSettle();
