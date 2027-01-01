@@ -139,7 +139,7 @@ class HybridProjects {
     }
   }
 
-  Future<HybridProject> create(String title, {bool adaptive = false}) async {
+  Future<HybridProject> create(String title, {bool adaptive = false, Future<void> Function(Directory canvas, String id)? initialize}) async {
     if (!await _checkRoot()) await _root.create(recursive: true);
     if (!await _checkRoot())
       throw const FileSystemException(
@@ -154,7 +154,8 @@ class HybridProjects {
         '$prefix-${List.generate(16, (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
     final pending = await _root.createTemp('.new-');
     try {
-      await Directory('${pending.path}/canvas').create();
+      final canvas = await Directory('${pending.path}/canvas').create();
+      if (initialize != null) await initialize(canvas, id);
       await _write(pending, id, name);
       await pending.rename('${_root.path}/$id');
     } catch (_) {

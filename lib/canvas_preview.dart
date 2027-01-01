@@ -19,11 +19,13 @@ class CanvasPreview extends StatefulWidget {
     required this.doc,
     required this.changes,
     this.palette,
+    this.onPullDirty,
     this.dock,
     this.onHandleBounds,
     required this.onRemove,
   });
 
+  final VoidCallback? onPullDirty;
   final PreviewDock? dock;
   final Sketch doc;
   final Listenable changes;
@@ -97,7 +99,7 @@ class CanvasPreviewState extends State<CanvasPreview>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    widget.changes.addListener(_schedule);
+    widget.changes.addListener(_invalidate);
     _schedule();
   }
 
@@ -105,8 +107,8 @@ class CanvasPreviewState extends State<CanvasPreview>
   void didUpdateWidget(CanvasPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.changes != oldWidget.changes) {
-      oldWidget.changes.removeListener(_schedule);
-      widget.changes.addListener(_schedule);
+      oldWidget.changes.removeListener(_invalidate);
+      widget.changes.addListener(_invalidate);
     }
     if (widget.doc != oldWidget.doc) {
       _clearStroke();
@@ -114,13 +116,21 @@ class CanvasPreviewState extends State<CanvasPreview>
       _work?.cancel();
       _image?.dispose();
       _image = null;
-      _schedule();
+      _invalidate();
     }
+  }
+
+  bool _opening = false;
+  int _generation = 0;
+  int? _published;
+  void _invalidate() {
+    _generation++;
+    _schedule();
   }
 
   void _schedule() {
     _pending = true;
-    if (_rendering || _scheduled || _tucked) return;
+    if (_rendering || _scheduled || (_tucked && !_opening)) return;
     _scheduled = true;
     final binding = WidgetsBinding.instance;
     binding.addPostFrameCallback((_) {
@@ -131,7 +141,8 @@ class CanvasPreviewState extends State<CanvasPreview>
   }
 
   Future<void> _refresh() async {
-    if (!_pending || _tucked) return;
+    if (!_pending || (_tucked && !_opening)) return;
+    final generation = _generation;
     _pending = false;
     _rendering = true;
     final doc = widget.doc;
@@ -172,11 +183,12 @@ class CanvasPreviewState extends State<CanvasPreview>
       }
       if (!mounted || rgba == null) return;
       final image = await decodePreviewPixels(rgba, w, h);
-      if (!mounted || work.cancelled) {
+      if (!mounted || work.cancelled || generation != _generation) {
         image.dispose();
         return;
       }
       if (!doc.wetStroke && doc.artworkRevision == revision) _clearStroke();
+      _published = revision;
       final previous = _image;
       setState(() => _image = image);
       previous?.dispose();
@@ -206,7 +218,7 @@ class CanvasPreviewState extends State<CanvasPreview>
     _stroke.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _sourceFrames.dispose();
-    widget.changes.removeListener(_schedule);
+    widget.changes.removeListener(_invalidate);
     _work?.cancel();
     _image?.dispose();
     super.dispose();
@@ -221,13 +233,31 @@ class CanvasPreviewState extends State<CanvasPreview>
     ink: Color(widget.doc.color),
     onHandleBounds: widget.onHandleBounds,
     onRemove: widget.onRemove,
+    onOpening: (active) {
+      _opening = active;
+      if (!active) {
+        if (_rendering) {
+          _pending = true;
+          _work?.cancel();
+        }
+        return;
+      }
+      if (_pending || _published != widget.doc.artworkRevision) {
+        widget.onPullDirty?.call();
+        _image?.dispose();
+        setState(() => _image = null);
+        _invalidate();
+      }
+    },
     onTucked: (tucked) {
+      _opening = false;
       _tucked = tucked;
       if (tucked) {
         _clearStroke();
+        if (_rendering) _pending = true;
         _work?.cancel();
         _releaseSources();
-      } else {
+      } else if (_pending || (!_rendering && _published != widget.doc.artworkRevision)) {
         _schedule();
       }
     },
@@ -313,6 +343,7 @@ class PreviewWindow extends StatefulWidget {
     this.dock,
     this.palette,
     this.onTucked,
+    this.onOpening,
     this.onHandleBounds,
     this.initialOrigin = const Offset(12, 76),
     this.label = 'Canvas preview',
@@ -326,6 +357,7 @@ class PreviewWindow extends StatefulWidget {
   final PreviewDock? dock;
   final ValueListenable<List<int>>? palette;
   final ValueChanged<bool>? onTucked;
+  final ValueChanged<bool>? onOpening;
   final ValueChanged<Rect?>? onHandleBounds;
   final Offset initialOrigin;
   final String label;
@@ -371,6 +403,7 @@ class _PreviewWindowState extends State<PreviewWindow> {
       });
       return;
     }
+    if (_rightEdge != null) widget.onOpening?.call(true);
     final local = point - frame.topLeft;
     final corner = math.min(28.0, frame.shortestSide * .32);
     _drag = _PreviewDrag(
@@ -582,6 +615,7 @@ class _PreviewWindowState extends State<PreviewWindow> {
     if (edge != null) {
       widget.onTucked?.call(true);
     }
+    if (drag.edge != null && !restore) widget.onOpening?.call(false);
     if (restore) _restore();
     if (remove) widget.onRemove();
   }
@@ -593,6 +627,7 @@ class _PreviewWindowState extends State<PreviewWindow> {
       final resized = _lastArea != null && _lastArea != area;
       _lastArea = area;
       if (resized) {
+        if (_drag?.edge != null) widget.onOpening?.call(false);
         // A host resize invalidates pointer anchors and pending drop targets.
         _drag = null;
         _pullFrame = null;

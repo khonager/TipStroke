@@ -11,9 +11,10 @@ List<int> drawingPalette(
   Sketch doc,
   int limit, {
   bool originalImageColors = false,
+  ValueChanged<int>? onMean,
 }) {
   final histogram = <int, int>{};
-  for (final _ in _sampleRows(doc, originalImageColors, histogram)) {}
+  for (final _ in _sampleRows(doc, originalImageColors, histogram, onMean)) {}
   return _palette((histogram, limit));
 }
 
@@ -24,10 +25,12 @@ Future<List<int>?> backgroundDrawingPalette(
   int limit, {
   required bool originalImageColors,
   required bool Function() cancelled,
+  ValueChanged<int>? onMean,
 }) async {
   final histogram = <int, int>{};
+  if (cancelled()) return null;
   final slice = Stopwatch()..start();
-  for (final _ in _sampleRows(doc, originalImageColors, histogram)) {
+  for (final _ in _sampleRows(doc, originalImageColors, histogram, onMean)) {
     if (slice.elapsedMicroseconds < 2000) continue;
     await Future<void>.delayed(Duration.zero);
     if (cancelled()) return null;
@@ -42,7 +45,10 @@ Iterable<int> _sampleRows(
   Sketch doc,
   bool originalImageColors,
   Map<int, int> histogram,
+  ValueChanged<int>? onMean,
 ) sync* {
+  final full = onMean != null && (originalImageColors || doc.previewBase != null || doc.needsBackgroundInTiles);
+  int r = 0, g = 0, b = 0, n = 0;
   final columns = math.min(doc.width, 72), rows = math.min(doc.height, 72);
   for (int row = 0; row < rows; row++) {
     final y = (row * 2 + 1) * doc.height ~/ (2 * rows);
@@ -55,6 +61,19 @@ Iterable<int> _sampleRows(
         originalImageColors: originalImageColors,
       );
       final alpha = pixel >>> 24;
+      if (onMean != null) {
+        // Reuse the sampled foreground for normal source-over layers.
+        // Image-source palettes and non-normal blends require the actual
+        // display composite. Transparent paper uses the tab's neutral matte.
+        final shown = full
+            ? doc.compositePixel(x, y)
+            : Sketch.blend(doc.backgroundAt(x, y), pixel, 1);
+        final opaque = Sketch.blend(0xff808080, shown, 1);
+        r += (opaque >> 16) & 255;
+        g += (opaque >> 8) & 255;
+        b += opaque & 255;
+        n++;
+      }
       if (alpha < 20) continue;
       final key =
           ((pixel >>> 12) & 0xf00) |
@@ -63,6 +82,10 @@ Iterable<int> _sampleRows(
       histogram[key] = (histogram[key] ?? 0) + alpha;
     }
     yield row;
+  }
+  if (n > 0) {
+    onMean!(0xff000000 | ((r / n).round() << 16) |
+        ((g / n).round() << 8) | (b / n).round());
   }
 }
 

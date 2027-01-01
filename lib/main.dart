@@ -808,6 +808,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     stylusHost.setDrawingFocus(null);
     _paletteTimer?.cancel();
     _drawingColors.dispose();
+    _previewMean.dispose();
     _hideTipPreview?.cancel();
     _tipValue.dispose();
     _hideTipName?.cancel();
@@ -1557,6 +1558,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   final colors = ArtistColors();
   final _drawingColors = ValueNotifier<List<int>>(const []);
+  final _previewMean = ValueNotifier<List<int>>(const [0xff808080]);
+  void _setPreviewMean(int rgb) {
+    if (_previewMean.value.single != rgb) _previewMean.value = [rgb];
+  }
   Timer? _paletteTimer;
   int _paletteRequest = 0;
 
@@ -1564,20 +1569,22 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final sampled = drawingPalette(
       doc,
       count,
+      onMean: _setPreviewMean,
       originalImageColors: colors.originalImageColors,
     );
     if (!listEquals(sampled, _drawingColors.value)) _drawingColors.value = sampled;
     return sampled;
   }
 
-  void _queueDrawingPalette() {
+  void _queueDrawingPalette({bool opening = false}) {
     _paletteTimer?.cancel();
     final request = ++_paletteRequest;
     bool cancelled() => !mounted || request != _paletteRequest;
-    _paletteTimer = Timer(const Duration(milliseconds: 300), () async {
+    _paletteTimer = Timer(opening ? Duration.zero : const Duration(milliseconds: 300), () async {
       final result = await backgroundDrawingPalette(
         doc,
         colors.drawingCount,
+        onMean: (rgb) { if (!cancelled()) _setPreviewMean(rgb); },
         originalImageColors: colors.originalImageColors,
         cancelled: cancelled,
       );
@@ -2142,7 +2149,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (!mounted) return;
     clipPlayback.sync(doc, playing: animationPlaying);
     surface.currentState?._schedule();
-    if (_previewOpen) _previewRevision.value++;
+    if (_previewOpen) {
+      _previewRevision.value++;
+      _queueDrawingPalette();
+    }
   }
 
   double _lastBrushOpacity = 1;
@@ -3842,7 +3852,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       close: _toggleTimeline,
       change: _changed,
       preview: () {
-        if (_previewOpen) _previewRevision.value++;
+        if (_previewOpen) {
+          _previewRevision.value++;
+          _queueDrawingPalette();
+        }
         setState(() {});
       },
       playing: (v) {
@@ -3890,7 +3903,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           CanvasPreview(
             key: _canvasPreview,
             dock: _previewDock,
-            palette: _drawingColors,
+            palette: _previewMean,
+            onPullDirty: () {
+              if (_paletteTimer?.isActive == true) _queueDrawingPalette(opening: true);
+            },
             onHandleBounds: defaultTargetPlatform == TargetPlatform.android
                 ? stylusHost.setPreviewHandle
                 : null,

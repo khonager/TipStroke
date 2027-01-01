@@ -29,6 +29,7 @@ import 'gallery_linked.dart';
 import 'sample_drawings.dart';
 import 'page_book.dart';
 import 'hybrid_editor.dart';
+import 'adaptive_study.dart';
 import 'ink_mode.dart' show showInkExperiments;
 import 'hybrid_projects.dart';
 import 'prototype_project.dart';
@@ -1714,6 +1715,33 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   child: Text('Your first edit saves a separate drawing in Drawings. The sample stays here.'),
+                ),
+              if (inSamples)
+                TextButton.icon(
+                  icon: const TipIcon(Icons.water_drop_outlined),
+                  label: const Text('Adaptive study · 24 / 48'),
+                  onPressed: busy || selecting || reordering ? null : () => _perform(() async {
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (dialog) => AlertDialog(
+                        title: const Text('Adaptive watercolor study'),
+                        content: const Text('Compare the same pressure path at 24 and 48 canvas units. Open your editable study in Drawings or create it if missing.'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Cancel')),
+                          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Open study')),
+                        ],
+                      ),
+                    );
+                    if (confirm != true || !mounted) return;
+                    final item = await openAdaptiveStudy(_hybrids);
+                    if (!mounted) return;
+                    stack = null;
+                    try {
+                      await _visitHybrid(context, _hybrids, item.id);
+                    } finally {
+                      if (mounted) await _refreshHybrids();
+                    }
+                  }),
                 ),
               if (trash && projects.isNotEmpty)
                 Padding(
