@@ -475,13 +475,14 @@ class TipAdjustmentPreview extends StatelessWidget {
     required this.viewport,
     required this.angle,
     this.geometry = false,
+    this.screenLocked = false,
     this.readout,
   });
   final Sketch doc;
   final Offset center;
   final double canvasScale, angle;
   final Size viewport;
-  final bool geometry;
+  final bool geometry, screenLocked;
   final String? readout;
   @override
   Widget build(BuildContext context) {
@@ -492,26 +493,34 @@ class TipAdjustmentPreview extends StatelessWidget {
     final unit = doc.supportsScreenSize && doc.tips.useScreenSize
         ? (Theme.of(context).platform == TargetPlatform.iOS ? 'pt' : 'dp')
         : 'px';
+    final Widget sample = geometry || doc.onPathLayer
+        ? CustomPaint(
+            painter: _PathDiameter(
+              radius,
+              Color(doc.color).withAlpha((doc.tipOpacity * 255).round()),
+              doc.tool == DrawingTool.eraser,
+            ),
+          )
+        : TipAdjustmentStamp(
+            doc: doc,
+            center: center,
+            canvasScale: canvasScale,
+            viewport: viewport,
+            angle: angle,
+          );
+    final magnify =
+        radius < 2 &&
+        (screenLocked || (doc.supportsScreenSize && doc.tips.useScreenSize));
+    final description =
+        readout ??
+        (doc.onPathLayer && doc.tool == DrawingTool.eraser
+            ? '${doc.size.round()} $unit'
+            : '${doc.size.round()} $unit  ·  ${(doc.tipOpacity * 100).round()}%');
     return IgnorePointer(
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (geometry || doc.onPathLayer)
-            CustomPaint(
-              painter: _PathDiameter(
-                radius,
-                Color(doc.color).withAlpha((doc.tipOpacity * 255).round()),
-                doc.tool == DrawingTool.eraser,
-              ),
-            )
-          else
-            TipAdjustmentStamp(
-              doc: doc,
-              center: center,
-              canvasScale: canvasScale,
-              viewport: viewport,
-              angle: angle,
-            ),
+          if (magnify) Transform.scale(scale: 8, child: sample) else sample,
           Center(
             child: UprightControl(
               rotateLayout: true,
@@ -533,10 +542,7 @@ class TipAdjustmentPreview extends StatelessWidget {
                       vertical: 4,
                     ),
                     child: Text(
-                      readout ??
-                          (doc.onPathLayer && doc.tool == DrawingTool.eraser
-                              ? '${doc.size.round()} $unit'
-                              : '${doc.size.round()} $unit  ·  ${(doc.tipOpacity * 100).round()}%'),
+                      magnify ? '$description · 8× preview' : description,
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
@@ -554,7 +560,6 @@ class TipAdjustmentPreview extends StatelessWidget {
   }
 }
 
-
 /// A path pen has a uniform circular width, regardless of the raster brush.
 final class _PathDiameter extends CustomPainter {
   const _PathDiameter(this.radius, this.color, this.eraser);
@@ -565,12 +570,20 @@ final class _PathDiameter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    canvas.drawCircle(center, radius, Paint()..color = eraser ? const Color(0x50000000) : color);
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()..color = eraser ? const Color(0x50000000) : color,
+    );
     if (eraser) {
-      canvas.drawCircle(center, radius, Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0
-        ..color = Colors.white);
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0
+          ..color = Colors.white,
+      );
     }
   }
 

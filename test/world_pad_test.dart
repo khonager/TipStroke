@@ -35,6 +35,7 @@ class _Surface {
 
   Future<void> mount({
     bool wash = false,
+    bool screenWidth = false,
     LibraryBrush? brush,
     Offset center = Offset.zero,
     double zoom = 1,
@@ -56,6 +57,7 @@ class _Surface {
                   book: book,
                   key: key,
                   wash: wash,
+                  screenWidth: screenWidth,
                   brush: brush,
                   width: width,
                   color: color,
@@ -205,6 +207,21 @@ Future<TestGesture> _crossDuringSave(_Surface s) async {
 }
 
 void main() {
+  testWidgets('screen lock commits a fixed world diameter per contact', (
+    t,
+  ) async {
+    final b = WorldBook();
+    addTearDown(b.dispose);
+    final s = _Surface(t, b);
+    await s.mount(zoom: 4, width: 80, screenWidth: true);
+    await t.tapAt(_middle);
+    await s.settle();
+    expect(s.marks.single[2], 20);
+    await s.mount(width: 40);
+    await t.tapAt(_middle);
+    await s.settle();
+    expect(s.marks.map((m) => m[2]), [20, 40]);
+  });
   testWidgets(
     '65536 pen covers exposed frame beyond sixfold surround and fits after pan',
     (t) async {

@@ -13,6 +13,8 @@ import 'brush_specimen.dart';
 import 'paint_presets.dart';
 import 'color_tools.dart';
 import 'editor_chrome.dart';
+import 'editor_panel.dart';
+import 'size_lock.dart';
 import 'fine_slider.dart';
 import 'hybrid_export.dart';
 import 'sketch.dart' show DrawingTool, Sketch;
@@ -72,6 +74,54 @@ class _HybridEditorState extends State<HybridEditor>
   var _ink = 0xff25232b;
   Offset _center = Offset.zero;
   double _zoom = 1;
+  final _screenTools = <_Tool>{};
+  bool get _screen => _screenTools.contains(_tool);
+  double get _canvasWidth => _widths[_tool]! / (_screen ? _zoom : 1);
+
+  Future<void> _lockPanel(BuildContext anchor) async {
+    if (_busy || _surface.currentState?.drawing == true) return;
+    await showEditorPanel<void>(
+      context,
+      anchor: _noticeDock.currentContext ?? anchor,
+      size: const Size(300, 136),
+      builder: (panel) => StatefulBuilder(
+        builder: (context, refresh) => Padding(
+          padding: const EdgeInsets.all(10),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Lock brush size to'),
+                SizeLock(
+                  screen: _screen,
+                  value: _widths[_tool]!,
+                  scale: _zoom,
+                  minimum: .25,
+                  changed: (mode) {
+                    if (mode == _screen) return;
+                    setState(() {
+                      _widths[_tool] = convertedSize(
+                        _widths[_tool]!,
+                        _zoom,
+                        mode,
+                      );
+                      if (mode) {
+                        _screenTools.add(_tool);
+                      } else {
+                        _screenTools.remove(_tool);
+                      }
+                    });
+                    refresh(() {});
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   WorldBook? _book;
   String? _openError;
   bool _busy = false, _loading = false, _failed = false;
@@ -141,6 +191,8 @@ class _HybridEditorState extends State<HybridEditor>
           if (data[tool.name] case final num size
               when size >= .25 && size <= 65536) {
             _widths[tool] = size.toDouble();
+            if (_hasLibrary && data['screen-${tool.name}'] == true)
+              _screenTools.add(tool);
           }
         }
         if (_hasLibrary && data['tool'] == _Tool.stamp.name) {
@@ -215,6 +267,7 @@ class _HybridEditorState extends State<HybridEditor>
       'x': _center.dx,
       'y': _center.dy,
       'zoom': _zoom,
+      for (final tool in _screenTools) 'screen-${tool.name}': true,
       'color': _ink,
       'tool': _tool.name,
       if (_tool == _Tool.stamp) 'activeTip': _stamp!.id,
@@ -430,6 +483,7 @@ class _HybridEditorState extends State<HybridEditor>
     if (_busy || _surface.currentState?.drawing == true) return;
     setState(() {
       if (_stamp?.id != picked.id) {
+        _screenTools.remove(_Tool.stamp);
         _widths[_Tool.stamp] = picked.size.clamp(.25, 65536).toDouble();
         _stamp = LibraryBrush.fromPackage(picked.package());
       }
@@ -455,7 +509,7 @@ class _HybridEditorState extends State<HybridEditor>
     final sample = Sketch(width: 128, height: 128)
       ..tool = DrawingTool.pen
       ..libraryBrush = pad.widget.wash ? pad.widget.pigmentTip : null
-      ..size = _widths[_tool]!
+      ..size = _canvasWidth
       ..color = _ink;
     sample.tips.useScreenSize = false;
     setState(() => _sizing = sample);
@@ -476,6 +530,7 @@ class _HybridEditorState extends State<HybridEditor>
         viewport: constraints.biggest,
         angle: 0,
         geometry: sample.libraryBrush == null,
+        screenLocked: _screen,
         readout: '${format(width)} canvas · ${format(width * _zoom)} $unit',
       );
     },
@@ -545,7 +600,7 @@ class _HybridEditorState extends State<HybridEditor>
           onChanged: (v) => setState(() {
             final width = math.exp(v);
             _widths[_tool] = width;
-            _sizing?.size = width;
+            _sizing?.size = _canvasWidth;
           }),
           onChangeEnd: (_) => setState(() => _sizing = null),
         ),
@@ -564,7 +619,7 @@ class _HybridEditorState extends State<HybridEditor>
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    '${active?.name ?? _tool.label} · $rating · $label',
+                    '${active?.name ?? _tool.label} · $rating · $label ${_screen ? 'screen' : 'canvas'}',
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -575,6 +630,17 @@ class _HybridEditorState extends State<HybridEditor>
               Row(
                 children: [
                   Expanded(child: widthControl()),
+                  Builder(
+                    builder: (anchor) => IconButton(
+                      key: const ValueKey('hybrid-adjust'),
+                      tooltip: 'Adjust tip',
+                      icon: TipIcon(
+                        _screen ? Icons.lock_outline : Icons.tune,
+                        size: 20,
+                      ),
+                      onPressed: () => _lockPanel(anchor),
+                    ),
+                  ),
                   if (active != null)
                     Expanded(
                       child: Semantics(
@@ -807,6 +873,7 @@ class _HybridEditorState extends State<HybridEditor>
                       brush: _tool == _Tool.stamp ? _stamp : null,
                       rectangle: _tool == _Tool.rectangle,
                       width: _widths[_tool]!,
+                      screenWidth: _screen,
                       color: _ink,
                       onError: _onError,
                     ),
