@@ -199,6 +199,34 @@ void main() {
     },
   );
 
+  test('rejected stack publication exposes no new root projects', () async {
+    await gallery.initialize();
+    final layout = GalleryLayout(gallery.root);
+    final stack = layout.addStack('Work');
+    await layout.save();
+    Future<Directory> publish(Directory pending, String path, String id) =>
+        layout.publishInStack(stack, pending, path, id);
+    final boards = Directory('${gallery.root.path}/prototypes');
+    final blocker = await Directory('${gallery.root.path}/organization.json.tmp').create();
+    try {
+      await expectLater(projects.create('Unpublished', publish:publish), throwsA(isA<FileSystemException>()));
+      await expectLater(PrototypeProject.create(boards,'Unpublished',publish:publish), throwsA(isA<FileSystemException>()));
+      await expectLater(gallery.create('Unpublished',publish:publish), throwsA(isA<FileSystemException>()));
+    } finally {
+      await blocker.delete();
+    }
+    expect(await projects.list(),isEmpty);
+    expect(await gallery.list(),isEmpty);
+    expect(await PrototypeProject.list(boards),isEmpty);
+    await layout.load();
+    expect(layout.membership,isEmpty);
+    final pixel = await gallery.create('Regular',publish:publish);
+    final hybrid = await projects.create('Legacy',publish:publish);
+    await layout.load();
+    expect(layout.membership[pixel.id],stack);
+    expect(layout.membership['gallery-hybrid:${hybrid.id}'],stack);
+  });
+
   testWidgets('inside stack offers the root layouts, creates linked art and reopens in place', (t) async {
     final layout = GalleryLayout(gallery.root);
     final album = (await t.runAsync(() async {
