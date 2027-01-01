@@ -2149,7 +2149,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (!mounted) return;
     clipPlayback.sync(doc, playing: animationPlaying);
     surface.currentState?._schedule();
-    if (_previewOpen) _previewRevision.value++;
+    if (_previewOpen) {
+      _previewRevision.value++;
+      _queueDrawingPalette();
+    }
   }
 
   double _lastBrushOpacity = 1;
@@ -3849,7 +3852,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       close: _toggleTimeline,
       change: _changed,
       preview: () {
-        if (_previewOpen) _previewRevision.value++;
+        if (_previewOpen) {
+          _previewRevision.value++;
+          _queueDrawingPalette();
+        }
         setState(() {});
       },
       playing: (v) {

@@ -152,11 +152,17 @@ void main() {
     await g.tap(_samples);
     await g.tap(find.text('Adaptive study · 24 / 48'));
     await t.tap(find.text('Open study'));
-    await g.wait(()=>find.byKey(const ValueKey('hybrid-ready')).evaluate().isNotEmpty);
+    final ready = find.byKey(const ValueKey('hybrid-ready'));
+    for(int i=0;i<1000 && ready.evaluate().isEmpty;i++){
+      await t.pump(const Duration(milliseconds:20));
+      await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:5)));
+    }
+    expect(ready, findsOneWidget);
+    await t.pump(const Duration(milliseconds:500));
     await t.binding.handlePopRoute();
     await g.wait(()=>find.byType(GridView).evaluate().isNotEmpty);
     expect(await t.runAsync(() async=>(await HybridProjects(g.store.root).list()).length),1);
-    await t.pumpWidget(const SizedBox.shrink());
+    await g.close();
   });
 
   for (final grouped in [false, true]) {

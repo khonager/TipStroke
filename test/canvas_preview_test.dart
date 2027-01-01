@@ -21,6 +21,48 @@ class _CountingSketch extends Sketch {
 }
 
 void main() {
+  testWidgets('hidden edits refresh on first pull and reuse the clean thumbnail', (t) async {
+    final doc = _CountingSketch()..setBackground(0xffff0000,1);
+    final changes=ValueNotifier(0);
+    addTearDown(changes.dispose);
+    await t.pumpWidget(MaterialApp(home:Scaffold(body:CanvasPreview(
+      doc:doc,changes:changes,onRemove:(){}))));
+    final window=find.byKey(const ValueKey('canvas-preview-window'));
+    Future<void> checkBlue() async {
+      final image=find.descendant(of:window,matching:find.byType(RawImage));
+      final finder=find.byType(RawImage);
+      for(int i=0;i<200 && finder.evaluate().isEmpty;i++){
+        await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:3)));
+        await t.pump(const Duration(milliseconds:10));
+      }
+      final raw=t.widget<RawImage>(image.evaluate().isEmpty?finder.first:image.first).image!;
+      final bytes=await t.runAsync(()=>raw.toByteData());
+      expect(bytes!.getUint8(2),255);
+      expect(bytes.getUint8(0),0);
+    }
+    await t.drag(window,const Offset(820,0));
+    await t.pumpAndSettle();
+    final captures=doc.captures;
+    doc.setBackground(0xff0000ff,1);
+    changes.value++;
+    changes.value++;
+    await t.pump(const Duration(milliseconds:350));
+    expect(doc.captures,captures);
+    final center=t.getCenter(window);
+    final pull=await t.startGesture(center);
+    await t.pump();
+    await pull.moveTo(center-const Offset(55,0));
+    await t.pumpAndSettle();
+    await checkBlue();
+    expect(doc.captures,captures+1);
+    await pull.cancel();
+    await t.pumpAndSettle();
+    await t.tap(window);
+    await t.pumpAndSettle();
+    await checkBlue();
+    expect(doc.captures,captures+1);
+  });
+
   testWidgets('canvas preview shows wet ink before lift and removes cancelled ink', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 512, height: 512)..setBackground(0xffffffff, 1));

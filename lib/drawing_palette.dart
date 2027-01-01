@@ -28,6 +28,7 @@ Future<List<int>?> backgroundDrawingPalette(
   ValueChanged<int>? onMean,
 }) async {
   final histogram = <int, int>{};
+  if (cancelled()) return null;
   final slice = Stopwatch()..start();
   for (final _ in _sampleRows(doc, originalImageColors, histogram, onMean)) {
     if (slice.elapsedMicroseconds < 2000) continue;
@@ -46,7 +47,7 @@ Iterable<int> _sampleRows(
   Map<int, int> histogram,
   ValueChanged<int>? onMean,
 ) sync* {
-  final full = onMean != null && (originalImageColors || doc.needsBackgroundInTiles);
+  final full = onMean != null && (originalImageColors || doc.previewBase != null || doc.needsBackgroundInTiles);
   int r = 0, g = 0, b = 0, n = 0;
   final columns = math.min(doc.width, 72), rows = math.min(doc.height, 72);
   for (int row = 0; row < rows; row++) {
