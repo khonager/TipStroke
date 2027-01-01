@@ -64,7 +64,9 @@ class _HybridEditorState extends State<HybridEditor>
   _Tool _tool = _Tool.pen;
   LibraryBrush? _stamp;
   AdaptiveTips? _library;
-  late final _nativeWash = paintPresets().firstWhere((b) => b.id == 'paint-wash-v1');
+  late final _nativeWash = paintPresets().firstWhere(
+    (b) => b.id == 'paint-wash-v1',
+  );
   Sketch? _sizing;
   bool get _hasLibrary => widget.adaptive && widget.brushDirectory != null;
   var _ink = 0xff25232b;
@@ -395,9 +397,15 @@ class _HybridEditorState extends State<HybridEditor>
           }
         },
         itemBuilder: (c) => [
-          const PopupMenuItem(value: 'export', child: Text('Export visible canvas')),
+          const PopupMenuItem(
+            value: 'export',
+            child: Text('Export visible canvas'),
+          ),
           if (_hasLibrary)
-            const PopupMenuItem(value: 'rectangle', child: Text('Rectangle tool')),
+            const PopupMenuItem(
+              value: 'rectangle',
+              child: Text('Rectangle tool'),
+            ),
           const PopupMenuItem(value: 'info', child: Text('Hybrid canvas help')),
         ],
       ),
@@ -433,8 +441,10 @@ class _HybridEditorState extends State<HybridEditor>
     final current = _stamp;
     if (current == null || _surface.currentState?.drawing == true) return;
     // Never mutate an in-flight contact's recipe or Pixel's shared library.
-    setState(() => _stamp = LibraryBrush.fromPackage(current.package())
-      ..opacity = value);
+    setState(
+      () =>
+          _stamp = LibraryBrush.fromPackage(current.package())..opacity = value,
+    );
   }
 
   void _startSizing(double _) {
@@ -471,7 +481,6 @@ class _HybridEditorState extends State<HybridEditor>
     },
   );
 
-
   // The old engine-specific shortcut row is replaced by one tip shelf.
   // Existing analytic pen and native watercolor recipes remain real tips;
   // the rectangle remains an editing tool in More, not a brush shortcut.
@@ -483,7 +492,8 @@ class _HybridEditorState extends State<HybridEditor>
     final nativeWash = _nativeWash;
     final shelf = <LibraryBrush>[
       if (active != null) _library?.byId(active.id) ?? active,
-      for (final (tip, reason) in _library?.rows ?? const <(LibraryBrush, String?)>[])
+      for (final (tip, reason)
+          in _library?.rows ?? const <(LibraryBrush, String?)>[])
         if (reason == null && tip.id != active?.id && tip.id != nativeWash.id)
           tip,
     ];
@@ -555,7 +565,10 @@ class _HybridEditorState extends State<HybridEditor>
                   fit: BoxFit.scaleDown,
                   child: Text(
                     '${active?.name ?? _tool.label} · $rating · $label',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -573,7 +586,8 @@ class _HybridEditorState extends State<HybridEditor>
                             min: .05,
                             max: 1,
                             value: active.opacity.clamp(.05, 1).toDouble(),
-                            semanticFormatterCallback: (v) => '${(v * 100).round()}%',
+                            semanticFormatterCallback: (v) =>
+                                '${(v * 100).round()}%',
                             onChanged: _setStampOpacity,
                           ),
                         ),
@@ -600,7 +614,9 @@ class _HybridEditorState extends State<HybridEditor>
                               sample: const SpecimenFrame(
                                 height: 36,
                                 color: 0xffe6e5e3,
-                                child: CustomPaint(painter: _RoundPenSpecimen()),
+                                child: CustomPaint(
+                                  painter: _RoundPenSpecimen(),
+                                ),
                               ),
                             );
                           }
@@ -610,7 +626,11 @@ class _HybridEditorState extends State<HybridEditor>
                               selected: _tool == _Tool.wash,
                               name: _Tool.wash.label,
                               select: () => setState(() => _tool = _Tool.wash),
-                              sample: BrushSpecimen(brush: nativeWash, revision: 0, height: 36),
+                              sample: BrushSpecimen(
+                                brush: nativeWash,
+                                revision: 0,
+                                height: 36,
+                              ),
                             );
                           }
                           final tip = shelf[index - 2];
@@ -619,7 +639,11 @@ class _HybridEditorState extends State<HybridEditor>
                             selected: active?.id == tip.id,
                             name: tip.name,
                             select: () => _selectTip(tip),
-                            sample: BrushSpecimen(brush: tip, revision: 0, height: 36),
+                            sample: BrushSpecimen(
+                              brush: tip,
+                              revision: 0,
+                              height: 36,
+                            ),
                           );
                         },
                       ),
@@ -839,15 +863,26 @@ class _RoundPenSpecimen extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final path = Path()
       ..moveTo(size.width * .1, size.height * .63)
-      ..quadraticBezierTo(size.width * .38, size.height * .18,
-                          size.width * .52, size.height * .57)
-      ..quadraticBezierTo(size.width * .71, size.height * .86,
-                          size.width * .9, size.height * .35);
-    canvas.drawPath(path, Paint()
-      ..color = const Color(0xffe6e5e3)
-      ..strokeWidth = 2.8
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round);
+      ..quadraticBezierTo(
+        size.width * .38,
+        size.height * .18,
+        size.width * .52,
+        size.height * .57,
+      )
+      ..quadraticBezierTo(
+        size.width * .71,
+        size.height * .86,
+        size.width * .9,
+        size.height * .35,
+      );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = const Color(0xffe6e5e3)
+        ..strokeWidth = 2.8
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round,
+    );
   }
 
   @override

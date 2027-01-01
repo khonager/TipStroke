@@ -424,7 +424,7 @@ extension _GalleryGrid on _GalleryPageState {
           final checked = group.isNotEmpty && group.every(selected.contains);
           void toggle() => _toggleGroup(group, checked);
           void open() {
-            if (busy || trash || reordering) return;
+            if (busy || trash || reordering || editingView) return;
             if (selecting) {
               toggle();
               return;
@@ -474,7 +474,7 @@ extension _GalleryGrid on _GalleryPageState {
               project: project,
               open: open,
               cache: inspectionCache,
-              enabled: !busy,
+              enabled: !busy && !editingView,
               thumbnailEdge: thumbnailEdge,
             );
           } else if (project != null) {
@@ -591,7 +591,7 @@ extension _GalleryGrid on _GalleryPageState {
                     children: [
                       Expanded(
                         child: InkWell(
-                          onTap: busy || trash || reordering ? null : open,
+                          onTap: busy || trash || reordering || editingView ? null : open,
                           child: Padding(
                             padding: EdgeInsets.only(left: fullCaption ? 8 : 2),
                             child: Column(
@@ -842,7 +842,8 @@ extension _GalleryGrid on _GalleryPageState {
         builder: (_, _, _) => grid,
       );
       final pinch = GalleryPinch(
-        enabled: !busy && !selecting && !reordering && !editingView,
+        enabled: _canResizeGallery,
+        allowInspection: !editingView,
         cache: inspectionCache,
         onStart: (focus) => _startZoom(masonry, focus),
         onScale: _scaleGrid,

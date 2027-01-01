@@ -130,7 +130,6 @@ void main() {
       expect(t.widget<TextField>(field).controller!.text, 'Adaptive Hybrid');
       await t.enterText(field, 'Wash study');
       await t.tap(find.text('Create'));
-      print('Adaptive shelf qualification: open ready');
       await _ready(t, _key('hybrid-ready'));
       expect(_key('adaptive-tip-shelf'), findsOneWidget);
       expect(_key('hybrid-rectangle'), findsNothing);
@@ -165,7 +164,11 @@ void main() {
       // Install with the same converter and shelf API Pixel uses. The
       // Adaptive picker must see the exact recipe without rewriting Pixel.
       final shelf = File('${gallery.root.path}/brushes.json');
-      final saved = await t.runAsync(() async {
+      // The dock has already requested the shared asset/activity futures
+      // in the widget zone. Blocking that zone with runAsync while awaiting
+      // the same futures deadlocks the fixture. Pump until installation ends.
+      List<int>? saved;
+      Future<void> install() async {
         final prefs = await BrushPreferences.load(gallery.root);
         final imported = await convertProcreate(
           'DepthModes.brushset',
@@ -174,11 +177,13 @@ void main() {
         );
         prefs.installCollection(imported.pack);
         await prefs.save();
-        return shelf.readAsBytes();
-      });
-      print('Adaptive shelf qualification: open library');
+        saved = await shelf.readAsBytes();
+      }
+
+      final installing = install();
+      await _wait(t, () => saved != null);
+      await installing;
       await t.tap(_key('hybrid-stamp'));
-      print('Adaptive shelf qualification: library ready');
       await _ready(t, _key('adaptive-search'));
       await t.enterText(_key('adaptive-search'), 'Pair');
       await _wait(
@@ -194,10 +199,8 @@ void main() {
       expect(find.byType(Dialog), findsOneWidget);
       await t.enterText(_key('adaptive-search'), 'Moving');
       await t.pumpAndSettle();
-      print('Adaptive shelf qualification: select Moving');
       await t.tap(find.widgetWithText(ListTile, 'Moving'));
       await t.pumpAndSettle();
-      print('Adaptive shelf qualification: selected Moving');
       expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
       expect(_key('hybrid-opacity'), findsOneWidget);
       expect(find.textContaining('Moving · Adaptive'), findsOneWidget);
@@ -208,7 +211,6 @@ void main() {
       await stamp.moveTo(center + const Offset(60, 90));
       await _wait(t, () => state().liveWashReady);
       expect(book.length, 0);
-      print('Adaptive shelf qualification: lift stamp');
       await stamp.up();
       await _wait(
         t,
@@ -220,11 +222,9 @@ void main() {
         t,
         () => book.length == 0 && !book.busy && !state().refreshing,
       );
-      print('Adaptive shelf qualification: switch round preview');
       await t.tap(_key('hybrid-pen'));
       await t.pumpAndSettle();
       await ink(-80, 1);
-      print('Adaptive shelf qualification: switch wash preview');
       await t.tap(_key('hybrid-wash'));
       await t.pumpAndSettle();
       expect(find.textContaining('Watercolor Wash · Adaptive'), findsOneWidget);
@@ -239,7 +239,6 @@ void main() {
       expect(state().zoom, closeTo(.25, 1e-6));
       expect(book.length, 2);
 
-      print('Adaptive shelf qualification: open export');
       await t.tap(_key('hybrid-export'));
       await t.pumpAndSettle();
       expect(find.text('780 × 1688 px · PNG'), findsOneWidget);
@@ -260,8 +259,7 @@ void main() {
         return true;
       });
       try {
-        print('Adaptive shelf qualification: begin PNG save');
-      await t.tap(_key('hybrid-save-png'));
+        await t.tap(_key('hybrid-save-png'));
         // A progress indicator remains behind the destination chooser.
         await _wait(t, () => find.text('Files').evaluate().isNotEmpty);
         await t.pump(const Duration(milliseconds: 350));
@@ -314,7 +312,6 @@ void main() {
         () => restored.length == 2 && !restored.busy && !state().refreshing,
       );
       await t.pumpAndSettle();
-      print('Adaptive shelf qualification: reopened library');
       await t.tap(_key('hybrid-stamp'), kind: PointerDeviceKind.mouse);
       await _ready(t, _key('adaptive-search'));
       await t.enterText(_key('adaptive-search'), 'Moving');
@@ -327,6 +324,16 @@ void main() {
         kind: PointerDeviceKind.mouse,
       );
       await t.pumpAndSettle();
+      await t.tap(_key('hybrid-opacity'), kind: PointerDeviceKind.mouse);
+      await t.pumpAndSettle();
+      await t.tapAt(
+        t.getCenter(_key('hybrid-width')) - const Offset(42, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await t.pumpAndSettle();
+      final savedWidth = t.widget<WorldPad>(pad).width;
+      final savedOpacity = t.widget<WorldPad>(pad).brush!.opacity;
+      expect(savedOpacity, closeTo(.525, .03));
       await ink(70, 3);
       await t.binding.handlePopRoute();
       await _ready(t, card);
@@ -334,6 +341,8 @@ void main() {
       await _ready(t, _key('hybrid-ready'));
       expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
       expect(t.widget<WorldPad>(pad).book.length, 3);
+      expect(t.widget<WorldPad>(pad).width, savedWidth);
+      expect(t.widget<WorldPad>(pad).brush!.opacity, savedOpacity);
       expect(await t.runAsync(shelf.readAsBytes), saved);
       await t.binding.handlePopRoute();
       await _ready(t, card);
