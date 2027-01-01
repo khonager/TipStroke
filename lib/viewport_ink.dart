@@ -343,7 +343,7 @@ class ViewportRaster {
     return {0: changed ? bytes : Uint8List(0)};
   }
 
-  Map<int, Uint8List> dirty({WetCrop? crop, bool relative = false}) {
+  Map<int, Uint8List> dirty({WetCrop? crop}) {
     if (crop != null) return _window(crop);
     final out = <int, Uint8List>{};
     for (int k = 0; k < _sent.length; k++) {
@@ -358,13 +358,13 @@ class ViewportRaster {
       } else {
         final delta = Uint32List(Sketch.tilePixels);
         for (int i = 0; i < delta.length; i++) {
-          delta[i] = pigment == null || relative
+          delta[i] = pigment == null
               ? overlay(prior[i], tile[i])
               : _worldDisplay(prior[i], tile[i]);
         }
         // Hybrid deltas are exclusively opaque display colors or zero.
         // They are already premultiplied BGRA words on little-endian hosts.
-        out[k] = !relative && pigment != null && Endian.host == Endian.little
+        out[k] = pigment != null && Endian.host == Endian.little
             ? Uint8List.sublistView(delta)
             : tileBgra(delta, Sketch.tileSize, 1);
       }
@@ -375,7 +375,6 @@ class ViewportRaster {
 
 typedef _Start = ({
   SendPort reply,
-  bool relative,
   WetCrop? crop,
   ViewportGrid grid,
   LibraryBrush brush,
@@ -436,7 +435,7 @@ void _rasterWorker(_Start start) {
       // the guide for that strip would momentarily erase the contact.
       pixels: raster.paint.guideIndex == 0 && raster.more
           ? const <int, Uint8List>{}
-          : raster.dirty(crop: start.crop, relative: start.relative),
+          : raster.dirty(crop: start.crop),
       dabs: raster.paint.guideIndex,
       more: raster.more,
       done: raster.done,
@@ -510,7 +509,6 @@ class ViewportInk {
       base: grid.sampleBase(doc),
       pigment: null,
       crop: null,
-      relative: false,
     ));
     return session;
   }
@@ -526,7 +524,6 @@ class ViewportInk {
     required Map<int, Uint32List> pigment,
     required List<RevealPoint> samples,
     WetCrop? crop,
-    bool relative = false,
     required ui.VoidCallback repaint,
   }) {
     final session = ViewportInk._(grid, diameter, repaint).._crop = crop;
@@ -545,7 +542,6 @@ class ViewportInk {
       base: null,
       pigment: pigment,
       crop: crop,
-      relative: relative,
     ));
     return session;
   }

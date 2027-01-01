@@ -5,6 +5,9 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/adaptive_study.dart';
+import 'package:ink_lab/hybrid_projects.dart';
+import 'package:ink_lab/world/world_book.dart';
 import 'package:ink_lab/gallery_layout.dart';
 import 'package:ink_lab/gallery_page.dart';
 import 'package:ink_lab/gallery_sort.dart';
@@ -120,6 +123,42 @@ class _Gallery {
 }
 
 void main() {
+  test('Adaptive study is opt-in, editable, and never replaces existing projects', () async {
+    final root=await Directory.systemTemp.createTemp('study-');
+    addTearDown(()=>root.delete(recursive:true));
+    final projects=HybridProjects(root);
+    expect(await projects.list(),isEmpty);
+    final user=await projects.create('Wash study · 24 / 48',adaptive:true);
+    final item=await openAdaptiveStudy(projects);
+    expect(item.id,isNot(user.id));
+    expect(await item.cover!.length(),greaterThan(100));
+    final doc=await WorldBook.open(item.canvas,adaptive:true);
+    try {
+      expect(doc.length,4);
+      await doc.undo();
+    } finally {await doc.close();}
+    await projects.rename(item.id,'Personal');
+    final same=await openAdaptiveStudy(projects);
+    expect(same.id,item.id);
+    expect(same.title,'Personal');
+    final again=await WorldBook.open(same.canvas,adaptive:true);
+    try {expect(again.length,3);}finally{await again.close();}
+    await projects.delete(item.id);
+    expect((await HybridProjects(root).list()).single.id,user.id);
+  });
+  testWidgets('phone Samples opens one editable Adaptive study', (t) async {
+    final g=await _Gallery.create(t,phone:true);
+    await g.open();
+    await g.tap(_samples);
+    await g.tap(find.text('Adaptive study · 24 / 48'));
+    await t.tap(find.text('Open study'));
+    await g.wait(()=>find.byKey(const ValueKey('hybrid-ready')).evaluate().isNotEmpty);
+    await t.binding.handlePopRoute();
+    await g.wait(()=>find.byType(GridView).evaluate().isNotEmpty);
+    expect(await t.runAsync(() async=>(await HybridProjects(g.store.root).list()).length),1);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final grouped in [false, true]) {
     testWidgets(
       'Select keeps Samples and ordinary stack slots fixed (grouped=$grouped)',

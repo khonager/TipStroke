@@ -808,6 +808,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     stylusHost.setDrawingFocus(null);
     _paletteTimer?.cancel();
     _drawingColors.dispose();
+    _previewMean.dispose();
     _hideTipPreview?.cancel();
     _tipValue.dispose();
     _hideTipName?.cancel();
@@ -1557,6 +1558,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   final colors = ArtistColors();
   final _drawingColors = ValueNotifier<List<int>>(const []);
+  final _previewMean = ValueNotifier<List<int>>(const [0xff808080]);
+  void _setPreviewMean(int rgb) {
+    if (_previewMean.value.single != rgb) _previewMean.value = [rgb];
+  }
   Timer? _paletteTimer;
   int _paletteRequest = 0;
 
@@ -1564,6 +1569,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final sampled = drawingPalette(
       doc,
       count,
+      onMean: _setPreviewMean,
       originalImageColors: colors.originalImageColors,
     );
     if (!listEquals(sampled, _drawingColors.value)) _drawingColors.value = sampled;
@@ -1578,6 +1584,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       final result = await backgroundDrawingPalette(
         doc,
         colors.drawingCount,
+        onMean: (rgb) { if (!cancelled()) _setPreviewMean(rgb); },
         originalImageColors: colors.originalImageColors,
         cancelled: cancelled,
       );
@@ -3890,7 +3897,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           CanvasPreview(
             key: _canvasPreview,
             dock: _previewDock,
-            palette: _drawingColors,
+            palette: _previewMean,
             onHandleBounds: defaultTargetPlatform == TargetPlatform.android
                 ? stylusHost.setPreviewHandle
                 : null,

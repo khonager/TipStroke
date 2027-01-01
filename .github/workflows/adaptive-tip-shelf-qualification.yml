@@ -13,18 +13,6 @@ jobs:
         with:
           fetch-depth: 2
       - uses: ./.github/actions/setup-flutter
-      - name: Paired gallery and brush checks
+      - name: Check sample and preview
         run: |
-          mkdir renders
-          for mode in released candidate; do
-            echo "PHASE $mode"
-            if [ "$mode" = released ]; then
-              git restore --source=HEAD^2 lib
-              sed -i 's/relative:book.hasOtherPitch(w,grid.crop),//' test/brush_matrix_test.dart
-            else
-              git restore lib test
-            fi
-            COMPARE_OUT=renders flutter test --no-pub -r expanded test/brush_matrix_test.dart
-            flutter test --no-pub -r expanded test/hybrid_adaptive_gallery_test.dart
-          done
-          flutter test --no-pub -r expanded test/adaptive_stamps_test.dart test/world_adaptive_test.dart test/world_pickup_margin_test.dart test/viewport_ink_test.dart
+          flutter test --no-pub -r expanded test/preview_mean_test.dart test/sample_select_actions_test.dart test/mean_capture_test.dart test/canvas_preview_test.dart test/preview_bridge_test.dart test/sample_edit_copy_test.dart test/color_session_test.dart
