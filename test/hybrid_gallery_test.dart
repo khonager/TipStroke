@@ -29,7 +29,7 @@ Future<void> _wait(WidgetTester t, bool Function() ready) async {
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
   }
-  fail('Timed out waiting for the Hybrid project transition.');
+  fail('Timed out waiting for the Hybrid project transition. ${t.widgetList<Text>(find.byType(Text)).map((v)=>v.data).take(12)}');
 }
 
 Future<void> _ready(WidgetTester t, Finder target) async {
@@ -228,7 +228,7 @@ void main() {
     }
     await menu();
     await cancel();
-    await t.tap(find.text('Collection'));
+    await t.tap(_key(album));
     await _ready(t,find.text('First'));
     await t.pumpAndSettle();
     await menu();
