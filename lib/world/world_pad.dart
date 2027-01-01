@@ -162,6 +162,12 @@ class WorldPadState extends State<WorldPad> {
     final bounds = book.contentBounds;
     if (drawing || book.busy || bounds == null || _touches.isNotEmpty)
       return null;
+    return renderCover(book, fitBounds: fitBounds);
+  }
+
+  static Future<Uint8List?> renderCover(WorldBook book, {bool fitBounds = false}) async {
+    final bounds = book.contentBounds;
+    if (bounds == null) return null;
     final area = Rect.fromCenter(
       center: bounds.center,
       width: (fitBounds ? bounds.width : bounds.longestSide) * 1.12,

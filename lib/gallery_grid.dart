@@ -228,6 +228,10 @@ extension _GalleryGrid on _GalleryPageState {
 
           if (id == SampleLibrary.stackId) return samples.entries.values.first.ratio;
           if (inSamples) return samples.opened[id]?.aspectRatio ?? samples.entries[id]!.ratio;
+          final entry = byId[id];
+          if (entry is LinkedProject && entry.hybrid != null) {
+            return _ratios[entry.hybrid!.coverKey] ?? entry.aspectRatio;
+          }
           return byId[id]?.aspectRatio ?? piles[id]?.first.aspectRatio ?? 1.4;
         }),
         previewSize: _previewSizeDraft ?? (_wheelTarget != null ? _wheel.value : trash

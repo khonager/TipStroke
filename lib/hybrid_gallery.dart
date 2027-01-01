@@ -79,6 +79,50 @@ class _HybridCover extends StatelessWidget {
     const fallback = Center(
       child: FittedBox(child: TipIcon(Icons.all_inclusive, size: 38)),
     );
+    final project = item;
+    final state = context.findAncestorStateOfType<_GalleryPageState>();
+    final key = project?.coverKey;
+    final ratio = state?._ratios[key];
+    if (state != null && project != null && key != null && ratio == null &&
+        state._checking.add(key)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        state._coverTail = state._coverTail.then((_) async {
+          try {
+            if (!context.mounted || !state.mounted) return;
+            final fit = await WorldBook.inspectCover(project.canvas, project.adaptive, (book) async {
+              final bounds = book.contentBounds;
+              if (bounds == null || bounds.isEmpty || bounds.width == bounds.height) return null;
+              final png = await WorldPadState.renderCover(book);
+              if (png == null || !listEquals(png, await project.cover!.readAsBytes())) return null;
+              return bounds.width / bounds.height;
+            });
+            if (!state.mounted) return;
+            if (state._ratios.length >= 512) state._ratios.remove(state._ratios.keys.first);
+            state._ratios[key] = fit ?? 1;
+            if (fit != null) state._coverChanged();
+          } catch (_) {
+            // Missing, changed or unreadable sources retain the original.
+            state._ratios[key] = 1;
+          } finally {
+            state._checking.remove(key);
+          }
+        });
+      });
+    }
+    if (project != null && ratio != null && ratio != 1) {
+      return FittedBox(
+        key: ValueKey('fit-cover-${project.id}'),
+        fit: BoxFit.contain,
+        child: SizedBox(
+          width: 240 * math.min(1.0, ratio),
+          height: 240 * math.min(1.0, 1 / ratio),
+          child: ClipRect(child: OverflowBox(
+            minWidth: 240, maxWidth: 240, minHeight: 240, maxHeight: 240,
+            child: Image.file(project.cover!, excludeFromSemantics: true, errorBuilder: (_, _, _) => fallback),
+          )),
+        ),
+      );
+    }
     return item?.cover == null
           ? fallback
           : Image.file(

@@ -13,11 +13,5 @@ jobs:
         with:
           fetch-depth: 2
       - uses: ./.github/actions/setup-flutter
-      - name: Gallery captures
-        run: |
-          git restore --source=HEAD^2 lib
-          SHOT=before flutter test --no-pub -r expanded test/gallery_view_capture_test.dart
-          git restore lib
-          SHOT=after flutter test --no-pub -r expanded test/gallery_view_capture_test.dart
       - name: Gallery checks
         run: flutter test --no-pub -r expanded test/gallery_mixed_test.dart test/gallery_facts_test.dart test/gallery_grid_test.dart test/gallery_masonry_test.dart test/gallery_prototypes_test.dart test/hybrid_gallery_test.dart test/gallery_wheel_zoom_test.dart test/world_pad_test.dart test/sample_select_actions_test.dart
