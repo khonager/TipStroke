@@ -87,6 +87,17 @@ void main(){
  }
  await wait(()=>live.updates>0&&live.caughtUp(pts.length));
  final first=watch.elapsedMicroseconds;
+ if(name=='Moving'&&width==16&&density==1){
+ final raster=ViewportRaster(w.grid,s.brush,width,s.color,s.seed,null,pigment:h.base);
+ raster.advance(pts,false,()=>false);
+ final bytes=raster.dirty();
+ print('RAW ${w.grid.origin} ${live.completedDabs} ${bytes.map((k,v)=>MapEntry(k,v.where((x)=>x!=0).length))}');
+ final r=PictureRecorder();final cc=Canvas(r); live.paintWorld(cc);
+ final picture=r.endRecording();final full=await picture.toImage(w.grid.width,w.grid.height);
+ final bb=(await full.toByteData())!.buffer.asUint8List();
+ print('FULL ${bb.where((x)=>x>0).length} ${bb.indexWhere((x)=>x>0)} ${bb.length}');
+ full.dispose();picture.dispose();
+ }
  final rec=PictureRecorder();
  final c=Canvas(rec);
  c.drawColor(const Color(0xffffffff),BlendMode.src);
@@ -100,7 +111,7 @@ void main(){
  final prior=await ready.future;
  c.drawImage(prior,Offset.zero,Paint());
  c..scale(w.pitch)..translate(-w.grid.origin.dx,-w.grid.origin.dy);
- expect(live.paintWorld(c),true);
+ print('TRANS ${c.getTransform()}'); final painted=live.paintWorld(c);expect(painted,true);
  final pic=rec.endRecording();
  final im=await pic.toImage(256,256);
  final rgba=(await im.toByteData())!.buffer.asUint8List();
