@@ -1,4 +1,4 @@
-name: Preview bridge qualification
+name: Matched brush qualification
 on:
   push:
     branches: [ci/adaptive-tip-shelf]
@@ -7,11 +7,15 @@ permissions:
 jobs:
   editor:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-flutter
-      - name: Capture synthetic gestures
-        run: flutter test --no-pub -r expanded test/before_test.dart test/after_test.dart
-      - name: Verify edge pulls and canvas input
-        run: flutter test --no-pub -r expanded test/preview_bridge_test.dart test/canvas_preview_test.dart test/preview_dock_test.dart test/preview_touch_test.dart
+      - name: Render matched synthetic inputs
+        run: |
+          mkdir renders
+          dart format test/brush_matrix_test.dart
+          COMPARE_OUT=renders flutter test --no-pub -r expanded test/brush_matrix_test.dart
+          for f in renders/*64.0.png; do base64 -w 3000 "$f" | sed "s|^|IMG $f |"; done
+      - name: Verify gallery and editor entry
+        run: flutter test --no-pub -r expanded test/hybrid_adaptive_gallery_test.dart test/adaptive_stamps_test.dart test/world_adaptive_test.dart
