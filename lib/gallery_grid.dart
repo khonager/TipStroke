@@ -382,6 +382,7 @@ extension _GalleryGrid on _GalleryPageState {
                     if (stack != null) ('moveOut', 'Move out of stack'),
                   ] else ...[
                   ('export', 'Export'),
+                  ('shared', 'Create shared copy'),
                   ('rename', 'Rename'),
                   ('duplicate', 'Duplicate'),
                   ('move', 'Move to stack'),

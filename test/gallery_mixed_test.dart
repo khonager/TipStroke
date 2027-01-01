@@ -14,6 +14,61 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 void main() {
+  testWidgets('create a shared copy from a stack, cancel first, save and reopen', (t) async {
+    final support=Directory.systemTemp.createTempSync('shared-copy-');
+    addTearDown(()=>support.deleteSync(recursive:true));
+    final store=GalleryStore(Directory('${support.path}/flutter-ink-lab'));
+    final layout=GalleryLayout(store.root);
+    final item=(await t.runAsync(() async {
+      await store.initialize();
+      final p=await store.create('Walk',initializeDrawing:(file) async {
+        await SketchStore(file).save(Sketch(width:72,height:64)..addFrame()..setExposure(3));
+      });
+      layout.move(p.id,layout.addStack('Motion'));
+      await layout.save();
+      return p;
+    }))!;
+    Future<void> wait(Finder finder) async {
+      for(int i=0;i<350;i++){
+        await t.pump(const Duration(milliseconds:40));
+        if (finder.evaluate().isNotEmpty && find.byType(LinearProgressIndicator).evaluate().isEmpty) {
+          await t.pump(const Duration(milliseconds:420));
+          return;
+        }
+        await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:10)));
+      }
+      fail('Missing $finder: ${t.widgetList<Text>(find.byType(Text)).map((w)=>w.data).take(20)}');
+    }
+    Future<void> launch() async {
+      await t.pumpWidget(MaterialApp(home:GalleryPage(supportDirectory:support,editor:(_)=>const SizedBox())));
+      final album=find.byKey(ValueKey(layout.stacks.keys.single));
+      await wait(album);
+      await t.tap(album);
+      await wait(find.byTooltip('Options for Walk'));
+    }
+    await launch();
+    for(final action in ['Cancel','Animation']){
+      await t.tap(find.byTooltip('Options for Walk'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Create shared copy'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds:450));
+      await t.tap(find.text(action).last);
+      if(action=='Cancel') await wait(find.byTooltip('Options for Walk'));
+    }
+    await wait(find.text('Animation · Walk · Shared'));
+    await t.binding.handlePopRoute();
+    await wait(find.text('Walk · Shared'));
+    await t.pumpWidget(const SizedBox());
+    await launch();
+    expect(find.text('Walk · Shared'),findsOneWidget);
+    await t.runAsync(() async {
+      await layout.load();
+      expect(layout.membership.length,2);
+      expect(layout.membership.values.toSet(),{layout.membership[item.id]});
+    });
+    await t.pumpWidget(const SizedBox());
+  });
   testWidgets('phone overview omits floating menu and preserves context actions', (t) async {
     final support = Directory.systemTemp.createTempSync('compact-menu');
     addTearDown(()=>support.deleteSync(recursive:true));

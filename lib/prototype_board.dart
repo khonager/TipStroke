@@ -910,7 +910,11 @@ class _BoardState extends State<PrototypeBoard> {
   Widget _desk(bool comic) => Scaffold(
     appBar: AppBar(
       title: Text('${comic ? "Comic" : "Animation"} · ${_book.title}', overflow: TextOverflow.ellipsis),
-      actions: [_switcher()],
+      actions: [
+        IconButton(tooltip:'Manage pages in Prototype', icon:const TipIcon(Icons.dashboard_outlined),
+          onPressed:_saving ? null : ()=>_save(()=>_book.activate(ProjectMode.prototype))),
+        _switcher(),
+      ],
     ),
     body: SafeArea(child: ListView.builder(
       itemCount: comic ? 1 : _book.pages.length,

@@ -8,6 +8,8 @@ import 'page_book.dart';
 import 'sketch.dart';
 import 'sketch_store.dart';
 
+class BoardCopyCancelled implements Exception { const BoardCopyCancelled(); }
+
 class PrototypeLink {
   const PrototypeLink(this.id, this.target, this.rect);
   final String id, target;
@@ -220,6 +222,116 @@ class PrototypeProject {
             r.bottom > 1) {
           throw const FormatException('Invalid prototype link or destination.');
         }
+      }
+    }
+  }
+
+  /// Explicit fork. Keep the original package, IDs, frame data and all
+  /// companion assets intact. Only the new board gets a new gallery ID.
+  static Future<PrototypeProject> sharedCopy(
+    Directory root, GalleryProject source, ProjectMode mode, {
+    Future<Directory> Function(Directory, String, String)? publish,
+    bool Function()? cancelled,
+  }) async {
+    void check() {
+      if (cancelled?.call() ?? false) throw const BoardCopyCancelled();
+    }
+    check();
+    final comic = source.book;
+    if (comic?.sharedPages == true || source.mode != null) {
+      throw const FormatException('This drawing already belongs to a shared project.');
+    }
+    await root.create(recursive:true);
+    final staging = await root.createTemp('.shared-');
+    try {
+      final library = GalleryStore(staging);
+      await library.initialize();
+      final pages = <PrototypePage>[];
+      final seen = <String>{};
+      int? width, height;
+      Future<void> copyPage(Directory from, String id) async {
+        check();
+        if (!_validId.hasMatch(id) || !seen.add(id) ||
+            await FileSystemEntity.type(from.path, followLinks:false) != FileSystemEntityType.directory) {
+          throw const FormatException('Invalid source page.');
+        }
+        final dest = Directory('${staging.path}/projects/$id');
+        await _copyTree(from, dest, check, top:true);
+        final file = File('${dest.path}/sketch.bin');
+        final reader = SketchStore(file);
+        final doc = Sketch()..videoDirectory = dest;
+        if (!await reader.open(doc) || reader.recoveredBackup ||
+            doc.vectorFrames != null || doc.videoEdit != null) {
+          throw const FormatException('Shared projects need saved drawing or animation pages without video or standalone SVG timelines.');
+        }
+        width ??= doc.width;
+        height ??= doc.height;
+        if (doc.width != width || doc.height != height) {
+          throw const FormatException('Shared pages must have matching dimensions.');
+        }
+        comic?.resolveColors(doc);
+        final n = pages.length;
+        final title = comic == null ? _name(source.name) : 'Page ${n+1}';
+        await File('${dest.path}/name.txt').writeAsString(title, flush:true);
+        pages.add(PrototypePage(id,title,Offset(280.0 * (n % 6), 460.0 * (n ~/ 6)),[]));
+      }
+      if (comic == null) {
+        await copyPage(source.directory, source.id);
+      } else {
+        final index = File('${source.directory.path}/pages.json');
+        final before = await index.readAsString();
+        await Directory('${staging.path}/order').create();
+        await for (final entry in comic.activeEntries) {
+          check();
+          if (entry is Directory) {
+            await copyPage(entry, entry.uri.pathSegments.lastWhere((s)=>s.isNotEmpty));
+          } else if (entry is File && entry.path != index.path) {
+            await entry.copy('${staging.path}/order/${entry.uri.pathSegments.last}');
+          }
+        }
+        if (before != await index.readAsString()) {
+          throw const FormatException('The source changed. Reopen it before copying.');
+        }
+        await File('${staging.path}/comic-index.json').writeAsString(before,flush:true);
+        final copied = await PageBook.open(staging,shared:true);
+        if (copied.count != pages.length || copied.currentId != comic.currentId ||
+            await copied.idAt(copied.selected) != comic.currentId) {
+          throw const FormatException('The comic changed while copying.');
+        }
+        for (var i=0;i<pages.length;i++) {
+          if (await copied.idAt(i) != pages[i].id) throw const FormatException('Invalid page order.');
+        }
+      }
+      check();
+      final title = String.fromCharCodes(source.name.runes.take(56));
+      final board = PrototypeProject._(staging,'$title · Shared',width!,height!,
+          comic?.currentId ?? pages.first.id,pages);
+      await board.activate(mode);
+      if (mode == ProjectMode.comic) await board.comic();
+      await open(staging);
+      check();
+      final id = PageBook.newId();
+      final path = '${root.path}/$id';
+      return open(await (publish == null ? staging.rename(path) :
+          publish(staging,path,'gallery-prototype:$id')));
+    } finally {
+      if (await staging.exists()) await staging.delete(recursive:true);
+    }
+  }
+
+  static Future<void> _copyTree(Directory from, Directory dest, void Function() check, {bool top=false}) async {
+    await dest.create();
+    await for (final entry in from.list(followLinks:false)) {
+      check();
+      final name = entry.uri.pathSegments.lastWhere((s)=>s.isNotEmpty);
+      if (top && (name == 'opened' || name == 'created' || name == 'name.txt' || name == 'android-replay-cache-v1')) continue;
+      final path = '${dest.path}/$name';
+      if (entry is File) {
+        await entry.copy(path);
+      } else if (entry is Directory) {
+        await _copyTree(entry,Directory(path),check);
+      } else {
+        throw const FormatException('A linked file cannot be copied safely.');
       }
     }
   }
