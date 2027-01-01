@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -68,8 +67,6 @@ void main(){
       expect(frames,findsOneWidget);
       expect(GalleryLoop.renders-start,2);
     }
-    final cover=File('${project.sketchFile.parent.path}/thumbnail.png');
-    if(await t.runAsync(()=>cover.exists())==true)print('CEL before ${base64Encode((await t.runAsync(()=>cover.readAsBytes()))!)}');
     await launch(false);
     final indices=<int>{};
     final changes=<int>[];
@@ -81,10 +78,7 @@ void main(){
       final pixel=rgba.getUint8((42*128+29)*4+1);
       if(previous!=pixel)changes.add(timer.elapsedMilliseconds);
       previous=pixel;
-      if(indices.add(pixel)){
-        final png=(await t.runAsync(()=>image.toByteData(format:ui.ImageByteFormat.png)))!;
-        print('CEL frame$pixel ${base64Encode(png.buffer.asUint8List())}');
-      }
+      indices.add(pixel);
       await pump();
     }
     expect(indices.length,2);
@@ -112,12 +106,14 @@ void main(){
         await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:18)));
       }
     }
-    await advance(110);
+    for(int i=0;i<60 && GalleryLoop.cacheBytes<8*87040;i++){await advance(6);}
+    expect(GalleryLoop.cacheBytes,8*87040);
     expect(GalleryLoop.renders-start,16);
     await advance(10);
     expect(GalleryLoop.renders-start,16);
     controller.jumpTo(200);
-    await advance(90);
+    for(int i=0;i<50 && GalleryLoop.renders-start<24;i++){await advance(6);}
+    await advance(15);
     expect(GalleryLoop.renders-start,24);
     expect(GalleryLoop.cacheBytes,lessThanOrEqualTo(10*128*128*4*12));
     print('LOOP many renders=${GalleryLoop.renders-start} cache=${GalleryLoop.cacheBytes} rssDelta=${ProcessInfo.currentRss-rss}');
