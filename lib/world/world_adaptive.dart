@@ -31,8 +31,8 @@ final class AdaptiveWindow {
     // Never change a recorded pitch or enlarge an already expensive contact.
     if (step * density >= 1.5 && diameter <= 64 * step) {
       final fine = _fit(r, step / 2);
-      if (fine != null && fine.count <= 32) {
-        return AdaptiveWindow._(step / 2, fine);
+      if (fine != null && fine.grid.count <= 32) {
+        return fine;
       }
     }
     while (step > 0 && step.isFinite) {

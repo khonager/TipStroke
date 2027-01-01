@@ -204,6 +204,9 @@ void main() {
       expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
       expect(_key('hybrid-opacity'), findsOneWidget);
       expect(find.textContaining('Moving · Adaptive'), findsOneWidget);
+      t.view.devicePixelRatio=0.99;
+      t.view.physicalSize=const Size(386,765);
+      await t.pumpAndSettle();
       for(int trial=0;trial<21;trial++){
       final wall=Stopwatch()..start();
       final stamp = await t.startGesture(
@@ -228,6 +231,9 @@ void main() {
         () => book.length == 0 && !book.busy && !state().refreshing,
       );
       }
+      t.view.devicePixelRatio=2;
+      t.view.physicalSize=const Size(780,1688);
+      await t.pumpAndSettle();
       await t.tap(_key('hybrid-pen'));
       await t.pumpAndSettle();
       await ink(-80, 1);
