@@ -165,7 +165,7 @@ Run `flutter test tool/selection_drag_benchmark_test.dart -r expanded` from the 
 
 ## Vector drawings
 
-In the gallery choose **New drawing → Page layout → Vector · SVG**. Choose an aspect ratio. A square works well for an app icon. Draw freehand, lines, ellipses or rounded rectangles. Use the arrow to select a path, drag its body to move it or drag a handle to edit a point. Use the hand to pan or two fingers to zoom and rotate. The white paper is transparent on export.
+In the gallery choose **New drawing → Canvas type → Vector · SVG**. Choose an aspect ratio. A square works well for an app icon. Draw freehand, lines, ellipses or rounded rectangles. Use the arrow to select a path, drag its body to move it or drag a handle to edit a point. Use the hand to pan or two fingers to zoom and rotate. The white paper is transparent on export.
 
 Open **Vector files** for SVG import and export, or choose the long edge of a transparent PNG from 64 to 4096 pixels. Export from the canvas for full resolution. Gallery image previews use a 512-pixel cover of the first frame. The project keeps editable SVG strings in the optional `vectorFrames` manifest entry. Keep the project for further edits and use a build with vector support. Older builds only understand the cover.
 

@@ -762,14 +762,14 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     if (mounted) await _refreshPrototypes();
   }
 
-  Future<void> _new() => _perform(() async {
+  Future<void> _new({bool standalone = false}) => _perform(() async {
     final choice = await showNewDrawingDialog(
-      context, store.root, fromImage: _createFromPhoto,
-      fromPrototype: _showPrototypes,
-      fromHybrid: showInkExperiments ? _createHybrid : null,
+      context, store.root, fromImage: standalone ? null : _createFromPhoto,
+      standalonePrototype: standalone ? _showPrototypes : null,
+      fromHybrid: !standalone && showInkExperiments ? _createHybrid : null,
       hybridTitle: HybridProjects.nextTitle(_canvases),
       adaptiveTitle: HybridProjects.nextTitle(_canvases, adaptive: true),
-      fromVector: (drawing) async {
+      fromVector: standalone ? null : (drawing) async {
         final project = await store.create(drawing.name, publish: _publishNew, initializeDrawing: (file) async {
           final doc = Sketch(width: drawing.width, height: drawing.height)
             ..addPathLayer()
@@ -1717,6 +1717,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     _stackAction(stack!, s);
                   } else if (s == 'select') {
                     _selectDrawings();
+                  } else if (s == 'standalone') {
+                    _new(standalone: true);
                   } else if (s == 'icons') {
                     widget.openIcons?.call(context);
                   } else if (s == 'restoreSamples') {
@@ -1752,6 +1754,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     value: 'select',
                     child: Text('Select drawings'),
                   ),
+                  const PopupMenuItem(value: 'standalone', child: Text('Standalone project')),
                   if (widget.openIcons != null)
                     const PopupMenuItem(value: 'icons', child: Text('Icon legend')),
                   if (stack == null && samples.canRestoreSamples)

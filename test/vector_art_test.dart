@@ -113,7 +113,7 @@ void main() {
     await tap('New');
     for (
       int i = 0;
-      i < 10 && find.text("Single canvas").evaluate().isEmpty;
+      i < 10 && find.text("Pixel canvas").evaluate().isEmpty;
       i++
     ) {
       await t.runAsync(
@@ -121,7 +121,7 @@ void main() {
       );
     }
     await t.pumpAndSettle();
-    await tap('Single canvas');
+    await tap('Pixel canvas');
     await tap('Vector · SVG');
     await tap('Square · 1:1');
     await tap('Portrait · 9:16');

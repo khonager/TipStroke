@@ -582,9 +582,19 @@ void main() {
     await t.pumpWidget(const SizedBox());
     messenger.setMockMethodCallHandler(incoming, null);
     await t.pumpWidget(
-      MaterialApp(
-        theme: tipStrokeTheme(),
-        home: GalleryPage(supportDirectory: support, editor: galleryEditor),
+      RepaintBoundary(
+        key: boundary,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: captures
+              ? tipStrokeTheme().copyWith(
+                  textTheme: tipStrokeTheme().textTheme.apply(
+                    fontFamily: 'ViewsCapture',
+                  ),
+                )
+              : tipStrokeTheme(),
+          home: GalleryPage(supportDirectory: support, editor: galleryEditor),
+        ),
       ),
     );
     await wait(
@@ -597,6 +607,14 @@ void main() {
           find.widgetWithText(TextField, 'Drawing name').evaluate().isNotEmpty,
       'create',
     );
+    await capture('creator');
+    await t.tap(find.text('Pixel canvas'));
+    await t.pumpAndSettle();
+    expect(find.text('Prototype · linked pages'), findsNothing);
+    expect(find.textContaining('Pages · '), findsNothing);
+    await capture('renderer');
+    await t.tap(find.text('Pixel canvas').last);
+    await t.pumpAndSettle();
     await t.enterText(find.widgetWithText(TextField, 'Drawing name'), 'Fresh');
     await t.tap(find.text('Create'));
     await wait(() => surface.evaluate().isNotEmpty, 'fresh canvas');
@@ -604,6 +622,17 @@ void main() {
     await choose('Prototype');
     await wait(() => page().mode == ProjectMode.prototype, 'direct switch');
     expect(page().sketchFile!.path, original);
+    final live = editorDocument(t);
+    for (final (label, mode) in const [
+      ('Comic', ProjectMode.comic),
+      ('Animation', ProjectMode.animation),
+      ('Drawing / Pages', null),
+    ]) {
+      await choose(label);
+      await wait(() => page().mode == mode, label);
+      expect(editorDocument(t), same(live));
+      expect(page().sketchFile!.path, original);
+    }
     await t.binding.handlePopRoute();
     await wait(() => surface.evaluate().isEmpty, 'closed');
     await t.pumpWidget(const SizedBox());

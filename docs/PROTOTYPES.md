@@ -1,6 +1,8 @@
 # Prototypes
 
-In Drawings, choose **New drawing → Page layout → Prototype · linked pages**. Set a name and the pixel dimensions of one screen. Open **Prototypes** directly in Drawings to see the existing boards and create another one. With **Group by category** enabled, each board appears under **Prototypes**. Tap its cover to open it directly, or tap the section heading for the whole group. Drawing selection, stacks, export and trash continue to operate on drawings only. Prototypes are local to this app installation. Exporting a drawing exports that drawing alone. Keep the installation and its local data until a whole-project backup is available.
+For a shared canvas, use **New drawing** and switch to **Canvas view → Prototype** inside the editor. Choose the standalone format below only for a spatial storyboard with independent landscape layouts.
+
+In Drawings, choose **Gallery options → Standalone project → Prototype · linked pages**. Set a name and the pixel dimensions of one screen. Open **Prototypes** directly in Drawings to see the existing boards and create another one. With **Group by category** enabled, each board appears under **Prototypes**. Tap its cover to open it directly, or tap the section heading for the whole group. Drawing selection, stacks, export and trash continue to operate on drawings only. Prototypes are local to this app installation. Exporting a drawing exports that drawing alone. Keep the installation and its local data until a whole-project backup is available.
 
 ## Sketch and connect
 

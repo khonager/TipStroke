@@ -70,9 +70,9 @@ void main() {
   ) async {
     await launch(t);
     await t.tap(find.text('New drawing'));
-    await waitFor(t, () => find.text('Single canvas').evaluate().isNotEmpty);
+    await waitFor(t, () => find.text('Pixel canvas').evaluate().isNotEmpty);
     await t.pumpAndSettle();
-    await tap(t, find.text('Single canvas'));
+    await tap(t, find.text('Pixel canvas'));
     await tap(t, find.text('Vector · SVG').last);
     await tap(t, find.text('Square · 1:1'));
     await tap(t, find.text('Portrait · 9:16').last);

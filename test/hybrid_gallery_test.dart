@@ -161,8 +161,8 @@ void main() {
       await _ready(t, _key('gallery-hybrid'));
       expect(await t.runAsync(() => projects.list()), isEmpty);
       await t.tap(find.byTooltip('New drawing'));
-      await _ready(t, find.text('Single canvas'));
-      await t.tap(find.text('Single canvas'));
+      await _ready(t, find.text('Pixel canvas'));
+      await t.tap(find.text('Pixel canvas'));
       await t.pumpAndSettle();
       await t.tap(find.text('Hybrid · open canvas').last);
       await t.pumpAndSettle();
@@ -241,10 +241,13 @@ void main() {
     await _home(t,support,const Size(860,900),target:album);
     Future<void> menu() async {
       await t.tap(find.text('New drawing'));
-      await _ready(t,find.text('Single canvas'));
-      await t.tap(find.text('Single canvas'));
+      await _ready(t,find.text('Pixel canvas'));
+      await t.tap(find.text('Pixel canvas'));
       await t.pumpAndSettle();
-      for (final label in ['Single canvas','Hybrid · open canvas','Adaptive Hybrid','Prototype · linked pages','Vector · SVG','Pages · Left to right','Pages · Right to left','Pages · Top to bottom']) {
+      expect(find.text('Prototype · linked pages'),findsNothing);
+      expect(find.textContaining('Pages · '),findsNothing);
+      expect(find.text('Animation'),findsNothing);
+      for (final label in ['Pixel canvas','Hybrid · open canvas','Adaptive Hybrid','Vector · SVG']) {
         expect(find.text(label),findsWidgets);
       }
     }
@@ -262,10 +265,23 @@ void main() {
     await menu();
     await cancel();
     for (final name in ['Adaptive Hybrid','Prototype · linked pages']) {
-      await menu();
+      final proto = name.startsWith('Prototype');
+      if (proto) {
+        await t.tap(find.byTooltip('Gallery options'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Standalone project'));
+        await _ready(t,find.text(name));
+        await t.tap(find.text(name));
+        await t.pumpAndSettle();
+        for (final label in ['Pages · Left to right','Pages · Right to left','Pages · Top to bottom']) {
+          expect(find.text(label),findsWidgets);
+        }
+        expect(find.text('Pixel canvas'), findsNothing);
+      } else {
+        await menu();
+      }
       await t.tap(find.text(name).last);
       await t.pumpAndSettle();
-      final proto = name.startsWith('Prototype');
       await t.enterText(find.widgetWithText(TextField,proto ? 'Prototype name' : 'Drawing name'),'Inside $name');
       await t.tap(find.text('Create'));
       await _ready(t,proto ? find.byType(PrototypeBoard) : _key('hybrid-ready'));

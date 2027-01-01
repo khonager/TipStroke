@@ -277,14 +277,9 @@ void main() {
       }
 
       await start();
-      await tap(find.text('New drawing'));
-      await until(
-        t,
-        () => find.text('Single canvas').evaluate().isNotEmpty,
-        'new drawing',
-      );
-      await tap(find.text('Single canvas'));
-      await tap(find.text('Prototype · linked pages').last);
+      await tap(find.byTooltip('Gallery options'));
+      await tap(find.text('Standalone project'));
+      await until(t, () => find.text('Prototype · linked pages').evaluate().isNotEmpty, 'standalone format');
       await t.enterText(
         find.widgetWithText(TextField, 'Prototype name'),
         'Ticket machine',

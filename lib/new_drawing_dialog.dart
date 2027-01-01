@@ -15,7 +15,7 @@ Future<NewDrawing?> showNewDrawingDialog(
   Directory root, {
   Future<void> Function()? fromImage,
   Future<void> Function(NewDrawing)? fromVector,
-  Future<void> Function(NewDrawing)? fromPrototype,
+  Future<void> Function(NewDrawing)? standalonePrototype,
   Future<void> Function(String, {required bool adaptive})? fromHybrid,
   String hybridTitle = 'Hybrid canvas',
   String adaptiveTitle = 'Adaptive Hybrid',
@@ -41,7 +41,7 @@ Future<NewDrawing?> showNewDrawingDialog(
       onHybrid: fromHybrid == null
           ? null
           : (choice) => hybridRequested = choice,
-      onPrototype: fromPrototype == null ? null : () => prototypeRequested = true,
+      onPrototype: standalonePrototype == null ? null : () => prototypeRequested = true,
       onVector: fromVector == null ? null : () => vectorRequested = true,
       fromImage: fromImage == null
           ? null
@@ -60,7 +60,7 @@ Future<NewDrawing?> showNewDrawingDialog(
     return null;
   }
   if (prototypeRequested && choice != null && context.mounted) {
-    await fromPrototype!(choice);
+    await standalonePrototype!(choice);
     return null;
   }
   if (vectorRequested && choice != null && context.mounted) {
@@ -107,7 +107,9 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
   bool get adaptive => hybridKind == 'adaptive';
   String get hybridTitle =>
       adaptive ? widget.adaptiveTitle : widget.hybridTitle;
-  late bool prototype = widget.prototypeOnly;
+  // The separate compatibility dialog retains standalone boards and books.
+  bool get standalone => widget.onPrototype != null;
+  late bool prototype = widget.prototypeOnly || standalone;
   static const ratios = {
     'Square · 1:1': (width: 512, height: 512),
     'Landscape · 16:9': (width: 512, height: 288),
@@ -390,9 +392,15 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
               : vector
               ? 'vector'
               : pageLayout?.name ?? 'single'),
-      decoration: const InputDecoration(labelText: 'Page layout'),
+      decoration: InputDecoration(
+        labelText: standalone ? 'Standalone format' : 'Canvas type',
+        helperText: standalone
+            ? 'For a spatial storyboard or a dedicated page book.'
+            : 'Choose a view and direction inside the editor.',
+        helperMaxLines: 2,
+      ),
       items: [
-        const DropdownMenuItem(value: 'single', child: Text('Single canvas')),
+        if (!standalone) const DropdownMenuItem(value: 'single', child: Text('Pixel canvas')),
         if (widget.onHybrid != null) ...[
           const DropdownMenuItem(value: 'hybrid', child: Text('Hybrid · open canvas')),
           const DropdownMenuItem(
@@ -400,11 +408,11 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
             child: Text('Adaptive Hybrid'),
           ),
         ],
-        if (widget.onPrototype != null || widget.prototypeOnly)
+        if (standalone || widget.prototypeOnly)
           const DropdownMenuItem(value: 'prototype', child: Text('Prototype · linked pages')),
         if (widget.onVector != null)
           const DropdownMenuItem(value: 'vector', child: Text('Vector · SVG')),
-        for (final layout in PageLayout.values)
+        if (standalone) for (final layout in PageLayout.values)
           DropdownMenuItem(value: layout.name, child: Text('Pages · ${layout.label}')),
       ],
       onChanged: saving
@@ -426,7 +434,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
     return AlertDialog(
       title: Row(
         children: [
-          Expanded(child: Text(widget.prototypeOnly ? 'New prototype' : 'New drawing')),
+          Expanded(child: Text(widget.prototypeOnly ? 'New prototype' : standalone ? 'Standalone project' : 'New drawing')),
           if (widget.fromImage != null)
             IconButton(
               tooltip: 'From image',
