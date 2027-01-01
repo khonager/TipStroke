@@ -53,6 +53,15 @@ for attempt in {1..120}; do
           timeout 10s adb shell dumpsys input | grep -E 'WaitQueue|PendingEvent|tipstroke|responsive=' | tail -30 || true
           exit 1
         fi
+        # A new instrumentation process starts cold, then receives SEND and VIEW warm.
+        adb shell run-as "$app" mkdir -p cache/share_plus
+        adb shell -T "run-as $app sh -c 'cat > cache/share_plus/synthetic.bin'" < test/fixtures/flutter_custom.tipbrushpack
+        adb shell -T "run-as $app sh -c 'cat > cache/share_plus/second.bin'" < attachment.tipstroke
+        report=$(timeout 150s adb shell am instrument -w -e disposable true \
+          -e class 'dev.tipstroke.app.AttachmentTest#tips' \
+          "$app.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r')
+        echo "$report"
+        grep -Fxq 'OK (1 test)' <<< "$report"
       fi
     fi
     exit 0

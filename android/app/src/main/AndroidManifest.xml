@@ -31,6 +31,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
                 <data android:mimeType="application/vnd.tipstroke" />
+                <data android:mimeType="application/vnd.tipstroke.brush" />
+                <data android:mimeType="application/vnd.tipstroke.brushpack" />
+                <!-- Legacy .tipbrush[pack].json may have no filename in its URI.
+                     Inspect bounded content and require confirmation in the gallery. -->
+                <data android:mimeType="application/json" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/zip" />
             </intent-filter>
@@ -38,6 +43,11 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/vnd.tipstroke" />
+                <data android:mimeType="application/vnd.tipstroke.brush" />
+                <data android:mimeType="application/vnd.tipstroke.brushpack" />
+                <!-- Legacy .tipbrush[pack].json may have no filename in its URI.
+                     Inspect bounded content and require confirmation in the gallery. -->
+                <data android:mimeType="application/json" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/zip" />
             </intent-filter>

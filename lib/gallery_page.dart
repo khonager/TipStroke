@@ -48,6 +48,7 @@ import 'new_drawing_dialog.dart';
 import 'media_import.dart';
 import 'photo_import.dart';
 import 'brush_preferences.dart';
+import 'incoming_tips.dart';
 import 'gesture_panel.dart';
 import 'sketch.dart';
 import 'native_import.dart';
@@ -494,7 +495,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       _incoming = true;
       if (initialized && busy && mounted && ModalRoute.of(context)?.isCurrent == false) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Return to Drawings to import the project.')),
+          const SnackBar(content: Text('Return to Drawings to open the attachment.')),
         );
       }
       _takeProject();
@@ -566,6 +567,14 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     }
     final file = File(path);
     busy = false;
+    // Only the host assigns this suffix, after staging the granted stream.
+    if (path.endsWith('.tipbrush')) {
+      await _perform(
+        () => confirmIncomingTips(context, store.root, file),
+        reloadGallery: false,
+      );
+      return;
+    }
     await _perform(() async {
       trash = selecting = false;
       selected.clear();
