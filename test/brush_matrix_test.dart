@@ -66,7 +66,7 @@ void main(){
  final pixelUs=watch.elapsedMicroseconds;
  final truth=Uint32List.fromList(List.generate(65536,(i)=>ref.layerPixel(0,i%256,i~/256)));
  final rows=[truth];
- for(final density in [1.0,.99]){
+ for(final density in [1.0,.99,.5]){
  final folder=await fixture.temp();
  var book=await WorldBook.open(folder,adaptive:true);
  try{
@@ -88,12 +88,23 @@ void main(){
  await wait(()=>live.updates>0&&live.caughtUp(pts.length));
  final first=watch.elapsedMicroseconds;
  final rec=PictureRecorder();
- final c=Canvas(rec)..scale(w.pitch)..translate(-w.grid.origin.dx,-w.grid.origin.dy);
+ final c=Canvas(rec);
+ c.drawColor(const Color(0xffffffff),BlendMode.src);
+ final baseBytes=Uint8List(256*256*4);
+ for(final (i,p) in base.indexed){
+ for(var j=0;j<3;j++)baseBytes[4*i+j]=(((p>>([16,8,0][j]))&255)*(p>>24)/255).round();
+ baseBytes[4*i+3]=p>>24;
+ }
+ final ready=Completer<Image>();
+ decodeImageFromPixels(baseBytes,256,256,PixelFormat.rgba8888,ready.complete);
+ final prior=await ready.future;
+ c.drawImage(prior,Offset.zero,Paint());
+ c..scale(w.pitch)..translate(-w.grid.origin.dx,-w.grid.origin.dy);
  expect(live.paintWorld(c),true);
  final pic=rec.endRecording();
  final im=await pic.toImage(256,256);
  final rgba=(await im.toByteData())!.buffer.asUint8List();
- im.dispose();pic.dispose();
+ im.dispose();pic.dispose();prior.dispose();
  watch.reset();
  live.advanceWorld(lifted:true);
  await wait(()=>live.hasPigment);
@@ -112,13 +123,14 @@ void main(){
  int channel(int p)=>j==3?p>>24:(((p>>shift)&255)*(p>>24)/255).round();
  final actual=channel(out[i]);
  err+=(actual-channel(truth[i])).abs();
- if((actual-rgba[i*4+j]).abs()>1)bad=true;
+ if(j<3 && (actual+255-(out[i]>>24)-rgba[i*4+j]).abs()>1)bad=true;
  }
  if(bad)liveDiff++;
  }
  print('PAIR $name $width $alpha pitch=${w.pitch} changed=$changed diff=$diff live=$liveDiff mae=${err/262144} pixelBothUs=$pixelUs readyUs=$first liftUs=$lift rss=${ProcessInfo.currentRss}');
  expect(changed,greaterThan(0));
  if(density==1)expect(diff,0);
+ if(density==1)expect(liveDiff,0);
  final png=await grid.export(book,grid.crop,1);
  await book.undo();expect(await read(book),base);
  await book.redo();await book.close();
