@@ -10,35 +10,35 @@ String _drawingCount(int count) => count == 1 ? '1 drawing' : '$count drawings';
 // These are view-only cells. They cannot be passed to GalleryLayout, the
 // vault, drawing selection, drag targets, or single-drawing export.
 const _prototypeGroup = 'gallery-prototypes';
-const _boardPrefix = 'gallery-prototype:';
 const _hybridGroup = 'gallery-hybrid';
-const _hybridPrefix = 'gallery-hybrid:';
-bool _isHybridCell(String id) => id == _hybridGroup || id.startsWith(_hybridPrefix);
-bool _isSpecialCell(String id) =>
-    id == _prototypeGroup || id.startsWith(_boardPrefix) || _isHybridCell(id);
+bool _isSpecialCell(String id) => id == _prototypeGroup || id == _hybridGroup;
+
+/// A presentation reference only. No sketch file lives at the project root.
+/// Keep namespaced keys stable across sorting, stack membership and reopen.
+class _LinkedProject extends GalleryProject implements CategorizedProject {
+  _LinkedProject.prototype(PrototypeSummary item)
+    : board = item, hybrid = null,
+      super(item.directory, item.title, item.modified, aspectRatio: item.ratio);
+  _LinkedProject.canvas(HybridProject item)
+    : board = null, hybrid = item,
+      super(item.canvas.parent, item.title, item.modified, aspectRatio: 1.35);
+
+  final PrototypeSummary? board;
+  final HybridProject? hybrid;
+  @override
+  String get id => board != null
+      ? 'gallery-prototype:${board!.id}'
+      : 'gallery-hybrid:${hybrid!.id}';
+  @override
+  GalleryCategory get category => board == null
+      ? GalleryCategory.hybrid : GalleryCategory.prototype;
+  Widget get cover => board == null ? _HybridCover(hybrid) : _boardCover(board!);
+  String get subtitle => board?.pageCount ??
+      (hybrid!.adaptive ? 'Adaptive Hybrid' : 'Hybrid');
+}
 
 extension _GalleryGrid on _GalleryPageState {
-  void _openPrototypes() => _perform(_showPrototypes, reloadGallery: false);
-
-  List<PrototypeSummary> _sortedBoards() {
-    final sort = _shownView.sort;
-    if (sort != GallerySort.name && sort != GallerySort.edited &&
-        sort != GallerySort.ratio && sort != GallerySort.resolution) {
-      // Catalog order is most recently edited first. A board has no single
-      // timeline, layer count or dominant colour.
-      return _boards;
-    }
-    return List.of(_boards)..sort((a, b) {
-      final order = switch (sort) {
-        GallerySort.name => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
-        GallerySort.ratio => a.ratio.compareTo(b.ratio),
-        GallerySort.resolution => (a.width * a.height).compareTo(b.width * b.height),
-        _ => a.modified.compareTo(b.modified),
-      };
-      if (order == 0) return a.id.compareTo(b.id);
-      return _shownView.descending ? -order : order;
-    });
-  }
+  void _openPrototypes() => _perform(_showPrototypes);
 
   Future<void> _moveCard(List<String> ids, int from, int to) async {
     if (from == to || from < 0 || to < 0 || to >= ids.length) return;
@@ -181,47 +181,21 @@ extension _GalleryGrid on _GalleryPageState {
       GalleryCategory? last;
       final order = _previewOrder(ids);
       final displayed = [...order, if (showSamples) SampleLibrary.stackId];
-      final boards = <String, PrototypeSummary>{};
-      final canvases = <String, HybridProject>{};
-      if (_showBoards) {
-        if (_shownView.grouped) {
-          for (final board in _sortedBoards()) {
-            boards['$_boardPrefix${board.id}'] = board;
-          }
-          // Don't interrupt populated drawing sections with an empty group.
-          // Keep stacks (including Samples) at the end in both cases.
-          final slot = displayed.indexWhere((id) {
-            final category = _shownIndex.category(id);
-            return boards.isEmpty
-                ? category == GalleryCategory.stack
-                : category.index > GalleryCategory.prototype.index;
-          });
-          displayed.insertAll(slot < 0 ? displayed.length : slot,
-              boards.isEmpty ? [_prototypeGroup] : boards.keys);
-          if (showInkExperiments) {
-            for (final canvas in _sortedHybrids()) {
-              canvases['$_hybridPrefix${canvas.id}'] = canvas;
-            }
-            final beforeStacks = displayed.indexWhere((id) =>
-                !_isSpecialCell(id) && _shownIndex.category(id) == GalleryCategory.stack);
-            // The optional entry must not push existing groups (including
-            // Samples) out of the initial desktop view before the first canvas.
-            if (canvases.isEmpty) {
-              displayed.add(_hybridGroup);
-            } else {
-              displayed.insertAll(beforeStacks < 0 ? displayed.length : beforeStacks, canvases.keys);
-            }
-          }
-        } else {
-          // Keep the ordinary gallery order and its pinned Samples card.
-          displayed.insert(order.length, _prototypeGroup);
-          if (showInkExperiments) displayed.insert(order.length + 1, _hybridGroup);
+      if (_showBoards && _shownView.grouped) {
+        void offerEmpty(GalleryCategory type, String key) {
+          final at = displayed.indexWhere((id) =>
+              id == SampleLibrary.stackId || _shownIndex.category(id).index > type.index);
+          displayed.insert(at < 0 ? displayed.length : at, key);
+        }
+        if (_boards.isEmpty) offerEmpty(GalleryCategory.prototype, _prototypeGroup);
+        if (showInkExperiments && _canvases.isEmpty) {
+          offerEmpty(GalleryCategory.hybrid, _hybridGroup);
         }
       }
       for (final id in displayed) {
         if (!trash && !inSamples && _shownView.grouped) {
           final category = _isSpecialCell(id)
-              ? (_isHybridCell(id) ? GalleryCategory.hybrid : GalleryCategory.prototype)
+              ? (id == _hybridGroup ? GalleryCategory.hybrid : GalleryCategory.prototype)
               : _shownIndex.category(id);
           if (last != category) {
             last = category;
@@ -271,8 +245,8 @@ extension _GalleryGrid on _GalleryPageState {
         extraCaption: math.max(0, lines - 2) * scaler.scale(19),
         imagesOnly: fields.isEmpty,
         artworkRatios: cells.map((id) {
-          if (id == _prototypeGroup || _isHybridCell(id)) return 1.35;
-          if (boards[id] case final board?) return board.ratio;
+          if (id == _prototypeGroup || id == _hybridGroup) return 1.35;
+
           if (id == SampleLibrary.stackId) return samples.entries.values.first.ratio;
           if (inSamples) return samples.opened[id]?.aspectRatio ?? samples.entries[id]!.ratio;
           return byId[id]?.aspectRatio ?? piles[id]?.first.aspectRatio ?? 1.4;
@@ -337,54 +311,17 @@ extension _GalleryGrid on _GalleryPageState {
           final secondaryStyle = fullCaption ? Theme.of(context).textTheme.bodySmall
               : const TextStyle(fontSize: 10, height: 1.15);
           if (_isSpecialCell(id)) {
-            final hybrid = _isHybridCell(id);
-            final board = boards[id];
-            final canvas = canvases[id];
-            final empty = board == null && canvas == null && _shownView.grouped;
-            final label = board?.title ?? canvas?.title ??
-                (hybrid ? (empty ? 'New Hybrid' : GalleryCategory.hybrid.label)
-                        : (empty ? 'New prototype' : GalleryCategory.prototype.label));
-            final count = hybrid ? _canvases.length : _boards.length;
-            final subtitle = hybrid
-                ? canvas?.adaptive == true
-                      ? 'Adaptive Hybrid'
-                      : canvas != null || empty
-                      ? 'Open canvas'
-                      : count == 0
-                      ? 'New Hybrid'
-                      : count == 1
-                      ? '1 canvas'
-                      : '$count canvases'
-                : board?.pageCount ??
-                      (count == 0
-                          ? (empty ? 'Link screens' : 'New prototype')
-                          : count == 1
-                          ? '1 prototype'
-                          : '$count prototypes');
-            final VoidCallback? open = busy || editingView || selecting
-                ? null
-                : canvas != null
-                ? () => _openHybrid(canvas)
-                : hybrid
-                ? (empty ? _newHybrid : _openHybrids)
-                : board != null
-                ? () => _openBoard(board)
-                : empty
-                ? _newPrototype
-                : _openPrototypes;
-            final cover = hybrid
-                ? _HybridCover(canvas ?? _canvases.firstOrNull)
-                : board != null
-                    ? _boardCover(board)
-                    : count == 0
-                        ? const ColoredBox(
-                            color: Color(0xff292b30),
-                            child: Center(child: FittedBox(child: TipIcon(Icons.account_tree_outlined, size: 38))),
-                          )
-                        : _StackCover(const [], null, _stackMotion, masonry, index, boards: _boards);
+            final hybrid = id == _hybridGroup;
+            final label = hybrid ? 'New Hybrid' : 'New prototype';
+            final subtitle = hybrid ? 'Open canvas' : 'Link screens';
+            final open = busy || editingView || selecting ? null : hybrid ? _newHybrid : _newPrototype;
+            final cover = hybrid ? const _HybridCover(null) : const ColoredBox(
+              color: Color(0xff292b30),
+              child: Center(child: FittedBox(child: TipIcon(Icons.account_tree_outlined, size: 38))),
+            );
             return Semantics(
-              key: ValueKey(empty ? (hybrid ? 'gallery-new-hybrid' : 'gallery-new-prototype') : id),
-              label: empty ? label : '$label, $subtitle',
+              key: ValueKey(hybrid ? 'gallery-new-hybrid' : 'gallery-new-prototype'),
+              label: '$label, $subtitle',
               button: true, enabled: open != null,
               excludeSemantics: true, onTap: open,
               child: InkWell(
@@ -431,6 +368,12 @@ extension _GalleryGrid on _GalleryPageState {
             }
             if (sample != null) {
               _openSample(sample);
+            } else if (project is _LinkedProject) {
+              if (project.board case final board?) {
+                _openBoard(board);
+              } else {
+                _openHybrid(project.hybrid!);
+              }
             } else if (project == null) {
               _openStack(id, masonry.tileBounds(index, Scrollable.of(context).position.pixels), captionHeight);
             } else {
@@ -448,6 +391,11 @@ extension _GalleryGrid on _GalleryPageState {
               : project == null
               ? [('rename', 'Rename stack'), ('unstack', 'Unstack')]
               : [
+                  if (project is _LinkedProject) ...[
+                    ('manage', project.board == null ? 'Manage Hybrid canvases' : 'Manage prototypes'),
+                    ('move', 'Move to stack'),
+                    if (stack != null) ('moveOut', 'Move out of stack'),
+                  ] else ...[
                   ('export', 'Export'),
                   ('rename', 'Rename'),
                   ('duplicate', 'Duplicate'),
@@ -455,6 +403,7 @@ extension _GalleryGrid on _GalleryPageState {
                   if (stack != null) ('moveOut', 'Move out of stack'),
                   if (VaultShield.of(context) != null) ('vault', 'Move to vault'),
                   ('delete', 'Move to Trash'),
+                  ],
                 ];
           final title = fields.contains(GalleryField.name);
           final date = fields.contains(GalleryField.modified);
@@ -468,6 +417,8 @@ extension _GalleryGrid on _GalleryPageState {
             final opened = samples.opened[id];
             face = artworkImage(opened == null ? sample.cover : galleryThumbnail(opened),
                 fit: BoxFit.cover);
+          } else if (project is _LinkedProject) {
+            face = project.cover;
           } else if (project != null && !selecting && !trash && !reordering) {
             face = PinchArtwork(
               key: ValueKey('thumbnail-$id'),
@@ -570,7 +521,7 @@ extension _GalleryGrid on _GalleryPageState {
                   child: ColoredBox(
                     color: project == null ? Colors.transparent : const Color(0xff292b30),
                     child:
-                        project != null && (!trash || !fullCaption) && !reordering && !selecting
+                        project != null && project is! _LinkedProject && (!trash || !fullCaption) && !reordering && !selecting
                         ? face
                         : trash || reordering
                             ? ExcludeSemantics(child: face)
@@ -578,7 +529,7 @@ extension _GalleryGrid on _GalleryPageState {
                                 button: true,
                                 enabled: !busy,
                                 selected: selecting ? checked : null,
-                                label: selecting ? 'Select $name' : sample != null ? 'Open $name' : 'Open stack $name',
+                                label: selecting ? 'Select $name' : sample != null || project != null ? 'Open $name' : 'Open stack $name',
                                 onTap: busy ? null : open,
                                 excludeSemantics: true,
                                 child: InkWell(onTap: busy ? null : open, child: face),
@@ -611,6 +562,7 @@ extension _GalleryGrid on _GalleryPageState {
                                       ? sample.description
                                       : project == null
                                       ? _drawingCount(members.length)
+                                      : project is _LinkedProject ? project.subtitle
                                       : MaterialLocalizations.of(
                                           context,
                                         ).formatCompactDate(
@@ -620,7 +572,7 @@ extension _GalleryGrid on _GalleryPageState {
                                   overflow: TextOverflow.ellipsis,
                                   style: secondaryStyle,
                                 ),
-                                if (fullCaption && project != null && details.isNotEmpty)
+                                if (fullCaption && project != null && project is! _LinkedProject && details.isNotEmpty)
                                   DrawingFactsLabel(
                                     inspector: _cardInspector(fields),
                                     project: project,
@@ -692,7 +644,7 @@ extension _GalleryGrid on _GalleryPageState {
               !selected.any(samples.entries.containsKey);
           if (busy || trash || (selecting && !batch)) {
             if (selecting && !trash && !busy) {
-              if (project != null) card = FileDrag(project: project, child: card);
+              if (project != null && project is! _LinkedProject) card = FileDrag(project: project, child: card);
               card = indicator(card);
             }
             return MetaData(key: ValueKey('drop-$id'), metaData: _GalleryCardId(id),
@@ -926,12 +878,10 @@ class _StackCover extends StatelessWidget {
     this.grid,
     this.index, {
     this.samples,
-    this.boards,
   });
 
   final SampleLibrary? samples;
-  final List<PrototypeSummary>? boards;
-  int get count => boards?.length ?? samples?.entries.length ?? members.length;
+  int get count => samples?.entries.length ?? members.length;
   final List<GalleryProject> members;
   final int? thumbnailEdge;
   final Animation<double> motion;
@@ -939,7 +889,7 @@ class _StackCover extends StatelessWidget {
   final int index;
 
   Widget sheet(int i) => DecoratedBox(
-    key: ValueKey(boards != null ? 'prototype-sheet-$i' : samples == null ? 'stack-sheet-$i' : 'sample-sheet-$i'),
+    key: ValueKey(samples == null ? 'stack-sheet-$i' : 'sample-sheet-$i'),
     decoration: const BoxDecoration(
       color: Color(0xff292b30),
       boxShadow: [
@@ -951,12 +901,12 @@ class _StackCover extends StatelessWidget {
       decoration: BoxDecoration(
         color: const [null, Color(0x29000000), Color(0x48000000)][i],
       ),
-      child: boards != null && i < count
-          ? _boardCover(boards![i])
-          : samples != null && i < count
+      child: samples != null && i < count
           ? artworkImage(samples!.entries.values.elementAt(i).cover, fit: BoxFit.cover)
           : i < members.length
-          ? artworkImage(
+          ? members[i] is _LinkedProject
+              ? (members[i] as _LinkedProject).cover
+              : artworkImage(
               galleryThumbnail(members[i], maxEdge: thumbnailEdge),
               fit: BoxFit.cover,
             )
@@ -970,9 +920,7 @@ class _StackCover extends StatelessWidget {
       final size = bounds.biggest;
       final w = size.width, h = size.height;
       Widget back(int i) {
-        final ratio = boards != null && i < count
-            ? boards![i].ratio.clamp(.5, 3.2)
-            : samples != null && i < count
+        final ratio = samples != null && i < count
             ? samples!.entries.values.elementAt(i).ratio
             : i < members.length
             ? members[i].aspectRatio.clamp(.5, 3.2)

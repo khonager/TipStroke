@@ -138,6 +138,8 @@ void main() {
       await t.runAsync(() async {
         await gallery.initialize();
         await SampleLibrary(gallery).remove();
+        final layout = GalleryLayout(gallery.root)..view = (sort: GallerySort.manual, descending: false, grouped: true);
+        await layout.save();
       });
       await _home(t, support, const Size(390, 844));
       await t.tap(_key('gallery-hybrid'));

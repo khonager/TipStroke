@@ -117,7 +117,7 @@ void main() {
           ),
         ),
       );
-      await _ready(t, _key('gallery-hybrid'));
+      await _ready(t, find.text('No drawings yet'));
       await t.tap(find.byTooltip('New drawing'));
       await _ready(t, find.text('Single canvas'));
       await t.tap(find.text('Single canvas'));
@@ -291,7 +291,7 @@ void main() {
       expect(book.length, 2);
       await t.pumpAndSettle();
       await t.binding.handlePopRoute();
-      await _ready(t, _key('gallery-hybrid'));
+      await _ready(t, find.byTooltip('Gallery options'));
       final item = (await t.runAsync(() => projects.list()))!.single;
       expect(item.title, 'Wash study');
       expect(item.adaptive, isTrue);
@@ -301,10 +301,9 @@ void main() {
       // Reenter with a desktop mouse and a different viewport.
       t.view.physicalSize = const Size(2400, 1600);
       await t.pumpAndSettle();
-      await t.tap(_key('gallery-hybrid'), kind: PointerDeviceKind.mouse);
-      final card = _key('hybrid-project:${item.id}');
+      final card = _key('gallery-hybrid:${item.id}');
       await _ready(t, card);
-      expect(find.text('Adaptive · experimental'), findsOneWidget);
+      expect(_key('gallery-hybrid'), findsNothing);
       await t.tap(card, kind: PointerDeviceKind.mouse);
       await _ready(t, _key('hybrid-ready'));
       final restored = t.widget<WorldPad>(pad).book;

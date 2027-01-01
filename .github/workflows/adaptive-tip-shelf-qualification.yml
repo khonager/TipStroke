@@ -1,4 +1,4 @@
-name: Preview bridge qualification
+name: Mixed gallery qualification
 on:
   push:
     branches: [ci/adaptive-tip-shelf]
@@ -10,8 +10,16 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 2}
       - uses: ./.github/actions/setup-flutter
-      - name: Capture synthetic gestures
-        run: flutter test --no-pub -r expanded test/before_test.dart test/after_test.dart
-      - name: Verify edge pulls and canvas input
-        run: flutter test --no-pub -r expanded test/preview_bridge_test.dart test/canvas_preview_test.dart test/preview_dock_test.dart test/preview_touch_test.dart
+      - name: Gallery checks
+        run: |
+          flutter analyze --no-pub lib/gallery_grid.dart lib/gallery_sort.dart lib/gallery_page.dart lib/hybrid_gallery.dart test/gallery_mixed_test.dart || echo "See diagnostics"
+          flutter test --no-pub -r expanded test/gallery*test.dart test/hybrid*gallery_test.dart test/prototype_flow_test.dart
+      - name: Matched gallery captures
+        if: always()
+        run: |
+          flutter test --no-pub -r expanded --dart-define=STAGE=after test/capture_test.dart
+          git fetch --depth=1 origin ef2660e6ac13d4bdd808aba036360268d9b9cb3e
+          git checkout FETCH_HEAD -- lib
+          flutter test --no-pub -r expanded --dart-define=STAGE=before test/capture_test.dart

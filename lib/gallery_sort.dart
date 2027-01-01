@@ -184,6 +184,10 @@ Map<String, _Info> _inspect(({GalleryView view, List<_Input> files}) request) {
   return result;
 }
 
+abstract interface class CategorizedProject {
+  GalleryCategory get category;
+}
+
 class GalleryIndex {
   Map<String, _Info> _info = {};
   final _keys = <String, (DateTime, String)>{};
@@ -202,6 +206,10 @@ class GalleryIndex {
     }
     final files = <_Input>[];
     for (final p in projects) {
+      if (p is CategorizedProject) {
+        _info[p.id] = (category: (p as CategorizedProject).category, value: 0);
+        continue;
+      }
       if (view.sort != GallerySort.opened &&
           view.sort != GallerySort.size &&
           _keys[p.id] == (p.modified, p.sketchFile.path))

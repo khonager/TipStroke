@@ -47,7 +47,7 @@ Future<void> _home(WidgetTester t, Directory support, Size size) async {
       ),
     ),
   );
-  await _waitFor(t, _group);
+  await _waitFor(t, find.byTooltip('Gallery options'));
 }
 
 void main() {
@@ -68,6 +68,8 @@ void main() {
     await t.runAsync(() async {
       await store.initialize();
       await SampleLibrary(store).remove();
+      final layout = GalleryLayout(store.root)..view = (sort: GallerySort.manual, descending: false, grouped: true);
+      await layout.save();
     });
     await _home(t, support, const Size(360, 760));
     await t.tap(_group);
@@ -175,7 +177,7 @@ void main() {
       expect(find.text('Samples'), findsOneWidget);
       expect(find.text('Sketch'), findsOneWidget);
       expect(find.text('Walk cycle'), findsOneWidget);
-      expect(find.text('Prototypes'), findsOneWidget);
+      expect(find.text('Prototypes'), grouped ? findsOneWidget : findsNothing);
       if (grouped) {
         expect(find.text('Animations'), findsOneWidget);
         expect(find.text('Checkout'), findsOneWidget);
@@ -189,10 +191,8 @@ void main() {
         );
         await open(board);
       } else {
-        expect(board, findsNothing);
-        await open(_group);
-        await _waitFor(t, find.widgetWithText(ListTile, 'Checkout'));
-        await open(find.text('Checkout'));
+        expect(_group, findsNothing);
+        await open(board);
       }
       await _waitFor(t, find.byType(PrototypeBoard));
       final opened = t
@@ -205,12 +205,7 @@ void main() {
         project.pages.last.id,
       );
       await t.binding.handlePopRoute();
-      if (!grouped) {
-        await _waitFor(t, find.widgetWithText(ListTile, 'Checkout'));
-        expect(find.byType(PrototypeShelf), findsOneWidget);
-        await t.binding.handlePopRoute();
-      }
-      await _waitFor(t, _group);
+      await _waitFor(t, board);
       if (grouped) {
         await open(find.text('Prototypes'));
         await _waitFor(t, find.byType(PrototypeShelf));
@@ -227,15 +222,14 @@ void main() {
       );
       await t.tap(find.text('Select drawings'), kind: kind);
       await t.pumpAndSettle();
-      // Keep non-drawing cells in place so Samples and other stacks do
-      // not jump. They cannot open, select, or contribute export entries.
-      expect(_group, findsOneWidget);
-      expect(board, grouped ? findsOneWidget : findsNothing);
-      await open(_group);
-      if (grouped) await open(board);
+      expect(_group, grouped ? findsOneWidget : findsNothing);
+      expect(board, findsOneWidget);
+      if (grouped) await open(_group);
+      await open(board);
+      await t.pumpAndSettle();
       expect(find.byType(PrototypeBoard), findsNothing);
       expect(find.byType(PrototypeShelf), findsNothing);
-      expect(find.text('0 selected'), findsOneWidget);
+      expect(find.text('1 selected'), findsOneWidget);
       final first = find.byKey(ValueKey('drop-${layout.order.first}'));
       if (first.evaluate().isEmpty) {
         await t.scrollUntilVisible(first, -300, scrollable: find.descendant(
@@ -244,10 +238,10 @@ void main() {
       }
       await open(first);
       await t.pumpAndSettle();
-      expect(find.text('1 selected'), findsOneWidget);
+      expect(find.text('2 selected'), findsOneWidget);
       await t.tap(find.byTooltip('Cancel selection'), kind: kind);
-      await _waitFor(t, _group);
-      expect(board, grouped ? findsOneWidget : findsNothing);
+      await _waitFor(t, board);
+      expect(board, findsOneWidget);
 
       await t.runAsync(() async {
         expect(await PrototypeProject.list(prototypes), hasLength(1));
