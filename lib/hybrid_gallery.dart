@@ -32,19 +32,6 @@ extension _HybridGroup on _GalleryPageState {
     }
   }
 
-  List<HybridProject> _sortedHybrids() {
-    final sort = _shownView.sort;
-    if (sort != GallerySort.name && sort != GallerySort.edited)
-      return _canvases;
-    return List.of(_canvases)..sort((a, b) {
-      final order = sort == GallerySort.name
-          ? a.title.toLowerCase().compareTo(b.title.toLowerCase())
-          : a.modified.compareTo(b.modified);
-      if (order == 0) return a.id.compareTo(b.id);
-      return _shownView.descending ? -order : order;
-    });
-  }
-
   Future<void> _createHybrid(String name, {bool adaptive = false}) async {
     final created = await _hybrids.create(name, adaptive: adaptive);
     try {
@@ -61,7 +48,7 @@ extension _HybridGroup on _GalleryPageState {
       HybridProjects.nextTitle(_canvases),
     );
     if (mounted && name != null) await _createHybrid(name);
-  }, reloadGallery: false);
+  });
 
   void _openHybrid(HybridProject project) => _perform(() async {
     try {
@@ -69,7 +56,7 @@ extension _HybridGroup on _GalleryPageState {
     } finally {
       if (mounted) await _refreshHybrids();
     }
-  }, reloadGallery: false);
+  });
 
   void _openHybrids() => _perform(() async {
     final items = await _hybrids.list();
@@ -80,7 +67,7 @@ extension _HybridGroup on _GalleryPageState {
       ),
     );
     if (mounted) await _refreshHybrids();
-  }, reloadGallery: false);
+  });
 }
 
 class _HybridCover extends StatelessWidget {

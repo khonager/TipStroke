@@ -391,13 +391,13 @@ void main() {
       await t.pump();
       await t.binding.setSurfaceSize(const Size(360, 740));
       await start();
-      await tap(find.byKey(const ValueKey('gallery-prototypes')));
+      expect(find.byKey(const ValueKey('gallery-prototypes')), findsNothing);
       await until(
         t,
         () => find.text('Ticket machine').evaluate().isNotEmpty,
         'reopen',
       );
-      await tap(find.text('Ticket machine'));
+      await tap(find.byKey(ValueKey('gallery-prototype:${project.directory.uri.pathSegments.lastWhere((s) => s.isNotEmpty)}')));
       await until(
         t,
         () => find.byType(PrototypeBoard).evaluate().isNotEmpty,
