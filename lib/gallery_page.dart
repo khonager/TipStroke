@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'world/world_book.dart' show WorldBook;
 import 'world/world_pad.dart' show WorldPadState;
 import 'package:flutter/foundation.dart' show listEquals;
@@ -1408,6 +1409,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     final compactHeader =
         width < 410 || MediaQuery.textScalerOf(context).scale(14) > 20;
     final byId = {for (final p in projects) p.id: p};
+    final single = selecting && selected.length == 1 ? byId[selected.single] : null;
     final ids = !initialized
         ? <String>[]
         : trash
@@ -1444,6 +1446,27 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                 grouped: value,
               )),
             ),
+          ) : single != null ? PopupMenuButton<String>(
+            tooltip: 'Selected drawing options',
+            enabled: !busy,
+            itemBuilder: (_) => [
+              if (single is LinkedProject)
+                PopupMenuItem(value:'manage', child:Text(single.board == null ? 'Manage Hybrid canvases' : 'Manage prototypes'))
+              else
+                const PopupMenuItem(value:'rename', child:Text('Rename')),
+              const PopupMenuItem(value:'move', child:Text('Move to stack')),
+              if (stack != null) const PopupMenuItem(value:'moveOut', child:Text('Move out of stack')),
+              if (single is! LinkedProject && VaultShield.of(context) != null)
+                const PopupMenuItem(value:'vault', child:Text('Move to vault')),
+            ],
+            onSelected: (value) {
+              setState(() { selecting = false; selected.clear(); });
+              _action(single, value);
+            },
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text(selectionTitle, maxLines:1, overflow:TextOverflow.ellipsis)),
+              const Flexible(flex:0,child:FittedBox(child:TipIcon(Icons.arrow_drop_down, size:18))),
+            ]),
           ) : Text(
             selecting
                 ? selectionTitle
