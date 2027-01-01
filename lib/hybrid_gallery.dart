@@ -9,16 +9,19 @@ Future<void> _visitHybrid(
 ) async {
   final project = await projects.open(id);
   if (!context.mounted) return;
+  Future<void>? recorded;
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
       builder: (_) => HybridEditor(
         directory: project.canvas,
+        onReady: () { recorded ??= recordGalleryOpen(project.canvas.parent); },
         brushDirectory: projects.brushDirectory,
         title: project.title,
         adaptive: project.adaptive,
       ),
     ),
   );
+  await recorded;
   await FileImage(File('${project.canvas.path}/cover.png')).evict();
 }
 

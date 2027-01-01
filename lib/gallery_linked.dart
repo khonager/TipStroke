@@ -66,7 +66,7 @@ class LinkedProject extends GalleryProject implements CategorizedProject {
     final prefix = hybrid == null ? '' : hybrid!.adaptive ? 'ah-' : 'h-';
     final key = '$prefix${PageBook.newId()}';
     try {
-      await _copyTree(directory, pending);
+      await _copyTree(directory, pending, root: true);
       final file = File('${pending.path}/${board == null ? 'project' : 'prototype'}.json');
       final header = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       if (hybrid != null) header['id'] = key;
@@ -91,9 +91,10 @@ class LinkedProject extends GalleryProject implements CategorizedProject {
     }
   }
 
-  static Future<void> _copyTree(Directory from, Directory to) async {
+  static Future<void> _copyTree(Directory from, Directory to, {bool root = false}) async {
     await for (final entry in from.list(followLinks: false)) {
       final name = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+      if (root && name == 'opened') continue;
       final path = '${to.path}/$name';
       if (entry is File) {
         await entry.copy(path);

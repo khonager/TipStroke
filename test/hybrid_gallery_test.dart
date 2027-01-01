@@ -1,3 +1,5 @@
+import 'package:ink_lab/prototype_project.dart';
+import 'package:ink_lab/prototype_board.dart' show PrototypeBoard;
 import 'package:ink_lab/world/world_book.dart' show WorldBook;
 import 'dart:convert';
 import 'dart:io';
@@ -196,6 +198,46 @@ void main() {
       await disposePrototypeFixture(t, support);
     },
   );
+
+  testWidgets('last opened ranks linked art after real visits and restart', (t) async {
+    final layout = GalleryLayout(gallery.root);
+    final pair = (await t.runAsync(() async {
+      await gallery.initialize();
+      final board = await PrototypeProject.create(Directory('${gallery.root.path}/prototypes'), 'Board', width: 128, height: 64);
+      final first = (await PrototypeProject.catalog(board.directory.parent)).single;
+      final canvas = await projects.create('Wash',adaptive:true);
+      final a = 'gallery-prototype:${first.id}', b = 'gallery-hybrid:${canvas.id}';
+      layout.view = (grouped:false,descending:true,sort:GallerySort.opened);
+      layout.order.addAll([a,b]);
+      await layout.save();
+      return (a,b,canvas.canvas.parent,board.directory);
+    }))!;
+    final a = _key(pair.$1), b = _key(pair.$2);
+    await _home(t,support,const Size(860,800),target:pair.$1);
+    expect(t.getTopLeft(a).dx,lessThan(t.getTopLeft(b).dx));
+    await t.tap(b);
+    await _ready(t,_key('hybrid-ready'));
+    await t.binding.handlePopRoute();
+    await _ready(t,b);
+    expect(t.getTopLeft(b).dx,lessThan(t.getTopLeft(a).dx));
+    await t.runAsync(() async {
+      await File('${pair.$3.path}/opened').setLastModified(DateTime(2020));
+    });
+    await t.tap(a);
+    await _ready(t,find.byType(PrototypeBoard));
+    await t.binding.handlePopRoute();
+    await _ready(t,a);
+    expect(t.getTopLeft(a).dx,lessThan(t.getTopLeft(b).dx));
+    await t.pumpWidget(const SizedBox());
+    await _home(t,support,const Size(860,800),target:pair.$1);
+    expect(t.getTopLeft(a).dx,lessThan(t.getTopLeft(b).dx));
+    await t.runAsync(() async {
+      expect(await File('${pair.$4.path}/opened').exists(),isTrue);
+      await layout.load();
+      expect(layout.view.sort,GallerySort.opened);
+    });
+    await t.pumpWidget(const SizedBox());
+  });
 
   testWidgets('visible generated square covers fit without replacing custom files', (t) async {
     final pair = (await t.runAsync(() async {

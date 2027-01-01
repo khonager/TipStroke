@@ -11,6 +11,20 @@ import 'sketch_store.dart';
 
 part 'sample_edit.dart';
 
+Future<void> recordGalleryOpen(Directory directory) async {
+  final file = File('${directory.path}/opened');
+  try {
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      await file.create(exclusive: true);
+    } else if (type == FileSystemEntityType.file) {
+      await file.setLastModified(DateTime.now());
+    }
+  } on FileSystemException {
+    // Optional on read-only storage. Never touch the artwork as a fallback.
+  }
+}
+
 class GalleryProject {
   GalleryProject(
     this.directory,

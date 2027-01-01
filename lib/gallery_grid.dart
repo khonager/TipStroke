@@ -448,6 +448,17 @@ extension _GalleryGrid on _GalleryPageState {
               ),
             ]);
           }
+          void choose(String v) {
+                  if (sampleStack) {
+                    _deleteSamples();
+                  } else if (sample != null) {
+                    _saveSample(sample);
+                  } else if (project == null) {
+                    _stackAction(id, v);
+                  } else {
+                    _action(project, v);
+                  }
+          }
           final actions = <Widget>[
             if (selecting)
               Checkbox(
@@ -466,17 +477,7 @@ extension _GalleryGrid on _GalleryPageState {
               PopupMenuButton<String>(
                 tooltip: 'Options for $name',
                 enabled: !busy,
-                onSelected: (v) {
-                  if (sampleStack) {
-                    _deleteSamples();
-                  } else if (sample != null) {
-                    _saveSample(sample);
-                  } else if (project == null) {
-                    _stackAction(id, v);
-                  } else {
-                    _action(project, v);
-                  }
-                },
+                onSelected: choose,
                 itemBuilder: (_) => [
                   for (final (value, label) in opts)
                     PopupMenuItem(value: value, child: Text(label)),
@@ -484,13 +485,15 @@ extension _GalleryGrid on _GalleryPageState {
               ),
           ];
           final imageOnly = fields.isEmpty;
-          if ((imageOnly || !fullCaption) && masonry.widestCard >= 112 && actions.isNotEmpty && !selecting && !trash) {
-            face = Stack(fit: StackFit.expand, children: [
-              face,
+          final floating = (imageOnly || !fullCaption) && actions.isNotEmpty && !selecting && !trash;
+          if (floating) {
+            final art = face;
+            face = LayoutBuilder(builder: (_, bounds) => bounds.maxWidth < 160 ? art : Stack(fit: StackFit.expand, children: [
+              art,
               Align(alignment: AlignmentDirectional.topEnd, child: Material(
                 color: Colors.black54, shape: const CircleBorder(), child:actions.single,
               )),
-            ]);
+            ]));
           }
           Widget card = Material(
             key: ValueKey(id),
@@ -617,6 +620,34 @@ extension _GalleryGrid on _GalleryPageState {
               },
             );
           }
+          Future<void> options(BuildContext anchor, [Offset? position]) async {
+            if (busy || !context.mounted) return;
+            final box = anchor.findRenderObject() as RenderBox;
+            final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+            final point = overlay.globalToLocal(position ?? box.localToGlobal(box.size.center(Offset.zero)));
+            final choice = await showMenu<String>(context: context,
+              position: RelativeRect.fromSize(point & Size.zero, overlay.size),
+              items: [for (final (value, label) in opts) PopupMenuItem(value: value, child: Text(label))]);
+            if (choice != null && context.mounted && !busy) choose(choice);
+          }
+          if (floating && !busy) {
+            final original = card;
+            card = LayoutBuilder(builder: (target, bounds) => bounds.maxWidth >= 160 ? original : Semantics(
+              customSemanticsActions: {CustomSemanticsAction(label: 'Options for $name'): () => options(target)},
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.contextMenu): () => options(target),
+                  const SingleActivator(LogicalKeyboardKey.f10, shift: true): () => options(target),
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onSecondaryTapUp: (details) => options(target, details.globalPosition),
+                  onLongPress: sampleStack || sample != null ? () => options(target) : null,
+                  child: original,
+                ),
+              ),
+            ));
+          }
           if (editingView) return IgnorePointer(child: card);
           // A drag to the pinned last card still moves a drawing to the end
           // of the user's list. Samples can never receive a personal drawing.
@@ -680,6 +711,7 @@ extension _GalleryGrid on _GalleryPageState {
               },
               onDragEnd: (_) {
                 if (_heldDrawing?.id == id) _heldDrawing = null;
+                _heldStack = null;
                 _dragSelection = null;
                 if (mounted) _stopDragScroll();
               },
@@ -688,7 +720,9 @@ extension _GalleryGrid on _GalleryPageState {
               },
               dragAnchorStrategy: (_, context, position) {
                 final box = context.findRenderObject()! as RenderBox;
-                if (project != null && !reordering) {
+                final compact = floating && box.size.width < 160;
+                if (compact && project == null && !reordering) _heldStack = (id: id, open: () => options(context, position));
+                if ((project != null || compact) && !reordering) {
                   _heldDrawing = (id: id, origin: position);
                 }
                 dragSize = box.size;
@@ -769,6 +803,14 @@ extension _GalleryGrid on _GalleryPageState {
               selected.clear();
               selecting = false;
             });
+            return;
+          }
+          if (_heldDrawing?.id == d.data && _heldStack?.id == d.data) {
+            final held = _heldStack!;
+            _heldStack = null;
+            _heldDrawing = null;
+            _stopDragScroll();
+            held.open();
             return;
           }
           if (_heldDrawing?.id == d.data && _selectionAt(d.offset) == d.data) {

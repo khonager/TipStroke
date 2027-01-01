@@ -19,7 +19,8 @@ final deviceTurns = !Platform.isAndroid && !Platform.isIOS
 abstract interface class DrawingSurfaceRoute {}
 
 class DrawingRoute extends MaterialPageRoute<void> implements DrawingSurfaceRoute {
-  DrawingRoute({required WidgetBuilder builder})
+  final VoidCallback? onReady;
+  DrawingRoute({required WidgetBuilder builder, this.onReady})
     : super(builder: (context) => StationaryViewport(child: builder(context)));
 }
 

@@ -195,6 +195,16 @@ enum _Action { rename, start, copy, earlier, later, delete, title }
 
 class _BoardState extends State<PrototypeBoard> {
   PrototypeProject get _book => widget.project;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        recordGalleryOpen(_book.directory);
+      }
+    });
+  }
   late String _id = _book.start;
   PrototypePage get _page => _book.page(_id);
   int get _index => _book.pages.indexOf(_page);

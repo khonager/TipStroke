@@ -1464,6 +1464,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           ));
         }
       }
+      if (mounted && (found || !await file.exists()) && mounted) {
+        final route = ModalRoute.of(context);
+        if (route is DrawingRoute && route.isCurrent) route.onReady?.call();
+      }
       if (doc.vectorFrames != null && mounted) {
         setState(() => store = opened);
         return;

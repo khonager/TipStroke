@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'world/world_book.dart' show WorldBook;
 import 'world/world_pad.dart' show WorldPadState;
 import 'package:flutter/foundation.dart' show listEquals;
@@ -26,7 +27,7 @@ import 'package:flutter/gestures.dart' show DragStartBehavior, GestureBinding, H
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
 
-import 'package:flutter/services.dart' show HardwareKeyboard, MethodChannel, PlatformException, SystemNavigator;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, HardwareKeyboard, MethodChannel, PlatformException, SystemNavigator;
 import 'gallery_store.dart';
 import 'gallery_linked.dart';
 import 'sample_drawings.dart';
@@ -371,6 +372,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   EdgeDraggingAutoScroller? dragScroller;
   Offset? _dragPoint;
   ({String id, Offset origin})? _heldDrawing;
+  ({String id, VoidCallback open})? _heldStack;
   List<String>? _dragSelection;
   ({int start, Set<String> before, bool add})? _sweep;
   ({String source, GalleryMasonryDelegate grid, List<String> cells})? _dragLayout;
@@ -623,18 +625,13 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     }
   }
 
-  Future<void> _recordOpen(GalleryProject p) async {
-    try {
-      await File('${p.directory.path}/opened').writeAsString('');
-    } on FileSystemException {
-      // History is optional on a read-only or full volume.
-    }
-  }
-
   Future<void> _open(GalleryProject p) async {
     if (!mounted) return;
-    final recorded = _recordOpen(p);
-    await Navigator.of(context).push<void>(DrawingRoute(builder: (_) => widget.editor(p)));
+    Future<void>? recorded;
+    await Navigator.of(context).push<void>(DrawingRoute(
+      builder: (_) => widget.editor(p),
+      onReady: () { recorded ??= recordGalleryOpen(p.directory); },
+    ));
     await recorded;
   }
 
@@ -1412,6 +1409,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     final compactHeader =
         width < 410 || MediaQuery.textScalerOf(context).scale(14) > 20;
     final byId = {for (final p in projects) p.id: p};
+    final single = selecting && selected.length == 1 ? byId[selected.single] : null;
     final ids = !initialized
         ? <String>[]
         : trash
@@ -1448,6 +1446,27 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                 grouped: value,
               )),
             ),
+          ) : single != null ? PopupMenuButton<String>(
+            tooltip: 'Selected drawing options',
+            enabled: !busy,
+            itemBuilder: (_) => [
+              if (single is LinkedProject)
+                PopupMenuItem(value:'manage', child:Text(single.board == null ? 'Manage Hybrid canvases' : 'Manage prototypes'))
+              else
+                const PopupMenuItem(value:'rename', child:Text('Rename')),
+              const PopupMenuItem(value:'move', child:Text('Move to stack')),
+              if (stack != null) const PopupMenuItem(value:'moveOut', child:Text('Move out of stack')),
+              if (single is! LinkedProject && VaultShield.of(context) != null)
+                const PopupMenuItem(value:'vault', child:Text('Move to vault')),
+            ],
+            onSelected: (value) {
+              setState(() { selecting = false; selected.clear(); });
+              _action(single, value);
+            },
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text(selectionTitle, maxLines:1, overflow:TextOverflow.ellipsis)),
+              const Flexible(flex:0,child:FittedBox(child:TipIcon(Icons.arrow_drop_down, size:18))),
+            ]),
           ) : Text(
             selecting
                 ? selectionTitle
