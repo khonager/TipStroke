@@ -99,7 +99,7 @@ import 'selection_geometry.dart';
 import 'selection_panel.dart';
 import 'selection_transform_editor.dart';
 import 'gallery_page.dart';
-import 'gallery_store.dart' show SampleEdit, ProjectMode;
+import 'gallery_store.dart' show SampleEdit;
 import 'display_rotation.dart';
 import 'display_edges.dart';
 import 'editor_panel.dart';
@@ -173,7 +173,6 @@ class _InkLabState extends State<InkLab> {
           ? BookEditor(book: project.book!, title: project.name)
           : DrawingPage(
         sketchFile: project.sketchFile,
-        mode: project.mode,
         title: project.name,
         brushDirectory: project.preferencesRoot ?? project.directory.parent.parent,
       ),
@@ -232,7 +231,6 @@ class _BookEditorState extends State<BookEditor> {
     title: widget.title,
     sketchFile: widget.book.artwork(widget.book.currentId),
     book: widget.book,
-    mode: widget.book.sharedPages ? ProjectMode.comic : null,
     pageCameras: cameras,
     pageHistory: history,
     brushDirectory: widget.book.directory.parent.parent,
@@ -245,7 +243,6 @@ class DrawingPage extends StatefulWidget {
     super.key,
     this.sketchFile,
     this.drawingTime,
-    this.mode,
     this.book,
     this.pageCameras,
     this.pageHistory,
@@ -259,7 +256,6 @@ class DrawingPage extends StatefulWidget {
   final String? glyphGuide;
   final File? sketchFile;
   final DrawingTime? drawingTime;
-  final ProjectMode? mode;
   final PageBook? book;
   final Map<String,_PageCamera>? pageCameras;
   final PageHistory? pageHistory;
@@ -835,8 +831,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   bool? timelinePreference;
-  bool get _allowsTimeline => widget.mode == null || widget.mode == ProjectMode.animation;
-  bool get timelineVisible => _allowsTimeline && (timelinePreference ?? (widget.mode == ProjectMode.animation || doc.hasAnimationTimeline));
+  bool get timelineVisible => timelinePreference ?? doc.hasAnimationTimeline;
   bool animationPlaying = false;
   final clipPlayback = ClipPlayback();
   Future<void> preferenceWrite = Future.value();
@@ -1469,6 +1464,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           ));
         }
       }
+      if (mounted && (found || !await file.exists()) && mounted) {
+        final route = ModalRoute.of(context);
+        if (route is DrawingRoute && route.isCurrent) route.onReady?.call();
+      }
       if (doc.vectorFrames != null && mounted) {
         setState(() => store = opened);
         return;
@@ -1482,7 +1481,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         if (brushPrefs case final prefs?) _resolveDrawingTips(prefs);
       }
       store = opened;
-      timelinePreference = widget.mode == null ? await opened.readTimelinePreference() : null;
+      timelinePreference = await opened.readTimelinePreference();
       doc.setOnionPreview(timelineVisible);
       try {
         final history = ProgressRecording(
@@ -1617,11 +1616,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         doc.changePageColor(id, ink.rgb, next, (rgb) => book.setColor(id, (name:ink.name,rgb:rgb)));
         _changed();
       }
-    } else if (widget.mode != null && doc.pageColorId(doc.activeLayer) != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Change this shared color in Comic mode.')),
-      );
-      return;
     } else if (doc.changeLinkedColor(doc.activeLayer, color)) {
       _changed();
     }
@@ -1981,7 +1975,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _toggleTimeline() async {
-    if (!_allowsTimeline) return;
     if (_timelineKey.currentState?.hasRecording == true) {
       await _timelineKey.currentState?.finishRecording();
       if (!mounted) return;
@@ -1995,7 +1988,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       animationPlaying = false;
       doc.setOnionPreview(visible);
     });
-    if (widget.mode != null) return;
     final sketch = store?.file;
     if (sketch == null) return;
     preferenceWrite = preferenceWrite
@@ -2018,7 +2010,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openVideoTimeline({String? clipId}) async {
-    if (!_allowsTimeline) return;
     if (!timelineVisible) await _toggleTimeline();
     if (!mounted) return;
     if (_timelineKey.currentState == null) await WidgetsBinding.instance.endOfFrame;
@@ -3092,7 +3083,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           onExportSvg: _exportSvg,
           onMediaTransform: _transformMediaClip,
           onMediaClip: (id) => _openVideoTimeline(clipId: id),
-          onMediaTrack: _allowsTimeline && (doc.videoEdit != null || timelineVisible)
+          onMediaTrack: doc.videoEdit != null || timelineVisible
               ? () => _openVideoTimeline()
               : null,
         );
@@ -4243,17 +4234,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                             value: 'export',
                             child: Text('Export artwork'),
                           ),
-                          if (widget.mode == null) const PopupMenuItem(
+                          const PopupMenuItem(
                             value: 'projectExport',
                             child: Text('Export editable project'),
                           ),
-                          if (_allowsTimeline) PopupMenuItem(
+                          PopupMenuItem(
                             value: 'export-animation',
                             enabled:
                                 doc.frameCount > 1 || doc.videoEdit != null,
                             child: const Text('Export animation'),
                           ),
-                          if (_allowsTimeline && doc.videoEdit == null && doc.hasAnimationTimeline)
+                          if (doc.videoEdit == null && doc.hasAnimationTimeline)
                             const PopupMenuItem(
                               value: 'export-sheet',
                               child: Text('Sprite sheet'),
@@ -4321,9 +4312,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           const PopupMenuItem(value: 'legend', child: Text('Icon legend')),
                         if (exportInMenu) ...[
                           const PopupMenuItem(value: 'export', child: Text('Export artwork')),
-                          if (widget.mode == null) const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
-                          if (_allowsTimeline) const PopupMenuItem(value: 'export-animation', child: Text('Export animation')),
-                          if (_allowsTimeline && doc.videoEdit == null && doc.hasAnimationTimeline)
+                          const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
+                          const PopupMenuItem(value: 'export-animation', child: Text('Export animation')),
+                          if (doc.videoEdit == null && doc.hasAnimationTimeline)
                             const PopupMenuItem(value: 'export-sheet', child: Text('Sprite sheet')),
                         ],
                         if (showInkExperiments && !widget.iconDraft)
@@ -4365,11 +4356,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           child: const Text('Gestures and pen'),
                         ),
                         const PopupMenuDivider(),
-                        if (_allowsTimeline) const PopupMenuItem(
+                        const PopupMenuItem(
                           value: 'timeline',
                           child: Text('Animation timeline'),
                         ),
-                        if (_allowsTimeline) const PopupMenuItem(
+                        const PopupMenuItem(
                           value: 'video',
                           child: Text('Video clips'),
                         ),

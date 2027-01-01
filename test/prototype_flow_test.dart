@@ -1,5 +1,3 @@
-import 'package:ink_lab/timeline_panel.dart' show TimelinePanel;
-import 'package:ink_lab/page_browser.dart' show PageControls;
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
@@ -37,45 +35,6 @@ Future<void> until(WidgetTester t, bool Function() done, String detail) async {
 Finder key(String name) => find.byKey(ValueKey('prototype-$name'));
 
 void main() {
-  testWidgets('project mode switch shows only one desk and opens real editors', (t) async {
-    final support = Directory.systemTemp.createTempSync('mode-flow-');
-    addTearDown(() { if (support.existsSync()) support.deleteSync(recursive:true); });
-    final board = (await t.runAsync(() async {
-      final b = await PrototypeProject.create(support,'Mode study',width:120,height:150);
-      await b.add('Two',const Offset(300,0));
-      return b;
-    }))!;
-    await t.pumpWidget(MaterialApp(theme:tipStrokeTheme(),home:PrototypeBoard(
-      project:board,preferencesRoot:support,
-      editor:(p)=>p.book == null ? DrawingPage(mode:p.mode,sketchFile:p.sketchFile,brushDirectory:support)
-          : BookEditor(book:p.book!, title:p.name),
-    )));
-    await t.pumpAndSettle();
-    Future<void> change(String label, Finder ready) async {
-      await t.tap(find.byTooltip('Project mode'));
-      await t.pumpAndSettle();
-      await t.tap(find.text(label).last);
-      await until(t,()=>ready.evaluate().isNotEmpty,label);
-    }
-    await change('Animation',find.text('Animation · Mode study'));
-    await until(t,()=>board.mode==ProjectMode.animation,'animation');
-    expect(find.byTooltip('Play prototype'),findsNothing);
-    await t.tap(find.text('Two'));
-    await until(t,()=>find.byType(TimelinePanel).evaluate().isNotEmpty,'timeline editor');
-    expect(t.widget<DrawingPage>(find.byType(DrawingPage)).mode,ProjectMode.animation);
-    await t.binding.handlePopRoute();
-    await until(t,()=>find.byType(DrawingPage).evaluate().isEmpty && find.byTooltip('Project mode').evaluate().isNotEmpty,'desk');
-    await change('Comic',find.text('Open comic'));
-    await t.tap(find.text('Open comic'));
-    await until(t,()=>find.byType(PageControls).evaluate().isNotEmpty,'comic editor');
-    expect(find.byType(TimelinePanel), findsNothing);
-    expect(t.widget<DrawingPage>(find.byType(DrawingPage)).mode,ProjectMode.comic);
-    await t.binding.handlePopRoute();
-    await until(t,()=>find.byType(DrawingPage).evaluate().isEmpty && find.text('Open comic').evaluate().isNotEmpty,'comic');
-    await change('Prototype',find.byTooltip('Play prototype'));
-    expect(find.text('Open comic'),findsNothing);
-    await t.pumpWidget(const SizedBox());
-  });
   for (final authored in [false, true]) {
     testWidgets(
       'Drawing turns with the phone, preserving ${authored ? "both authored layouts" : "the original file"}',

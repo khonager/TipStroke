@@ -245,13 +245,13 @@ class PageControls extends StatelessWidget {
       )),
     );
     final next = IconButton(
-      tooltip: book.selected + 1 == book.count && !book.sharedPages ? 'Add page' : 'Next page',
+      tooltip: book.selected + 1 == book.count ? 'Add page' : 'Next page',
       onPressed: book.selected + 1 == book.count
-          ? (book.sharedPages ? null : add)
+          ? add
           : () => turn(book.selected + 1),
       icon: UprightControl(child: TipIcon(
         book.selected + 1 == book.count
-            ? (book.sharedPages ? Icons.last_page : Icons.add)
+            ? Icons.add
             : vertical
             ? Icons.keyboard_arrow_down
             : rtl
@@ -445,7 +445,7 @@ class _BrowserState extends State<_Browser> {
                       onPressed: () => endArrange(save: true),
                     ),
                   ] else ...[
-                    if (!b.sharedPages) IconButton(
+                    IconButton(
                       tooltip: 'Add page',
                       icon: const TipIcon(Icons.note_add_outlined),
                       onPressed: () => finish('add'),
@@ -465,7 +465,7 @@ class _BrowserState extends State<_Browser> {
                         finish(action);
                       },
                       itemBuilder: (_) => [
-                        if (!b.sharedPages) const PopupMenuItem(
+                        const PopupMenuItem(
                           value: 'duplicate',
                           child: Text('Duplicate current page'),
                         ),
@@ -474,7 +474,7 @@ class _BrowserState extends State<_Browser> {
                           enabled: b.count > 1,
                           child: const Text('Arrange pages'),
                         ),
-                        if (!b.sharedPages) PopupMenuItem(
+                        PopupMenuItem(
                           value: 'delete',
                           enabled: b.count > 1,
                           child: const Text('Remove current page'),

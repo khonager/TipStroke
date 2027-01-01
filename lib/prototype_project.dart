@@ -145,16 +145,6 @@ class PrototypeProject {
   File get _header => File('${directory.path}/prototype.json');
   String? _published;
   int _version = 1;
-  // Null preserves the legacy board's original timeline preferences.
-  ProjectMode? _mode;
-  ProjectMode? get mode => _mode;
-  Future<void> activate(ProjectMode value) => _edit((draft) {
-    draft._mode = value;
-  });
-
-  Future<PageBook> comic() => PageBook.forBoard(
-    directory, width, height, [for (final p in pages) p.id],
-  );
   final _staged = <GalleryProject>[];
 
   // Bound the UTF-8 index, not the number of screens or interactions.
@@ -253,8 +243,7 @@ class PrototypeProject {
 
   static Future<PrototypeProject> open(Directory directory) async {
     final text = await _readHeader(File('${directory.path}/prototype.json'));
-    final data = jsonDecode(text);
-    if (data
+    if (jsonDecode(text)
         case {
           'version': int version,
           'title': String title,
@@ -273,7 +262,6 @@ class PrototypeProject {
           pages.map(PrototypePage._read).toList(),
         )
         .._published = text
-        .._mode = data['activeMode'] == null ? null : ProjectMode.values.byName(data['activeMode'])
         .._version = version
         .._validate();
     }
@@ -365,7 +353,7 @@ class PrototypeProject {
     final temp = File('$path.${PageBook.newId()}.tmp');
     final draft = PrototypeProject._(directory, title, width, height, start, [
       for (final p in pages) p._draft(),
-    ]).._version = _version.._mode = _mode;
+    ]).._version = _version;
     try {
       if ((await _header.exists() ? await _readHeader(_header) : null) !=
           _published) {
@@ -375,7 +363,6 @@ class PrototypeProject {
       draft._validate();
       final text = jsonEncode({
         'version': draft._version,
-        if (draft._mode != null) 'activeMode': draft._mode!.name,
         'title': draft.title,
         'width': width,
         'height': height,
@@ -388,7 +375,6 @@ class PrototypeProject {
       await temp.rename(path);
       draft._staged.clear();
       _published = text;
-      _mode = draft._mode;
       _version = draft._version;
       title = draft.title;
       start = draft.start;

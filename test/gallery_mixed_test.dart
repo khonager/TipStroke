@@ -14,6 +14,51 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 void main() {
+  testWidgets('phone overview omits floating menu and preserves context actions', (t) async {
+    final support = Directory.systemTemp.createTempSync('compact-menu');
+    addTearDown(()=>support.deleteSync(recursive:true));
+    final store = GalleryStore(Directory('${support.path}/flutter-ink-lab'));
+    final layout = GalleryLayout(store.root);
+    final ids = (await t.runAsync(() async {
+      await store.initialize();
+      final ids = <String>[];
+      for (int i=0;i<12;i++) {
+        final item = await HybridProjects(store.root).create('Wash $i');
+        ids.add('gallery-hybrid:${item.id}');
+      }
+      layout.order.addAll(ids);
+      layout.move(ids.last,layout.addStack('Collection'));
+      layout.fields = {};
+      layout.previewSize = 0;
+      await layout.save();
+      return ids;
+    }))!;
+    await t.binding.setSurfaceSize(const Size(360,620));
+    addTearDown(()=>t.binding.setSurfaceSize(null));
+    final card = find.byKey(ValueKey('drop-${ids.first}'));
+    Future<void> launch() async {
+      await t.pumpWidget(MaterialApp(home: GalleryPage(supportDirectory:support,editor:(_)=>const SizedBox())));
+      for (int i=0;i<300 && card.evaluate().isEmpty;i++){
+        await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:10)));
+        await t.pump(const Duration(milliseconds:25));
+      }
+      await t.pumpAndSettle();
+    }
+    await launch();
+    expect(t.getSize(card).width,lessThan(160));
+    expect(find.byTooltip('Options for Wash 0'),findsNothing);
+    expect(find.byTooltip('Options for Collection'),findsNothing);
+    await t.tap(card,kind:PointerDeviceKind.mouse,buttons:2);
+    await t.pumpAndSettle();
+    expect(find.text('Duplicate'),findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await t.pumpWidget(const SizedBox());
+    await t.runAsync(() async {layout.previewSize = .75; await layout.save();});
+    await launch();
+    expect(find.byTooltip('Options for Wash 0'),findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
   for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
     final existing = kind == PointerDeviceKind.touch;
     testWidgets('mixed projects stack together with ${kind.name}', (

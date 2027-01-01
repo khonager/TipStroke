@@ -45,12 +45,14 @@ class HybridEditor extends StatefulWidget {
     required this.directory,
     required this.title,
     this.adaptive = false,
+    this.onReady,
     this.brushDirectory,
   });
   final Directory directory;
   final Directory? brushDirectory;
   final String title;
   final bool adaptive;
+  final VoidCallback? onReady;
 
   @override
   State<HybridEditor> createState() => _HybridEditorState();
@@ -223,6 +225,7 @@ class _HybridEditorState extends State<HybridEditor>
       _book = book;
       _loading = book.length > 0;
     });
+    widget.onReady?.call();
     if (warning != null) _notice(warning);
     if (_hasLibrary && _library == null) unawaited(_refreshLibrary());
   }

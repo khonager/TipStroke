@@ -208,7 +208,7 @@ class GalleryIndex {
     final files = <_Input>[];
     for (final p in projects) {
       final linked = p is CategorizedProject ? (p as CategorizedProject).category : null;
-      if (linked != null && view.sort != GallerySort.size) {
+      if (linked != null && view.sort != GallerySort.size && view.sort != GallerySort.opened) {
         _info[p.id] = (category: linked, value: switch (view.sort) {
           GallerySort.created => p.modified.microsecondsSinceEpoch,
           GallerySort.ratio => p.aspectRatio,

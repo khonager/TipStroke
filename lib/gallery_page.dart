@@ -26,7 +26,7 @@ import 'package:flutter/gestures.dart' show DragStartBehavior, GestureBinding, H
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
 
-import 'package:flutter/services.dart' show HardwareKeyboard, MethodChannel, PlatformException, SystemNavigator;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, HardwareKeyboard, MethodChannel, PlatformException, SystemNavigator;
 import 'gallery_store.dart';
 import 'gallery_linked.dart';
 import 'sample_drawings.dart';
@@ -371,6 +371,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   EdgeDraggingAutoScroller? dragScroller;
   Offset? _dragPoint;
   ({String id, Offset origin})? _heldDrawing;
+  ({String id, VoidCallback open})? _heldStack;
   List<String>? _dragSelection;
   ({int start, Set<String> before, bool add})? _sweep;
   ({String source, GalleryMasonryDelegate grid, List<String> cells})? _dragLayout;
@@ -623,18 +624,13 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     }
   }
 
-  Future<void> _recordOpen(GalleryProject p) async {
-    try {
-      await File('${p.directory.path}/opened').writeAsString('');
-    } on FileSystemException {
-      // History is optional on a read-only or full volume.
-    }
-  }
-
   Future<void> _open(GalleryProject p) async {
     if (!mounted) return;
-    final recorded = _recordOpen(p);
-    await Navigator.of(context).push<void>(DrawingRoute(builder: (_) => widget.editor(p)));
+    Future<void>? recorded;
+    await Navigator.of(context).push<void>(DrawingRoute(
+      builder: (_) => widget.editor(p),
+      onReady: () { recorded ??= recordGalleryOpen(p.directory); },
+    ));
     await recorded;
   }
 

@@ -23,63 +23,6 @@ void main() {
   File index(PrototypeProject p) => File('${p.directory.path}/prototype.json');
   const area = Rect.fromLTRB(.1, .2, .7, .8);
 
-  test('switching modes retains shared art, timelines, layouts and independent comic order', () async {
-    var board = await create();
-    final folder = board.directory;
-    final a = board.start;
-    final b = (await board.add('Details', const Offset(85, 22))).id;
-    expect(board.mode, isNull);
-    await board.activate(ProjectMode.animation);
-    board = await PrototypeProject.open(folder);
-    expect(board.mode, ProjectMode.animation);
-    final source = board.artwork(a);
-    final doc = Sketch();
-    final store = SketchStore(source);
-    await store.open(doc);
-    doc..addLayer()..start(const Offset(13, 14), 1, 0, 0)..finish()..addFrame()..setExposure(5);
-    final frame = doc.frameId(1);
-    await store.save(doc);
-    expect(doc.setFrameMediaTiming(1, durationUs: 123456), isTrue);
-    doc..start(const Offset(44, 26), 1, 0, 0)..finish();
-    await store.save(doc);
-    final original = await source.readAsBytes();
-    await board.activate(ProjectMode.prototype);
-    board = await PrototypeProject.open(folder);
-    expect(board.mode, ProjectMode.prototype);
-    await board.addAlternate(a);
-    await board.putLink(a,b,area,alternate:true);
-    await board.putLink(b,a,area);
-    final other = board.artwork(a,alternate:true);
-    await board.activate(ProjectMode.comic);
-    board = await PrototypeProject.open(folder);
-    expect(board.mode, ProjectMode.comic);
-    final comic = await board.comic();
-    expect(comic.artwork(a).path, source.path);
-    const swatch = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-    comic.setColor(swatch,(name: 'Azure',rgb: 0xff123456));
-    await comic.edit('arrange',order:[1,0]);
-    await expectLater(comic.edit('delete'),throwsStateError);
-    await comic.finishSession();
-    await board.activate(ProjectMode.animation);
-    board = await PrototypeProject.open(folder);
-    expect(board.mode,ProjectMode.animation);
-    expect(board.pages.first.id,a);
-    expect(board.targetAt(a,area.center,alternate:true),b);
-    expect(board.targetAt(b,area.center),a);
-    expect(board.artwork(a,alternate:true).path,other.path);
-    expect(await other.exists(),isTrue);
-    expect(await source.readAsBytes(),original);
-    final reopened = Sketch();
-    await SketchStore(source).open(reopened);
-    expect(reopened.frameCount,2);
-    expect(reopened.frameExposure(1),5);
-    expect(reopened.frameDurationUs(1),123456);
-    expect(reopened.frameId(1),frame);
-    final back = await board.comic();
-    expect(back.colors[swatch]?.rgb,0xff123456);
-    expect(await back.idAt(0),b);
-  });
-
   test(
     'isolated editable drawings, names, board order and start reopen',
     () async {

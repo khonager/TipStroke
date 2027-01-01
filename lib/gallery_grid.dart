@@ -448,6 +448,17 @@ extension _GalleryGrid on _GalleryPageState {
               ),
             ]);
           }
+          void choose(String v) {
+                  if (sampleStack) {
+                    _deleteSamples();
+                  } else if (sample != null) {
+                    _saveSample(sample);
+                  } else if (project == null) {
+                    _stackAction(id, v);
+                  } else {
+                    _action(project, v);
+                  }
+          }
           final actions = <Widget>[
             if (selecting)
               Checkbox(
@@ -466,17 +477,7 @@ extension _GalleryGrid on _GalleryPageState {
               PopupMenuButton<String>(
                 tooltip: 'Options for $name',
                 enabled: !busy,
-                onSelected: (v) {
-                  if (sampleStack) {
-                    _deleteSamples();
-                  } else if (sample != null) {
-                    _saveSample(sample);
-                  } else if (project == null) {
-                    _stackAction(id, v);
-                  } else {
-                    _action(project, v);
-                  }
-                },
+                onSelected: choose,
                 itemBuilder: (_) => [
                   for (final (value, label) in opts)
                     PopupMenuItem(value: value, child: Text(label)),
@@ -484,7 +485,9 @@ extension _GalleryGrid on _GalleryPageState {
               ),
           ];
           final imageOnly = fields.isEmpty;
-          if ((imageOnly || !fullCaption) && masonry.widestCard >= 112 && actions.isNotEmpty && !selecting && !trash) {
+          final floating = (imageOnly || !fullCaption) && actions.isNotEmpty && !selecting && !trash;
+          final compact = floating && masonry.tileBounds(index, 0).width < 160;
+          if (floating && !compact) {
             face = Stack(fit: StackFit.expand, children: [
               face,
               Align(alignment: AlignmentDirectional.topEnd, child: Material(
@@ -617,6 +620,33 @@ extension _GalleryGrid on _GalleryPageState {
               },
             );
           }
+          Future<void> options([Offset? position]) async {
+            if (busy || !context.mounted) return;
+            final box = context.findRenderObject() as RenderBox;
+            final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+            final anchor = overlay.globalToLocal(position ?? box.localToGlobal(box.size.center(Offset.zero)));
+            final choice = await showMenu<String>(context: context,
+              position: RelativeRect.fromSize(anchor & Size.zero, overlay.size),
+              items: [for (final (value, label) in opts) PopupMenuItem(value: value, child: Text(label))]);
+            if (choice != null && context.mounted && !busy) choose(choice);
+          }
+          if (compact && !busy) {
+            card = Semantics(
+              customSemanticsActions: {CustomSemanticsAction(label: 'Options for $name'): () => options()},
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.contextMenu): () => options(),
+                  const SingleActivator(LogicalKeyboardKey.f10, shift: true): () => options(),
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onSecondaryTapUp: (details) => options(details.globalPosition),
+                  onLongPress: sampleStack || sample != null ? () => options() : null,
+                  child: card,
+                ),
+              ),
+            );
+          }
           if (editingView) return IgnorePointer(child: card);
           // A drag to the pinned last card still moves a drawing to the end
           // of the user's list. Samples can never receive a personal drawing.
@@ -680,6 +710,7 @@ extension _GalleryGrid on _GalleryPageState {
               },
               onDragEnd: (_) {
                 if (_heldDrawing?.id == id) _heldDrawing = null;
+                _heldStack = null;
                 _dragSelection = null;
                 if (mounted) _stopDragScroll();
               },
@@ -688,7 +719,8 @@ extension _GalleryGrid on _GalleryPageState {
               },
               dragAnchorStrategy: (_, context, position) {
                 final box = context.findRenderObject()! as RenderBox;
-                if (project != null && !reordering) {
+                if (compact && project == null && !reordering) _heldStack = (id: id, open: () => options(position));
+                if ((project != null || compact) && !reordering) {
                   _heldDrawing = (id: id, origin: position);
                 }
                 dragSize = box.size;
@@ -769,6 +801,14 @@ extension _GalleryGrid on _GalleryPageState {
               selected.clear();
               selecting = false;
             });
+            return;
+          }
+          if (_heldDrawing?.id == d.data && _heldStack?.id == d.data) {
+            final held = _heldStack!;
+            _heldStack = null;
+            _heldDrawing = null;
+            _stopDragScroll();
+            held.open();
             return;
           }
           if (_heldDrawing?.id == d.data && _selectionAt(d.offset) == d.data) {

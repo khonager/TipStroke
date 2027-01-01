@@ -1,4 +1,3 @@
-import 'display_rotation.dart' show DrawingRoute;
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'dart:math' as math;
@@ -196,6 +195,16 @@ enum _Action { rename, start, copy, earlier, later, delete, title }
 
 class _BoardState extends State<PrototypeBoard> {
   PrototypeProject get _book => widget.project;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        recordGalleryOpen(_book.directory);
+      }
+    });
+  }
   late String _id = _book.start;
   PrototypePage get _page => _book.page(_id);
   int get _index => _book.pages.indexOf(_page);
@@ -396,7 +405,6 @@ class _BoardState extends State<PrototypeBoard> {
         file.directory,
         page.title,
         file.modified,
-        mode: _book.mode,
         preferencesRoot: widget.preferencesRoot,
         artworkRevision: file.artworkRevision,
         aspectRatio: file.aspectRatio,
@@ -581,7 +589,6 @@ class _BoardState extends State<PrototypeBoard> {
             title: const Text('Delete page?'),
             content: Text(
               'Remove “${_page.title}” and its incoming and outgoing links? This cannot be undone.' +
-                  (_book.mode == null ? '' : ' This removes the page from all modes, including its animation and alternate layout.') +
                   (_book.start == _id
                       ? ' The first remaining page will be the start.'
                       : ''),
@@ -869,68 +876,14 @@ class _BoardState extends State<PrototypeBoard> {
     );
   }
 
-  Widget _switcher() => PopupMenuButton<ProjectMode>(
-    tooltip: 'Project mode',
-    enabled: !_saving,
-    initialValue: _book.mode ?? ProjectMode.prototype,
-    onSelected: (mode) => _save(() async {
-      if (mode == ProjectMode.comic) await _book.comic();
-      await _book.activate(mode);
-    }),
-    icon: const TipIcon(Icons.dashboard_customize_outlined),
-    itemBuilder: (_) => const [
-      PopupMenuItem(value: ProjectMode.animation, child: Text('Animation')),
-      PopupMenuItem(value: ProjectMode.prototype, child: Text('Prototype')),
-      PopupMenuItem(value: ProjectMode.comic, child: Text('Comic')),
-    ],
-  );
-
-  Future<void> _openShared(PrototypePage? page) => _save(() async {
-    final comic = page == null ? await _book.comic() : null;
-    final data = await _book.drawing(page?.id ?? comic!.currentId);
-    if (!mounted) return;
-    final project = GalleryProject(data.directory, page?.title ?? _book.title, data.modified,
-      book: comic, mode: _book.mode, preferencesRoot: widget.preferencesRoot);
-    await Navigator.of(context).push<void>(DrawingRoute(builder: (_) => widget.editor(project)));
-    for (final p in _book.pages) {
-      _revision[p.id] = (_revision[p.id] ?? 0) + 1;
-    }
-    await _book.noteArtworkEdit(data);
-  });
-
-  Widget _desk(bool comic) => Scaffold(
-    appBar: AppBar(
-      title: Text('${comic ? "Comic" : "Animation"} · ${_book.title}', overflow: TextOverflow.ellipsis),
-      actions: [_switcher()],
-    ),
-    body: SafeArea(child: ListView.builder(
-      itemCount: comic ? 1 : _book.pages.length,
-      itemBuilder: (_, i) {
-        final page = _book.pages[i];
-        return ListTile(
-          key: ValueKey((page.id, _revision[page.id])),
-          enabled: !_saving,
-          leading: SizedBox(width: 56, height: 56, child: PrototypeThumbnail(artwork: _book.artwork(page.id))),
-          title: Text(comic ? 'Open comic' : page.title),
-          subtitle: Text(comic ? 'Arrange pages and share colors. Add or remove pages in Prototype.' : 'Edit this page’s animation'),
-          trailing: const TipIcon(Icons.chevron_right),
-          onTap: () => _openShared(comic ? null : page),
-        );
-      },
-    )),
-  );
-
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
-    child: _book.mode == ProjectMode.comic || _book.mode == ProjectMode.animation
-        ? _desk(_book.mode == ProjectMode.comic)
-        : Scaffold(
+    child: Scaffold(
       backgroundColor: canvasDesk,
       appBar: AppBar(
         title: Text(_book.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
-          _switcher(),
           IconButton(
             tooltip: 'Fit pages',
             onPressed: () => setState(_fit),
