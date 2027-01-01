@@ -1030,7 +1030,57 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     }
   });
 
+  Future<void> _sharedCopy(GalleryProject p) => _perform(() async {
+    final mode = await showDialog<ProjectMode>(context:context, builder:(dialog) =>
+      AlertDialog(
+        title: const Text('Create shared copy'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children:[
+          Text('Keep “${p.name}” unchanged and create an independent project in this location. Choose the starting mode. You can switch later. Video and standalone SVG timelines are unsupported.'),
+          for (final entry in const [(ProjectMode.animation,'Animation'),(ProjectMode.prototype,'Prototype'),(ProjectMode.comic,'Comic')])
+            ListTile(title:Text(entry.$2),onTap:()=>Navigator.pop(dialog,entry.$1)),
+        ])),
+        actions:[TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('Cancel'))],
+      ));
+    if (mode == null || !mounted) return;
+    bool cancelled = false, publishing = false;
+    final nav = Navigator.of(context);
+    final progress = DialogRoute<void>(context:context,barrierDismissible:false,builder:(context) =>
+      PopScope(canPop:false,child:AlertDialog(
+        title:const Text('Copying artwork…'),
+        content:const LinearProgressIndicator(),
+        actions:[StatefulBuilder(builder:(_,refresh)=>TextButton(
+          onPressed:cancelled || publishing ? null : () {
+            if (!publishing) refresh(()=>cancelled=true);
+          },
+          child:Text(cancelled ? 'Canceling…' : 'Cancel'),
+        ))],
+      )));
+    nav.push(progress);
+    final PrototypeProject board;
+    try {
+      board = await PrototypeProject.sharedCopy(_prototypes,p,mode,
+        cancelled:()=>cancelled || !mounted,
+        publish:(pending,path,id) {
+          publishing = true;
+          return _publishNew(pending,path,id);
+        });
+      _refreshLinkedAfterAction = true;
+    } on BoardCopyCancelled {
+      return;
+    } finally {
+      if (nav.mounted && progress.isActive) nav.removeRoute(progress);
+    }
+    if (!mounted) return;
+    await nav.push<void>(MaterialPageRoute(builder:(_)=>PrototypeBoard(
+      project:board,preferencesRoot:store.root,editor:widget.editor,
+    )));
+  });
+
   Future<void> _action(GalleryProject p, String action) async {
+    if (action == 'shared' && p is! LinkedProject) {
+      await _sharedCopy(p);
+      return;
+    }
     if (p is LinkedProject && action != 'move' && action != 'moveOut') {
       if (action == 'duplicate') {
         await _perform(() => _duplicateProject(p));
@@ -1456,6 +1506,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
             tooltip: 'Selected drawing options',
             enabled: !busy,
             itemBuilder: (_) => [
+              if (single is! LinkedProject)
+                const PopupMenuItem(value:'shared', child:Text('Create shared copy')),
               if (single is LinkedProject)
                 PopupMenuItem(value:'manage', child:Text(single.board == null ? 'Manage Hybrid canvases' : 'Manage prototypes'))
               else

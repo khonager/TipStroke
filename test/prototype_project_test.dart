@@ -1,3 +1,4 @@
+import 'package:ink_lab/page_book.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
@@ -79,6 +80,66 @@ void main() {
     final back = await board.comic();
     expect(back.colors[swatch]?.rgb,0xff123456);
     expect(await back.idAt(0),b);
+  });
+
+  test('native animation and comic forks retain page IDs, frames, order and linked colors', () async {
+    final store = GalleryStore(Directory('${home.path}/source'));
+    await store.initialize();
+    for (final comic in [false,true]) {
+      final palette = PageBook.newId();
+      final source = await store.create('Original',initializeDrawing:(file) async {
+        if (comic) {
+          final pages = await PageBook.create(file.parent,80,48,PageLayout.left);
+          pages.setColor(palette,(name:'Ink',rgb:0xff3080ff));
+          await pages.edit('add');
+          await pages.edit('move', destination:0);
+          file = pages.artwork(pages.currentId);
+        }
+        final doc = Sketch(width:80,height:48);
+        final writer = SketchStore(file);
+        if (comic) await writer.open(doc);
+        doc..addLayer()..start(const Offset(12,12),1,0,0)..finish()..addFrame()..setExposure(7);
+        if (comic) doc.addLinkedColorLayer(0xff3080ff,pageColorId:palette);
+        doc.setFrameMediaTiming(1,sourceTimeUs:55331,durationUs:127813);
+        await writer.save(doc);
+      });
+      final original = await source.sketchFile.readAsBytes();
+      final id = source.book?.currentId ?? source.id;
+      final copy = await PrototypeProject.sharedCopy(root,source,ProjectMode.animation);
+      expect(copy.start,id);
+      expect(copy.artwork(id).path,isNot(source.sketchFile.path));
+      expect(await copy.artwork(id).readAsBytes(),original);
+      await copy.activate(ProjectMode.prototype);
+      await copy.addAlternate(id);
+      await copy.putLink(id,id,area,alternate:true);
+      await copy.activate(ProjectMode.comic);
+      final pages = await copy.comic();
+      if (comic) {
+        expect(pages.layout,PageLayout.left);
+        expect(pages.colors[palette]?.rgb,0xff3080ff);
+        expect(await pages.idAt(1),await source.book!.idAt(1));
+        await pages.edit('arrange',order:[1,0]);
+        await pages.edit('undo');
+        expect(await pages.idAt(0),id);
+      }
+      await copy.activate(ProjectMode.animation);
+      final again = await PrototypeProject.open(copy.directory);
+      expect(again.targetAt(id,area.center,alternate:true),id);
+      final check = Sketch();
+      final writer = SketchStore(again.artwork(id));
+      await writer.open(check);
+      expect(check.frameExposure(1),7);
+      expect(check.frameDurationUs(1),127813);
+      expect(check.frameSourceTimeUs(1),55331);
+      check.addLayer();
+      await writer.save(check);
+      expect(await source.sketchFile.readAsBytes(),original);
+      expect(await again.artwork(id).readAsBytes(),isNot(original));
+      var polls = 0;
+      await expectLater(PrototypeProject.sharedCopy(root,source,ProjectMode.comic,
+        cancelled:()=>++polls>2),throwsA(isA<BoardCopyCancelled>()));
+    }
+    expect((await root.list().toList()).length,2);
   });
 
   test(
