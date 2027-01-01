@@ -931,36 +931,126 @@ class _PreviewTab extends StatelessWidget {
             final start = Rect.fromCircle(
               center: Offset(
                 right ? size.width - x : x,
-                size.height / 2 + offset.dy + 2,
+                size.height / 2 + (offset.dy + 2).clamp(-12.0, 12.0),
               ),
               radius: 7,
             );
             final rect = Rect.lerp(start, end, form)!;
             final radius = 7 + math.sin(math.pi * form) * 24;
-            return Stack(
-              clipBehavior: Clip.none,
-              fit: StackFit.expand,
-              children: [
-                Opacity(opacity: 1 - form, child: bead),
-                Positioned.fromRect(
-                  rect: rect,
-                  child: Material(
-                    key: const ValueKey('canvas-preview-forming'),
-                    animationDuration: Duration.zero,
-                    elevation: 3 * form,
-                    borderRadius: BorderRadius.circular(radius),
-                    clipBehavior: Clip.antiAlias,
-                    color: Color.lerp(tint, const Color(0xff45464a), form),
-                    child: Opacity(opacity: form, child: artwork),
+            final outline = _fluidOutline(size, rect, radius, right, form);
+            return CustomPaint(
+              painter: _FluidPaint(outline, tint, form, false, frame: RRect.fromRectAndRadius(rect, Radius.circular(radius))),
+              foregroundPainter: _FluidPaint(outline, tint, form, true),
+              child: Stack(
+                clipBehavior: Clip.none,
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fromRect(
+                    rect: rect,
+                    child: ClipRRect(
+                      key: const ValueKey('canvas-preview-forming'),
+                      borderRadius: BorderRadius.circular(radius),
+                      clipBehavior: Clip.antiAlias,
+                      child: ColoredBox(
+                        color: Color.lerp(tint, const Color(0xff45464a), form)!,
+                        child: Opacity(opacity: form, child: artwork),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             );
           },
         ),
       ),
     );
   }
+}
+
+// Work inward from either edge. Leave the near side open between the
+// two joins, including when the emerging frame is still a circle.
+Path _fluidOutline(Size size, Rect frame, double radius, bool right, double t) {
+  final x = right ? size.width - frame.right : frame.left;
+  final y = size.height / 2;
+  final r = math.min(radius, frame.shortestSide / 2);
+  final far = x + frame.width;
+  final top = frame.top, bottom = frame.bottom;
+  final mid = y.clamp(top + r, bottom - r);
+  final neck = (6.912 + 4 * t) * (1 - t * t * t);
+  final opening = math.min(r, 7 + 5 * t) * (1 - t * t * t);
+  final arc = Radius.circular(r);
+  final path = Path()..moveTo(0, y - neck);
+
+  // Join the straight side or its corner with the exact tangent there.
+  void join(bool upper) {
+    final sign = upper ? -1.0 : 1.0;
+    final cy = upper ? top + r : bottom - r;
+    // A steep pull needs room on the facing corner. Spread the join
+    // around that arc so the two curves do not collapse to a hairline.
+    final rise = (sign * (y - cy)).clamp(0.0, r);
+    final reach = opening + (r - opening) * .94 * (rise / r) * (1 - t * t * t * t);
+    final gap = (reach - (cy - mid).abs()).clamp(0.0, r);
+    final sine = gap / r;
+    final cosine = math.sqrt(math.max(0.0, 1 - sine * sine));
+    final px = x + r * (1 - cosine), py = mid + sign * reach;
+    final control = math.min(px * .45, opening * .9);
+    final cx = px - control * sine, by = py - sign * control * cosine;
+    final edge = y + sign * neck;
+    final end = upper ? top : bottom;
+    if (upper) {
+      path.cubicTo(px * .38, edge, cx, by, px, py);
+      if (gap == 0) path.lineTo(x, cy);
+      if (gap < r) path.arcToPoint(Offset(x + r, end), radius: arc);
+    } else {
+      if (gap < r) {
+        path.arcToPoint(Offset(px, gap == 0 ? cy : py), radius: arc);
+      }
+      if (gap == 0) path.lineTo(px, py);
+      path.cubicTo(cx, by, px * .38, edge, 0, edge);
+    }
+  }
+
+  join(true);
+  path
+    ..lineTo(far - r, top)
+    ..arcToPoint(Offset(far, top + r), radius: arc)
+    ..lineTo(far, bottom - r)
+    ..arcToPoint(Offset(far - r, bottom), radius: arc)
+    ..lineTo(x + r, bottom);
+  join(false);
+  return right
+      ? path.transform((Matrix4.identity()
+          ..setEntry(0, 0, -1)
+          ..setEntry(0, 3, size.width)).storage)
+      : path;
+}
+
+class _FluidPaint extends CustomPainter {
+  const _FluidPaint(this.path, this.color, this.t, this.stroke, {this.frame});
+  final RRect? frame;
+  final Path path;
+  final Color color;
+  final double t;
+  final bool stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color.withValues(alpha: 1 - t * t * t);
+    if (stroke) {
+      final line = color.computeLuminance() < .35 ? Colors.white24 : Colors.black26;
+      paint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = line.withValues(alpha: line.a * (1 - t * t));
+    }
+    if (!stroke && t > .75) {
+      canvas.drawShadow(Path()..addRRect(frame!), Colors.black, 3 * (t - .75) * 4, false);
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_FluidPaint old) => old.path != path || old.color != color;
 }
 
 class _EdgePaint extends CustomPainter {

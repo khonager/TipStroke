@@ -113,11 +113,19 @@ void main() {
   }
 
   Future<void> close(WidgetTester t) async {
-    await t.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 180)),
-    );
+    final dynamic editor = t.state(find.byType(DrawingPage));
+    final prefs = editor.brushPrefs as BrushPreferences;
     await t.pumpWidget(const SizedBox.shrink());
     await t.pumpAndSettle();
+    // Pump the fake clock between IO turns so queued preference saves
+    // (including writes scheduled by dispose) finish before teardown.
+    var done = false;
+    prefs.drained.then((_) => done = true);
+    for (var i = 0; !done && i < 250; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    expect(done, isTrue, reason: 'Pen preference writes still pending');
     expect(activations.last, false);
   }
 
