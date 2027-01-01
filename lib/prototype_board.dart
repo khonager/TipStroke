@@ -626,34 +626,45 @@ class _BoardState extends State<PrototypeBoard> {
     }
   }
 
-  Widget _menu() => PopupMenuButton<_Action>(
+  Widget _menu([PrototypePage? target]) {
+    final page = target ?? _page;
+    final index = _book.pages.indexOf(page);
+    final allowOrder = _book.mode != ProjectMode.comic;
+    return PopupMenuButton<_Action>(
     enabled: !_saving,
-    tooltip: 'Page options',
-    onSelected: _action,
+    tooltip: target == null ? 'Page options' : 'Options for ${page.title}',
+    onSelected: (action) async {
+      if (_saving || !mounted) return;
+      _id = page.id;
+      await _action(action);
+    },
     itemBuilder: (_) => [
       const PopupMenuItem(value: _Action.rename, child: Text('Rename page')),
-      if (_id != _book.start)
+      if (target == null && page.id != _book.start)
         const PopupMenuItem(
           value: _Action.start,
           child: Text('Set as start page'),
         ),
       const PopupMenuItem(value: _Action.copy, child: Text('Duplicate page')),
-      if (_index > 0)
+      if (allowOrder && index > 0)
         const PopupMenuItem(
           value: _Action.earlier,
           child: Text('Move earlier'),
         ),
-      if (_index + 1 < _book.pages.length)
+      if (allowOrder && index + 1 < _book.pages.length)
         const PopupMenuItem(value: _Action.later, child: Text('Move later')),
       if (_book.pages.length > 1)
         const PopupMenuItem(value: _Action.delete, child: Text('Delete page')),
-      const PopupMenuDivider(),
-      const PopupMenuItem(
-        value: _Action.title,
-        child: Text('Rename prototype'),
-      ),
+      if (target == null) ...[
+        const PopupMenuDivider(),
+        const PopupMenuItem(
+          value: _Action.title,
+          child: Text('Rename prototype'),
+        ),
+      ],
     ],
   );
+  }
 
   Widget _tile(PrototypePage p, Rect rect, Color accent) {
     final chosen = p.id == _id;
@@ -911,23 +922,32 @@ class _BoardState extends State<PrototypeBoard> {
     appBar: AppBar(
       title: Text('${comic ? "Comic" : "Animation"} · ${_book.title}', overflow: TextOverflow.ellipsis),
       actions: [
-        IconButton(tooltip:'Manage pages in Prototype', icon:const TipIcon(Icons.dashboard_outlined),
-          onPressed:_saving ? null : ()=>_save(()=>_book.activate(ProjectMode.prototype))),
+        IconButton(tooltip: 'Add shared page', icon: const TipIcon(Icons.add),
+          onPressed: _saving ? null : () => _add()),
         _switcher(),
       ],
     ),
     body: SafeArea(child: ListView.builder(
-      itemCount: comic ? 1 : _book.pages.length,
+      itemCount: _book.pages.length + (comic ? 1 : 0),
       itemBuilder: (_, i) {
-        final page = _book.pages[i];
+        if (comic && i == 0) {
+          return ListTile(
+            enabled: !_saving,
+            title: const Text('Open comic'),
+            subtitle: const Text('Arrange reading order and share colors here. Shared pages below follow storyboard order.'),
+            trailing: const TipIcon(Icons.chevron_right),
+            onTap: () => _openShared(null),
+          );
+        }
+        final page = _book.pages[comic ? i - 1 : i];
         return ListTile(
           key: ValueKey((page.id, _revision[page.id])),
           enabled: !_saving,
           leading: SizedBox(width: 56, height: 56, child: PrototypeThumbnail(artwork: _book.artwork(page.id))),
-          title: Text(comic ? 'Open comic' : page.title),
-          subtitle: Text(comic ? 'Arrange pages and share colors. Add or remove pages in Prototype.' : 'Edit this page’s animation'),
-          trailing: const TipIcon(Icons.chevron_right),
-          onTap: () => _openShared(comic ? null : page),
+          title: Text(page.title),
+          subtitle: comic ? null : const Text('Edit this page’s animation'),
+          trailing: _menu(page),
+          onTap: comic ? null : () => _openShared(page),
         );
       },
     )),
