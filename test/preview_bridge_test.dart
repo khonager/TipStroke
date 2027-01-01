@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -34,7 +35,7 @@ void main() {
       await t.pumpAndSettle();
       final handle = t.getRect(window);
       final drag = await t.startGesture(handle.center);
-      for (final dx in [38, 44, 55, 57, 44]) {
+      for (final dx in [30, 38, 44, 55, 57, 44, 38, 30]) {
         await drag.moveTo(handle.center + Offset(sign * dx, 86));
         await t.pumpAndSettle();
         final attached = dx < 56;
@@ -42,6 +43,46 @@ void main() {
         if (attached) expect(t.getRect(window), handle);
         final frame = t.getRect(attached ? forming : window);
         final layer = boundary.currentContext!.findRenderObject() as RenderRepaintBoundary;
+        // Sample the actual composited result at fractional physical scale.
+        const dpr = 2.625;
+        final crop = Rect.fromLTWH(right ? 680 : 0, handle.center.dy - 32, 120, 192);
+        final rgba = await t.runAsync(() async {
+          final shot = await (layer.debugLayer! as OffsetLayer)
+              .toImage(crop, pixelRatio: dpr);
+          try {
+            final stride = shot.width;
+            final data = await shot.toByteData(format: ui.ImageByteFormat.rawRgba);
+            return (Offset p) {
+              final local = (p - crop.topLeft) * dpr;
+              return data!.getUint32(4 * (local.dy.floor() * stride + local.dx.floor()));
+            };
+          } finally {
+            shot.dispose();
+          }
+        });
+        final centerColor = rgba!(frame.center);
+        if (dx <= 38) {
+          const tint = 0x789aaaff;
+          expect(centerColor, tint);
+          expect(rgba(handle.centerLeft + Offset(right ? handle.width - 2 : 2, 0)), tint);
+          // Exercise both flanks, the rounded cap and intermediate arcs.
+          final radius = (7 + math.sin(math.pi * (frame.width - 14) / 50) * 24)
+              .clamp(0.0, frame.shortestSide / 2);
+          final interior = RRect.fromRectAndRadius(frame, Radius.circular(radius)).deflate(1.5);
+          for (var y = frame.top; y < frame.bottom; y += .5) {
+            for (var x = frame.left; x < frame.right; x += .5) {
+              final p = Offset(x, y);
+              if (interior.contains(p) && rgba(p) != tint) {
+                fail('Interior seam at $p, pull $dx: ${rgba(p).toRadixString(16)}');
+              }
+            }
+          }
+        } else if (dx == 44) {
+          final red = centerColor >> 24;
+          expect(red, right ? inExclusiveRange(120, 255) : inExclusiveRange(0, 120));
+        } else {
+          expect(centerColor, right ? 0xffffffff : 0x000000ff);
+        }
         final pixels = await t.runAsync(() async {
           final image = await layer.toImage();
           try {
