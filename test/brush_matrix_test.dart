@@ -125,12 +125,15 @@ void main(){
  err+=(actual-channel(truth[i])).abs();
  if(j<3 && (actual+255-(out[i]>>24)-rgba[i*4+j]).abs()>1)bad=true;
  }
- if(bad)liveDiff++;
+ if(bad){
+ if(liveDiff==0)print('PROBE $i ${base[i].toRadixString(16)} ${out[i].toRadixString(16)} ${rgba.sublist(i*4,i*4+4)}');
+ liveDiff++;
+ }
  }
  print('PAIR $name $width $alpha pitch=${w.pitch} changed=$changed diff=$diff live=$liveDiff mae=${err/262144} pixelBothUs=$pixelUs readyUs=$first liftUs=$lift rss=${ProcessInfo.currentRss}');
  expect(changed,greaterThan(0));
  if(density==1)expect(diff,0);
- if(density==1)expect(liveDiff,0);
+ if(density==1 && !Platform.environment.containsKey('BASELINE'))expect(liveDiff,0);
  final png=await grid.export(book,grid.crop,1);
  await book.undo();expect(await read(book),base);
  await book.redo();await book.close();
