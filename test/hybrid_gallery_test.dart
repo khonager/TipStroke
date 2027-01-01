@@ -199,6 +199,64 @@ void main() {
     },
   );
 
+  testWidgets('inside stack offers the root layouts, creates linked art and reopens in place', (t) async {
+    final layout = GalleryLayout(gallery.root);
+    final album = (await t.runAsync(() async {
+      await gallery.initialize();
+      await SampleLibrary(gallery).remove();
+      final item = await projects.create('First');
+      final id = layout.addStack('Collection');
+      layout.move('gallery-hybrid:${item.id}',id);
+      await layout.save();
+      return id;
+    }))!;
+    await _home(t,support,const Size(860,900),target:album);
+    Future<void> menu() async {
+      await t.tap(find.byTooltip('New drawing'));
+      await _ready(t,find.text('Single canvas'));
+      await t.tap(find.text('Single canvas'));
+      await t.pumpAndSettle();
+      for (final label in ['Single canvas','Hybrid · open canvas','Adaptive Hybrid','Prototype · linked pages','Vector · SVG','Pages · Left to right','Pages · Right to left','Pages · Top to bottom']) {
+        expect(find.text(label),findsWidgets);
+      }
+    }
+    Future<void> cancel() async {
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await t.tap(find.text('Cancel'));
+      await _ready(t,find.byTooltip('New drawing'));
+    }
+    await menu();
+    await cancel();
+    await t.tap(_key(album));
+    await _ready(t,find.text('First'));
+    await menu();
+    await cancel();
+    for (final name in ['Adaptive Hybrid','Prototype · linked pages']) {
+      await menu();
+      await t.tap(find.text(name).last);
+      await t.pumpAndSettle();
+      final proto = name.startsWith('Prototype');
+      await t.enterText(find.widgetWithText(TextField,proto ? 'Prototype name' : 'Drawing name'),'Inside $name');
+      await t.tap(find.text('Create'));
+      await _ready(t,proto ? find.byType(PrototypeBoard) : _key('hybrid-ready'));
+      await t.binding.handlePopRoute();
+      await _ready(t,find.text('Inside $name'));
+    }
+    await t.pumpWidget(const SizedBox());
+    await t.runAsync(() async {
+      await layout.load();
+      expect(layout.membership.values.where((id)=>id==album).length,3);
+      expect((await projects.list()).length,2);
+    });
+    await _home(t,support,const Size(860,900),target:album);
+    expect(find.text('Inside Adaptive Hybrid'),findsNothing);
+    await t.tap(_key(album));
+    await _ready(t,find.text('Inside Adaptive Hybrid'));
+    expect(find.text('Inside Prototype · linked pages'),findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('last opened ranks linked art after real visits and restart', (t) async {
     final layout = GalleryLayout(gallery.root);
     final pair = (await t.runAsync(() async {

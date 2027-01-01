@@ -229,6 +229,7 @@ class PrototypeProject {
     String title, {
     int width = 1080,
     int height = 1920,
+    Future<Directory> Function(Directory, String, String)? publish,
   }) async {
     _size(width, height);
     final name = _name(title);
@@ -238,9 +239,10 @@ class PrototypeProject {
       final project = PrototypeProject._(staging, name, width, height, '', []);
       await project._store.initialize();
       await project.add('Page 1', Offset.zero);
-      return await open(
-        await staging.rename('${root.path}/${PageBook.newId()}'),
-      );
+      final id = PageBook.newId();
+      final path = '${root.path}/$id';
+      return await open(await (publish == null ? staging.rename(path) :
+          publish(staging, path, 'gallery-prototype:$id')));
     } finally {
       if (await staging.exists()) await staging.delete(recursive: true);
     }
