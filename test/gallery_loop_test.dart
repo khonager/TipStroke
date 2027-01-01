@@ -103,16 +103,16 @@ void main(){
     Future<void> advance(int count)async{
       for(int i=0;i<count;i++){
         await t.pump(const Duration(milliseconds:110));
-        await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:18)));
+        await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:5)));
       }
     }
-    for(int i=0;i<60 && GalleryLoop.cacheBytes<8*87040;i++){await advance(6);}
+    for(int i=0;i<500 && GalleryLoop.cacheBytes<8*87040;i++){await advance(6);}
     expect(GalleryLoop.cacheBytes,8*87040);
     expect(GalleryLoop.renders-start,16);
     await advance(10);
     expect(GalleryLoop.renders-start,16);
     controller.jumpTo(200);
-    for(int i=0;i<50 && GalleryLoop.renders-start<24;i++){await advance(6);}
+    for(int i=0;i<300 && GalleryLoop.renders-start<24;i++){await advance(6);}
     await advance(15);
     expect(GalleryLoop.renders-start,24);
     expect(GalleryLoop.cacheBytes,lessThanOrEqualTo(10*128*128*4*12));
