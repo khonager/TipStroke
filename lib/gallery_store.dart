@@ -11,6 +11,8 @@ import 'sketch_store.dart';
 
 part 'sample_edit.dart';
 
+enum ProjectMode { animation, prototype, comic }
+
 class GalleryProject {
   GalleryProject(
     this.directory,
@@ -20,6 +22,7 @@ class GalleryProject {
     this.artworkRevision = '',
     this.book,
     this.preferencesRoot,
+    this.mode,
   });
   final Directory directory;
   final String name;
@@ -27,6 +30,7 @@ class GalleryProject {
   final double aspectRatio;
   final String artworkRevision;
   final PageBook? book;
+  final ProjectMode? mode;
   // Nested prototype drawings use the same installed tips as ordinary drawings.
   final Directory? preferencesRoot;
   File get sketchFile => book?.artwork(book!.currentId) ?? File('${directory.path}/sketch.bin');

@@ -44,10 +44,12 @@ class PageBook {
     return id;
   }
 
-  File get _header => File('${directory.path}/pages.json');
+  bool _shared = false;
+  bool get sharedPages => _shared;
+  File get _header => File('${directory.path}/${sharedPages ? 'comic-index' : 'pages'}.json');
   File _blockFile(String id) => File('${directory.path}/order/${_id(id)}');
   Directory folder(String id) =>
-      Directory('${directory.path}/pages/${_id(id)}');
+      Directory('${directory.path}/${sharedPages ? 'projects' : 'pages'}/${_id(id)}');
   File artwork(String id) => File('${folder(id).path}/sketch.bin');
   int get count => _blocks.fold(0, (n, b) => n + b.count);
 
@@ -77,8 +79,41 @@ class PageBook {
     await SketchStore(artwork(id)).save(Sketch(width: width, height: height));
   }
 
-  static Future<PageBook> open(Directory root) async {
-    final b = PageBook._(root);
+  // A board owns page lifetime. Comic mode owns its reading order, layout
+  // and shared palette only. Alternate layouts never enter this list.
+  static Future<PageBook> forBoard(Directory root, int width, int height, List<String> pages) async {
+    final live = pages.map(_id).toSet();
+    if (live.isEmpty || live.length != pages.length) throw const FormatException('Invalid board pages.');
+    final fresh = PageBook._(root).._shared = true;
+    final existing = await fresh._header.exists();
+    final book = existing ? await open(root, shared: true) : (fresh
+      ..width = width ..height = height ..layout = PageLayout.right
+      ..currentId = pages.first ..selected = 0 .._blocks = []);
+    if (book.width != width || book.height != height) {
+      throw const FormatException('Comic page dimensions changed.');
+    }
+    final old = <String>[];
+    for (final block in book._blocks) {
+      old.addAll(await book._readBlock(block));
+    }
+    if (existing && (old[book.selected] != book.currentId || old.toSet().length != old.length)) {
+      throw const FormatException('Invalid comic page order.');
+    }
+    final wanted = [for (final id in old) if (live.remove(id)) id, ...live];
+    if (existing && wanted.length == old.length && wanted.indexed.every((e) => e.$2 == old[e.$1])) return book;
+    await Directory('${root.path}/order').create(recursive: true);
+    book._blocks = [
+      for (int i = 0; i < wanted.length; i += 128)
+        await book._writeBlock(wanted.sublist(i, min(i + 128, wanted.length))),
+    ];
+    book.selected = max(0, wanted.indexOf(book.currentId));
+    book.currentId = wanted[book.selected];
+    await book.save();
+    return book;
+  }
+
+  static Future<PageBook> open(Directory root, {bool shared = false}) async {
+    final b = PageBook._(root).._shared = shared;
     b._published = await b._header.readAsString();
     final data = jsonDecode(b._published);
     if (data['version'] != 1)
@@ -292,6 +327,9 @@ class PageBook {
   bool get canUndoOrder => _history.isNotEmpty;
   String? lastRemoved;
   Future<void> edit(String action, {int? destination, List<int>? order}) async {
+    if (sharedPages && !const {'arrange','move','undo'}.contains(action)) {
+      throw StateError('Manage shared pages in the storyboard.');
+    }
     lastRemoved=null;
     String? newPage;
     String? removed;
@@ -419,6 +457,7 @@ class PageBook {
   /// Enumerate authoritative data only. Unpublished blocks and deleted pages
   /// are excluded from portable copies.
   Stream<FileSystemEntity> get activeEntries async* {
+    if (sharedPages) throw StateError('Export a shared page as artwork.');
     yield _header;
     for (final block in _blocks) {
       yield _blockFile(block.id);
