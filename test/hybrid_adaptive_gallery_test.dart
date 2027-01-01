@@ -204,6 +204,12 @@ void main() {
       expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
       expect(_key('hybrid-opacity'), findsOneWidget);
       expect(find.textContaining('Moving · Adaptive'), findsOneWidget);
+      for(final ratio in [0.99,1.98]){
+      t.view.devicePixelRatio=ratio;
+      t.view.physicalSize=Size(390*ratio,773*ratio);
+      await t.pumpAndSettle();
+      for(int trial=0;trial<21;trial++){
+      final wall=Stopwatch()..start();
       final stamp = await t.startGesture(
         center - const Offset(60, -90),
         kind: PointerDeviceKind.stylus,
@@ -211,17 +217,25 @@ void main() {
       await stamp.moveTo(center + const Offset(60, 90));
       await _wait(t, () => state().liveWashReady);
       expect(book.length, 0);
+      final readyUs=wall.elapsedMicroseconds;
+      wall.reset();
       await stamp.up();
       await _wait(
         t,
         () => !state().pending && !state().refreshing && !book.busy,
       );
+      print('EDITOR dpr=$ratio trial=$trial zoom=${state().zoom} readyUs=$readyUs liftUs=${wall.elapsedMicroseconds} rss=${ProcessInfo.currentRss}');
       expect(book.length, 1);
       await t.tap(find.byTooltip('Undo'));
       await _wait(
         t,
         () => book.length == 0 && !book.busy && !state().refreshing,
       );
+      }
+      }
+      t.view.devicePixelRatio=2;
+      t.view.physicalSize=const Size(780,1688);
+      await t.pumpAndSettle();
       await t.tap(_key('hybrid-pen'));
       await t.pumpAndSettle();
       await ink(-80, 1);

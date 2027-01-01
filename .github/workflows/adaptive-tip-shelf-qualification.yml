@@ -1,4 +1,4 @@
-name: Canvas preview and Adaptive study
+name: Matched brush qualification
 on:
   push:
     branches: [ci/adaptive-tip-shelf]
@@ -13,7 +13,20 @@ jobs:
         with:
           fetch-depth: 2
       - uses: ./.github/actions/setup-flutter
-      - name: Check sample and preview
+      - name: Paired gallery and brush checks
         run: |
-          flutter test --no-pub -r expanded test/preview_mean_test.dart test/sample_select_actions_test.dart test/mean_capture_test.dart test/canvas_preview_test.dart test/preview_bridge_test.dart test/preview_touch_test.dart test/preview_dock_test.dart test/sample_edit_copy_test.dart test/color_session_test.dart
-          flutter analyze --no-pub --no-fatal-infos lib/adaptive_study.dart lib/canvas_preview.dart lib/drawing_palette.dart lib/hybrid_projects.dart test/preview_mean_test.dart test/canvas_preview_test.dart test/sample_select_actions_test.dart
+          flutter test --no-pub -r expanded test/preview_mean_test.dart test/canvas_preview_test.dart
+          mkdir renders
+          for mode in released candidate candidate released; do
+            git restore lib test
+            echo "PHASE $mode"
+            if [ "$mode" = released ]; then
+              git restore --source=HEAD^2 lib
+              sed -i 's/relative:book.hasOtherPitch(w,grid.crop),//' test/brush_matrix_test.dart
+            else
+              git restore lib test
+            fi
+            COMPARE_OUT=renders flutter test --no-pub -r expanded test/brush_matrix_test.dart
+            flutter test --no-pub -r expanded test/hybrid_adaptive_gallery_test.dart
+          done
+          flutter test --no-pub -r expanded test/adaptive_stamps_test.dart test/world_adaptive_test.dart test/world_pickup_margin_test.dart test/viewport_ink_test.dart

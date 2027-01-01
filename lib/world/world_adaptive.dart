@@ -26,6 +26,15 @@ final class AdaptiveWindow {
     // paint recipes fit this margin, including rotated square masks.
     final r = area.inflate(diameter * .75);
     var step = sampling(density);
+    // Keep a sample within 1.5 display pixels near a density transition.
+    // Only promote small contacts on compact windows (512 Ki samples).
+    // Never change a recorded pitch or enlarge an already expensive contact.
+    if (step * density >= 1.5 && diameter <= 64 * step) {
+      final fine = _fit(r, step / 2);
+      if (fine != null && fine.grid.count <= 32) {
+        return fine;
+      }
+    }
     while (step > 0 && step.isFinite) {
       final grid = _fit(r, step);
       if (grid != null) return grid;

@@ -28,7 +28,7 @@ void main() {
     await t.pumpWidget(MaterialApp(home:Scaffold(body:CanvasPreview(
       doc:doc,changes:changes,onRemove:(){}))));
     final window=find.byKey(const ValueKey('canvas-preview-window'));
-    Future<void> checkBlue() async {
+    Future<void> checkBlue([int channel=2]) async {
       final image=find.descendant(of:window,matching:find.byType(RawImage));
       final finder=find.byType(RawImage);
       for(int i=0;i<200 && finder.evaluate().isEmpty;i++){
@@ -38,7 +38,7 @@ void main() {
       final raw=t.widget<RawImage>(image.evaluate().isEmpty?finder.first:image.first).image!;
       final bytes=await t.runAsync(()=>raw.toByteData());
       final offset = (8 * 16 + 8) * 4;
-      expect(bytes!.getUint8(offset+2),255);
+      expect(bytes!.getUint8(offset+channel),255);
       expect(bytes.getUint8(offset),0);
       expect(bytes.getUint8(0),255);
     }
@@ -69,6 +69,23 @@ void main() {
     await t.pumpAndSettle();
     await checkBlue();
     expect(doc.captures,captures+1);
+    await t.drag(window,const Offset(820,0));
+    await t.pumpAndSettle();
+    doc.undo();
+    changes.value++;
+    final stale=await t.startGesture(t.getCenter(window));
+    await t.pump();
+    await stale.cancel();
+    doc..color=0xff00ff00..start(const Offset(2,8),1,0,0)..extend(const Offset(14,8),1,0,0)..finish();
+    changes.value++;
+    final green=await t.startGesture(t.getCenter(window));
+    await green.moveTo(t.getCenter(window)-const Offset(55,0));
+    await t.pumpAndSettle();
+    await checkBlue(1);
+    await green.moveTo(center-const Offset(80,0));
+    await green.up();
+    await t.pumpAndSettle();
+    await checkBlue(1);
   });
 
   testWidgets('canvas preview shows wet ink before lift and removes cancelled ink', (t) async {
