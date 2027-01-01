@@ -581,6 +581,7 @@ class _BoardState extends State<PrototypeBoard> {
             title: const Text('Delete page?'),
             content: Text(
               'Remove “${_page.title}” and its incoming and outgoing links? This cannot be undone.' +
+                  (_book.mode == null ? '' : ' This removes the page from all modes, including its animation and alternate layout.') +
                   (_book.start == _id
                       ? ' The first remaining page will be the start.'
                       : ''),

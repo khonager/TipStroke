@@ -37,8 +37,10 @@ void main() {
     final store = SketchStore(source);
     await store.open(doc);
     doc..addLayer()..start(const Offset(13, 14), 1, 0, 0)..finish()..addFrame()..setExposure(5);
+    final frame = doc.frameId(1);
     await store.save(doc);
     expect(doc.setFrameMediaTiming(1, durationUs: 123456), isTrue);
+    doc..start(const Offset(44, 26), 1, 0, 0)..finish();
     await store.save(doc);
     final original = await source.readAsBytes();
     await board.activate(ProjectMode.prototype);
@@ -71,6 +73,8 @@ void main() {
     await SketchStore(source).open(reopened);
     expect(reopened.frameCount,2);
     expect(reopened.frameExposure(1),5);
+    expect(reopened.frameDurationUs(1),123456);
+    expect(reopened.frameId(1),frame);
     final back = await board.comic();
     expect(back.colors[swatch]?.rgb,0xff123456);
     expect(await back.idAt(0),b);

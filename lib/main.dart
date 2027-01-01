@@ -1617,6 +1617,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         doc.changePageColor(id, ink.rgb, next, (rgb) => book.setColor(id, (name:ink.name,rgb:rgb)));
         _changed();
       }
+    } else if (widget.mode != null && doc.pageColorId(doc.activeLayer) != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Change this shared color in Comic mode.')),
+      );
+      return;
     } else if (doc.changeLinkedColor(doc.activeLayer, color)) {
       _changed();
     }
