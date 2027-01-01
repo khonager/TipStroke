@@ -65,6 +65,8 @@ class _Disk {
   Set<String>? _created;
   bool _publishing = false;
 
+  bool inspecting = false;
+  int remaining = 12 << 20;
   static Future<_Disk> open(
     Directory dir,
     int cap,
@@ -102,7 +104,7 @@ class _Disk {
     try {
       await _lock?.close();
     } finally {
-      _acquired.remove(_path);
+      if (!inspecting) _acquired.remove(_path);
       _lock = null;
       adaptive?.clear();
       cache.clear();
@@ -113,6 +115,9 @@ class _Disk {
   File _file(String name) => File('$_path/$name');
   File _object(String hash) => _file('${_valid(hash)}.obj');
   Future<List<int>> _bytes(String id) async {
+    if (inspecting && (remaining -= await _object(id).length()) < 0) {
+      throw const FormatException('Gallery inspection budget');
+    }
     final bytes = await _object(id).readAsBytes();
     if (_hash(bytes) != id) throw FormatException('Damaged object $id');
     return bytes;
@@ -209,6 +214,9 @@ class _Disk {
       } catch (_) {
         warning = 'Discarded damaged checkpoint header';
       }
+    }
+    if (inspecting && (!found || heads.any((h) => h.$2['depth'] > 256))) {
+      throw const FormatException('No compact gallery checkpoint');
     }
     if (!found) {
       // Missing both roots in a non-empty world must not silently make an

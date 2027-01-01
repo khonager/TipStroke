@@ -1,3 +1,6 @@
+import 'world/world_book.dart' show WorldBook;
+import 'world/world_pad.dart' show WorldPadState;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async' show StreamSubscription, Timer;
 import 'gallery_sort.dart';
 import 'gallery_facts.dart';
@@ -683,6 +686,10 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   Directory get _prototypes => Directory('${store.root.path}/prototypes');
 
+  void _coverChanged() => setState(() {});
+  final _ratios = <String, double>{};
+  Future<void> _coverTail = Future<void>.value();
+  final _checking = <String>{};
   List<HybridProject> _canvases = const [];
   late final _hybrids = HybridProjects(store.root);
 

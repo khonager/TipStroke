@@ -12,12 +12,14 @@ class HybridProject {
     this.modified,
     this.cover,
     this.aspectRatio,
+    this.coverKey,
   );
   final String id, title;
   final Directory canvas;
   final DateTime modified;
   final File? cover;
   final double aspectRatio;
+  final String? coverKey;
 
   // Older versions enumerate only h- IDs. They must never mount a working
   // pigment grid as a native-density canvas, even before its first stroke.
@@ -94,6 +96,7 @@ class HybridProjects {
     if (edited.modified.isAfter(modified)) modified = edited.modified;
     // Read just the PNG signature and IHDR, never open the pigment store.
     double aspect = 1;
+    String? key;
     if (hasCover) {
       try {
         final file = await cover.open();
@@ -105,6 +108,9 @@ class HybridProjects {
             if (header.getUint32(0) == 0x89504e47 &&
                 header.getUint32(12) == 0x49484452 && w > 0 && h > 0) {
               aspect = w / h;
+              if (w == 240 && h == 240 && edited.size <= 300000) {
+                key = 'fit-v1:${canvas.path}:${edited.modified.microsecondsSinceEpoch}:${edited.size}';
+              }
             }
           }
         } finally {
@@ -121,6 +127,7 @@ class HybridProjects {
       modified,
       hasCover ? cover : null,
       aspect,
+      key,
     );
   }
 

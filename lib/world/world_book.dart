@@ -268,6 +268,26 @@ class WorldBook extends ChangeNotifier {
     }
   }
 
+  // Immutable objects only. Never acquire or release an editor's lock,
+  // create a checkpoint, repair a cache or publish a missing head here.
+  static Future<double?> inspectCover(Directory dir, bool adaptive,
+      Future<double?> Function(WorldBook) inspect) async {
+    final root = Directory('${dir.path}/${adaptive ? 'tip-world-adaptive-1' : 'tip-world-lab-1'}');
+    final disk = _Disk(root, 4, null, adaptive ? _Adaptive() : null)
+      ..inspecting = true
+      .._path = root.path;
+    final book = WorldBook._(disk);
+    try {
+      await disk._recover();
+      if (disk.warning != null) return null;
+      disk.mount(book);
+      if (book.paintedCells > 128) return null;
+      return await inspect(book);
+    } finally {
+      await book.close();
+    }
+  }
+
   int get revision => _revision;
   bool get isClosed => _closed;
   bool get persistent => _disk != null;

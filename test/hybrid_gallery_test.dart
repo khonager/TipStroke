@@ -1,3 +1,4 @@
+import 'package:ink_lab/world/world_book.dart' show WorldBook;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
@@ -41,7 +42,7 @@ Future<void> _ready(WidgetTester t, Finder target) async {
   await t.pump(const Duration(milliseconds: 300));
 }
 
-Future<void> _home(WidgetTester t, Directory support, Size size) async {
+Future<void> _home(WidgetTester t, Directory support, Size size, {String target = 'gallery-hybrid'}) async {
   await t.binding.setSurfaceSize(size);
   addTearDown(() => t.binding.setSurfaceSize(null));
   await t.pumpWidget(
@@ -52,7 +53,7 @@ Future<void> _home(WidgetTester t, Directory support, Size size) async {
       ),
     ),
   );
-  await _ready(t, _key('gallery-hybrid'));
+  await _ready(t, _key(target));
 }
 
 void main() {
@@ -195,6 +196,40 @@ void main() {
       await disposePrototypeFixture(t, support);
     },
   );
+
+  testWidgets('visible generated square covers fit without replacing custom files', (t) async {
+    final pair = (await t.runAsync(() async {
+      await gallery.initialize();
+      final a = await projects.create('Old landscape');
+      final b = await projects.create('Custom');
+      final book = await WorldBook.open(a.canvas);
+      try {
+        await book.pen([
+          for (final x in [-150.0, 150.0])
+            (point: Offset(x, 0), pressure: 1.0, tilt: 0.0, direction: 0.0, speed: 0.0, micros: x < 0 ? 0 : 2000),
+        ], color: 0xffff2222, width: 24);
+        final bytes = (await WorldPadState.renderCover(book))!;
+        for (final p in [a, b]) {
+          await File('${p.canvas.path}/cover.png').writeAsBytes(bytes);
+        }
+        return (a.id, b.id, bytes);
+      } finally {
+        await book.close();
+      }
+    }))!;
+    for (var i = 0; i < 2; i++) {
+      await _home(t, support, const Size(1280, 1000), target: 'gallery-hybrid:${pair.$1}');
+      final fit = _key('fit-cover-${pair.$1}');
+      await _wait(t, () => fit.evaluate().isNotEmpty);
+      expect(_key('fit-cover-${pair.$2}'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await t.runAsync(() async {
+        for (final id in [pair.$1, pair.$2]) {
+          expect(await (await projects.open(id)).cover!.readAsBytes(), pair.$3);
+        }
+      });
+    }
+  });
 
   testWidgets('grouped desktop cards, rename, cancel and confirm deletion', (
     t,
