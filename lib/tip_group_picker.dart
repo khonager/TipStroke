@@ -405,9 +405,10 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
       }
     }
 
-    final pages = _CompactTipPages(
+    final pages = CompactTipPages(
       key: ValueKey(picker.groupData.activeRow),
-      picker: picker,
+      tips:picker.tips, page:picker.page, active:picker.active, names:picker.groupData.names,
+      onSelect:picker.onSelect, onPage:picker.onPage, preview:picker.preview,
     );
     return Column(
       children: [
@@ -512,19 +513,26 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
   }
 }
 
-class _CompactTipPages extends StatefulWidget {
-  const _CompactTipPages({required super.key, required this.picker});
-  final TipGroupPicker picker;
-
+/// Shared six-tip selector. The host supplies eligible recipes and owns edits.
+class CompactTipPages extends StatefulWidget {
+  const CompactTipPages({super.key, required this.tips, required this.active,
+    required this.names, required this.onSelect, required this.page,
+    required this.onPage, required this.preview});
+  final List<LibraryBrush> tips;
+  final String active;
+  final bool names;
+  final int page;
+  final ValueChanged<int> onPage;
+  final ValueChanged<LibraryBrush> onSelect;
+  final Widget Function(LibraryBrush, double) preview;
   @override
-  State<_CompactTipPages> createState() => _CompactTipPagesState();
+  State<CompactTipPages> createState() => _CompactTipPagesState();
 }
 
-class _CompactTipPagesState extends State<_CompactTipPages> {
-  TipGroupPicker get picker => widget.picker;
-  int get count => (picker.tips.length + 5) ~/ 6;
+class _CompactTipPagesState extends State<CompactTipPages> {
+  int get count => (widget.tips.length + 5) ~/ 6;
   late final pages = PageController(
-    initialPage: math.min(count - 1, picker.page),
+    initialPage: math.min(count - 1, widget.page),
     keepPage: false,
   );
 
@@ -543,7 +551,7 @@ class _CompactTipPagesState extends State<_CompactTipPages> {
     child: PageView.builder(
       controller: pages,
       itemCount: count,
-      onPageChanged: picker.onPage,
+      onPageChanged: widget.onPage,
       itemBuilder: (_, page) => Padding(
         padding: const EdgeInsets.fromLTRB(7, 0, 7, 7),
         child: Column(
@@ -564,9 +572,9 @@ class _CompactTipPagesState extends State<_CompactTipPages> {
   );
 
   Widget cell(int i) {
-    if (i >= picker.tips.length) return const SizedBox.shrink();
-    final brush = picker.tips[i];
-    final selected = brush.id == picker.active;
+    if (i >= widget.tips.length) return const SizedBox.shrink();
+    final brush = widget.tips[i];
+    final selected = brush.id == widget.active;
     return Tooltip(
       message: brush.name,
       excludeFromSemantics: true,
@@ -588,15 +596,15 @@ class _CompactTipPagesState extends State<_CompactTipPages> {
             ),
             child: InkWell(
               key: ValueKey('group-tip-${brush.id}'),
-              onTap: () => picker.onSelect(brush),
+              onTap: () => widget.onSelect(brush),
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 5),
-                  child: picker.groupData.names
+                  child: widget.names
                       ? Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Flexible(child: picker.preview(brush, 23)),
+                            Flexible(child: widget.preview(brush, 23)),
                             Flexible(
                               child: ExcludeSemantics(
                                 child: SizedBox(
@@ -607,7 +615,7 @@ class _CompactTipPagesState extends State<_CompactTipPages> {
                             ),
                           ],
                         )
-                      : picker.preview(brush, 28),
+                      : widget.preview(brush, 28),
                 ),
               ),
             ),

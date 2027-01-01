@@ -25,7 +25,7 @@ class TipAdjustments {
       'marks': {for (final e in _marks.entries) e.key: List.of(e.value)},
   };
 
-  void restore(Map<String, dynamic> saved) {
+  void restore(Map<String, dynamic> saved, {double minimumSize = 1}) {
     void read(String key, Map<String, double> target, double min, double max) {
       if (saved[key] case final Map<String, dynamic> values) {
         for (final entry in values.entries) {
@@ -46,7 +46,7 @@ class TipAdjustments {
         final filter =
             entry.key.startsWith('opacity:blur:') ||
             entry.key.startsWith('opacity:pixelate:');
-        final minimum = !opacity ? 1.0 : filter ? 0.0 : .05;
+        final minimum = !opacity ? minimumSize : filter ? 0.0 : .05;
         for (final v in (entry.value as List).take(8)) {
           if (v is num &&
               v.isFinite &&
@@ -59,7 +59,7 @@ class TipAdjustments {
       }
     }
     useScreenSize = saved['screenSize'] == true;
-    read('sizes', sizes, 1, 65536);
+    read('sizes', sizes, minimumSize, 65536);
     read('opacities', opacities, .05, 1);
   }
 }

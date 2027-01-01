@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:ink_lab/tip_adjustments.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/procreate_import.dart';
 import 'package:ink_lab/editor_chrome.dart';
@@ -16,6 +17,8 @@ import 'package:ink_lab/hybrid_editor.dart';
 import 'package:ink_lab/hybrid_projects.dart';
 import 'package:ink_lab/sample_drawings.dart';
 import 'package:ink_lab/world/world_pad.dart';
+import 'package:ink_lab/tip_group_picker.dart';
+import 'package:ink_lab/tip_controls.dart';
 
 import 'support/prototype_cleanup.dart';
 
@@ -45,6 +48,12 @@ Future<void> _ready(WidgetTester t, Finder target) async {
 }
 
 void main() {
+  test('Adaptive remembers subpixel sizes without changing Pixel limits', () {
+    final saved = {'sizes': {'brush': .375}};
+    expect((TipAdjustments()..restore(saved)).sizes, isEmpty);
+    final adaptive = TipAdjustments()..restore(saved, minimumSize: .25);
+    expect(adaptive.sizes['brush'], .375);
+  });
   late Directory support;
   late GalleryStore gallery;
   late HybridProjects projects;
@@ -132,6 +141,10 @@ void main() {
       await t.tap(find.text('Create'));
       await _ready(t, _key('hybrid-ready'));
       expect(_key('adaptive-tip-shelf'), findsOneWidget);
+      expect(t.widget<CanvasDock>(find.byType(CanvasDock)).vertical, isFalse);
+      expect(_key('tip-Opacity'), findsOneWidget);
+      expect(_key('tip-Size'), findsOneWidget);
+      expect(find.byType(TipDockReadout), findsWidgets);
       expect(_key('hybrid-rectangle'), findsNothing);
       expect(_key('hybrid-pen'), findsOneWidget);
       expect(_key('hybrid-wash'), findsOneWidget);
@@ -204,6 +217,18 @@ void main() {
       expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
       expect(_key('hybrid-opacity'), findsOneWidget);
       expect(find.textContaining('Moving · Adaptive'), findsOneWidget);
+      final moving = t.widget<WorldPad>(pad).brush!.id;
+      await _wait(
+        t,
+        () =>
+            _key('adaptive-quick-$moving').hitTestable().evaluate().isNotEmpty,
+      );
+      await t.tap(_key('adaptive-quick-$moving'));
+      await _ready(t, find.byType(CompactTipPages));
+      expect(_key('group-tip-$moving'), findsOneWidget);
+      await t.tap(_key('group-tip-$moving'));
+      await _ready(t, _key('hybrid-ready'));
+      expect(t.widget<WorldPad>(pad).brush!.id, moving);
       final stamp = await t.startGesture(
         center - const Offset(60, -90),
         kind: PointerDeviceKind.stylus,
@@ -224,11 +249,53 @@ void main() {
       );
       await t.tap(_key('hybrid-pen'));
       await t.pumpAndSettle();
+      await t.longPress(_key('hybrid-pen'));
+      await t.pumpAndSettle();
+      expect(_key('tip-Size'), findsNothing);
+      await t.longPress(_key('hybrid-pen'));
+      await t.pumpAndSettle();
+      final held = await t.startGesture(t.getCenter(_key('hybrid-pen')));
+      await t.pump(const Duration(milliseconds: 600));
+      await held.moveTo(t.getCenter(_key('tip-Opacity')));
+      await t.pump();
+      expect(t.widget<WorldPad>(pad).color >>> 24, inInclusiveRange(130, 139));
+      await held.up();
+      await t.pump();
+      expect(book.length, 0);
       await ink(-80, 1);
       await t.tap(_key('hybrid-wash'));
       await t.pumpAndSettle();
       expect(find.textContaining('Watercolor Wash · Adaptive'), findsOneWidget);
+      await t.tap(_key('tip-Opacity'));
+      await t.pump();
+      final wetOpacity = t.widget<WorldPad>(pad).pigmentTip.opacity;
+      expect(wetOpacity, closeTo(.525, .02));
       await ink(0, 2);
+      Future<void> chord(int n, {bool cancel = false}) async {
+        final fingers = [
+          for (var i = 0; i < n; i++)
+            await t.startGesture(center + Offset(i * 30.0, 0)),
+        ];
+        if (cancel) await fingers.removeLast().cancel();
+        for (final f in fingers) await f.up();
+        await _wait(
+          t,
+          () => !state().pending && !book.busy && !state().refreshing,
+        );
+      }
+
+      await chord(2, cancel: true);
+      expect(book.length, 2);
+      await chord(2);
+      await _wait(
+        t,
+        () => book.length == 1 && !book.busy && !state().refreshing,
+      );
+      await chord(3);
+      await _wait(
+        t,
+        () => book.length == 2 && !book.busy && !state().refreshing,
+      );
       final beforeLock = t.widget<WorldPad>(pad).width;
       await t.tap(_key('hybrid-adjust'));
       await t.pumpAndSettle();
@@ -309,6 +376,8 @@ void main() {
       final restored = t.widget<WorldPad>(pad).book;
       await _wait(t, () => !state().refreshing);
       expect(restored.adaptive, isTrue);
+      expect(t.widget<CanvasDock>(find.byType(CanvasDock)).vertical, isTrue);
+      expect(t.widget<WorldPad>(pad).pigmentTip.opacity, wetOpacity);
       expect(restored.length, 2);
       expect(t.widget<WorldPad>(pad).wash, isTrue);
       expect(t.widget<WorldPad>(pad).screenWidth, isTrue);
@@ -343,7 +412,7 @@ void main() {
       await t.tap(_key('hybrid-opacity'), kind: PointerDeviceKind.mouse);
       await t.pumpAndSettle();
       await t.tapAt(
-        t.getCenter(_key('hybrid-width')) - const Offset(42, 0),
+        t.getCenter(_key('hybrid-width')) + const Offset(0, 42),
         kind: PointerDeviceKind.mouse,
       );
       await t.pumpAndSettle();
@@ -368,7 +437,7 @@ void main() {
       final fixedPoint = state().center;
       final slider = _key('hybrid-width');
       final finger = await t.startGesture(t.getCenter(slider));
-      await finger.moveBy(const Offset(-320, 0));
+      await finger.moveBy(const Offset(0, 320));
       await t.pump();
       await t.pump(const Duration(milliseconds: 220));
       expect(state().zoom, greaterThan(baseline));

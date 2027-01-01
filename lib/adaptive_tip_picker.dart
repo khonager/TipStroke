@@ -13,14 +13,38 @@ import 'world/world_book.dart';
 /// A read-only snapshot. Pixel owns the library and its settings. Each
 /// committed contact keeps its own content-addressed recipe in the book.
 class AdaptiveTips {
-  AdaptiveTips._(this.rows);
+  AdaptiveTips._(this.rows, this.preferences);
+  final BrushPreferences preferences;
   final List<(LibraryBrush, String?)> rows;
 
+  // Keep Pixel's ordering and hidden-tip preferences. Only offer groups
+  // with usable recipes here. Search still explains unsupported tips.
+  late final Map<String, List<LibraryBrush>> groups = _groups();
+  Map<String, List<LibraryBrush>> _groups() {
+    final eligible = {
+      for (final (b, reason) in rows)
+        if (reason == null) b.id: b,
+    };
+    final grouped = preferences.groupRows();
+    return {
+      for (final row in grouped.entries)
+        if (row.value.any(eligible.containsKey))
+          row.key: [
+            for (final id in row.value)
+              if (eligible[id] case final tip?) tip,
+          ],
+    };
+  }
+
+  String? category(String id) => groups.entries
+      .where((row) => row.value.any((t) => t.id == id))
+      .firstOrNull
+      ?.key;
   static Future<AdaptiveTips> load(Directory directory) async {
     final prefs = await BrushPreferences.load(directory);
     return AdaptiveTips._([
       for (final tip in prefs.brushesIn(null)) (tip, adaptiveStampIssue(tip)),
-    ]);
+    ], prefs);
   }
 
   LibraryBrush? byId(Object? id) {
@@ -121,7 +145,7 @@ class _AdaptiveTipPickerState extends State<AdaptiveTipPicker> {
                       ),
                       enabled: reason == null,
                       onTap: reason == null
-                          ? () => Navigator.pop(context, tip)
+                          ? () => Navigator.pop(context, (tip, library))
                           : null,
                     );
                   },

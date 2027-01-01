@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import '../linux_pen.dart' show penAngles;
 import '../app_accents.dart';
 import '../quick_fit_pinch.dart';
+import '../gesture_options.dart' show TouchChord;
 import '../brush_catalog.dart';
 import '../paint_presets.dart';
 import '../viewport_ink.dart';
@@ -49,6 +50,7 @@ class WorldPad extends StatefulWidget {
     this.rectangle = false,
     this.screenWidth = false,
     this.onCamera,
+    this.onChord,
     this.onFirstView,
     this.initialCenter = Offset.zero,
     this.initialZoom = 1,
@@ -63,6 +65,7 @@ class WorldPad extends StatefulWidget {
   final LibraryBrush? brush;
   LibraryBrush get pigmentTip =>
       book.adaptive && wash && brush != null ? brush! : _wash;
+  final ValueChanged<int>? onChord;
   final VoidCallback? onCamera, onFirstView;
   final int color;
   final double width;
@@ -134,6 +137,7 @@ class WorldPadState extends State<WorldPad> {
   void interrupt() {
     if (!mounted) return;
     _touches.clear();
+    _chord.clear();
     _drag = _trackpad = null;
     _cancelInk();
   }
@@ -227,6 +231,7 @@ class WorldPadState extends State<WorldPad> {
       _drawing = null;
       _visible.clear();
       _touches.clear();
+      _chord.clear();
       _drag = _trackpad = null;
       widget.book.addListener(_changed);
       _changed();
@@ -659,10 +664,14 @@ class WorldPadState extends State<WorldPad> {
     _request();
   }
 
+  final _chord = TouchChord();
   void _down(PointerDownEvent e) {
     if (_drag != null || _trackpad != null) return;
     if (e.kind == PointerDeviceKind.touch) {
       if (_drawing != null && _touches.isEmpty) return; // Palm during pen.
+      if (widget.onChord != null) {
+        _chord.down(e.pointer, e.position, e.timeStamp);
+      }
       _touches[e.pointer] = e.localPosition;
       if (_touches.length > 1) {
         if (_touches.length == 2) {
@@ -706,6 +715,7 @@ class WorldPadState extends State<WorldPad> {
       return;
     }
     if (_touches.containsKey(e.pointer)) {
+      _chord.move(e.pointer, e.position);
       final before = _touches[e.pointer]!;
       _touches[e.pointer] = e.localPosition;
       if (_drawing == null && _touches.length == 2) {
@@ -746,7 +756,15 @@ class WorldPadState extends State<WorldPad> {
         _touches.containsKey(e.pointer) &&
         e is PointerUpEvent &&
         _fit.finish(e.timeStamp);
-    _touches.remove(e.pointer);
+    if (_touches.remove(e.pointer) != null) {
+      _chord.move(e.pointer, e.position);
+      final n = _chord.up(
+        e.pointer,
+        e.timeStamp,
+        cancelled: fit || e is PointerCancelEvent,
+      );
+      if (n == 2 || n == 3) widget.onChord?.call(n);
+    }
     if (fit) _fitArtwork();
     if (_drag == e.pointer) _drag = null;
     final c = _drawing;

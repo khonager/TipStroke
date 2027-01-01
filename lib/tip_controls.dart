@@ -1,4 +1,5 @@
 import 'app_accents.dart' show AppAccents;
+
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
@@ -6,9 +7,11 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
+
 import 'fine_slider.dart';
 
 import 'tip_icon.dart';
+import 'tip_adjustments.dart';
 import 'display_rotation.dart';
 import 'editor_chrome.dart';
 import 'editor_panel.dart';
@@ -53,9 +56,8 @@ class TipDockReadout extends StatelessWidget {
                   textAlign: TextAlign.center,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textScaler: MediaQuery.textScalerOf(context).clamp(
-                    maxScaleFactor: 1.2,
-                  ),
+                  textScaler: MediaQuery.textScalerOf(context)
+                      .clamp(maxScaleFactor: 1.2),
                   style: const TextStyle(
                     color: _foreground,
                     fontSize: 11,
@@ -88,7 +90,13 @@ class TipDockReadout extends StatelessWidget {
 
 /// Routes a continuous press-and-slide from the dock to the mounted sliders.
 class TipPanelDrag {
-  TipPanelDrag({this.sizeRail, this.onAdjust, this.beforeResize, this.onPenHover, this.adjustAfterInk});
+  TipPanelDrag({
+    this.sizeRail,
+    this.onAdjust,
+    this.beforeResize,
+    this.onPenHover,
+    this.adjustAfterInk,
+  });
   final void Function(bool size, VoidCallback change)? adjustAfterInk;
   void _adjust(bool size, VoidCallback change) {
     final defer = adjustAfterInk;
@@ -98,6 +106,7 @@ class TipPanelDrag {
       defer(size, change);
     }
   }
+
   final VoidCallback? onPenHover;
   final ValueChanged<BuildContext>? onAdjust;
   final Widget Function(Widget)? sizeRail;
@@ -320,129 +329,191 @@ class _PrecisionControls extends StatelessWidget {
           ? 192.0
           : (2 * diagonal).clamp(4096.0, 65536.0),
     );
-    final sizeRange = math.log(maxSize / minSize);
-    double sizeAt(double t) => (minSize * math.exp(t * sizeRange))
-        .roundToDouble()
-        .clamp(minSize, maxSize);
-    final unit = _unit(context, doc);
-    String sizeValue() => '${doc.size.round()} $unit';
-    String opacityValue() => '${(doc.tipOpacity * 100).round()}%';
-    final sizeKey = 'size:$unit:${doc.adjustmentId}';
-    final opacityKey = 'opacity:${doc.adjustmentId}';
-    void toggle(String key, double value) {
-      doc.tips.toggle(key, value);
-      onChanged();
-      onFinished();
-    }
+    return precisionTipRails(
+      tips: doc.tips,
+      adjustmentId: doc.adjustmentId,
+      unit: _unit(context, doc),
+      minSize: minSize,
+      maxSize: maxSize,
+      readSize: () => doc.size,
+      writeSize: doc.changeTipSize,
+      readOpacity: () => doc.tipOpacity,
+      writeOpacity: (v) => doc.tipOpacity = v,
+      minimumOpacity: doc.tool.filtersPixels ? 0 : 5,
+      sizeOnly: doc.onPathLayer && doc.tool == DrawingTool.eraser,
+      drag: drag,
+      dockAxis: dockAxis,
+      colorPush: colorPush,
+      pathFill: pathFill,
+      onPreview: onPreview,
+      onChanged: onChanged,
+      onFinished: onFinished,
+    );
+  }
+}
 
-    final rail = _PrecisionSlider(
-      marks: [
-        for (final v in doc.tips.marks(sizeKey))
-          if (v >= minSize && v <= maxSize) math.log(v / minSize) / sizeRange,
-      ],
-      toggle: () => toggle(sizeKey, doc.size.roundToDouble()),
-      key: drag?.sizeKey,
-      axis: dockAxis ?? Axis.vertical,
-      label: 'Size',
-      preview: () => onPreview(sizeValue()),
-      endPreview: () => onPreview(null),
-      onPenHover: drag?.onPenHover,
-      position:
-          math.log(doc.size.clamp(minSize, maxSize) / minSize) / sizeRange,
-      format: (v) => '${sizeAt(v).round()} $unit',
-      fineDelta: (position, units) =>
-          math.log(
-                (minSize * math.exp(position * sizeRange) + units).clamp(
-                      minSize,
-                      maxSize,
-                    ) /
+/// Bind the same pointer gestures, readout, fine adjustment and snap marks to
+/// different storage models without creating a shadow raster document.
+Widget precisionTipRails({
+  required TipAdjustments tips,
+  required String adjustmentId,
+  required String unit,
+  required double minSize,
+  required double maxSize,
+  required double Function() readSize,
+  required ValueChanged<double> writeSize,
+  required double Function() readOpacity,
+  required ValueChanged<double> writeOpacity,
+  int minimumOpacity = 5,
+  bool sizeOnly = false,
+  bool colorPush = false,
+  bool pathFill = false,
+  TipPanelDrag? drag,
+  Axis? dockAxis,
+  Widget Function(Widget)? wrapOpacity,
+  Key adjustKey = const ValueKey('tip-adjust'),
+  required ValueChanged<String?> onPreview,
+  required VoidCallback onChanged,
+  required VoidCallback onFinished,
+}) {
+  final sizeRange = math.log(maxSize / minSize);
+  double sizeAt(double t) {
+    final value = minSize * math.exp(t * sizeRange);
+    return (minSize < 1 && value < 1
+            ? (value * 100).round() / 100
+            : value.roundToDouble())
+        .clamp(minSize, maxSize);
+  }
+
+  String formatSize(double value) =>
+      value < 1 ? value.toStringAsFixed(2) : value.round().toString();
+
+  String sizeValue() => '${formatSize(readSize())} $unit';
+  String opacityValue() => '${(readOpacity() * 100).round()}%';
+  final sizeKey = 'size:$unit:${adjustmentId}';
+  final opacityKey = 'opacity:${adjustmentId}';
+  void toggle(String key, double value) {
+    tips.toggle(key, value);
+    onChanged();
+    onFinished();
+  }
+
+  final rail = _PrecisionSlider(
+    marks: [
+      for (final v in tips.marks(sizeKey))
+        if (v >= minSize && v <= maxSize) math.log(v / minSize) / sizeRange,
+    ],
+    toggle: () =>
+        toggle(sizeKey, minSize < 1 ? readSize() : readSize().roundToDouble()),
+    key: drag?.sizeKey,
+    axis: dockAxis ?? Axis.vertical,
+    label: 'Size',
+    preview: () => onPreview(sizeValue()),
+    endPreview: () => onPreview(null),
+    onPenHover: drag?.onPenHover,
+    position:
+        math.log(readSize().clamp(minSize, maxSize) / minSize) / sizeRange,
+    format: (v) => '${formatSize(sizeAt(v))} $unit',
+    fineDelta: (position, units) =>
+        math.log(
+              (minSize * math.exp(position * sizeRange) + units).clamp(
                     minSize,
-              ) /
-              sizeRange -
-          position,
-      change: (v) {
-        void change() {
-          drag?.beforeResize?.call();
-          doc.changeTipSize(sizeAt(v));
-          onPreview(sizeValue());
-          onChanged();
-        }
-        if (drag == null) {
-          change();
-        } else {
-          drag!._adjust(true, change);
-        }
-      },
-      onFinished: onFinished,
-    );
-    final size = drag?.sizeRail?.call(rail) ?? rail;
-    // SVG erasing removes complete objects, with a real hit diameter and
-    // no opacity channel. Leave the entire rail available for precision.
-    if (doc.onPathLayer && doc.tool == DrawingTool.eraser) return size;
-    final minimum = doc.tool.filtersPixels ? 0 : 5;
-    final range = 100 - minimum;
-    final opacity = _PrecisionSlider(
-      marks: [
-        for (final v in doc.tips.marks(opacityKey)) (100 * v - minimum) / range,
-      ],
-      toggle: () => toggle(opacityKey, (doc.tipOpacity * 100).round() / 100),
-      key: drag?.opacityKey,
-      axis: dockAxis ?? Axis.vertical,
-      label: colorPush ? 'Strength' : 'Opacity',
-      preview: () => onPreview(opacityValue()),
-      endPreview: () => onPreview(null),
-      onPenHover: drag?.onPenHover,
-      position: ((100 * doc.tipOpacity - minimum) / range).clamp(0, 1),
-      format: (v) => '${(minimum + range * v).round()} percent',
-      fineDelta: (_, units) => units / range,
-      change: (v) {
-        void change() {
-          doc.tipOpacity = (minimum + range * v).round() / 100;
-          onPreview(opacityValue());
-          onChanged();
-        }
-        if (drag == null) {
-          change();
-        } else {
-          drag!._adjust(false, change);
-        }
-      },
-      onFinished: onFinished,
-    );
-    // A closed SVG lasso is a solid fill with no outline.
-    if (pathFill) return opacity;
-    final adjust = drag?.onAdjust;
-    final separator = adjust == null ? null : SizedBox.square(
-      dimension: 44,
-      child: Builder(builder: (anchor) => IconButton(
-        key: const ValueKey('tip-adjust'),
-        tooltip: 'Adjust tip',
-        color: _foreground,
-        onPressed: () => adjust(anchor),
-        icon: const UprightControl(child: TipIcon(Icons.tune, size: 20)),
-      )),
-    );
-    if (dockAxis == Axis.horizontal) {
-      return Row(
-        children: [
-          Expanded(child: size),
-          if (separator != null) separator,
-          Expanded(child: opacity),
-        ],
-      );
-    }
-    return Column(
+                    maxSize,
+                  ) /
+                  minSize,
+            ) /
+            sizeRange -
+        position,
+    change: (v) {
+      void change() {
+        drag?.beforeResize?.call();
+        writeSize(sizeAt(v));
+        onPreview(sizeValue());
+        onChanged();
+      }
+
+      if (drag == null) {
+        change();
+      } else {
+        drag._adjust(true, change);
+      }
+    },
+    onFinished: onFinished,
+  );
+  final size = drag?.sizeRail?.call(rail) ?? rail;
+  // SVG erasing removes complete objects, with a real hit diameter and
+  // no opacity channel. Leave the entire rail available for precision.
+  if (sizeOnly) return size;
+  final minimum = minimumOpacity;
+  final range = 100 - minimum;
+  final opacitySlider = _PrecisionSlider(
+    marks: [
+      for (final v in tips.marks(opacityKey)) (100 * v - minimum) / range,
+    ],
+    toggle: () => toggle(opacityKey, (readOpacity() * 100).round() / 100),
+    key: drag?.opacityKey,
+    axis: dockAxis ?? Axis.vertical,
+    label: colorPush ? 'Strength' : 'Opacity',
+    preview: () => onPreview(opacityValue()),
+    endPreview: () => onPreview(null),
+    onPenHover: drag?.onPenHover,
+    position: ((100 * readOpacity() - minimum) / range).clamp(0, 1),
+    format: (v) => '${(minimum + range * v).round()} percent',
+    fineDelta: (_, units) => units / range,
+    change: (v) {
+      void change() {
+        writeOpacity((minimum + range * v).round() / 100);
+        onPreview(opacityValue());
+        onChanged();
+      }
+
+      if (drag == null) {
+        change();
+      } else {
+        drag._adjust(false, change);
+      }
+    },
+    onFinished: onFinished,
+  );
+  final opacity = wrapOpacity?.call(opacitySlider) ?? opacitySlider;
+  // A closed SVG lasso is a solid fill with no outline.
+  if (pathFill) return opacity;
+  final adjust = drag?.onAdjust;
+  final separator = adjust == null
+      ? null
+      : SizedBox.square(
+          dimension: 44,
+          child: Builder(
+            builder: (anchor) => IconButton(
+              key: adjustKey,
+              tooltip: 'Adjust tip',
+              color: _foreground,
+              onPressed: () => adjust(anchor),
+              icon: const UprightControl(child: TipIcon(Icons.tune, size: 20)),
+            ),
+          ),
+        );
+  if (dockAxis == Axis.horizontal) {
+    return Row(
       children: [
         Expanded(child: size),
-        separator ?? Container(
-          height: 1,
-          margin: const EdgeInsets.symmetric(horizontal: 6),
-          color: _edge,
-        ),
+        if (separator != null) separator,
         Expanded(child: opacity),
       ],
     );
   }
+  return Column(
+    children: [
+      Expanded(child: size),
+      separator ??
+          Container(
+            height: 1,
+            margin: const EdgeInsets.symmetric(horizontal: 6),
+            color: _edge,
+          ),
+      Expanded(child: opacity),
+    ],
+  );
 }
 
 class _PrecisionSlider extends StatefulWidget {
