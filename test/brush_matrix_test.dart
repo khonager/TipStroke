@@ -66,7 +66,7 @@ void main(){
  final pixelUs=watch.elapsedMicroseconds;
  final truth=Uint32List.fromList(List.generate(65536,(i)=>ref.layerPixel(0,i%256,i~/256)));
  final rows=[truth];
- for(final density in [1.0,.99,.99*1.02,.5]){
+ for(final density in [1.0,.99,.90,.75,.50,.74,.75,.99,1.0]){
  final folder=await fixture.temp();
  var book=await WorldBook.open(folder,adaptive:true);
  try{
@@ -76,7 +76,7 @@ void main(){
  watch.reset();
  final h=(await book.prepareWash(w,()=>false))!;
  final pts=s.samples.map(w.sample).toList();
- final live=ViewportInk.world(grid:w.grid,brush:s.brush,diameter:width/w.pitch,color:s.color,seed:s.seed,pigment:h.base,samples:pts,repaint:(){});
+ final live=ViewportInk.world(grid:w.grid,brush:s.brush,diameter:width/w.pitch,color:s.color,seed:s.seed,pigment:h.base,relative:book.hasOtherPitch(w,grid.crop),samples:pts,repaint:(){});
  try{
  Future<void> wait(bool Function() ready)async{
  final clock=Stopwatch()..start();
