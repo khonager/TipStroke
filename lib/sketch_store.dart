@@ -631,7 +631,7 @@ class SketchStore {
       }
     } else {
       for (int i=0;i<12;i++) {
-        final time = (2*i+1)*total ~/ 24;
+        final time = i*(total-1) ~/ 11;
         while (ends[at].$2 <= time) { at++; }
         final index = ends[at].$1;
         plan[index] = (plan[index] ?? 0) + total ~/ 12;

@@ -422,7 +422,10 @@ extension _GalleryGrid on _GalleryPageState {
             );
           } else {
             face = _StackCover(members, thumbnailEdge, _stackMotion, masonry, index,
-                samples: sampleStack ? samples : null);
+                samples: sampleStack ? samples : null,
+                facts: sampleStack || busy || editingView || trash || members.isEmpty ||
+                    members.first is LinkedProject || members.first.book != null
+                    ? null : _cardInspector(fields).read(members.first));
           }
           if (trash && project != null && !fullCaption) {
             // Keep the entire thumbnail tappable when the restore row is hidden.
@@ -933,9 +936,10 @@ class _StackCover extends StatelessWidget {
     this.motion,
     this.grid,
     this.index, {
-    this.samples,
+    this.samples, this.facts,
   });
 
+  final Future<GalleryFacts>? facts;
   final SampleLibrary? samples;
   int get count => samples?.entries.length ?? members.length;
   final List<GalleryProject> members;
@@ -962,10 +966,10 @@ class _StackCover extends StatelessWidget {
           : i < members.length
           ? members[i] is LinkedProject
               ? (members[i] as LinkedProject).cover
-              : artworkImage(
+              : galleryMotion(members[i],i==0?facts:null,artworkImage(
               galleryThumbnail(members[i], maxEdge: thumbnailEdge),
               fit: BoxFit.cover,
-            )
+            ))
           : const SizedBox.expand(),
     ),
   );

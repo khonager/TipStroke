@@ -31,6 +31,7 @@ class _Pool with WidgetsBindingObserver {
   static final instance=_Pool();
   final cache=LinkedHashMap<String,List<_Frame>>();
   final cards=<_LoopState>{};
+  final clock=Stopwatch()..start();
   Timer? timer;
   bool running=false;
   int renders=0;
@@ -76,7 +77,7 @@ class _Pool with WidgetsBindingObserver {
     if(cooldown>0){cooldown--;return;}
     var needed=false;
     int slots=0;
-    final now=DateTime.now().millisecondsSinceEpoch*1000;
+    final now=clock.elapsedMicroseconds;
     for(final c in cards){
       if(!c.visible || slots++>=8) {
         if(c.image!=null)c.reset();

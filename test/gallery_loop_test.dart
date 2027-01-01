@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -51,7 +52,7 @@ void main(){
   });
   testWidgets('gallery plays painted frames, uses cache and freezes for reduced motion',(t)async{
     final project=(await t.runAsync(()=>create(2)))!;
-    final frames=find.descendant(of:find.byType(GalleryLoop),matching:find.byType(RawImage));
+    final frames=find.descendant(of:find.byType(GalleryLoop),matching:find.byWidgetPredicate((w)=>w is RawImage && w.image?.width==128));
     final start=GalleryLoop.renders;
     final peak=ProcessInfo.currentRss;
     final timer=Stopwatch()..start();
@@ -67,16 +68,27 @@ void main(){
       expect(frames,findsOneWidget);
       expect(GalleryLoop.renders-start,2);
     }
+    final cover=File('${project.sketchFile.parent.path}/thumbnail.png');
+    if(await t.runAsync(()=>cover.exists())==true)print('CEL before ${base64Encode((await t.runAsync(()=>cover.readAsBytes()))!)}');
     await launch(false);
     final indices=<int>{};
+    final changes=<int>[];
+    int? previous;
     for(int i=0;i<42;i++){
       final image=t.widget<RawImage>(frames).image!;
       expect(image.width,128);
       final rgba=(await t.runAsync(()=>image.toByteData(format:ui.ImageByteFormat.rawRgba)))!;
-      indices.add(rgba.getUint8((42*128+29)*4+1));
+      final pixel=rgba.getUint8((42*128+29)*4+1);
+      if(previous!=pixel)changes.add(timer.elapsedMilliseconds);
+      previous=pixel;
+      if(indices.add(pixel)){
+        final png=(await t.runAsync(()=>image.toByteData(format:ui.ImageByteFormat.png)))!;
+        print('CEL frame$pixel ${base64Encode(png.buffer.asUint8List())}');
+      }
       await pump();
     }
     expect(indices.length,2);
+    print('LOOP transitions=$changes');
     print('LOOP rendered=${GalleryLoop.renders-start} cached=${GalleryLoop.cacheBytes} elapsed=${timer.elapsedMilliseconds} rssDelta=${ProcessInfo.currentRss-peak}');
     await t.pumpWidget(const SizedBox());
     await launch(true);
@@ -85,5 +97,31 @@ void main(){
     expect(t.widget<RawImage>(frames).image,still);
     expect(await t.runAsync(()=>project.sketchFile.exists()),isTrue);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('many visible animations share eight slots and stop when scrolled', (t)async{
+    final projects=(await t.runAsync(()=>Future.wait(List.generate(16,(_)=>create(2)))))!;
+    final start=GalleryLoop.renders;
+    final rss=ProcessInfo.currentRss;
+    final controller=ScrollController();
+    await t.pumpWidget(MaterialApp(home:GridView.count(controller:controller,crossAxisCount:4,
+      children:[for(final item in projects)GalleryLoop(file:item.sketchFile,revision:'1',child:const SizedBox())])));
+    Future<void> advance(int count)async{
+      for(int i=0;i<count;i++){
+        await t.pump(const Duration(milliseconds:110));
+        await t.runAsync(()=>Future<void>.delayed(const Duration(milliseconds:18)));
+      }
+    }
+    await advance(110);
+    expect(GalleryLoop.renders-start,16);
+    await advance(10);
+    expect(GalleryLoop.renders-start,16);
+    controller.jumpTo(200);
+    await advance(90);
+    expect(GalleryLoop.renders-start,24);
+    expect(GalleryLoop.cacheBytes,lessThanOrEqualTo(10*128*128*4*12));
+    print('LOOP many renders=${GalleryLoop.renders-start} cache=${GalleryLoop.cacheBytes} rssDelta=${ProcessInfo.currentRss-rss}');
+    await t.pumpWidget(const SizedBox());
+    controller.dispose();
   });
 }
