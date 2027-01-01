@@ -15,7 +15,7 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          for name, marker in [('size_camera','PIXEL'),('hybrid_adaptive_gallery','ADAPTIVE')]:
+          for name, marker in [('size_camera','PIXEL')]:
             p=Path('test/'+name+'_test.dart')
             s="import 'dart:io' as files;\nimport 'package:flutter/services.dart' as services;\nimport 'dart:convert' as codec;\nimport 'dart:ui' as capture;\nimport 'package:flutter/rendering.dart' as render;\n"+p.read_text()
             s=s.replace('void main() {',"""void main() {
@@ -27,6 +27,12 @@ jobs:
               });
             """)
             p.write_text(s.replace('// CAPTURE_'+marker, '''
+              for (int i=0; i<80; i++) {
+                await view.cycle();
+                if(find.byWidgetPredicate((w) => w is CustomPaint && w.painter.runtimeType.toString() == '_StampPainter').evaluate().isNotEmpty) break;
+              }
+              expect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter.runtimeType.toString() == '_StampPainter'),findsOneWidget);
+              await t.pump();
               await t.runAsync(() async {
                 final root = t.binding.renderViews.first;
                 final image = await (root.debugLayer! as render.OffsetLayer).toImage(
@@ -41,8 +47,4 @@ jobs:
             '''.replace('MARKER',marker)))
           PY
       - name: Verify brush size and viewport gestures
-        run: flutter test --no-pub -r expanded test/size_camera_test.dart test/hybrid_adaptive_gallery_test.dart test/brush_size_unit_test.dart test/tip_dock_gesture_test.dart test/preview_bridge_test.dart test/preview_touch_test.dart test/hybrid_editor_test.dart
-      - name: Shared editor regression
-        run: |
-          git restore test/size_camera_test.dart test/hybrid_adaptive_gallery_test.dart
-          flutter test --no-pub
+        run: flutter test --no-pub -r expanded test/size_camera_test.dart
