@@ -11,6 +11,8 @@ import 'sketch_store.dart';
 
 part 'sample_edit.dart';
 
+enum ProjectMode { animation, prototype, comic }
+
 Future<void> recordGalleryOpen(Directory directory) async {
   final file = File('${directory.path}/opened');
   try {
@@ -34,6 +36,7 @@ class GalleryProject {
     this.artworkRevision = '',
     this.book,
     this.preferencesRoot,
+    this.mode,
   });
   final Directory directory;
   final String name;
@@ -41,6 +44,7 @@ class GalleryProject {
   final double aspectRatio;
   final String artworkRevision;
   final PageBook? book;
+  final ProjectMode? mode;
   // Nested prototype drawings use the same installed tips as ordinary drawings.
   final Directory? preferencesRoot;
   File get sketchFile => book?.artwork(book!.currentId) ?? File('${directory.path}/sketch.bin');
@@ -177,16 +181,18 @@ class GalleryStore {
   Future<GalleryProject> create(
     String name, {
     Future<void> Function(File)? initializeDrawing,
+    Future<Directory> Function(Directory, String, String)? publish,
   }) => _stage(name, _id(), (dir) async {
     if (initializeDrawing != null)
       await initializeDrawing(File('${dir.path}/sketch.bin'));
-  });
+  }, publish: publish);
 
   Future<GalleryProject> _stage(
     String name,
     String id,
-    Future<void> Function(Directory) write,
-  ) async {
+    Future<void> Function(Directory) write, {
+    Future<Directory> Function(Directory, String, String)? publish,
+  }) async {
     final title = _clean(name);
     final temporary = await _projects.createTemp('.creating-');
     try {
@@ -199,7 +205,8 @@ class GalleryStore {
       final created = await File('${temporary.path}/created').writeAsString('');
       final drawing = File('${temporary.path}/sketch.bin');
       if (await drawing.exists()) await created.setLastModified(await drawing.lastModified());
-      final ready = await temporary.rename('${_projects.path}/$id');
+      final path = '${_projects.path}/$id';
+      final ready = await (publish == null ? temporary.rename(path) : publish(temporary, path, id));
       return await readProject(ready);
     } finally {
       if (await temporary.exists()) await temporary.delete(recursive: true);

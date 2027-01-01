@@ -36,7 +36,7 @@ extension _HybridGroup on _GalleryPageState {
   }
 
   Future<void> _createHybrid(String name, {bool adaptive = false}) async {
-    final created = await _hybrids.create(name, adaptive: adaptive);
+    final created = await _hybrids.create(name, adaptive: adaptive, publish: _publishNew);
     try {
       if (mounted) await _visitHybrid(context, _hybrids, created.id);
     } finally {

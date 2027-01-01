@@ -108,6 +108,24 @@ class GalleryLayout {
     return [...order.where(ids.remove), ...ids];
   }
 
+  // Stage membership before making a new project discoverable. A crash
+  // between these writes can only leave an unused ID, never exposed art at root.
+  Future<Directory> publishInStack(String? stack, Directory pending, String path, String id) async {
+    if (stack == null) return pending.rename(path);
+    if (!stacks.containsKey(stack) || membership.containsKey(id)) {
+      throw const FormatException('The destination stack is unavailable.');
+    }
+    membership[id] = stack;
+    try {
+      await save();
+      return await pending.rename(path);
+    } catch (_) {
+      membership.remove(id);
+      await save();
+      rethrow;
+    }
+  }
+
   void move(String id, String? stack) {
     if (stack == null) {
       membership.remove(id);

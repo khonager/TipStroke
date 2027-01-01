@@ -745,11 +745,13 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
 
   Future<void> _showPrototypes([NewDrawing? create]) async {
     final initial = create == null ? null : await PrototypeProject.create(
-      _prototypes, create.name, width: create.width, height: create.height,
+      _prototypes, create.name, width: create.width, height: create.height, publish: _publishNew,
     );
     if (!mounted) return;
     await Navigator.of(context).push<void>(MaterialPageRoute(
-      builder: (_) => PrototypeShelf(
+      builder: (_) => initial != null && stack != null
+          ? PrototypeBoard(project: initial, preferencesRoot: store.root, editor: widget.editor)
+          : PrototypeShelf(
         root: _prototypes,
         initial: initial,
         editor: widget.editor,
@@ -761,12 +763,12 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   Future<void> _new() => _perform(() async {
     final choice = await showNewDrawingDialog(
       context, store.root, fromImage: _createFromPhoto,
-      fromPrototype: stack == null ? _showPrototypes : null,
-      fromHybrid: showInkExperiments && stack == null ? _createHybrid : null,
+      fromPrototype: _showPrototypes,
+      fromHybrid: showInkExperiments ? _createHybrid : null,
       hybridTitle: HybridProjects.nextTitle(_canvases),
       adaptiveTitle: HybridProjects.nextTitle(_canvases, adaptive: true),
       fromVector: (drawing) async {
-        final project = await store.create(drawing.name, initializeDrawing: (file) async {
+        final project = await store.create(drawing.name, publish: _publishNew, initializeDrawing: (file) async {
           final doc = Sketch(width: drawing.width, height: drawing.height)
             ..addPathLayer()
             ..resetHistory();
@@ -778,7 +780,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     if (choice == null) return;
     final project = await store.create(
       choice.name,
-      initializeDrawing: (file) async {
+      publish: _publishNew, initializeDrawing: (file) async {
         if (choice.layout case final direction?) {
           await PageBook.create(file.parent, choice.width, choice.height, direction);
         } else {
@@ -789,11 +791,10 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     await _openNew(project);
   });
 
+  Future<Directory> _publishNew(Directory pending, String path, String id) =>
+      layout.publishInStack(stack, pending, path, id);
+
   Future<void> _openNew(GalleryProject project, {bool open = true}) async {
-    if (stack != null) {
-      layout.move(project.id, stack);
-      await layout.save();
-    }
     if (open) await _open(project);
   }
 
@@ -840,7 +841,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     if (drawing == null || !mounted) return;
     final project = await store.create(
       drawing.name,
-      initializeDrawing: (file) => _saveNewSketch(file, drawing.sketch),
+      publish: _publishNew, initializeDrawing: (file) => _saveNewSketch(file, drawing.sketch),
     );
     await _openNew(project);
   });
@@ -848,7 +849,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   Future<void> _savePhoto(Sketch sketch, String name, {bool open = true}) async {
     final project = await store.create(
       _importTitle(name, 'Photo drawing'),
-      initializeDrawing: (file) => _saveNewSketch(file, sketch),
+      publish: _publishNew, initializeDrawing: (file) => _saveNewSketch(file, sketch),
     );
     await _openNew(project, open: open);
   }
@@ -865,7 +866,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     final sketch = incoming.newDrawing();
     final project = await store.create(
       _importTitle(name, 'Media drawing'),
-      initializeDrawing: (file) async {
+      publish: _publishNew, initializeDrawing: (file) async {
         await incoming.copyInto(file.parent);
         sketch.videoDirectory = file.parent;
         await _saveNewSketch(file, sketch);
@@ -891,7 +892,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       await chooseNativePackage((item, name, sketch, stackName) async {
         final project = await store.create(
           _importTitle(name, 'Untitled drawing'),
-          initializeDrawing: (file) async {
+          publish: _publishNew, initializeDrawing: (file) async {
             await persistImportedMedia(sketch, file.parent);
             if (sketch.pendingVideoSources.isNotEmpty) {
               sketch.videoDirectory = file.parent;
@@ -906,7 +907,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           stackName: stackName,
         ));
       }, incoming: incoming, temporary: !dropped, onModified: (date) => modified = date, visitBook: (source, name) async {
-        final project = await store.create(name, initializeDrawing: (file) async {
+        final project = await store.create(name, publish: _publishNew, initializeDrawing: (file) async {
           final book = await PageBook.open(source);
           await book.copyPublishedTo(file.parent,validate:true);
         });
@@ -920,6 +921,11 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       rethrow;
     }
     if (copied.isEmpty) return;
+    // A stack cannot contain nested stacks. An explicit destination wins.
+    if (stack != null) {
+      if (!dropped && copied.length == 1) await _open(copied.single.project);
+      return;
+    }
     final importedStacks = <String, String>{};
     for (final item in copied) {
       final sourceId = item.stackId;

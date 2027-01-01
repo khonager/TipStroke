@@ -172,7 +172,7 @@ class HybridProjects {
     }
   }
 
-  Future<HybridProject> create(String title, {bool adaptive = false, Future<void> Function(Directory canvas, String id)? initialize}) async {
+  Future<HybridProject> create(String title, {bool adaptive = false, Future<Directory> Function(Directory, String, String)? publish, Future<void> Function(Directory canvas, String id)? initialize}) async {
     if (!await _checkRoot()) await _root.create(recursive: true);
     if (!await _checkRoot())
       throw const FileSystemException(
@@ -190,7 +190,8 @@ class HybridProjects {
       final canvas = await Directory('${pending.path}/canvas').create();
       if (initialize != null) await initialize(canvas, id);
       await _write(pending, id, name);
-      await pending.rename('${_root.path}/$id');
+      final path = '${_root.path}/$id';
+      await (publish == null ? pending.rename(path) : publish(pending, path, 'gallery-hybrid:$id'));
     } catch (_) {
       await pending.delete(recursive: true);
       rethrow;
