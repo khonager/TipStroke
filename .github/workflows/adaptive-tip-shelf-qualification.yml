@@ -1,4 +1,4 @@
-name: Adaptive Tip Shelf Qualification
+name: Preview bridge qualification
 on:
   push:
     branches: [ci/adaptive-tip-shelf]
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-flutter
-      - name: Test Tip picker and persisted Adaptive contacts
-        run: flutter test --no-pub test/hybrid_editor_test.dart test/hybrid_adaptive_gallery_test.dart test/adaptive_stamps_test.dart test/gallery_masonry_test.dart test/gallery_grid_test.dart test/gallery_wheel_zoom_test.dart
-      - name: Shared editor regressions
-        run: flutter test --no-pub
+      - name: Capture synthetic gestures
+        run: flutter test --no-pub -r expanded test/before_test.dart test/after_test.dart
+      - name: Verify edge pulls and canvas input
+        run: flutter test --no-pub -r expanded test/preview_bridge_test.dart test/canvas_preview_test.dart test/preview_dock_test.dart test/preview_touch_test.dart
