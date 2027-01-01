@@ -105,7 +105,6 @@ void main() {
           expect(find.byKey(const ValueKey('gallery-prototypes')), grouped ? findsOneWidget : findsNothing);
           expect(find.byKey(const ValueKey('gallery-hybrid')), grouped ? findsOneWidget : findsNothing);
           await t.tap(find.text('Apply'));
-          await t.pumpAndSettle();
           await ready();
           await t.runAsync(layout.load);
           expect(layout.view.grouped, grouped);
@@ -151,7 +150,7 @@ void main() {
           await t.tap(find.byTooltip('Options for $name'));
           await t.pumpAndSettle();
           await t.tap(find.text(command));
-          await t.pumpAndSettle();
+          await t.pump(); await t.pump(const Duration(milliseconds: 320));
           await ready();
         }
         await action('C', 'Move out of stack');
@@ -163,7 +162,6 @@ void main() {
         await action('A copy', 'Move to Trash');
         expect(find.text('A copy'), findsNothing);
         await t.tap(find.text('Undo'));
-        await t.pumpAndSettle();
         await ready();
         expect(find.text('A copy'), findsOneWidget);
       }
