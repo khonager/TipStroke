@@ -577,6 +577,88 @@ class SketchStore {
 
   /// Keep the saved generation available throughout export. Ordinary animation
   /// cels are decoded one frame at a time, including cels held over source video.
+  /// A gallery loop never opens editable history or the entire timeline.
+  /// Read just one manifest and lock only while paging in a chosen cel.
+  Future<void> gallerySamples({
+    required bool Function() active,
+    required Future<void> Function(Sketch, int) emit,
+  }) async {
+    if (!active() || await file.length() > 4 * 1024 * 1024) return;
+    final before = await file.stat();
+    final data = await _manifest(file);
+    if (data == null || !active()) return;
+    final timeline = data['timeline'] as Map?;
+    if (timeline == null || timeline['videoEdit'] != null || data['vectorFrames'] != null) return;
+    final layers = data['layers'] as List;
+    if (layers.any((l)=>l['photoFile'] != null || l['vectorFile'] != null)) return;
+    final frames = timeline['frames'] as List;
+    if (frames.length < 2) return;
+    final selected = timeline['selected'] ?? 0;
+    final fps = max(1, timeline['fps'] as int);
+    final ends = <(int,int)>[];
+    int total = 0;
+    // Blank animation cels must not displace a short drawing. A static
+    // background is included in each render, not counted as moving artwork.
+    final ink = <String>{};
+    var background = 0;
+    for (final layer in layers) {
+      final meta = layer['metadata'];
+      if (meta['visible'] == false || meta['opacity'] == 0) continue;
+      if (meta['timelineBackground'] == true) {
+        background += (layer['tiles'] as Map).length;
+        continue;
+      }
+      if ((layer['tiles'] as Map).isNotEmpty) ink.add(frames[selected]['id']);
+      (layer['cels'] as Map?)?.forEach((id,tiles) {
+        if ((tiles as Map).isNotEmpty) ink.add(id);
+      });
+    }
+    for (var i=0;i<frames.length;i++) {
+      final frame = frames[i];
+      if (!ink.contains(frame['id'])) continue;
+      final duration = frame['durationUs'] as int? ??
+          (frame['exposure'] as int) * 1000000 ~/ fps;
+      total += max(1,duration);
+      ends.add((i,total));
+    }
+    if (ends.isEmpty || background > 128) return;
+    final plan = <int,int>{};
+    int at = 0;
+    if (ends.length <= 12) {
+      for (final (index,end) in ends) {
+        plan[index] = end - at;
+        at = end;
+      }
+    } else {
+      for (int i=0;i<12;i++) {
+        final time = (2*i+1)*total ~/ 24;
+        while (ends[at].$2 <= time) { at++; }
+        final index = ends[at].$1;
+        plan[index] = (plan[index] ?? 0) + total ~/ 12;
+      }
+    }
+    for (final entry in plan.entries) {
+      if (!active()) return;
+      int tiles = 0;
+      for (final layer in layers) {
+        final map = entry.key == selected || layer['metadata']['timelineBackground'] == true
+            ? layer['tiles'] : layer['cels']?[frames[entry.key]['id']];
+        tiles += (map as Map?)?.length ?? 0;
+      }
+      if (tiles > 128) return;
+      final frame = await _exclusive<Sketch?>(() async {
+        if (!active()) return null;
+        final current = await file.stat();
+        if (current.modified != before.modified || current.size != before.size) return null;
+        final doc = Sketch();
+        await _load(doc,file,manifest:data,preview:true,artworkFrame:entry.key);
+        return doc;
+      },createParent:false);
+      if (frame == null || !active()) return;
+      await emit(frame,entry.value);
+    }
+  }
+
   Future<T> withAnimationFrames<T>(
     Future<T> Function(Sketch, Future<Sketch> Function(int)? readFrame) encode,
   ) => _exclusive(() async {
