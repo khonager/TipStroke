@@ -130,6 +130,7 @@ void main(){
  liveDiff++;
  }
  }
+ print('RED ${[for(int i=0;i<65536;i++)if(rgba[i*4]>rgba[i*4+2])i].length}');
  print('PAIR $name $width $alpha pitch=${w.pitch} changed=$changed diff=$diff live=$liveDiff mae=${err/262144} pixelBothUs=$pixelUs readyUs=$first liftUs=$lift rss=${ProcessInfo.currentRss}');
  expect(changed,greaterThan(0));
  if(density==1)expect(diff,0);
