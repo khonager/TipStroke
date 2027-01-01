@@ -15,6 +15,8 @@ import 'package:ink_lab/sketch_store.dart';
 
 void main() {
   testWidgets('create a shared copy from a stack, cancel first, save and reopen', (t) async {
+    await t.binding.setSurfaceSize(const Size(720,1100));
+    addTearDown(()=>t.binding.setSurfaceSize(null));
     final support=Directory.systemTemp.createTempSync('shared-copy-');
     addTearDown(()=>support.deleteSync(recursive:true));
     final store=GalleryStore(Directory('${support.path}/flutter-ink-lab'));
@@ -48,6 +50,8 @@ void main() {
     }
     await launch();
     for(final action in ['Cancel','Animation']){
+      await t.ensureVisible(find.byTooltip('Options for Walk'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('Options for Walk'));
       await t.pumpAndSettle();
       await t.tap(find.text('Create shared copy'));
