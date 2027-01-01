@@ -35,7 +35,22 @@ void main() {
       await t.pumpAndSettle();
       final handle = t.getRect(window);
       final drag = await t.startGesture(handle.center);
-      for (final dx in [30, 38, 44, 55, 57, 44, 38, 30]) {
+      // Invert the easing curve to sample the actual surface transition.
+      double at(double blend) {
+        double lo = 0, hi = 1;
+        for (int i = 0; i < 16; i++) {
+          final mid = (lo + hi) / 2;
+          if (Curves.easeInOut.transform(mid) < blend) {
+            lo = mid;
+          } else {
+            hi = mid;
+          }
+        }
+        return 56 * (.70 + .17 * hi);
+      }
+
+      final steps = <double>[30, 38, at(.1), at(.5), 44, at(.9), 48.7, 49, 52, 55, 55.9];
+      for (final dx in [...steps, 57.0, ...steps.reversed]) {
         await drag.moveTo(handle.center + Offset(sign * dx, 86));
         await t.pumpAndSettle();
         final attached = dx < 56;
@@ -61,10 +76,15 @@ void main() {
           }
         });
         final centerColor = rgba!(frame.center);
-        if (dx <= 38) {
-          const tint = 0x789aaaff;
-          expect(centerColor, tint);
-          expect(rgba(handle.centerLeft + Offset(right ? handle.width - 2 : 2, 0)), tint);
+        if (dx < 48.72) {
+          final tint = centerColor;
+          if (dx <= 38) expect(tint, 0x789aaaff);
+          if (dx > 38) expect(tint >> 24, inInclusiveRange(69, 119));
+          // Once subpixel, the tether has no solid interior to sample.
+          if (dx < 48) {
+            expect(rgba(handle.centerLeft + Offset(right ? handle.width - .5 : .5, 0)),
+                tint, reason: 'different neck and frame at pull $dx');
+          }
           // Exercise both flanks, the rounded cap and intermediate arcs.
           final radius = (7 + math.sin(math.pi * (frame.width - 14) / 50) * 24)
               .clamp(0.0, frame.shortestSide / 2);
@@ -77,9 +97,9 @@ void main() {
               }
             }
           }
-        } else if (dx == 44) {
+        } else if (dx < 55) {
           final red = centerColor >> 24;
-          expect(red, right ? inExclusiveRange(120, 255) : inExclusiveRange(0, 120));
+          expect(red, right ? inInclusiveRange(69, 254) : inInclusiveRange(1, 69));
         } else {
           expect(centerColor, right ? 0xffffffff : 0x000000ff);
         }
@@ -94,9 +114,9 @@ void main() {
         bool colored(int x, int y) =>
             (pixels![4 * (800 * y + x)] - (right ? 0 : 255)).abs() > 12;
         final y = handle.center.dy.floor();
-        if (dx != 55) expect(colored(right ? 798 : 1, y), attached);
+        if (dx < 46 || dx >= 49) expect(colored(right ? 798 : 1, y), dx < 46);
         expect(colored(frame.center.dx.floor(), frame.center.dy.floor()), isTrue);
-        if (attached && dx < 55) {
+        if (dx < 46) {
           // Follow the connected silhouette row by row through the diagonal
           // neck. A separate floating bead leaves an empty scanline here.
           for (var row = y; row <= frame.center.dy.floor(); row++) {

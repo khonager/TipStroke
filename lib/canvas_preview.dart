@@ -937,19 +937,28 @@ class _PreviewTab extends StatelessWidget {
             );
             final rect = Rect.lerp(start, end, form)!;
             final radius = 7 + math.sin(math.pi * form) * 24;
-            final outline = _fluidOutline(size, rect, radius, right, form);
-            // The small bead is solid palette ink. Reveal the complete
-            // artwork and its backing together only as the frame opens.
+            // Even opaque artwork would leave a rectangular cut across a
+            // diagonal neck. Morph the entire connected surface first, then
+            // reveal the image once the neck has pinched shut. Both stages
+            // follow drag distance, including on reversal and reduced motion.
+            const split = .87;
+            // The contour already tapers cubically. Easing twice leaves a
+            // long subpixel thread with only antialiased outline visible.
+            final taper = ((progress - .33) / (split - .33)).clamp(0.0, 1.0);
+            final frame = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+            final outline = progress >= split
+                ? (Path()..addRRect(frame))
+                : _fluidOutline(size, rect, radius, right, taper);
+            final blend = Curves.easeInOut.transform(
+              ((progress - .70) / (split - .70)).clamp(0.0, 1.0),
+            );
+            final surface = Color.lerp(tint, const Color(0xff45464a), blend)!;
             final reveal = Curves.easeInOut.transform(
-              ((form - .64) / .36).clamp(0.0, 1.0),
+              ((progress - split) / (.98 - split)).clamp(0.0, 1.0),
             );
             return CustomPaint(
-              painter: _FluidPaint(
-                outline, tint, form, false,
-                frame: RRect.fromRectAndRadius(rect, Radius.circular(radius)),
-                reveal: reveal, right: right,
-              ),
-              foregroundPainter: _FluidPaint(outline, tint, form, true),
+              painter: _FluidPaint(outline, surface, form, false, frame: frame),
+              foregroundPainter: _FluidPaint(outline, surface, form, true),
               child: Stack(
                 clipBehavior: Clip.none,
                 fit: StackFit.expand,
@@ -961,10 +970,7 @@ class _PreviewTab extends StatelessWidget {
                       opacity: reveal,
                       child: ClipPath(
                         clipper: _FrameClip(outline, rect.topLeft),
-                        child: ColoredBox(
-                          color: const Color(0xff45464a),
-                          child: artwork,
-                        ),
+                        child: artwork,
                       ),
                     ),
                   ),
@@ -1052,11 +1058,7 @@ class _FrameClip extends CustomClipper<Path> {
 }
 
 class _FluidPaint extends CustomPainter {
-  const _FluidPaint(this.path, this.color, this.t, this.stroke, {
-    this.frame, this.reveal = 0, this.right = false,
-  });
-  final bool right;
-  final double reveal;
+  const _FluidPaint(this.path, this.color, this.t, this.stroke, {this.frame});
   final RRect? frame;
   final Path path;
   final Color color;
@@ -1066,17 +1068,6 @@ class _FluidPaint extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color;
-    if (!stroke && reveal > 0) {
-      // Fade just the tether. Keep opaque ink beneath the crossfade so
-      // the workspace cannot show through the thumbnail at half opacity.
-      final edge = right ? size.width : 0.0;
-      final join = right ? frame!.right : frame!.left;
-      paint.shader = ui.Gradient.linear(
-        Offset(edge, 0), Offset(join, 0),
-        [color.withValues(alpha: 1 - reveal), color.withValues(alpha: 1 - reveal), color],
-        const [0, .8, 1],
-      );
-    }
     if (stroke) {
       final line = color.computeLuminance() < .35 ? Colors.white24 : Colors.black26;
       paint
