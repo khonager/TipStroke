@@ -539,7 +539,7 @@ class _GroupEditor {
           () => start(
             TipLibraryEdit.members,
             data,
-            view.widget.picker.active,
+            view.widget.active,
             name,
           ),
         ),
@@ -731,7 +731,7 @@ class _GroupEditor {
                 onPressed: () => view.update(chosen.clear),
                 child: const Text('Unpin all'),
               ),
-            if (mode == TipLibraryEdit.groups && selectedRows.isEmpty)
+            if (mode == TipLibraryEdit.groups && selectedRows.isEmpty && data.visible.containsKey(active))
               IconButton(
                 tooltip: 'Groups for active tip',
                 icon: const TipIcon(Icons.folder_copy_outlined),

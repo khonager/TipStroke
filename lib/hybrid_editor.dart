@@ -576,15 +576,38 @@ class _HybridEditorState extends State<HybridEditor>
     final picked = await showDialog<(LibraryBrush, AdaptiveTips)>(
       context: context,
       builder: (_) => AdaptiveTipPicker(
+        colors: _colors,
+        ink: _ink,
+        onInk: (color) {
+          if (mounted && color != _ink)
+            setState(() {
+              _colors.recordSelection(_ink);
+              _ink = color;
+            });
+        },
+        onLibrary: (library) {
+          if (mounted)
+            setState(() {
+              _library = library;
+              if (_stamp != null && library.byId(_stamp!.id) == null) {
+                _stamp = null;
+                if (_tool == _Tool.stamp) _tool = _Tool.pen;
+              }
+            });
+        },
         directory: widget.brushDirectory!,
-        selected: _tool == _Tool.stamp ? _stamp?.id : null,
+        selected: _tool == _Tool.stamp
+            ? _stamp?.id
+            : _tool == _Tool.wash
+            ? _nativeWash.id
+            : null,
       ),
     );
     if (!mounted || picked == null) return;
     // Keep the exact snapshot that supplied the selection. A late initial
     // load must never replace it or hide a newly imported tip's group.
-    _library=picked.$2;
-    _selectTip(picked.$1);
+    _library = picked.$2;
+    _selectTip(picked.$1, refresh: true);
   }
 
   Future<void> _compactTips(String? id) async {
@@ -600,23 +623,26 @@ class _HybridEditorState extends State<HybridEditor>
       size: const Size(322, 200),
       builder: (panel) => Column(
         children: [
-          Row(
-            children: [
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  prefs.groupLabel(group),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Open Tip Library',
-                icon: const Icon(Icons.grid_view),
-                onPressed: () => Navigator.pop(panel, openLibrary),
-              ),
-              CloseButton(onPressed: () => Navigator.pop(panel)),
-            ],
+          CompactTipHeader(
+            name: prefs.groupLabel(group),
+            expand: () => Navigator.pop(panel, openLibrary),
+            onRename: !prefs.categories.containsKey(group)
+                ? null
+                : (next) {
+                    prefs.renameCategory(group, next);
+                    setState(() => _library = AdaptiveTips.from(prefs));
+                    unawaited(
+                      prefs.save().catchError((Object _) {
+                        if (mounted)
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Could not save tip changes.'),
+                            ),
+                          );
+                      }),
+                    );
+                    Navigator.pop(panel);
+                  },
           ),
           Expanded(
             child: CompactTipPages(
@@ -638,10 +664,17 @@ class _HybridEditorState extends State<HybridEditor>
     if (selected is LibraryBrush) _selectTip(selected);
   }
 
-  void _selectTip(LibraryBrush picked) {
+  void _selectTip(LibraryBrush picked, {bool refresh = false}) {
     if (_busy || _surface.currentState?.drawing == true) return;
+    // One width/opacity slot for the native Wash button and its library row.
+    // Retain the stamp slot in existing documents until a different tip is chosen.
+    if (picked.id == _nativeWash.id &&
+        !(_tool == _Tool.stamp && _stamp?.id == picked.id)) {
+      setState(() => _tool = _Tool.wash);
+      return;
+    }
     setState(() {
-      if (_stamp?.id != picked.id) {
+      if (refresh || _stamp?.id != picked.id) {
         _screenTools.remove(_Tool.stamp);
         final key = 'stamp:${picked.id}';
         if (_screenStamps.contains(key)) _screenTools.add(_Tool.stamp);

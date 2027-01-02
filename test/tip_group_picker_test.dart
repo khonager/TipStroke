@@ -174,6 +174,19 @@ void main() {
     expect(prefs.categories['Pens & Pencils'], contains(copy));
     expect(editor.doc.activeBrush.id, copy);
     expect(t.state(picker), same(state));
+    // Search must dispatch the exact group member even for identical names.
+    final source = prefs.brushes.firstWhere((tip) => tip.id == copy);
+    final a = prefs.installCollection((group: 'North', brushes: [source]));
+    final b = prefs.installCollection((group: 'South', brushes: [source]));
+    final target = prefs.categories[b]!.single;
+    expect(target, isNot(prefs.categories[a]!.single));
+    await t.binding.setSurfaceSize(const Size(1180, 940));
+    await t.pumpAndSettle();
+    await tap(find.byTooltip('Search tips'));
+    await t.enterText(find.byKey(const ValueKey('tip-library-query')), 'South');
+    await t.pumpAndSettle();
+    await tap(find.byKey(ValueKey('expanded-$b-$target')));
+    expect(editor.doc.activeBrush.id, target);
     expect(find.text('Other library tools'), findsNothing);
     await view.close();
   });

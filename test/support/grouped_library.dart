@@ -21,53 +21,40 @@ Widget libraryMenu({
       rowTop: 0,
       compact: const Size(280, 172),
       viewport: const Size(600, 600),
-      picker: TipGroupPicker(
-        anchor: GlobalKey(),
-        panel: GlobalKey(),
-        strip: GlobalKey(),
-        scroll: ScrollController(),
-        vertical: true,
-        turns: 0,
-        name: current,
-        tips: [active],
-        active: active.id,
-        page: 0,
-        onPage: (_) {},
-        onSelect: (_) {},
-        revision: 0,
-        groupData: TipGroupData(
+      active: active.id,
+      revision: 0,
+      data: TipGroupData(
+        library: library,
+        erasing: false,
+        rows: rows,
+        activeRow: current,
+        visible: {for (final b in library.brushesIn(null)) b.id: b},
+        names: false,
+        pages: {},
+        toggleNames: () {},
+        select: (_, _) {},
+        adjust: () {},
+        rename: library.renameCategory,
+        move: (_, _, _, _) {},
+        toggle: () {},
+        changed: () {
+          refresh(() {});
+          library.save();
+        },
+        manage: (organize) => TipLibraryMenu(
+          organize: organize,
           library: library,
+          tip: active,
+          row: initialCategory ?? '',
           erasing: false,
-          rows: rows,
-          activeRow: current,
-          visible: {for (final b in library.brushesIn(null)) b.id: b},
-          names: false,
-          pages: {},
-          toggleNames: () {},
-          select: (_, _) {},
-          adjust: () {},
-          rename: library.renameCategory,
-          move: (_, _, _, _) {},
-          toggle: () {},
-          changed: () {
-            refresh(() {});
+          color: 0xff222222,
+          artistColors: ArtistColors(),
+          onInkSelected: null,
+          onSaved: (tip) {
+            onTipSaved?.call(tip);
             library.save();
           },
-          manage: (organize) => TipLibraryMenu(
-            organize: organize,
-            library: library,
-            tip: active,
-            row: initialCategory ?? '',
-            erasing: false,
-            color: 0xff222222,
-            artistColors: ArtistColors(),
-            onInkSelected: null,
-            onSaved: (tip) {
-              onTipSaved?.call(tip);
-              library.save();
-            },
-            changed: () => refresh(() {}),
-          ),
+          changed: () => refresh(() {}),
         ),
       ),
     );

@@ -324,7 +324,7 @@ class TipLibraryMenu extends StatefulWidget {
   });
 
   final BrushPreferences library;
-  final LibraryBrush tip;
+  final LibraryBrush? tip;
   final int color;
   final ArtistColors artistColors;
   final ValueChanged<int>? onInkSelected;
@@ -384,7 +384,7 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           );
           if (mounted && next != null) widget.onSaved(next);
         case 'hide':
-          await action(() async => shelf.setHidden(tip, true));
+          await action(() async => shelf.setHidden(tip!, true));
           refresh = true;
         case 'restore':
           widget.organize(TipLibraryEdit.restore);
@@ -392,7 +392,7 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           final confirmed = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
-              title: Text('Delete ${tip.name}?'),
+              title: Text('Delete ${tip!.name}?'),
               content: const Text(
                 'Existing drawings keep their painted strokes.',
               ),
@@ -410,11 +410,11 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           );
           if (confirmed != true || !mounted) return;
           await action(() async {
-            shelf.deleteCustom(tip.id);
+            shelf.deleteCustom(tip!.id);
           });
           refresh = true;
         case 'compare':
-          await showBrushComparison(context, shelf, tip, row);
+          await showBrushComparison(context, shelf, tip!, row);
         case 'visible':
           await showBrushPerformance(context, [
             for (final b in shelf.brushesIn(null)) BrushProbe.library(b),
@@ -424,7 +424,7 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
         case 'edit':
         case 'duplicate':
           final edited = await editInStudio(
-            tip,
+            tip!,
             duplicate: key == 'duplicate',
             destination: row.isEmpty ? null : row,
             color: widget.color,
@@ -470,16 +470,16 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           );
         case 'export':
         case 'share':
-          await export([tip], share: key == 'share');
+          await export([tip!], share: key == 'share');
         case 'favorite':
           await action(() async {
-            if (!shelf.favorites.remove(tip.id)) shelf.favorites.add(tip.id);
+            if (!shelf.favorites.remove(tip!.id)) shelf.favorites.add(tip.id);
           });
           refresh = true;
         case 'report':
           await viewTipTest(context);
         case 'test':
-          await testBrush(tip);
+          await testBrush(tip!);
         case 'defaults':
           await testDefaults();
       }
@@ -512,7 +512,7 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
               builder: (_, _) => Text(run.label),
             ),
           ),
-        if (tipTest.value?.active != true)
+        if (tip != null && tipTest.value?.active != true)
           const PopupMenuItem(
             value: 'compare',
             child: Column(
@@ -565,49 +565,52 @@ class _TipLibraryMenuState extends State<TipLibraryMenu>
           PopupMenuItem(value: 'pack', child: Text('Export $row pack')),
         if (shelf.hasHidden)
           const PopupMenuItem(value: 'restore', child: Text('Hidden tips')),
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          enabled: false,
-          child: Text(tip.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-        ),
-        if (!widget.erasing && shelf.custom.contains(tip.id))
-          const PopupMenuItem(value: 'edit', child: Text('Edit tip')),
-        const PopupMenuItem(
-          value: 'duplicate',
-          child: Text('Duplicate and edit'),
-        ),
-        PopupMenuItem(
-          value: 'favorite',
-          enabled: !favoritesFull(tip),
-          child: Text(
-            shelf.favorites.contains(tip.id)
-                ? 'Remove from favorites'
-                : 'Add to favorites',
-          ),
-        ),
-        const PopupMenuItem(value: 'share', child: Text('Share tip')),
-        const PopupMenuItem(value: 'export', child: Text('Export tip')),
-        PopupMenuItem(
-          value: 'hide',
-          enabled: shelf.brushesIn(null).length > 1,
-          child: const Text('Hide tip'),
-        ),
-        if (shelf.custom.contains(tip.id))
+        if (tip != null) ...[
+          const PopupMenuDivider(),
           PopupMenuItem(
-            value: 'delete',
-            enabled: shelf.brushesIn(null).length > 1,
-            child: const Text('Delete tip'),
+            enabled: false,
+            child: Text(tip.name, maxLines: 2, overflow: TextOverflow.ellipsis),
           ),
+          if (!widget.erasing && shelf.custom.contains(tip.id))
+            const PopupMenuItem(value: 'edit', child: Text('Edit tip')),
+          const PopupMenuItem(
+            value: 'duplicate',
+            child: Text('Duplicate and edit'),
+          ),
+          PopupMenuItem(
+            value: 'favorite',
+            enabled: !favoritesFull(tip),
+            child: Text(
+              shelf.favorites.contains(tip.id)
+                  ? 'Remove from favorites'
+                  : 'Add to favorites',
+            ),
+          ),
+          const PopupMenuItem(value: 'share', child: Text('Share tip')),
+          const PopupMenuItem(value: 'export', child: Text('Export tip')),
+          PopupMenuItem(
+            value: 'hide',
+            enabled: shelf.brushesIn(null).length > 1,
+            child: const Text('Hide tip'),
+          ),
+          if (shelf.custom.contains(tip.id))
+            PopupMenuItem(
+              value: 'delete',
+              enabled: shelf.brushesIn(null).length > 1,
+              child: const Text('Delete tip'),
+            ),
+        ],
         if (tipTest.value?.active != true) ...[
           const PopupMenuDivider(),
           const PopupMenuItem(
             value: 'visible',
             child: Text('Test visible tips'),
           ),
-          const PopupMenuItem(
-            value: 'test',
-            child: Text('Test tip performance'),
-          ),
+          if (tip != null)
+            const PopupMenuItem(
+              value: 'test',
+              child: Text('Test tip performance'),
+            ),
           const PopupMenuItem(
             value: 'defaults',
             child: Text('Test default tips'),

@@ -151,7 +151,6 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
   double? timelineTop;
   Size? measuredSize;
   int navigation = -1;
-  String? rename;
   @override
   void initState() {
     super.initState();
@@ -161,8 +160,6 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
   @override
   void didUpdateWidget(covariant TipGroupPicker oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.groupData.activeRow != oldWidget.groupData.activeRow)
-      rename = null;
     if (!widget.expanded &&
         widget.groupData.activeRow != oldWidget.groupData.activeRow) {
       // Keep the existing group until the target slot has been measured, so
@@ -372,7 +369,9 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
                       clipBehavior: Clip.antiAlias,
                       child: wide
                           ? ExpandedTipGroups(
-                              picker: widget,
+                              data: widget.groupData,
+                              active: widget.active,
+                              revision: widget.revision,
                               navigation: navigation,
                               infoAbove: infoAbove,
                               viewport: size,
@@ -396,16 +395,6 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
 
   Widget compactGroup(BuildContext context, bool reduceMotion) {
     final picker = outgoing ?? widget;
-    void saveName() {
-      try {
-        picker.groupData.rename(picker.name, rename!.trim());
-        setState(() => rename = null);
-      } on FormatException catch (e) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
-      }
-    }
-
     final pages = CompactTipPages(
       key: ValueKey(picker.groupData.activeRow),
       tips:picker.tips, page:picker.page, active:picker.active, names:picker.groupData.names,
@@ -413,59 +402,11 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
     );
     return Column(
       children: [
-        SizedBox(
-          height: 44,
-          child: Row(
-            children: [
-              const SizedBox(width: 14),
-              if (rename != null) ...[
-                Expanded(
-                  child: TextFormField(
-                    autofocus: true,
-                    initialValue: picker.name,
-                    maxLength: 80,
-                    decoration: const InputDecoration(counterText: ''),
-                    onChanged: (v) => rename = v,
-                    onFieldSubmitted: (_) => saveName(),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Cancel',
-                  icon: const TipIcon(Icons.close),
-                  onPressed: () => setState(() => rename = null),
-                ),
-                IconButton(
-                  tooltip: 'Save',
-                  icon: const TipIcon(Icons.check),
-                  onPressed: saveName,
-                ),
-              ] else ...[
-                Expanded(
-                  child: InkWell(
-                    onTap: !picker.groupData.named
-                        ? null
-                        : () => setState(() => rename = picker.name),
-                    child: Text(
-                      picker.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Open tip library',
-                  color: Colors.white,
-                  icon: const TipIcon(Icons.chevron_right),
-                  onPressed: picker.groupData.toggle,
-                ),
-              ],
-            ],
-          ),
+        CompactTipHeader(
+          key: ValueKey('title-${picker.groupData.activeRow}'),
+          name: picker.name,
+          onRename: picker.groupData.named ? (next) => picker.groupData.rename(picker.name, next) : null,
+          expand: picker.groupData.toggle,
         ),
         Expanded(
           child: ClipRect(
@@ -510,6 +451,91 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class CompactTipHeader extends StatefulWidget {
+  const CompactTipHeader({
+    super.key,
+    required this.name,
+    required this.expand,
+    this.onRename,
+  });
+  final String name;
+  final VoidCallback expand;
+  final ValueChanged<String>? onRename;
+  @override
+  State<CompactTipHeader> createState() => _CompactTipHeaderState();
+}
+
+class _CompactTipHeaderState extends State<CompactTipHeader> {
+  String? rename;
+  @override
+  Widget build(BuildContext context) {
+    void saveName() {
+      try {
+        widget.onRename!(rename!.trim());
+        setState(() => rename = null);
+      } on FormatException catch (e) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: [
+          const SizedBox(width: 14),
+          if (rename != null) ...[
+            Expanded(
+              child: TextFormField(
+                autofocus: true,
+                initialValue: widget.name,
+                maxLength: 80,
+                decoration: const InputDecoration(counterText: ''),
+                onChanged: (v) => rename = v,
+                onFieldSubmitted: (_) => saveName(),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Cancel',
+              icon: const TipIcon(Icons.close),
+              onPressed: () => setState(() => rename = null),
+            ),
+            IconButton(
+              tooltip: 'Save',
+              icon: const TipIcon(Icons.check),
+              onPressed: saveName,
+            ),
+          ] else ...[
+            Expanded(
+              child: InkWell(
+                onTap: widget.onRename == null
+                    ? null
+                    : () => setState(() => rename = widget.name),
+                child: Text(
+                  widget.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Open tip library',
+              color: Colors.white,
+              icon: const TipIcon(Icons.chevron_right),
+              onPressed: widget.expand,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

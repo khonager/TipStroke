@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/brush_preferences.dart';
+import 'package:ink_lab/tip_group_picker.dart';
 import 'package:ink_lab/procreate_import.dart';
 import 'package:ink_lab/gallery_page.dart';
 import 'package:ink_lab/gallery_store.dart';
@@ -348,13 +349,79 @@ void main() {
       await until(() => installed, 'install');
       await installing;
       await t.tap(key('hybrid-stamp'));
-      await until(() => key('adaptive-search').evaluate().isNotEmpty, 'tips');
-      await t.enterText(key('adaptive-search'), 'Moving');
       await until(
-        () => find.widgetWithText(ListTile, 'Moving').evaluate().isNotEmpty,
+        () => find.byTooltip('Search tips').evaluate().isNotEmpty,
+        'tips',
+      );
+      expect(find.byType(ExpandedTipGroups), findsOneWidget);
+      Future<void> click(Finder finder) async {
+        await t.tap(finder);
+        await t.pumpAndSettle();
+      }
+
+      await click(find.byTooltip('Manage library'));
+      await click(find.text('Manage tips'));
+      final prefs = t
+          .widget<ExpandedTipGroups>(find.byType(ExpandedTipGroups))
+          .data
+          .library;
+      Finder handle(String n) => key('hold-group-$n');
+      final names = prefs.categories.keys
+          .where((n) => handle(n).hitTestable().evaluate().isNotEmpty)
+          .toList();
+      expect(names.length, greaterThanOrEqualTo(2));
+      final first = names.first, secondGroup = names[1];
+      final contents = prefs.categories[first]!.toSet();
+      await t.longPress(handle(first));
+      await t.pumpAndSettle();
+      await click(handle(secondGroup));
+      expect(find.text('2 groups'), findsOneWidget);
+      Future<void> captureTips(String name) async {
+        if (!capture) return;
+        // Specimens are computed off the UI thread.
+        for (var i = 0; i < 100; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await t.pump(const Duration(milliseconds: 40));
+        }
+        await shot(name);
+      }
+
+      await captureTips('shared-groups');
+      await click(find.byTooltip('Clear selection'));
+      final dragGroup = await t.startGesture(t.getCenter(handle(first)));
+      await t.pump(const Duration(milliseconds: 600));
+      await dragGroup.moveTo(t.getCenter(handle(secondGroup)));
+      await t.pump();
+      await dragGroup.up();
+      await t.pumpAndSettle();
+      expect(
+        prefs.categories.keys.toList().indexOf(first),
+        greaterThan(prefs.categories.keys.toList().indexOf(secondGroup)),
+      );
+      await click(find.byTooltip('Done'));
+      BrushPreferences? stored;
+      final reload = BrushPreferences.load(gallery.root).then((value) {
+        stored = value;
+      });
+      await until(() => stored != null, 'reordered groups persisted');
+      await reload;
+      expect(stored!.categories.keys, orderedEquals(prefs.categories.keys));
+      expect(stored!.categories[first], contents);
+      await t.tap(find.byTooltip('Search tips'));
+      await t.pumpAndSettle();
+      if (capture) {
+        await t.enterText(key('tip-library-query'), 'DepthModes');
+        await captureTips('shared-search');
+      }
+      await t.enterText(key('tip-library-query'), 'Moving');
+      await until(
+        () =>
+            find.widgetWithText(InkWell, 'Moving').first.evaluate().isNotEmpty,
         'texture',
       );
-      await t.tap(find.widgetWithText(ListTile, 'Moving'));
+      await t.tap(find.widgetWithText(InkWell, 'Moving').first);
       await ready();
       expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
       final center = t.getCenter(pad);

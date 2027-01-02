@@ -203,22 +203,24 @@ void main() {
       await _wait(t, () => saved != null);
       await installing;
       await t.tap(_key('hybrid-stamp'));
-      await _ready(t, _key('adaptive-search'));
-      await t.enterText(_key('adaptive-search'), 'Pair Sea study');
+      await _ready(t, find.byTooltip('Search tips'));
+      await t.tap(find.byTooltip('Search tips'));
+      await t.pumpAndSettle();
+      await t.enterText(_key('tip-library-query'), 'Pair Sea study');
       await _wait(
         t,
         () => find.text('Pixel only · Dual stamp').evaluate().isNotEmpty,
       );
       expect(
-        t.widget<ListTile>(find.widgetWithText(ListTile, 'Pair')).enabled,
-        isFalse,
+        t.widget<InkWell>(find.widgetWithText(InkWell, 'Pair').first).onTap,
+        isNull,
       );
-      await t.tap(find.widgetWithText(ListTile, 'Pair'));
+      await t.tap(find.text('Pair'));
       await t.pump();
       expect(find.byType(Dialog), findsOneWidget);
-      await t.enterText(_key('adaptive-search'), 'Moving Sea study');
+      await t.enterText(_key('tip-library-query'), 'Moving Sea study');
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(ListTile, 'Moving'));
+      await t.tap(find.text('Moving').first);
       await t.pumpAndSettle();
       expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
       expect(_key('hybrid-opacity'), findsOneWidget);
@@ -405,14 +407,16 @@ void main() {
       );
       await t.pumpAndSettle();
       await t.tap(_key('hybrid-stamp'), kind: PointerDeviceKind.mouse);
-      await _ready(t, _key('adaptive-search'));
-      await t.enterText(_key('adaptive-search'), 'Moving Sea study');
+      await _ready(t, find.byTooltip('Search tips'));
+      await t.tap(find.byTooltip('Search tips'));
+      await t.pumpAndSettle();
+      await t.enterText(_key('tip-library-query'), 'Moving Sea study');
       await _wait(
         t,
-        () => find.widgetWithText(ListTile, 'Moving').evaluate().isNotEmpty,
+        () => find.text('Moving').first.evaluate().isNotEmpty,
       );
       await t.tap(
-        find.widgetWithText(ListTile, 'Moving'),
+        find.text('Moving').first,
         kind: PointerDeviceKind.mouse,
       );
       await t.pumpAndSettle();

@@ -38,14 +38,21 @@ typedef _MoveTip = ({String group, String id});
 
 class ExpandedTipGroups extends StatefulWidget {
   const ExpandedTipGroups({
-    required this.picker,
+    required this.data,
+    required this.active,
+    required this.revision,
+    this.blocked = const {},
     required this.navigation,
     required this.infoAbove,
     required this.viewport,
     required this.rowTop,
     required this.compact,
   });
-  final TipGroupPicker picker;
+  final TipGroupData data;
+  final String active;
+  final int revision;
+  // Selection policy only. Incompatible tips still participate in management.
+  final Map<String, String> blocked;
   final int navigation;
   final bool infoAbove;
   final double rowTop;
@@ -56,7 +63,7 @@ class ExpandedTipGroups extends StatefulWidget {
 
 class _ExpandedGroupsState extends State<ExpandedTipGroups> {
   final edit = _GroupEditor();
-  TipGroupData get data => widget.picker.groupData;
+  TipGroupData get data => widget.data;
   bool shows(String id) => edit.mode != null || data.library.originVisible(id);
 
   void changeFilter(VoidCallback change, {bool resetScroll = true}) {
@@ -262,7 +269,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
   }
 
   void organize(TipLibraryEdit mode) {
-    setState(() => edit.start(mode, data, widget.picker.active));
+    setState(() => edit.start(mode, data, widget.active));
   }
 
   void update(VoidCallback change) => setState(change);
@@ -319,9 +326,14 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
     final picking = edit.choosingTips || deleting;
     final selected = picking
         ? edit.chosen.contains(brush.id)
-        : data.activeRow == name && widget.picker.active == brush.id;
+        : data.activeRow == name && widget.active == brush.id;
     final labels = data.names || searching || picking;
-    final sample = widget.picker.preview(brush, labels ? 23 : 28);
+    final sample = BrushSpecimen(
+      brush: brush,
+      height: labels ? 23 : 28,
+      revision: widget.revision,
+    );
+    final reason = edit.mode == null ? widget.blocked[brush.id] : null;
     final content = Material(
       color: const Color(0xff212227),
       clipBehavior: Clip.antiAlias,
@@ -333,58 +345,91 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
       ),
       child: InkWell(
         key: ValueKey('expanded-$name-${brush.id}'),
-        onTap: () {
-          if (edit.mode != null) {
-            setState(() => edit.toggle(data, name, brush.id));
-            return;
-          }
-          if (selected) {
-            data.adjust();
-            return;
-          }
-          final ids = data.rows[name]!.where(data.visible.containsKey).toList();
-          data.pages[BrushPreferences.categorySection(name)] =
-              ids.indexOf(brush.id) ~/ 6;
-          data.select(name, brush);
-        },
+        onTap: reason != null
+            ? null
+            : () {
+                if (edit.mode != null) {
+                  setState(() => edit.toggle(data, name, brush.id));
+                  return;
+                }
+                if (selected) {
+                  data.adjust();
+                  return;
+                }
+                final ids = data.rows[name]!
+                    .where(data.visible.containsKey)
+                    .toList();
+                data.pages[BrushPreferences.categorySection(name)] =
+                    ids.indexOf(brush.id) ~/ 6;
+                data.select(name, brush);
+              },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 5),
           child: location != null
-              ? Row(children: [
-                  SizedBox(width: 64, child: sample),
-                  const SizedBox(width: 8),
-                  Expanded(child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(brush.name, style: const TextStyle(color: Colors.white)),
-                        Text(location, style: const TextStyle(fontSize: 12, color: Colors.white70)),
-                      ],
+              ? Row(
+                  children: [
+                    SizedBox(width: 64, child: sample),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              brush.name,
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                            if (reason != null)
+                              Text(
+                                'Pixel only · $reason',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: canvasAccent,
+                                ),
+                              ),
+                            Text(
+                              location,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  )),
-                ])
+                  ],
+                )
               : Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Flexible(child: sample),
-              if (labels)
-                SizedBox(
-                  height: 18,
-                  child: _RunningLabel(brush.name, selected),
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(child: sample),
+                    if (labels)
+                      SizedBox(
+                        height: 18,
+                        child: _RunningLabel(brush.name, selected),
+                      ),
+                    if (reason != null)
+                      const Icon(
+                        Icons.lock_outline,
+                        size: 12,
+                        color: canvasAccent,
+                        semanticLabel: 'Pixel only',
+                      ),
+                  ],
                 ),
-            ],
-          ),
         ),
       ),
     );
     final child = Tooltip(
-      message: brush.name,
+      message: reason == null ? brush.name : '${brush.name} · Pixel only · $reason',
       excludeFromSemantics: true,
       triggerMode: TooltipTriggerMode.manual,
       child: Semantics(
-        label: brush.name,
+        label: reason == null ? brush.name : '${brush.name} · Pixel only · $reason',
+        enabled: reason == null,
         selected: selected,
         button: true,
         child: Padding(
@@ -464,7 +509,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                   child: BrushSpecimen(
                     brush: brush,
                     height: 28,
-                    revision: widget.picker.revision,
+                    revision: widget.revision,
                   ),
                 ),
               ),
@@ -635,7 +680,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
   @override
   Widget build(BuildContext context) {
     final names = groups;
-    final selected = data.visible[widget.picker.active];
+    final selected = data.visible[widget.active];
     final info = edit.mode != null
         ? edit.footer(this)
         : Container(
@@ -649,7 +694,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      shows(widget.picker.active)
+                      shows(widget.active)
                           ? selected?.name ?? ''
                           : '${selected?.name ?? ''} · Filtered out',
                       maxLines: 2,
@@ -698,7 +743,14 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
         }
       }
     }
-    final matches = results.entries.toList(growable: false);
+    // Keep the installed order within each capability, with usable tips first.
+    final matches = [
+      for (final entry in results.entries)
+        if (!widget.blocked.containsKey(entry.key)) entry,
+      if (widget.blocked.isNotEmpty)
+        for (final entry in results.entries)
+          if (widget.blocked.containsKey(entry.key)) entry,
+    ];
     return PopScope(
       canPop: edit.mode == null,
       onPopInvokedWithResult: (popped, _) {
@@ -739,6 +791,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                                 if (searching) ...[
                                   Expanded(
                                     child: TextField(
+                                      key: const ValueKey('tip-library-query'),
                                       controller: query,
                                       autofocus: true,
                                       style: const TextStyle(
@@ -900,7 +953,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                               gridDelegate:
                                   SliverGridDelegateWithFixedCrossAxisCount(
                                     crossAxisCount: 1,
-                                    mainAxisExtent: 28 + MediaQuery.textScalerOf(context).scale(34),
+                                    mainAxisExtent: 28 + MediaQuery.textScalerOf(context).scale(widget.blocked.isEmpty ? 34 : 50),
                                   ),
                               itemCount: matches.length,
                               itemBuilder: (_, i) {
