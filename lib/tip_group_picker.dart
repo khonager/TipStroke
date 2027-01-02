@@ -283,104 +283,30 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
           ? _switchDuration
           : Duration.zero,
       curve: Curves.easeOutCubic,
-      builder: (context, p, _) => LayoutBuilder(
-        builder: (context, bounds) {
-          final safe = MediaQuery.paddingOf(context);
-          final vertical = widget.vertical;
-          final inset = math.max(safe.top, headerBottom);
-          final limit = math.min(
-            vertical ? bounds.maxHeight - safe.bottom : p.dy - 5,
-            (timelineTop ?? double.infinity) - (vertical ? 0 : 10),
-          );
-          final available = Size(
-            bounds.maxWidth -
-                safe.right -
-                (vertical ? p.dx + 10 : safe.left) -
-                8,
-            limit - inset - 8,
-          );
-          final rotated = widget.turns.isOdd;
-          final space = rotated ? available.flipped : available;
-          if (space.height < 100 || space.width < 144)
-            return const SizedBox.shrink();
-          final panel = Size(
-            math.min(compactTipSize.width, space.width),
-            math.min(compactTipSize.height, space.height),
-          );
-          final compact = rotated ? panel.flipped : panel;
-          final wide = widget.expanded;
-          final x = vertical
-              ? p.dx + 9
-              : ((openingX ?? p.dx) - compact.width / 2)
-                    .clamp(
-                      safe.left + 4,
-                      bounds.maxWidth - safe.right - compact.width - 4,
-                    )
-                    .toDouble();
-          final size = !wide
-              ? compact
-              : Size(
-                  math.min(
-                    bounds.maxWidth - safe.right - 4 - x,
-                    rotated ? available.width : panel.width * 2 - 14,
-                  ),
-                  available.height,
-                );
-          final top = inset + 4;
-          final gap = rotated
-              ? 0.0
-              : math.min(
-                  48.0,
-                  math.max(0.0, (available.height - compact.height) / 2),
-                );
-          final compactY = vertical
-              ? (p.dy - compact.height / 2)
-                    .clamp(
-                      top + gap,
-                      top + available.height - compact.height - gap,
-                    )
-                    .toDouble()
-              : limit - 4 - compact.height;
-          final y = wide ? top : compactY;
-          final infoAbove = !vertical && !rotated;
-          final rowTop = rotated
-              ? 0.0
-              : math.max(0.0, compactY - y - (infoAbove ? 96 : 48));
-          return Stack(
-            children: [
-              Positioned(
-                left: x,
-                top: y,
-                width: size.width,
-                height: size.height,
-                child: CustomPaint(
-                  foregroundPainter: _Pointer(p - Offset(x, y), vertical),
-                  child: RotatedBox(
-                    quarterTurns: widget.turns,
-                    child: tipPanelSurface(
-                      key: widget.panel,
-                      child: wide
-                          ? ExpandedTipGroups(
-                              data: widget.groupData,
-                              active: widget.active,
-                              revision: widget.revision,
-                              navigation: navigation,
-                              infoAbove: infoAbove,
-                              viewport: size,
-                              rowTop: rowTop,
-                              compact: panel,
-                            )
-                          : IgnorePointer(
-                              ignoring: outgoing != null,
-                              child: compactGroup(context, reduceMotion),
-                            ),
-                    ),
-                  ),
-                ),
+      builder: (context, p, _) => anchoredTipPanel(
+        p: p,
+        vertical: widget.vertical,
+        turns: widget.turns,
+        expanded: widget.expanded,
+        headerBottom: headerBottom,
+        timelineTop: timelineTop,
+        openingX: openingX,
+        panelKey: widget.panel,
+        content: (wide, size, panel, rowTop, infoAbove) => wide
+            ? ExpandedTipGroups(
+                data: widget.groupData,
+                active: widget.active,
+                revision: widget.revision,
+                navigation: navigation,
+                infoAbove: infoAbove,
+                viewport: size,
+                rowTop: rowTop,
+                compact: panel,
+              )
+            : IgnorePointer(
+                ignoring: outgoing != null,
+                child: compactGroup(context, reduceMotion),
               ),
-            ],
-          );
-        },
       ),
     );
   }
@@ -531,6 +457,103 @@ class _CompactTipHeaderState extends State<CompactTipHeader> {
     );
   }
 }
+
+/// Both docks resolve a slot in overlay coordinates. All safe-area,
+/// sizing, pointer and Material placement rules live here.
+Widget anchoredTipPanel({
+  required Offset p,
+  required bool vertical,
+  int turns = 0,
+  bool expanded = false,
+  double headerBottom = 0,
+  double? timelineTop,
+  double? openingX,
+  Key? panelKey,
+  required Widget Function(bool, Size, Size, double, bool) content,
+}) => LayoutBuilder(
+        builder: (context, bounds) {
+          final safe = MediaQuery.paddingOf(context);
+          final inset = math.max(safe.top, headerBottom);
+          final limit = math.min(
+            vertical ? bounds.maxHeight - safe.bottom : p.dy - 5,
+            (timelineTop ?? double.infinity) - (vertical ? 0 : 10),
+          );
+          final available = Size(
+            bounds.maxWidth -
+                safe.right -
+                (vertical ? p.dx + 10 : safe.left) -
+                8,
+            limit - inset - 8,
+          );
+          final rotated = turns.isOdd;
+          final space = rotated ? available.flipped : available;
+          if (space.height < 100 || space.width < 144)
+            return const SizedBox.shrink();
+          final panel = Size(
+            math.min(compactTipSize.width, space.width),
+            math.min(compactTipSize.height, space.height),
+          );
+          final compact = rotated ? panel.flipped : panel;
+          final wide = expanded;
+          final x = vertical
+              ? p.dx + 9
+              : ((openingX ?? p.dx) - compact.width / 2)
+                    .clamp(
+                      safe.left + 4,
+                      bounds.maxWidth - safe.right - compact.width - 4,
+                    )
+                    .toDouble();
+          final size = !wide
+              ? compact
+              : Size(
+                  math.min(
+                    bounds.maxWidth - safe.right - 4 - x,
+                    rotated ? available.width : panel.width * 2 - 14,
+                  ),
+                  available.height,
+                );
+          final top = inset + 4;
+          final gap = rotated
+              ? 0.0
+              : math.min(
+                  48.0,
+                  math.max(0.0, (available.height - compact.height) / 2),
+                );
+          final compactY = vertical
+              ? (p.dy - compact.height / 2)
+                    .clamp(
+                      top + gap,
+                      top + available.height - compact.height - gap,
+                    )
+                    .toDouble()
+              : limit - 4 - compact.height;
+          final y = wide ? top : compactY;
+          final infoAbove = !vertical && !rotated;
+          final rowTop = rotated
+              ? 0.0
+              : math.max(0.0, compactY - y - (infoAbove ? 96 : 48));
+          return Stack(
+            children: [
+              Positioned(
+                left: x,
+                top: y,
+                width: size.width,
+                height: size.height,
+                child: CustomPaint(
+                  foregroundPainter: _Pointer(p - Offset(x, y), vertical),
+                  child: RotatedBox(
+                    quarterTurns: turns,
+                    child: tipPanelSurface(
+                      key: panelKey,
+                      child: content(wide, size, panel, rowTop, infoAbove),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
 
 const compactTipSize = Size(262, 164);
 

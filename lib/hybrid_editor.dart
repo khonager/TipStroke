@@ -678,54 +678,77 @@ class _HybridEditorState extends State<HybridEditor>
     _selectTip(picked.$1, refresh: true);
   }
 
-  Future<void> _compactTips(String? id) async {
+  Future<void> _compactTips(String? id, BuildContext slot) async {
     final library = _library;
     final group = id == null ? null : library?.category(id);
     if (library == null || group == null) return _pickTip();
     final tips = library.groups[group]!;
     final prefs = library.preferences;
     final openLibrary = Object();
-    final selected = await showEditorPanel<Object>(
-      context,
-      anchor: _dockAnchor,
-      size: compactTipSize,
-      ownChrome: true,
-      builder: (panel) => tipPanelSurface(child: Column(
-        children: [
-          CompactTipHeader(
-            name: prefs.groupLabel(group),
-            expand: () => Navigator.pop(panel, openLibrary),
-            onRename: !prefs.categories.containsKey(group)
-                ? null
-                : (next) {
-                    prefs.renameCategory(group, next);
-                    setState(() => _library = AdaptiveTips.from(prefs));
-                    unawaited(
-                      prefs.save().catchError((Object _) {
-                        if (mounted)
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Could not save tip changes.'),
-                            ),
-                          );
-                      }),
-                    );
-                    Navigator.pop(panel);
-                  },
+    final selected = await showGeneralDialog<Object>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 130),
+      pageBuilder: (panel, _, _) => LayoutBuilder(builder: (overlay, constraints) {
+        final size = MediaQuery.sizeOf(overlay);
+        final vertical = size.width > size.height && size.height >= 320;
+        final dock = _dockAnchor?.findRenderObject() as RenderBox?;
+        final tile = slot.mounted ? slot.findRenderObject() as RenderBox? : null;
+        if (dock == null || !dock.hasSize || tile == null || !tile.hasSize) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (panel.mounted && ModalRoute.isCurrentOf(panel) == true) {
+              Navigator.pop(panel);
+            }
+          });
+          return const SizedBox.shrink();
+        }
+        final center = tile.localToGlobal(tile.size.center(Offset.zero));
+        final edge = dock.localToGlobal(vertical
+            ? dock.size.centerRight(Offset.zero)
+            : dock.size.topCenter(Offset.zero));
+        return anchoredTipPanel(
+          p: vertical ? Offset(edge.dx, center.dy) : Offset(center.dx, edge.dy),
+          vertical: vertical,
+          content: (_, _, _, _, _) => Column(
+            children: [
+              CompactTipHeader(
+                name: prefs.groupLabel(group),
+                expand: () => Navigator.pop(panel, openLibrary),
+                onRename: !prefs.categories.containsKey(group)
+                    ? null
+                    : (next) {
+                        prefs.renameCategory(group, next);
+                        setState(() => _library = AdaptiveTips.from(prefs));
+                        unawaited(
+                          prefs.save().catchError((Object _) {
+                            if (mounted)
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Could not save tip changes.'),
+                                ),
+                              );
+                          }),
+                        );
+                        Navigator.pop(panel);
+                      },
+              ),
+              Expanded(
+                child: CompactTipPages(
+                  tips: tips,
+                  active: id!,
+                  names: prefs.showTipNames,
+                  onSelect: (tip) => Navigator.pop(panel, tip),
+                  page: tips.indexWhere((t) => t.id == id) ~/ 6,
+                  onPage: (_) {},
+                  revision: 0,
+                ),
+              ),
+            ],
           ),
-          Expanded(
-            child: CompactTipPages(
-              tips: tips,
-              active: id!,
-              names: prefs.showTipNames,
-              onSelect: (tip) => Navigator.pop(panel, tip),
-              page: tips.indexWhere((t) => t.id == id) ~/ 6,
-              onPage: (_) {},
-              revision: 0,
-            ),
-          ),
-        ],
-      )),
+        );
+      }),
     );
     if (!mounted || selected == null) return;
     if (identical(selected, openLibrary)) return _pickTip();
@@ -832,7 +855,7 @@ class _HybridEditorState extends State<HybridEditor>
         if (reason == null && tip.id != active?.id && tip.id != nativeWash.id)
           tip,
     ];
-    Widget tile({
+    Widget tile(BuildContext slot, {
       required Key key,
       required bool selected,
       required String name,
@@ -851,7 +874,7 @@ class _HybridEditorState extends State<HybridEditor>
           child: GestureDetector(
             key: key,
             behavior: HitTestBehavior.opaque,
-            onTap: selected ? () => _compactTips(groupTip) : select,
+            onTap: selected ? () => _compactTips(groupTip, slot) : select,
             onLongPressStart: (_) {
               _tipDrag.reset();
               _closeOnRelease = selected && _rails;
@@ -953,9 +976,9 @@ class _HybridEditorState extends State<HybridEditor>
                     key: const ValueKey('adaptive-tip-shelf'),
                     scrollDirection: axis,
                     itemCount: shelf.length + 2,
-                    itemBuilder: (context, index) {
+                    itemBuilder: (_, index) => Builder(builder: (context) {
                       if (index == 0) {
-                        return tile(
+                        return tile(context,
                           key: const ValueKey('hybrid-pen'),
                           selected: _tool == _Tool.pen,
                           name: _Tool.pen.label,
@@ -968,7 +991,7 @@ class _HybridEditorState extends State<HybridEditor>
                         );
                       }
                       if (index == 1) {
-                        return tile(
+                        return tile(context,
                           key: const ValueKey('hybrid-wash'),
                           selected: _tool == _Tool.wash,
                           groupTip: nativeWash.id,
@@ -982,7 +1005,7 @@ class _HybridEditorState extends State<HybridEditor>
                         );
                       }
                       final tip = shelf[index - 2];
-                      return tile(
+                      return tile(context,
                         key: ValueKey('adaptive-quick-${tip.id}'),
                         selected: active?.id == tip.id,
                         groupTip: tip.id,
@@ -994,7 +1017,7 @@ class _HybridEditorState extends State<HybridEditor>
                           height: 36,
                         ),
                       );
-                    },
+                    }),
                   ),
                 ),
                 IconButton(
