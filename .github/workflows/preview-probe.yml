@@ -1,0 +1,27 @@
+name: Shared canvas preview qualification
+on:
+  push:
+    branches: [ci/world-preview-check]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+      - name: Exercise both gallery routes
+        env:
+          CANVAS_CAPTURE: '1'
+        run: flutter test --no-pub -j 1 -r expanded test/hybrid_views_test.dart test/canvas_views_test.dart test/preview_touch_test.dart test/preview_bridge_test.dart test/canvas_rotation_test.dart test/world_pad_test.dart
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: canvas-preview
+          path: |
+            /tmp/wh-preview.png
+            /tmp/ts-views-preview.png
+          retention-days: 2
