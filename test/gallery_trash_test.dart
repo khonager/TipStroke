@@ -120,16 +120,18 @@ void main() {
         await t.pump(const Duration(milliseconds: 40));
       }
 
-      Future<void> ready() async {
+      Future<void> ready({bool requireGrid = true}) async {
         await t.pump();
         for (
           var i = 0;
           i < 400 &&
-              (find.byType(GridView).evaluate().isEmpty ||
+              ((requireGrid && find.byType(GridView).evaluate().isEmpty) ||
                   find.byType(LinearProgressIndicator).evaluate().isNotEmpty);
           i++
         )
           await cycle();
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(find.byType(MaterialBanner), findsNothing);
         await t.pumpAndSettle();
       }
 
@@ -245,20 +247,32 @@ void main() {
       await transition();
       await ready();
       expect(find.byTooltip('Restore Trash 1'), findsOneWidget);
+      final survivors = await t.runAsync(() async {
+        final active = await store.list();
+        expect(active.where((p) => p.name == 'Trash 0'), hasLength(1));
+        expect(active, hasLength(9));
+        expect(await store.list(trash: true), hasLength(15));
+        return active.map((p) => p.id).toSet();
+      });
+      expect(survivors, isNotNull);
       await t.tap(find.text('Empty Trash'));
       await transition();
       await t.tap(find.widgetWithText(FilledButton, 'Empty Trash'));
       await transition();
-      for (
-        var i = 0;
-        i < 100 && find.text('Trash is empty').evaluate().isEmpty;
-        i++
-      )
-        await cycle();
+      // The outgoing cards stay visible through purge, layout save and
+      // reload. Wait for the same idle signal as Restore. Empty has no grid.
+      await ready(requireGrid: false);
       expect(find.text('Trash is empty'), findsOneWidget);
       await t.runAsync(() async {
         expect(await store.list(trash: true), isEmpty);
         expect(await store.list(), hasLength(9));
+        final reopened = GalleryStore(store.root);
+        await reopened.initialize();
+        expect(await reopened.list(trash: true), isEmpty);
+        expect(
+          (await reopened.list()).map((p) => p.id),
+          unorderedEquals(survivors!),
+        );
       });
       await t.pumpWidget(const SizedBox.shrink());
     },
