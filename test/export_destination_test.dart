@@ -411,7 +411,9 @@ void main() {
         1000,
       );
       final scroll = t.state<ScrollableState>(
-        find.descendant(of: grid, matching: find.byType(Scrollable)),
+        find.descendant(of: grid, matching: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        )),
       );
       scroll.position.jumpTo(scroll.position.maxScrollExtent);
       await t.pumpAndSettle();

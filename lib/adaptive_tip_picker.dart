@@ -8,6 +8,7 @@ import 'brush_preferences.dart';
 import 'brush_specimen.dart';
 import 'editor_chrome.dart';
 import 'tip_icon.dart';
+import 'tip_search.dart';
 import 'world/world_book.dart';
 
 /// A read-only snapshot. Pixel owns the library and its settings. Each
@@ -15,6 +16,7 @@ import 'world/world_book.dart';
 class AdaptiveTips {
   AdaptiveTips._(this.rows, this.preferences);
   final BrushPreferences preferences;
+  late final search = TipSearch(preferences, rows.map((row) => row.$1));
   final List<(LibraryBrush, String?)> rows;
 
   // Keep Pixel's ordering and hidden-tip preferences. Only offer groups
@@ -111,11 +113,12 @@ class _AdaptiveTipPickerState extends State<AdaptiveTipPicker> {
                 if (library == null) {
                   return const Center(child: CircularProgressIndicator());
                 }
+                final matching = library.search.matches(_query).toSet();
                 final rows = [
                   for (final available in [true, false])
                     for (final row in library.rows)
                       if ((row.$2 == null) == available &&
-                          row.$1.name.toLowerCase().contains(_query))
+                          matching.contains(row.$1.id))
                         row,
                 ];
                 if (rows.isEmpty)
@@ -138,10 +141,17 @@ class _AdaptiveTipPickerState extends State<AdaptiveTipPicker> {
                         ),
                       ),
                       title: Text(tip.name),
-                      subtitle: Text(
-                        reason == null
-                            ? 'Adaptive · working resolution'
-                            : 'Pixel only · $reason',
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(library.search.labels[tip.id]!),
+                          Text(
+                            reason == null
+                                ? 'Adaptive · working resolution'
+                                : 'Pixel only · $reason',
+                          ),
+                        ],
                       ),
                       enabled: reason == null,
                       onTap: reason == null

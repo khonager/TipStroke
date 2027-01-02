@@ -11,6 +11,7 @@ import 'brush_preferences.dart';
 import 'brush_specimen.dart';
 import 'editor_chrome.dart';
 import 'tip_icon.dart';
+import 'tip_search.dart';
 
 part 'expanded_tip_groups.dart';
 part 'tip_group_editing.dart';

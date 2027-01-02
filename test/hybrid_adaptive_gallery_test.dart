@@ -181,6 +181,7 @@ void main() {
       // in the widget zone. Blocking that zone with runAsync while awaiting
       // the same futures deadlocks the fixture. Pump until installation ends.
       List<int>? saved;
+      late Set<String> seaIds;
       Future<void> install() async {
         final prefs = await BrushPreferences.load(gallery.root);
         final imported = await convertProcreate(
@@ -189,6 +190,11 @@ void main() {
               .readAsBytes(),
         );
         prefs.installCollection(imported.pack);
+        prefs.installCollection((
+          group: 'Sea study',
+          brushes: imported.pack.brushes,
+        ));
+        seaIds = prefs.categories['Sea study']!;
         await prefs.save();
         saved = await shelf.readAsBytes();
       }
@@ -198,7 +204,7 @@ void main() {
       await installing;
       await t.tap(_key('hybrid-stamp'));
       await _ready(t, _key('adaptive-search'));
-      await t.enterText(_key('adaptive-search'), 'Pair');
+      await t.enterText(_key('adaptive-search'), 'Pair Sea study');
       await _wait(
         t,
         () => find.text('Pixel only · Dual stamp').evaluate().isNotEmpty,
@@ -210,7 +216,7 @@ void main() {
       await t.tap(find.widgetWithText(ListTile, 'Pair'));
       await t.pump();
       expect(find.byType(Dialog), findsOneWidget);
-      await t.enterText(_key('adaptive-search'), 'Moving');
+      await t.enterText(_key('adaptive-search'), 'Moving Sea study');
       await t.pumpAndSettle();
       await t.tap(find.widgetWithText(ListTile, 'Moving'));
       await t.pumpAndSettle();
@@ -218,6 +224,7 @@ void main() {
       expect(_key('hybrid-opacity'), findsOneWidget);
       expect(find.textContaining('Moving · Adaptive'), findsOneWidget);
       final moving = t.widget<WorldPad>(pad).brush!.id;
+      expect(seaIds, contains(moving));
       await _wait(
         t,
         () =>
@@ -399,7 +406,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(_key('hybrid-stamp'), kind: PointerDeviceKind.mouse);
       await _ready(t, _key('adaptive-search'));
-      await t.enterText(_key('adaptive-search'), 'Moving');
+      await t.enterText(_key('adaptive-search'), 'Moving Sea study');
       await _wait(
         t,
         () => find.widgetWithText(ListTile, 'Moving').evaluate().isNotEmpty,

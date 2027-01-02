@@ -145,6 +145,11 @@ void main() {
     );
     expect(prefs.favorites.contains('ink-v1'), !favorite);
     await tap(find.byTooltip('Search tips'));
+    await t.enterText(find.byType(TextField), 'pens & pencils Ink');
+    await t.pump();
+    expect(find.textContaining('Pens & Pencils · Default'), findsWidgets);
+    await t.enterText(find.byType(TextField), '');
+    await t.pump();
     await tap(find.byTooltip('Filter tips'));
     await tap(find.widgetWithText(CheckedPopupMenuItem<String>, 'Favorites'));
     final grid = find.byType(GridView);

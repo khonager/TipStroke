@@ -196,6 +196,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
   @override
   void didUpdateWidget(ExpandedTipGroups oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _searchIndex = null;
     final navigate = widget.navigation != oldWidget.navigation;
     if (!navigate &&
         widget.infoAbove == oldWidget.infoAbove &&
@@ -235,6 +236,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
   }
 
   final flow = GlobalKey();
+  TipSearch? _searchIndex;
   final query = TextEditingController();
   bool searching = false;
   String section = '';
@@ -312,7 +314,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
     }
   }
 
-  Widget tile(String name, LibraryBrush brush) {
+  Widget tile(String name, LibraryBrush brush, {String? location}) {
     final deleting = edit.mode == TipLibraryEdit.deleteTips;
     final picking = edit.choosingTips || deleting;
     final selected = picking
@@ -347,7 +349,23 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
         },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 5),
-          child: Column(
+          child: location != null
+              ? Row(children: [
+                  SizedBox(width: 64, child: sample),
+                  const SizedBox(width: 8),
+                  Expanded(child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(brush.name, style: const TextStyle(color: Colors.white)),
+                        Text(location, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                      ],
+                    ),
+                  )),
+                ])
+              : Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Flexible(child: sample),
@@ -661,7 +679,11 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
           );
     final filter = query.text.trim().toLowerCase();
     final results = <String, String>{};
-    if (searching) {
+    final index = searching
+        ? (_searchIndex ??= TipSearch(data.library, data.visible.values))
+        : null;
+    if (index != null) {
+      final matching = index.matches(filter).toSet();
       final allowed = section.isEmpty
           ? null
           : data.library.brushesIn(section).map((b) => b.id).toSet();
@@ -670,11 +692,7 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
         for (final id in data.rows[name]!.where(shows)) {
           final brush = data.visible[id];
           if (brush == null || allowed?.contains(id) == false) continue;
-          final author = brush.source['author'] ?? '';
-          if (!'${data.library.groupLabel(name)} ${brush.name} ${brush.style.label} $author'
-              .toLowerCase()
-              .contains(filter))
-            continue;
+          if (!matching.contains(id)) continue;
           if (!results.containsKey(id) || name == data.activeRow)
             results[id] = name;
         }
@@ -797,7 +815,10 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                                   IconButton(
                                     tooltip: 'Search tips',
                                     onPressed: () =>
-                                        setState(() => searching = true),
+                                        setState(() {
+                                          _searchIndex = null;
+                                          searching = true;
+                                        }),
                                     icon: const TipIcon(Icons.search),
                                   ),
                                   originMenu(),
@@ -877,16 +898,17 @@ class _ExpandedGroupsState extends State<ExpandedTipGroups> {
                           else
                             GridView.builder(
                               gridDelegate:
-                                  const SliverGridDelegateWithMaxCrossAxisExtent(
-                                    maxCrossAxisExtent: 115,
-                                    mainAxisExtent: 62,
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 1,
+                                    mainAxisExtent: 28 + MediaQuery.textScalerOf(context).scale(34),
                                   ),
                               itemCount: matches.length,
-                              itemBuilder: (_, index) {
-                                final entry = matches[index];
+                              itemBuilder: (_, i) {
+                                final entry = matches[i];
                                 return tile(
                                   entry.value,
                                   data.visible[entry.key]!,
+                                  location: index!.labels[entry.key],
                                 );
                               },
                             ),
