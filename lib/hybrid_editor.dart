@@ -711,41 +711,34 @@ class _HybridEditorState extends State<HybridEditor>
         return anchoredTipPanel(
           p: vertical ? Offset(edge.dx, center.dy) : Offset(center.dx, edge.dy),
           vertical: vertical,
-          content: (_, _, _, _, _) => Column(
-            children: [
-              CompactTipHeader(
-                name: prefs.groupLabel(group),
-                expand: () => Navigator.pop(panel, openLibrary),
-                onRename: !prefs.categories.containsKey(group)
-                    ? null
-                    : (next) {
-                        prefs.renameCategory(group, next);
-                        setState(() => _library = AdaptiveTips.from(prefs));
-                        unawaited(
-                          prefs.save().catchError((Object _) {
-                            if (mounted)
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Could not save tip changes.'),
-                                ),
-                              );
-                          }),
-                        );
-                        Navigator.pop(panel);
-                      },
-              ),
-              Expanded(
-                child: CompactTipPages(
-                  tips: tips,
-                  active: id!,
-                  names: prefs.showTipNames,
-                  onSelect: (tip) => Navigator.pop(panel, tip),
-                  page: tips.indexWhere((t) => t.id == id) ~/ 6,
-                  onPage: (_) {},
-                  revision: 0,
-                ),
-              ),
-            ],
+          content: (_, _, _, _, _) => CompactTipPopup(
+            group: group,
+            name: prefs.groupLabel(group),
+            expand: () => Navigator.pop(panel, openLibrary),
+            onRename: !prefs.categories.containsKey(group)
+                ? null
+                : (next) {
+                    prefs.renameCategory(group, next);
+                    setState(() => _library = AdaptiveTips.from(prefs));
+                    unawaited(
+                      prefs.save().catchError((Object _) {
+                        if (mounted)
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Could not save tip changes.'),
+                            ),
+                          );
+                      }),
+                    );
+                    Navigator.pop(panel);
+                  },
+            tips: tips,
+            active: id!,
+            names: prefs.showTipNames,
+            onSelect: (tip) => Navigator.pop(panel, tip),
+            page: tips.indexWhere((t) => t.id == id) ~/ 6,
+            onPage: (_) {},
+            revision: 0,
           ),
         );
       }),

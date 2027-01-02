@@ -72,12 +72,13 @@ void main() {
     }
 
     Future<List<Object>> read(String name) async {
+      expect(find.byType(CompactTipPopup), findsOneWidget);
       final samples = find.descendant(of: pages, matching: find.byType(BrushSpecimen));
       await wait(() => samples.evaluate().length == 6 &&
           t.widgetList<RawImage>(find.descendant(of: pages, matching: find.byType(RawImage))).where((w) => w.image != null).length == 6, 'specimens $name');
       final surface = find.ancestor(of: pages, matching: find.byWidgetPredicate(
         (w) => w is Material && w.color == const Color(0xff303136))).first;
-      expect(t.getSize(surface), const Size(262,164));
+      expect(t.getSize(surface), compactTipSize);
       expect(t.widget<CompactTipPages>(pages).tips.map((b) => b.id), orderedEquals(ids));
       final pointer = find.ancestor(of: surface, matching: find.byWidgetPredicate(
         (w) => w is CustomPaint && w.foregroundPainter != null)).first;

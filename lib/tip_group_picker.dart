@@ -305,33 +305,88 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
               )
             : IgnorePointer(
                 ignoring: outgoing != null,
-                child: compactGroup(context, reduceMotion),
+                child: compactGroup(),
               ),
       ),
     );
   }
 
-  Widget compactGroup(BuildContext context, bool reduceMotion) {
+  Widget compactGroup() {
     final picker = outgoing ?? widget;
+    return CompactTipPopup(
+      group: picker.groupData.activeRow,
+      name: picker.name,
+      tips: picker.tips,
+      page: picker.page,
+      active: picker.active,
+      names: picker.groupData.names,
+      onSelect: picker.onSelect,
+      onPage: picker.onPage,
+      revision: picker.revision,
+      onRename: picker.groupData.named
+          ? (next) => picker.groupData.rename(picker.name, next)
+          : null,
+      expand: picker.groupData.toggle,
+      contentSlide: contentSlide,
+    );
+  }
+}
+
+/// Shared compact chooser. Editors supply only the eligible recipes and
+/// commands to apply a choice, persist edits or open the full library.
+class CompactTipPopup extends StatelessWidget {
+  const CompactTipPopup({
+    super.key,
+    required this.group,
+    required this.name,
+    required this.tips,
+    required this.page,
+    required this.active,
+    required this.names,
+    required this.onSelect,
+    required this.onPage,
+    required this.revision,
+    required this.onRename,
+    required this.expand,
+    this.contentSlide = Offset.zero,
+  });
+  final String group, name, active;
+  final List<LibraryBrush> tips;
+  final int page, revision;
+  final bool names;
+  final ValueChanged<LibraryBrush> onSelect;
+  final ValueChanged<int> onPage;
+  final ValueChanged<String>? onRename;
+  final VoidCallback expand;
+  final Offset contentSlide;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final pages = CompactTipPages(
-      key: ValueKey(picker.groupData.activeRow),
-      tips:picker.tips, page:picker.page, active:picker.active, names:picker.groupData.names,
-      onSelect:picker.onSelect, onPage:picker.onPage, revision:picker.revision,
+      key: ValueKey(group),
+      tips: tips,
+      page: page,
+      active: active,
+      names: names,
+      onSelect: onSelect,
+      onPage: onPage,
+      revision: revision,
     );
     return Column(
       children: [
         CompactTipHeader(
-          key: ValueKey('title-${picker.groupData.activeRow}'),
-          name: picker.name,
-          onRename: picker.groupData.named ? (next) => picker.groupData.rename(picker.name, next) : null,
-          expand: picker.groupData.toggle,
+          key: ValueKey('title-${group}'),
+          name: name,
+          onRename: onRename,
+          expand: expand,
         ),
         Expanded(
           child: ClipRect(
             child: reduceMotion
                 ? pages
                 : AnimatedSwitcher(
-                    duration: _switchDuration,
+                    duration: _TipGroupPickerState._switchDuration,
                     switchInCurve: Curves.easeOutCubic,
                     switchOutCurve: Curves.easeInCubic,
                     layoutBuilder: (current, previous) => Stack(

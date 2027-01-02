@@ -16,7 +16,7 @@ jobs:
       - name: Exercise both gallery routes
         env:
           CANVAS_CAPTURE: '1'
-        run: flutter test --no-pub -j 1 -r expanded test/compact_parity_test.dart test/hybrid_adaptive_gallery_test.dart test/tip_group_picker_test.dart test/tablet_panels_test.dart
+        run: flutter test --no-pub -j 1 -r expanded test/compact_parity_test.dart test/hybrid_adaptive_gallery_test.dart test/tip_group_picker_test.dart test/tablet_panels_test.dart test/hybrid_views_test.dart test/canvas_views_test.dart test/preview_touch_test.dart test/preview_bridge_test.dart test/canvas_rotation_test.dart test/world_pad_test.dart
       - uses: actions/upload-artifact@v4
         if: always()
         with:
