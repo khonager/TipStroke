@@ -464,6 +464,16 @@ void main() {
     final dynamic camera = t.state(paperSurface);
     await checkCameraSequence(t, paperSurface, (point) => camera.logical(point) as Offset,
       () => camera.zoom as double, () => capture('camera'));
+    if (captures) {
+      for (final label in ['Canvas preview', 'Hide canvas preview']) {
+        await t.tap(find.byTooltip('Canvas actions'));
+        await t.pumpAndSettle();
+        await t.ensureVisible(find.text(label));
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+        if (label == 'Canvas preview') await capture('preview');
+      }
+    }
     await capture('drawing');
     await t.tap(find.bySemanticsIdentifier('editor-layers'));
     await t.pumpAndSettle();

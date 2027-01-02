@@ -275,7 +275,7 @@ void main() {
         }
       }
 
-      Future<void> stroke(double dy) async {
+      Future<void> stroke(double dy, {bool inspectLive = false}) async {
         final n = book().length;
         final center = t.getCenter(pad) + Offset(0, dy);
         final pen = await t.startGesture(
@@ -284,6 +284,29 @@ void main() {
         );
         await pen.moveTo(center + const Offset(0, 36));
         await pen.moveTo(center + const Offset(80, -20));
+        if (inspectLive) {
+          await until(() => t.state<WorldPadState>(pad).liveWashVisible, 'live wash');
+          await t.pump();
+          await shot('live-preview');
+          expect(book().length, n);
+          final boundary = t.renderObject<RenderRepaintBoundary>(
+            key('world-preview-content'),
+          );
+          final colored = await t.runAsync(() async {
+            final image = await boundary.toImage();
+            try {
+              final bytes = (await image.toByteData())!;
+              var count = 0;
+              for (var i = 0; i < bytes.lengthInBytes; i += 4) {
+                if (bytes.getUint8(i + 3) > 0 && bytes.getUint8(i) < 240) count++;
+              }
+              return count;
+            } finally {
+              image.dispose();
+            }
+          });
+          expect(colored, greaterThan(10));
+        }
         await pen.up();
         await until(() => book().length == n + 1, 'commit');
         await ready();
@@ -307,8 +330,54 @@ void main() {
       await open();
       await t.tap(key('hybrid-wash'));
       await t.pumpAndSettle();
-      await stroke(0);
+      Future<void> togglePreview(String label) async {
+        await t.tap(find.byTooltip('More'));
+        await t.pumpAndSettle();
+        await t.ensureVisible(find.text(label));
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+      }
+
+      await togglePreview('Canvas preview');
+      await stroke(0, inspectLive: true);
       final original = book(), before = await pixels();
+      final window = key('canvas-preview-window');
+      final dynamic preview = t.state(find.byType(WorldPreview));
+      await until(() => preview.current == true, 'whole-art preview');
+      final padState = t.state<WorldPadState>(pad);
+      final viewBefore = (padState.zoom, padState.center, original.revision);
+      final startRect = t.getRect(window);
+      await t.drag(window, const Offset(86, 95), kind: ui.PointerDeviceKind.mouse);
+      await t.pumpAndSettle();
+      expect(t.getRect(window).top, greaterThan(startRect.top));
+      final middle = t.getCenter(window);
+      final one = await t.startGesture(middle - const Offset(16,0));
+      final two = await t.startGesture(middle + const Offset(16,0));
+      await one.moveBy(const Offset(-8,0));
+      await two.moveBy(const Offset(8,0));
+      await one.up();
+      await two.up();
+      await t.pumpAndSettle();
+      expect(t.getSize(window).width, greaterThan(startRect.width));
+      expect((padState.zoom, padState.center, original.revision), viewBefore);
+      await shot('preview');
+      await t.drag(window, const Offset(410,0));
+      await t.pumpAndSettle();
+      expect(preview.hidden, isTrue);
+      final previous = preview.published;
+      await stroke(24);
+      expect(preview.published,previous);
+      final pull = await t.startGesture(t.getCenter(window));
+      await pull.moveBy(const Offset(-150,0));
+      await until(() => preview.current == true, 'fresh during edge pull');
+      await pull.up();
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Undo'));
+      await ready();
+      await until(() => preview.current == true, 'undo in preview');
+      expect(await pixels(),before);
+      await togglePreview('Hide canvas preview');
+      expect(window, findsNothing);
       await menu('Comic');
       await ready();
       expect(book(), same(original));

@@ -133,9 +133,6 @@ class TipGroupPicker extends StatefulWidget {
   final ValueChanged<int> onPage;
   final ValueChanged<LibraryBrush> onSelect;
 
-  Widget preview(LibraryBrush brush, double height) =>
-      BrushSpecimen(brush: brush, height: height, revision: revision);
-
   @override
   State<TipGroupPicker> createState() => _TipGroupPickerState();
 }
@@ -307,8 +304,8 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
           if (space.height < 100 || space.width < 144)
             return const SizedBox.shrink();
           final panel = Size(
-            math.min(262, space.width),
-            math.min(164, space.height),
+            math.min(compactTipSize.width, space.width),
+            math.min(compactTipSize.height, space.height),
           );
           final compact = rotated ? panel.flipped : panel;
           final wide = widget.expanded;
@@ -360,13 +357,8 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
                   foregroundPainter: _Pointer(p - Offset(x, y), vertical),
                   child: RotatedBox(
                     quarterTurns: widget.turns,
-                    child: Material(
+                    child: tipPanelSurface(
                       key: widget.panel,
-                      color: const Color(0xff303136),
-                      elevation: 4,
-                      shadowColor: const Color(0x55000000),
-                      borderRadius: BorderRadius.circular(15),
-                      clipBehavior: Clip.antiAlias,
                       child: wide
                           ? ExpandedTipGroups(
                               data: widget.groupData,
@@ -398,7 +390,7 @@ class _TipGroupPickerState extends State<TipGroupPicker> {
     final pages = CompactTipPages(
       key: ValueKey(picker.groupData.activeRow),
       tips:picker.tips, page:picker.page, active:picker.active, names:picker.groupData.names,
-      onSelect:picker.onSelect, onPage:picker.onPage, preview:picker.preview,
+      onSelect:picker.onSelect, onPage:picker.onPage, revision:picker.revision,
     );
     return Column(
       children: [
@@ -540,18 +532,30 @@ class _CompactTipHeaderState extends State<CompactTipHeader> {
   }
 }
 
+const compactTipSize = Size(262, 164);
+
+Material tipPanelSurface({Key? key, required Widget child}) => Material(
+  key: key,
+  color: const Color(0xff303136),
+  elevation: 4,
+  shadowColor: const Color(0x55000000),
+  borderRadius: BorderRadius.circular(15),
+  clipBehavior: Clip.antiAlias,
+  child: child,
+);
+
 /// Shared six-tip selector. The host supplies eligible recipes and owns edits.
 class CompactTipPages extends StatefulWidget {
   const CompactTipPages({super.key, required this.tips, required this.active,
     required this.names, required this.onSelect, required this.page,
-    required this.onPage, required this.preview});
+    required this.onPage, required this.revision});
   final List<LibraryBrush> tips;
   final String active;
   final bool names;
   final int page;
   final ValueChanged<int> onPage;
   final ValueChanged<LibraryBrush> onSelect;
-  final Widget Function(LibraryBrush, double) preview;
+  final int revision;
   @override
   State<CompactTipPages> createState() => _CompactTipPagesState();
 }
@@ -631,7 +635,7 @@ class _CompactTipPagesState extends State<CompactTipPages> {
                       ? Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Flexible(child: widget.preview(brush, 23)),
+                            Flexible(child: BrushSpecimen(brush: brush, height: 23, revision: widget.revision)),
                             Flexible(
                               child: ExcludeSemantics(
                                 child: SizedBox(
@@ -642,7 +646,7 @@ class _CompactTipPagesState extends State<CompactTipPages> {
                             ),
                           ],
                         )
-                      : widget.preview(brush, 28),
+                      : BrushSpecimen(brush: brush, height: 28, revision: widget.revision),
                 ),
               ),
             ),
