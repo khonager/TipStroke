@@ -59,7 +59,7 @@ void main() {
     Future<List<Object>> read(String name) async {
       final samples = find.descendant(of: pages, matching: find.byType(BrushSpecimen));
       await wait(() => samples.evaluate().length == 2 &&
-          t.stateList(samples).every((dynamic s) => s.image != null), 'specimens $name');
+          t.widgetList<RawImage>(find.descendant(of: pages, matching: find.byType(RawImage))).where((w) => w.image != null).length == 2, 'specimens $name');
       final surface = find.ancestor(of: pages, matching: find.byWidgetPredicate(
         (w) => w is Material && w.color == const Color(0xff303136))).first;
       expect(t.getSize(surface), const Size(262,164));
