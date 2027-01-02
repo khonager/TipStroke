@@ -275,7 +275,7 @@ void main() {
         }
       }
 
-      Future<void> stroke(double dy) async {
+      Future<void> stroke(double dy, {bool inspectLive = false}) async {
         final n = book().length;
         final center = t.getCenter(pad) + Offset(0, dy);
         final pen = await t.startGesture(
@@ -284,6 +284,29 @@ void main() {
         );
         await pen.moveTo(center + const Offset(0, 36));
         await pen.moveTo(center + const Offset(80, -20));
+        if (inspectLive) {
+          await until(() => t.state<WorldPadState>(pad).liveWashVisible, 'live wash');
+          await t.pump();
+          await shot('live-preview');
+          expect(book().length, n);
+          final boundary = t.renderObject<RenderRepaintBoundary>(
+            key('world-preview-content'),
+          );
+          final colored = await t.runAsync(() async {
+            final image = await boundary.toImage();
+            try {
+              final bytes = (await image.toByteData())!;
+              var count = 0;
+              for (var i = 0; i < bytes.lengthInBytes; i += 4) {
+                if (bytes.getUint8(i + 3) > 0 && bytes.getUint8(i) < 240) count++;
+              }
+              return count;
+            } finally {
+              image.dispose();
+            }
+          });
+          expect(colored, greaterThan(10));
+        }
         await pen.up();
         await until(() => book().length == n + 1, 'commit');
         await ready();
@@ -307,8 +330,6 @@ void main() {
       await open();
       await t.tap(key('hybrid-wash'));
       await t.pumpAndSettle();
-      await stroke(0);
-      final original = book(), before = await pixels();
       Future<void> togglePreview(String label) async {
         await t.tap(find.byTooltip('More'));
         await t.pumpAndSettle();
@@ -318,6 +339,8 @@ void main() {
       }
 
       await togglePreview('Canvas preview');
+      await stroke(0, inspectLive: true);
+      final original = book(), before = await pixels();
       final window = key('canvas-preview-window');
       final dynamic preview = t.state(find.byType(WorldPreview));
       await until(() => preview.current == true, 'whole-art preview');

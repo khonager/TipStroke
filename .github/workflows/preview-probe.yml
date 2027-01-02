@@ -23,5 +23,6 @@ jobs:
           name: canvas-preview
           path: |
             /tmp/wh-preview.png
+            /tmp/wh-live-preview.png
             /tmp/ts-views-preview.png
           retention-days: 2
