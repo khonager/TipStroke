@@ -688,8 +688,9 @@ class _HybridEditorState extends State<HybridEditor>
     final selected = await showEditorPanel<Object>(
       context,
       anchor: _dockAnchor,
-      size: const Size(322, 200),
-      builder: (panel) => Column(
+      size: compactTipSize,
+      ownChrome: true,
+      builder: (panel) => tipPanelSurface(child: Column(
         children: [
           CompactTipHeader(
             name: prefs.groupLabel(group),
@@ -720,12 +721,11 @@ class _HybridEditorState extends State<HybridEditor>
               onSelect: (tip) => Navigator.pop(panel, tip),
               page: tips.indexWhere((t) => t.id == id) ~/ 6,
               onPage: (_) {},
-              preview: (b, h) =>
-                  BrushSpecimen(brush: b, height: h, revision: 0),
+              revision: 0,
             ),
           ),
         ],
-      ),
+      )),
     );
     if (!mounted || selected == null) return;
     if (identical(selected, openLibrary)) return _pickTip();
