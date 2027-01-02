@@ -361,7 +361,12 @@ void main() {
       } else {
         await t.tap(find.byKey(const ValueKey('manage-view')));
         await wait(
-          () => find.byType(BottomSheet).evaluate().isNotEmpty,
+          () =>
+              find.byType(BottomSheet).evaluate().isNotEmpty ||
+              find
+                  .byKey(const ValueKey('prototype-board'))
+                  .evaluate()
+                  .isNotEmpty,
           'page actions',
         );
         await t.pumpAndSettle();
@@ -370,6 +375,16 @@ void main() {
           expect(find.text('Page direction'), findsNothing);
       }
       if (name == 'Animation') await capture('menu');
+      if (name.startsWith('Page ') &&
+          find.byKey(const ValueKey('prototype-board')).evaluate().isNotEmpty) {
+        await t.tap(find.text(name).first);
+        await t.pumpAndSettle();
+        if (find.byKey(const ValueKey('open-screen')).evaluate().isNotEmpty) {
+          await t.tap(find.byKey(const ValueKey('open-screen')));
+          await t.pumpAndSettle();
+        }
+        return;
+      }
       final target = find.text(name).last;
       for (int i = 0; i < 6 && find.text(name).evaluate().isEmpty; i++) {
         await t.drag(find.byType(BottomSheet).last, const Offset(0, -240));
@@ -380,6 +395,18 @@ void main() {
       await t.tap(target);
       await t.pump();
       await t.pump(const Duration(milliseconds: 400));
+      if (name == 'Prototype') {
+        await wait(
+          () => find
+              .byKey(const ValueKey('prototype-board'))
+              .evaluate()
+              .isNotEmpty,
+          'spatial board',
+        );
+        await t.pumpAndSettle();
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+      }
     }
 
     DrawingPage page() => t.widget<DrawingPage>(find.byType(DrawingPage));
@@ -495,7 +522,34 @@ void main() {
       'storyboard',
     );
     await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('prototype-board')), findsOneWidget);
+    expect(find.byType(ListTile).hitTestable(), findsNothing);
+    final thumbs = find.descendant(
+      of: find.byKey(const ValueKey('prototype-board')),
+      matching: find.byType(RawImage),
+    );
+    await wait(
+      () =>
+          t
+              .widgetList<RawImage>(thumbs)
+              .where((image) => image.image != null)
+              .length ==
+          2,
+      'both saved covers',
+    );
     await capture('storyboard');
+    final bookOnBoard = page().book!;
+    final firstId = bookOnBoard.currentId;
+    for (final (direction, position) in [('later', 1), ('earlier', 0)]) {
+      await t.tap(find.byTooltip('Move $direction'));
+      await wait(
+        () =>
+            bookOnBoard.selected == position &&
+            find.byType(LinearProgressIndicator).evaluate().isEmpty,
+        'board reorder $direction',
+      );
+      expect(bookOnBoard.currentId, firstId);
+    }
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     final phoneFirst = editorDocument(t);

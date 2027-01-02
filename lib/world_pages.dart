@@ -146,7 +146,7 @@ extension WorldPages on PrototypeProject {
       await initialize(folder);
       await _edit((d) {
         d.pages.add(
-          PrototypePage(id, 'Page ${d.pages.length + 1}', Offset.zero, []),
+          PrototypePage(id, 'Page ${d.pages.length + 1}', d.nextScreen, []),
         );
         d._world!.current = id;
       });

@@ -136,8 +136,9 @@ extension _CanvasViews on _DrawingPageState {
     if (choice == null ||
         !mounted ||
         exiting ||
-        choice == (active?.name ?? 'drawing'))
+        (choice != 'prototype' && choice == (active?.name ?? 'drawing')))
       return;
+    String? follow;
     final key = choice.split(':').last;
     try {
       if (choice == 'arrange') return await _managePages();
@@ -228,10 +229,7 @@ extension _CanvasViews on _DrawingPageState {
       if (choice == 'add' || choice.startsWith('remove:')) {
         if (choice == 'add') {
           final count = board.pages.length;
-          await board.add(
-            'Page ${count + 1}',
-            Offset((count % 6) * 280.0, (count ~/ 6) * 460.0),
-          );
+          await board.add('Page ${count + 1}', board.nextScreen);
         } else {
           await board.remove(key);
           session.history.forget(key);
@@ -260,6 +258,19 @@ extension _CanvasViews on _DrawingPageState {
         }
       } else if (choice.startsWith('start:')) {
         await board.setStart(key);
+      } else if (choice == 'storyboard' || choice == 'prototype') {
+        if (board.mode != ProjectMode.prototype)
+          await board.activate(ProjectMode.prototype);
+        timelinePreference = false;
+        doc.setOnionPreview(false);
+        session.refresh();
+        if (mounted)
+          follow = await showCanvasBoard(
+            context,
+            board,
+            pages.currentId,
+            book: pages,
+          );
       } else if (choice == 'links' || choice == 'play') {
         if (mounted)
           await Navigator.push(
@@ -290,5 +301,6 @@ extension _CanvasViews on _DrawingPageState {
     } finally {
       if (mounted && turningPage) setState(() => turningPage = false);
     }
+    if (mounted && follow != null) await _chooseView(follow);
   }
 }

@@ -95,116 +95,139 @@ extension _HybridViews on _HybridEditorState {
         : 'Playback uses the original view frame. PNG exports the visible canvas only.',
   );
 
-  void _views([String? choice]) => _run((book, pad) async {
-    final command = choice ?? await _viewChoices(widget.views);
-    if (!mounted ||
-        command == null ||
-        command == (widget.views?.mode?.name ?? 'drawing'))
-      return;
-    final area = pad.visibleArea;
-    final b =
-        widget.views ??
-        await WorldPages.startAt(
-          widget.directory,
-          widget.adaptive,
-          widget.title,
-          area.size * pad.zoom,
-          area.center,
-          pad.zoom,
-        );
-    if (!mounted) return;
-    widget.onViews!(b);
-    final resolved = command.startsWith('index:')
-        ? 'page:${b.pages[int.parse(command.split(':').last)].id}'
-        : command;
-    final parts = resolved.split(':'), id = parts.last;
-    final current = b.selectedWorld;
-    switch (parts.first) {
-      case 'page':
-      case 'add':
-        if (id == current) return;
-        await Future.wait([_rememberView(), _colors.flush(), _cover()]);
-        if (!mounted) return;
-        if (command == 'add') {
-          await b.addWorld((dir) async {
-            final fresh = await WorldBook.open(dir, adaptive: widget.adaptive);
-            await fresh.close();
-            await File('${dir.path}/view.json').writeAsString(
-              await _file('view.json').readAsString(),
-              flush: true,
-            );
-          });
-        } else {
-          await _checkWorld(b.worldDirectory(id), widget.adaptive);
-          await b.selectWorld(id);
-        }
-        await book.close();
-      case 'earlier':
-      case 'later':
-        await b.reorder(
-          id,
-          b.pages.indexWhere((p) => p.id == id) +
-              (parts.first == 'later' ? 1 : -1),
-        );
-      case 'start':
-        await b.setStart(id);
-      case 'dir':
-        await b.setDirection(PageLayout.values.byName(id));
-      case 'rename':
-      case 'duration':
-        final timing = command == 'duration';
-        var value = timing ? b.duration(current).toString() : b.page(id).title;
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(timing ? 'Frame duration in ms' : 'Rename page'),
-            content: TextFormField(
-              initialValue: value,
-              maxLength: timing ? 5 : 120,
-              keyboardType: timing ? TextInputType.number : TextInputType.text,
-              onChanged: (v) => value = v.trim(),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Save'),
-              ),
-            ],
-          ),
-        );
-        if (ok == true) {
-          if (timing) {
-            final ms = int.tryParse(value);
-            if (ms == null || ms < 1 || ms > 60000)
-              throw const FormatException('Enter 1 to 60000 ms.');
-            await b.setDuration(current, ms);
+  void _views([String? choice]) async {
+    String? follow;
+    await _run((book, pad) async {
+      final command = choice ?? await _viewChoices(widget.views);
+      if (!mounted ||
+          command == null ||
+          (command != 'prototype' &&
+              command == (widget.views?.mode?.name ?? 'drawing')))
+        return;
+      final area = pad.visibleArea;
+      final b =
+          widget.views ??
+          await WorldPages.startAt(
+            widget.directory,
+            widget.adaptive,
+            widget.title,
+            area.size * pad.zoom,
+            area.center,
+            pad.zoom,
+          );
+      if (!mounted) return;
+      widget.onViews!(b);
+      final resolved = command.startsWith('index:')
+          ? 'page:${b.pages[int.parse(command.split(':').last)].id}'
+          : command;
+      final parts = resolved.split(':'), id = parts.last;
+      final current = b.selectedWorld;
+      switch (parts.first) {
+        case 'page':
+        case 'add':
+          if (id == current) return;
+          await Future.wait([_rememberView(), _colors.flush(), _cover()]);
+          if (!mounted) return;
+          if (command == 'add') {
+            await b.addWorld((dir) async {
+              final fresh = await WorldBook.open(
+                dir,
+                adaptive: widget.adaptive,
+              );
+              await fresh.close();
+              await File('${dir.path}/view.json').writeAsString(
+                await _file('view.json').readAsString(),
+                flush: true,
+              );
+            });
           } else {
-            await b.renameWorld(id, value);
+            await _checkWorld(b.worldDirectory(id), widget.adaptive);
+            await b.selectWorld(id);
           }
-        }
-      case 'links':
-      case 'play':
-        await _previewPages(b, book, command == 'play');
-      default:
-        await b.activate(
-          command == 'drawing' ? null : ProjectMode.values.byName(command),
-        );
-    }
-    if (mounted) widget.onViews!(b);
-  });
+          await book.close();
+        case 'earlier':
+        case 'later':
+          await b.reorder(
+            id,
+            b.pages.indexWhere((p) => p.id == id) +
+                (parts.first == 'later' ? 1 : -1),
+          );
+        case 'start':
+          await b.setStart(id);
+        case 'dir':
+          await b.setDirection(PageLayout.values.byName(id));
+        case 'rename':
+        case 'duration':
+          final timing = command == 'duration';
+          var value = timing
+              ? b.duration(current).toString()
+              : b.page(id).title;
+          final ok = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(timing ? 'Frame duration in ms' : 'Rename page'),
+              content: TextFormField(
+                initialValue: value,
+                maxLength: timing ? 5 : 120,
+                keyboardType: timing
+                    ? TextInputType.number
+                    : TextInputType.text,
+                onChanged: (v) => value = v.trim(),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Save'),
+                ),
+              ],
+            ),
+          );
+          if (ok == true) {
+            if (timing) {
+              final ms = int.tryParse(value);
+              if (ms == null || ms < 1 || ms > 60000)
+                throw const FormatException('Enter 1 to 60000 ms.');
+              await b.setDuration(current, ms);
+            } else {
+              await b.renameWorld(id, value);
+            }
+          }
+        case 'prototype':
+        case 'storyboard':
+          if (b.mode != ProjectMode.prototype)
+            await b.activate(ProjectMode.prototype);
+          if (!mounted) return;
+          widget.onViews!(b);
+          follow = await _previewPages(b, book, false, overview: true);
+        case 'links':
+        case 'play':
+          await _previewPages(b, book, command == 'play');
+        default:
+          await b.activate(
+            command == 'drawing' ? null : ProjectMode.values.byName(command),
+          );
+      }
+      if (mounted) widget.onViews!(b);
+    });
+    if (mounted && follow != null) _views(follow);
+  }
 
-  Future<void> _previewPages(
+  Future<String?> _previewPages(
     PrototypeProject b,
     WorldBook current,
-    bool play,
-  ) async {
+    bool play, {
+    bool overview = false,
+  }) async {
+    var closed = false;
     Future<void> pending = Future.value();
-    Future<ui.Image> load(String id) {
+    Future<ui.Image> load(String id, {bool Function()? active}) {
       final result = pending.then((_) async {
+        if (closed || active?.call() == false)
+          throw StateError("Card no longer visible");
         final dir = b.worldDirectory(id);
         await _checkWorld(dir, widget.adaptive);
         final source = id == b.selectedWorld
@@ -217,7 +240,10 @@ extension _HybridViews on _HybridEditorState {
         try {
           final rect = b.frame;
           final scale =
-              math.min(1024.0, math.max(b.width, b.height).toDouble()) /
+              math.min(
+                active != null ? 240.0 : 1024.0,
+                math.max(b.width, b.height).toDouble(),
+              ) /
               rect.longestSide;
           final picture = await source.view(rect, scale);
           try {
@@ -236,6 +262,19 @@ extension _HybridViews on _HybridEditorState {
       return result;
     }
 
+    if (overview) {
+      try {
+        return await showCanvasBoard(
+          context,
+          b,
+          b.selectedWorld,
+          loadWorld: load,
+        );
+      } finally {
+        closed = true;
+        await pending;
+      }
+    }
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -250,6 +289,7 @@ extension _HybridViews on _HybridEditorState {
       ),
     );
     await pending;
+    return null;
   }
 }
 

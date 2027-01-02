@@ -115,6 +115,29 @@ void main() {
         () => t.widget<DrawingPage>(find.byType(DrawingPage)).mode == mode,
       );
       await t.pumpAndSettle();
+      if (mode == ProjectMode.prototype) {
+        final board = find.byKey(const ValueKey('prototype-board'));
+        await waitFor(t, () => board.hitTestable().evaluate().isNotEmpty);
+        final preview = find.descendant(
+          of: board,
+          matching: find.byType(RawImage),
+        );
+        await waitFor(
+          t,
+          () => t
+              .widgetList<RawImage>(preview)
+              .any((image) => image.image != null),
+        );
+        await tap(t, find.byKey(const ValueKey('open-screen')));
+        await waitFor(
+          t,
+          () => find
+              .byTooltip('Canvas actions')
+              .hitTestable()
+              .evaluate()
+              .isNotEmpty,
+        );
+      }
       expect(editorDocument(t), same(doc));
       expect(doc.vectorSource(1)!.frame().marks, hasLength(1));
     }

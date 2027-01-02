@@ -56,6 +56,28 @@ void main() {
       expect(reopened.direction, PageLayout.right);
       expect(reopened.duration(b.start), 610);
       expect(() => reopened.artwork(b.start), throwsUnsupportedError);
+      for (var n = 0; n < 3; n++) {
+        await reopened.addWorld((dir) async {
+          final page = await WorldBook.open(dir, adaptive: false);
+          await page.close();
+        });
+        await reopened.move(reopened.selectedWorld, Offset.zero);
+      }
+      final legacy = (await WorldPages.read(dir, false))!;
+      expect(legacy.pages.every((p) => p.position == Offset.zero), isTrue);
+      final fallback = legacy.resolvedOrigins;
+      expect(fallback.values.toSet(), hasLength(3));
+      await legacy.reorder(legacy.selectedWorld, 0);
+      expect(legacy.resolvedOrigins, fallback);
+      expect(fallback.values, isNot(contains(legacy.nextScreen)));
+      await legacy.move(
+        legacy.start,
+        const Offset(-84, 32),
+        resolved: fallback,
+      );
+      final arranged = (await WorldPages.read(dir, false))!;
+      expect(arranged.pages.map((p) => p.position).toSet(), hasLength(4));
+      expect(arranged.resolvedOrigins, isEmpty);
     },
   );
   testWidgets(
@@ -165,6 +187,20 @@ void main() {
         await ready();
       }
 
+      Future<void> waitForScreens() async {
+        final board = key('prototype-board');
+        await until(
+          () =>
+              find
+                  .descendant(of: board, matching: find.byType(RawImage))
+                  .evaluate()
+                  .where((e) => (e.widget as RawImage).image != null)
+                  .length ==
+              4,
+          'four native world thumbnails',
+        );
+      }
+
       Future<void> menu(String label) async {
         await ready();
         if (['Drawing', 'Animation', 'Comic', 'Prototype'].contains(label)) {
@@ -182,7 +218,20 @@ void main() {
           return;
         } else {
           await t.tap(key('manage-view'));
-          await t.pumpAndSettle();
+          if (editor().views?.mode != ProjectMode.prototype)
+            await t.pumpAndSettle();
+          if (editor().views?.mode == ProjectMode.prototype) {
+            await until(
+              () => key('prototype-board').evaluate().isNotEmpty,
+              'board',
+            );
+            await t.pumpAndSettle();
+            if (label == 'Play prototype') {
+              await t.tap(find.byTooltip(label).hitTestable().last);
+              await t.pump();
+              return;
+            }
+          }
           if (label == 'Edit links') await shot('screens');
           if (label == 'Top to bottom') await shot('menu');
           if (editor().views?.mode != ProjectMode.comic)
@@ -202,6 +251,26 @@ void main() {
         await t.tap(target);
         await t.pump();
         await t.pump(const Duration(milliseconds: 450));
+        if (label == 'Prototype') {
+          await until(
+            () => key('prototype-board').evaluate().isNotEmpty,
+            'spatial overview',
+          );
+          await t.pumpAndSettle();
+          final positions = <Offset>{};
+          for (final p in editor().views!.pages) {
+            positions.add(t.getCenter(key('view-item:${p.id}')));
+          }
+          expect(positions.length, editor().views!.pages.length);
+          await waitForScreens();
+          await shot('spatial');
+          await t.binding.handlePopRoute();
+          await ready();
+        } else if (label.startsWith('Page ') &&
+            key('open-screen').evaluate().isNotEmpty) {
+          await t.tap(key('open-screen'));
+          await t.pump();
+        }
       }
 
       Future<void> stroke(double dy) async {
@@ -392,6 +461,11 @@ void main() {
       await until(() => key('prototype-artwork').evaluate().isNotEmpty, 'link');
       await shot('links');
       await t.binding.handlePopRoute();
+      await until(
+        () => key('prototype-board').hitTestable().evaluate().isNotEmpty,
+        'links return to board',
+      );
+      await t.binding.handlePopRoute();
       await ready();
       await t.runAsync(() async {
         await b.putLink(
@@ -406,6 +480,70 @@ void main() {
           fourth,
         ]);
       });
+      await t.tap(key('manage-view'));
+      await waitForScreens();
+      final surface = key('prototype-board');
+      final card = key('view-item:$other');
+      bool boardIdle() =>
+          find.byType(LinearProgressIndicator).evaluate().isEmpty;
+      final prior = b.page(other).position;
+      final initial = t.getCenter(card);
+      final originalOrder = b.pages.map((p) => p.id).toList();
+      await t.drag(card, const Offset(0, -44));
+      await until(
+        () => b.page(other).position != prior && boardIdle(),
+        'persist dragged card',
+      );
+      final moved = b.page(other).position;
+      expect(t.getCenter(card).dy, lessThan(initial.dy));
+      expect(b.pages.map((p) => p.id), originalOrder);
+      await t.tap(find.byTooltip('Move later'));
+      await until(
+        () => b.pages[1].id == other && boardIdle(),
+        'later in order',
+      );
+      expect(b.page(other).position, moved);
+      await t.tap(find.byTooltip('Move earlier'));
+      await until(
+        () => b.pages.first.id == other && boardIdle(),
+        'earlier in order',
+      );
+      await t.tap(find.byTooltip('Fit pages'));
+      await t.pump();
+      final centerBoard = t.getCenter(surface);
+      final width = t.getSize(card).width;
+      final a = await t.startGesture(
+        centerBoard - const Offset(100, 0),
+        pointer: 86,
+      );
+      final z = await t.startGesture(
+        centerBoard + const Offset(100, 0),
+        pointer: 87,
+      );
+      await a.moveTo(centerBoard - const Offset(55, 0));
+      await z.moveTo(centerBoard + const Offset(55, 0));
+      await a.up();
+      await z.up();
+      await t.pump();
+      expect(t.getSize(card).width, lessThan(width));
+      final beforePan = t.getCenter(card);
+      await t.dragFrom(
+        t.getTopLeft(surface) + const Offset(8, 12),
+        const Offset(40, 26),
+      );
+      await t.pump();
+      expect(t.getCenter(card).dx, greaterThan(beforePan.dx));
+      expect(b.page(other).position, moved);
+      await t.tap(find.byTooltip('Fit pages'));
+      await t.pump();
+      await waitForScreens();
+      await shot('linked');
+      await t.tap(find.byTooltip('Focus screen'));
+      await t.pump();
+      expect(t.getSize(card).width, greaterThan(width));
+      await shot('focus');
+      await t.binding.handlePopRoute();
+      await ready();
       await menu('Play prototype');
       await until(() => key('prototype-artwork').evaluate().isNotEmpty, 'play');
       await t.tap(key('prototype-artwork'));
@@ -416,6 +554,11 @@ void main() {
             find.text('Page 1').evaluate().isNotEmpty &&
             key('prototype-artwork').evaluate().isNotEmpty,
         'back',
+      );
+      await t.binding.handlePopRoute();
+      await until(
+        () => key('prototype-board').hitTestable().evaluate().isNotEmpty,
+        'play returns to board',
       );
       await t.binding.handlePopRoute();
       await ready();
@@ -452,6 +595,7 @@ void main() {
         fourth,
       ]);
       expect(saved.duration(other), 475);
+      expect(saved.page(other).position, moved);
       expect(saved.targetAt(saved.start, const Offset(.5, .5)), other);
       expect(saved.direction, PageLayout.down);
       expect(saved.mode, isNull);

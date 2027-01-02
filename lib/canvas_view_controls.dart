@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'prototype_board.dart';
+
 import 'package:flutter/material.dart';
 
 import 'editor_chrome.dart';
@@ -40,6 +42,40 @@ Future<String?> chooseCanvasMode(
   ),
 );
 
+Future<String?> showCanvasBoard(
+  BuildContext context,
+  PrototypeProject board,
+  String current, {
+  PageBook? book,
+  BoardImage? loadWorld,
+}) async {
+  final order = book == null
+      ? [for (final p in board.pages) p.id]
+      : [for (var i = 0; i < book.count; i++) await book.idAt(i)];
+  if (!context.mounted) return null;
+  return showDialog<String>(
+    context: context,
+    useSafeArea: false,
+    useRootNavigator: false,
+    builder: (_) => PrototypeBoard.shared(
+      project: board,
+      current: current,
+      order: order,
+      reorder: (from, to) async {
+        if (book == null) {
+          await board.reorder(order[from], to);
+        } else {
+          final indexes = List<int>.generate(order.length, (i) => i);
+          indexes.insert(to, indexes.removeAt(from));
+          await book.edit('arrange', order: indexes);
+        }
+      },
+      palette: book?.paletteRevision,
+      loadWorld: loadWorld,
+    ),
+  );
+}
+
 /// The mode chooser never edits content. Commands here target a stable page ID.
 class CanvasViewControls extends StatelessWidget {
   const CanvasViewControls({
@@ -73,6 +109,10 @@ class CanvasViewControls extends StatelessWidget {
   PageLayout get layout => book?.layout ?? board.direction;
 
   Future<void> manage(BuildContext context) async {
+    if (links) {
+      command('storyboard');
+      return;
+    }
     final snapshot = mode;
     final items = board.pages;
     final byId = {for (final p in items) p.id: p};
@@ -121,17 +161,6 @@ class CanvasViewControls extends StatelessWidget {
                             onTap: () => choose('dir:${d.name}'),
                           ),
                       ],
-                      if (links) ...[
-                        ListTile(
-                          title: const Text('Edit links'),
-                          subtitle: Text(byId[id]!.title),
-                          onTap: () => choose('links'),
-                        ),
-                        ListTile(
-                          title: const Text('Play prototype'),
-                          onTap: () => choose('play'),
-                        ),
-                      ],
                       if (mode == ProjectMode.animation && world) ...[
                         ListTile(
                           title: const Text('Preview animation'),
@@ -155,15 +184,7 @@ class CanvasViewControls extends StatelessWidget {
                           title: Text(p.title),
                           selected: id == p.id,
                           subtitle: Text(
-                            links
-                                ? [
-                                    if (p.id == board.start) 'Start',
-                                    if (p.links.isEmpty) 'No links',
-                                    for (final target
-                                        in p.links.map((v) => v.target).toSet())
-                                      '→ ${byId[target]?.title ?? "?"}',
-                                  ].join('  ')
-                                : mode == ProjectMode.animation && world
+                            mode == ProjectMode.animation && world
                                 ? '${board.duration(p.id)} ms'
                                 : 'Position ${i + 1} of ${ordered.length}',
                           ),
@@ -185,11 +206,6 @@ class CanvasViewControls extends StatelessWidget {
                                 const PopupMenuItem(
                                   value: 'later',
                                   child: Text('Move later'),
-                                ),
-                              if (links && p.id != board.start)
-                                const PopupMenuItem(
-                                  value: 'start',
-                                  child: Text('Set as start page'),
                                 ),
                               if (!world &&
                                   p.id != PrototypeProject.anchor &&

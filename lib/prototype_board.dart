@@ -17,6 +17,10 @@ import 'prototype_links.dart';
 import 'prototype_project.dart';
 import 'tip_icon.dart';
 
+// The active predicate lets a queued thumbnail skip off-screen pages.
+// Link editing and playback request the full preview without a predicate.
+typedef BoardImage = Future<ui.Image> Function(String id, {bool Function()? active});
+
 typedef _Editor = Widget Function(GalleryProject project);
 
 void _error(BuildContext context, Object error) {
@@ -184,10 +188,29 @@ class PrototypeBoard extends StatefulWidget {
     required this.project,
     required this.editor,
     required this.preferencesRoot,
-  });
+  }) : selected = null,
+       order = null,
+       reorder = null,
+       palette = null,
+       loadWorld = null;
+  const PrototypeBoard.shared({
+    super.key,
+    required this.project,
+    required String current,
+    required this.order,
+    required this.reorder,
+    this.palette,
+    this.loadWorld,
+  }) : selected = current,
+       editor = null,
+       preferencesRoot = null;
+  final String? selected, palette;
+  final List<String>? order;
+  final Future<void> Function(int, int)? reorder;
+  final BoardImage? loadWorld;
   final PrototypeProject project;
-  final _Editor editor;
-  final Directory preferencesRoot;
+  final _Editor? editor;
+  final Directory? preferencesRoot;
   @override
   State<PrototypeBoard> createState() => _BoardState();
 }
@@ -199,13 +222,19 @@ class _BoardState extends State<PrototypeBoard> {
   @override
   void initState() {
     super.initState();
+    if (widget.selected != null) {
+      _layout.addAll(_book.resolvedOrigins);
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         recordGalleryOpen(_book.directory);
       }
     });
   }
-  late String _id = _book.start;
+
+  final _layout = <String, Offset>{};
+  late String _id = widget.selected ?? _book.start;
   PrototypePage get _page => _book.page(_id);
   int get _index => _book.pages.indexOf(_page);
   bool _saving = false;
@@ -223,7 +252,7 @@ class _BoardState extends State<PrototypeBoard> {
     final next = MediaQuery.orientationOf(context);
     final previous = _window;
     _window = next;
-    if (previous != null &&
+    if (widget.selected == null && previous != null &&
         previous != next &&
         !_saving &&
         _moving == null &&
@@ -348,7 +377,7 @@ class _BoardState extends State<PrototypeBoard> {
 
   final _revision = <String, int>{};
   Offset _pos(PrototypePage page) =>
-      page.id == _id && _moving != null ? _moving! : page.position;
+      page.id == _id && _moving != null ? _moving! : _layout[page.id] ?? page.position;
   Rect _rect(PrototypePage page) {
     final logical = _logicalRect(page);
     return (_origin + logical.topLeft * _scale) & (logical.size * _scale);
@@ -366,7 +395,7 @@ class _BoardState extends State<PrototypeBoard> {
           (_viewport.width - 36) / bounds.width,
           (_viewport.height - 36) / bounds.height,
         )
-        .clamp(.000001, 1.2);
+        .clamp(.000001, selected && widget.selected != null ? 3.0 : 1.2);
     _origin = _viewport.center(Offset.zero) - bounds.center * _scale;
   }
 
@@ -395,6 +424,11 @@ class _BoardState extends State<PrototypeBoard> {
 
   Future<void> _draw({bool fromZoom = false}) async {
     if (_saving) return;
+    if (widget.selected != null) {
+      if (ModalRoute.isCurrentOf(context) != true) return;
+      Navigator.pop(context, 'page:$_id');
+      return;
+    }
     final page = _page;
     var reopen = false;
     try {
@@ -406,7 +440,7 @@ class _BoardState extends State<PrototypeBoard> {
         page.title,
         file.modified,
         mode: _book.mode,
-        preferencesRoot: widget.preferencesRoot,
+        preferencesRoot: widget.preferencesRoot!,
         artworkRevision: file.artworkRevision,
         aspectRatio: file.aspectRatio,
       );
@@ -421,7 +455,7 @@ class _BoardState extends State<PrototypeBoard> {
           (2 * center.dx / _viewport.width - 1).clamp(-1, 1),
           (2 * center.dy / _viewport.height - 1).clamp(-1, 1),
         ),
-        builder: (_) => widget.editor(drawing),
+        builder: (_) => widget.editor!(drawing),
       );
       await Navigator.of(context).push<void>(route);
       if (!mounted) return;
@@ -462,10 +496,12 @@ class _BoardState extends State<PrototypeBoard> {
   }
 
   Future<void> _links({bool play = false}) async {
+    if (_saving || _moving != null) return;
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
         builder: (_) => PrototypeLinks(
+          worldImage: widget.loadWorld,
           project: _book,
           pageId: play ? _book.start : _id,
           play: play,
@@ -675,6 +711,7 @@ class _BoardState extends State<PrototypeBoard> {
       key: ValueKey('prototype-page:${p.id}'),
       rect: rect,
       child: GestureDetector(
+        key: widget.selected == null ? null : ValueKey('view-item:${p.id}'),
         behavior: HitTestBehavior.opaque,
         onTap: () => chosen
             ? _draw()
@@ -692,6 +729,8 @@ class _BoardState extends State<PrototypeBoard> {
                   height: _titleHeight,
                   child: Row(
                     children: [
+                      if (widget.order case final order?)
+                        Text('${order.indexOf(p.id)+1}  ',style:TextStyle(color:accent,fontWeight:FontWeight.bold)),
                       if (_book.start == p.id)
                         TipIcon(Icons.flag, size: 16, color: accent)
                       else
@@ -739,7 +778,10 @@ class _BoardState extends State<PrototypeBoard> {
                           borderRadius: BorderRadius.circular(8),
                           child: RotatedBox(
                             quarterTurns: _turned.contains(p.id) ? 1 : 0,
-                            child: PrototypeThumbnail(
+                            child: widget.loadWorld != null
+                                ? _WorldCard(key: ValueKey(p.id), load: (active) => widget.loadWorld!(p.id,active:active))
+                                : PrototypeThumbnail(
+                              palette: widget.palette,
                               key: ValueKey((p.id, rev, alternate)),
                               artwork: _book.artwork(
                                 p.id,
@@ -801,6 +843,7 @@ class _BoardState extends State<PrototypeBoard> {
         behavior: HitTestBehavior.opaque,
         dragStartBehavior: DragStartBehavior.down,
         onScaleStart: (d) {
+          if (_saving) return;
           _abortPan = false;
           _anchor = (d.localFocalPoint - _origin) / _scale;
           _startScale = _scale;
@@ -809,15 +852,17 @@ class _BoardState extends State<PrototypeBoard> {
           if (!_pinch && detail && _zoomTarget != null) {
             setState(() {
               _id = _zoomTarget!;
-              _moving = _page.position;
+              _moving = _layout[_id] ?? _page.position;
             });
           }
         },
         onScaleUpdate: (d) {
+          if (_saving) return;
           if (!_pinch && d.pointerCount >= 2) {
             _pinch = true;
             _moving = null;
             _anchor = (d.localFocalPoint - _origin) / _scale;
+            _startScale = _scale;
             _zoomTarget = _at(d.localFocalPoint);
           }
           if (_moving != null) {
@@ -827,6 +872,7 @@ class _BoardState extends State<PrototypeBoard> {
           }
         },
         onScaleEnd: (d) {
+          if (_saving) return;
           final at = _moving;
           if (_abortPan) {
             setState(() => _moving = null);
@@ -834,7 +880,10 @@ class _BoardState extends State<PrototypeBoard> {
           }
           if (at != null) {
             final id = _id;
-            _save(() => _book.move(id, at));
+            _save(() async {
+              await _book.move(id, at, resolved: _layout);
+              _layout.clear();
+            });
           } else if (_pinch && _scale > _startScale * 1.04) {
             _zoomIn(_zoomTarget);
           }
@@ -910,8 +959,8 @@ class _BoardState extends State<PrototypeBoard> {
     final data = await _book.drawing(page?.id ?? comic!.currentId);
     if (!mounted) return;
     final project = GalleryProject(data.directory, page?.title ?? _book.title, data.modified,
-      book: comic, mode: _book.mode, preferencesRoot: widget.preferencesRoot);
-    await Navigator.of(context).push<void>(DrawingRoute(builder: (_) => widget.editor(project)));
+      book: comic, mode: _book.mode, preferencesRoot: widget.preferencesRoot!);
+    await Navigator.of(context).push<void>(DrawingRoute(builder: (_) => widget.editor!(project)));
     for (final p in _book.pages) {
       _revision[p.id] = (_revision[p.id] ?? 0) + 1;
     }
@@ -953,10 +1002,147 @@ class _BoardState extends State<PrototypeBoard> {
     )),
   );
 
+  Widget _shared() {
+    final order = widget.order!;
+    final i = order.indexOf(_id);
+    void exit(String action) {
+      if (!_saving &&
+          _moving == null &&
+          ModalRoute.isCurrentOf(context) == true)
+        Navigator.pop(context, action);
+    }
+
+    void shift(int delta) {
+      if (_saving || _moving != null) return;
+      _save(() async {
+        await widget.reorder!(i, i + delta);
+        order.insert(i + delta, order.removeAt(i));
+      });
+    }
+
+    return Scaffold(
+      backgroundColor: canvasDesk,
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: const Text(
+          'Storyboard',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+
+        actions: [
+          IconButton(
+            tooltip: 'Fit pages',
+            onPressed: () => setState(_fit),
+            icon: const TipIcon(Icons.fit_screen),
+          ),
+          IconButton(
+            tooltip: 'Add screen',
+            onPressed: () => exit('add'),
+            icon: const TipIcon(Icons.add),
+          ),
+          IconButton(
+            tooltip: 'Play prototype',
+            onPressed: () => _links(play: true),
+            icon: const TipIcon(Icons.play_arrow_rounded),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: AbsorbPointer(
+                absorbing: _saving,
+                child: LayoutBuilder(builder: _board),
+              ),
+            ),
+            SizedBox(
+              height: 2,
+              child: _saving ? const LinearProgressIndicator() : null,
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: 'Focus screen',
+                  onPressed: () => setState(() => _fit(selected: true)),
+                  icon: const TipIcon(Icons.center_focus_strong),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Move earlier',
+                  onPressed: i > 0 && !_saving ? () => shift(-1) : null,
+                  icon: const TipIcon(Icons.arrow_back),
+                ),
+                Flexible(
+                  child: Text(
+                    'Order  ${i + 1} / ${order.length}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Move later',
+                  onPressed: i + 1 < order.length && !_saving
+                      ? () => shift(1)
+                      : null,
+                  icon: const TipIcon(Icons.arrow_forward),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    key: const ValueKey('open-screen'),
+                    onPressed: () => exit('page:$_id'),
+                    icon: const TipIcon(Icons.edit_outlined),
+                    label: Text(
+                      _page.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => _links(),
+                  icon: const TipIcon(Icons.link),
+                  label: const Text('Edit links'),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'Options for ${_page.title}',
+                  onSelected: (a) => exit('$a:$_id'),
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'rename',
+                      child: Text('Rename screen'),
+                    ),
+                    if (_id != _book.start)
+                      const PopupMenuItem(
+                        value: 'start',
+                        child: Text('Set as start page'),
+                      ),
+                    if (widget.loadWorld == null &&
+                        _id != PrototypeProject.anchor &&
+                        _id != widget.selected)
+                      const PopupMenuItem(
+                        value: 'remove',
+                        child: Text('Remove screen'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
-    child: _book.mode == ProjectMode.comic || _book.mode == ProjectMode.animation
+    child: widget.selected != null ? _shared() : _book.mode == ProjectMode.comic || _book.mode == ProjectMode.animation
         ? _desk(_book.mode == ProjectMode.comic)
         : Scaffold(
       backgroundColor: canvasDesk,
@@ -1059,7 +1245,8 @@ class _BoardState extends State<PrototypeBoard> {
 }
 
 class PrototypeThumbnail extends StatefulWidget {
-  const PrototypeThumbnail({super.key, required this.artwork});
+  const PrototypeThumbnail({super.key, required this.artwork, this.palette});
+  final String? palette;
   final File artwork;
   @override
   State<PrototypeThumbnail> createState() => _PageImageState();
@@ -1080,7 +1267,8 @@ class _PageImageState extends State<PrototypeThumbnail> {
       final file = widget.artwork;
       final manifest = await galleryManifest(file);
       if (!mounted) return;
-      final bytes = await cachedGalleryCover(file, manifest.revision, null);
+      final bytes = await cachedGalleryCover(file, manifest.revision, widget.palette)
+          ?? (widget.palette == 'initial' ? await cachedGalleryCover(file, manifest.revision, null) : null);
       if (!mounted || bytes == null) return;
       final image = await decodeImageFromList(bytes);
       if (!mounted) {
@@ -1229,4 +1417,47 @@ class _Plan extends CustomPainter {
 
   @override
   bool shouldRepaint(_Plan old) => true;
+}
+
+class _WorldCard extends StatefulWidget {
+  const _WorldCard({super.key, required this.load});
+  final Future<ui.Image> Function(bool Function()) load;
+  @override
+  State<_WorldCard> createState() => _WorldCardState();
+}
+
+class _WorldCardState extends State<_WorldCard> {
+  ui.Image? image;
+  bool failed = false;
+  @override
+  void initState() {
+    super.initState();
+    widget
+        .load(() => mounted)
+        .then(
+          (value) {
+            if (!mounted) {
+              value.dispose();
+              return;
+            }
+            setState(() => image = value);
+          },
+          onError: (Object e) {
+            if (mounted) setState(() => failed = true);
+          },
+        );
+  }
+
+  @override
+  void dispose() {
+    image?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => failed
+      ? const Icon(Icons.broken_image_outlined, color: Colors.black54)
+      : image == null
+      ? const Icon(Icons.hourglass_empty, color: Colors.black38)
+      : RawImage(image: image, fit: BoxFit.contain);
 }

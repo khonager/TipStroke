@@ -709,7 +709,65 @@ class PrototypeProject {
   Future<void> renameProject(String title) => _edit((d) {
     d.title = _name(title);
   });
-  Future<void> move(String id, Offset at) => _edit((d) {
+
+  // Two screens across makes short stories readable on portrait phones.
+  static Offset slot(int i) => Offset(252.0 * (i % 2), 288.0 * (i ~/ 2));
+
+  // Older shared Hybrid documents gave all pages the same origin.
+  // A deterministic fallback keeps the same cards in place across reorders.
+  // Leave the original positions on disk until an explicit board move.
+  Map<String, Offset> get resolvedOrigins {
+    if (_world == null) return const {};
+    final atOrigin = pages.where((p) => p.position == Offset.zero).toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+    if (atOrigin.length < 2) return const {};
+    final occupied = pages.map((p) => p.position).toSet();
+    final result = <String, Offset>{};
+    var i = 1;
+    for (final p in atOrigin.skip(1)) {
+      while (!occupied.add(slot(i))) {
+        i++;
+      }
+      result[p.id] = slot(i++);
+    }
+    return result;
+  }
+
+  Offset get nextScreen {
+    final occupied = <int>{};
+    // A manually positioned card can overlap at most two grid positions
+    // along either axis. Avoid a quadratic scan when the story is long.
+    void reserve(Offset at) {
+      final row = (at.dy / 288).floor();
+      final bounds = (at & const Size(200, 236)).inflate(8);
+      for (var i = row * 2; i < row * 2 + 4; i++) {
+        if (i >= 0 && bounds.overlaps(slot(i) & const Size(200, 236))) {
+          occupied.add(i);
+        }
+      }
+    }
+
+    for (final p in pages) {
+      reserve(p.position);
+    }
+    for (final p in resolvedOrigins.values) {
+      reserve(p);
+    }
+    var i = 0;
+    while (occupied.contains(i)) {
+      i++;
+    }
+    return slot(i);
+  }
+
+  Future<void> move(
+    String id,
+    Offset at, {
+    Map<String, Offset> resolved = const {},
+  }) => _edit((d) {
+    for (final p in d.pages) {
+      if (resolved.containsKey(p.id)) p.position = resolved[p.id]!;
+    }
     d.page(id).position = at;
   });
   Future<void> reorder(String id, int newIndex) => _edit((d) {
