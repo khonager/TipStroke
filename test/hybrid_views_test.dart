@@ -441,6 +441,52 @@ void main() {
       expect(t.state<WorldPadState>(pad).zoom, closeTo(2, 1e-6));
       await stroke(50);
       final texture = await pixels();
+      Future<void> openLayers() async {
+        await t.tap(find.bySemanticsIdentifier('editor-layers'));
+        await until(
+          () => key('apply-planes').hitTestable().evaluate().isNotEmpty,
+          'Layers',
+        );
+        await t.pumpAndSettle();
+      }
+
+      Future<void> applyLayers() async {
+        await t.tap(key('apply-planes'));
+        await until(
+          () => key('apply-planes').evaluate().isEmpty,
+          'apply layers',
+        );
+        await ready();
+      }
+
+      await openLayers();
+      await shot('hybrid-layers');
+      await click(find.byTooltip('Hide layer 1'));
+      await click(find.byTooltip('Undo layer change'));
+      expect(find.byTooltip('Hide layer 1'), findsOneWidget);
+      await click(find.byTooltip('Redo layer change'));
+      await click(find.text('Cancel'));
+      await ready();
+      expect(await pixels(), texture);
+      await openLayers();
+      await click(find.byTooltip('Rename Pigment'));
+      await t.enterText(find.byType(TextField), 'Gouache');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      await click(key('plane-paths'));
+      await applyLayers();
+      expect(t.widget<WorldPad>(pad).wash, isFalse);
+      await stroke(-10);
+      final withLines = await pixels();
+      expect(withLines, isNot(texture));
+      await openLayers();
+      await click(find.byTooltip('Hide layer 2'));
+      await click(key('plane-pigment'));
+      await applyLayers();
+      expect(book().layers.pigment.name, 'Gouache');
+      expect(t.widget<WorldPad>(pad).brush?.name, 'Moving');
+      expect(await pixels(), texture);
+
       final sequence = [PrototypeProject.anchor, other, third];
       expect(b.pages.map((p) => p.id), sequence);
       await menu('Page 2');
@@ -451,6 +497,7 @@ void main() {
         'second page',
       );
       await ready();
+      expect(book().layers.pigment.name, 'Pigment');
       expect(await pixels(), second);
       await menu('Top to bottom');
       await ready();
@@ -678,6 +725,12 @@ void main() {
       );
       await ready();
       expect(await pixels(), texture);
+      expect(book().layers.pigment.name, 'Gouache');
+      expect(book().layers.paths.visible, isFalse);
+      await openLayers();
+      await click(find.byTooltip('Show layer 2'));
+      await applyLayers();
+      expect(await pixels(), withLines);
       await t.binding.handlePopRoute();
       await until(() => pad.evaluate().isEmpty, 'closed');
       await disposePrototypeFixture(t, root);

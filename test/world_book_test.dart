@@ -47,6 +47,87 @@ WorldStroke wet(int color, {double x = 0}) => WorldStroke(
 );
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final adaptive in [true, false]) {
+    test(
+      'Native layer appearance survives restart and never rewrites contacts ($adaptive)',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('plane-test-');
+        var book = await WorldBook.open(dir, adaptive: adaptive);
+        addTearDown(() async {
+          if (!book.isClosed) await book.close();
+          await dir.delete(recursive: true);
+        });
+        const area = Rect.fromLTWH(-64, -64, 128, 128);
+        await book.wash(wet(0xffda1040));
+        final paint = await pixels(book, area, 1);
+        await book.pen([p(0, -35), p(0, 35)], color: 0xff102030, width: 12);
+        final both = await pixels(book, area, 1);
+        expect(both, isNot(paint));
+        final generation = book.generation;
+        final hidden = book.layers.withPlane(
+          WorldPlane.paths,
+          const PlaneStyle('Contour', visible: false),
+        );
+        await book.setLayers(hidden);
+        expect(await pixels(book, area, 1), paint);
+        expect(book.generation, generation);
+        const isolated = WorldLayers(
+          paths: PlaneStyle('Contour', opacity: .5),
+          pigment: PlaneStyle('Wash', visible: false),
+        );
+        await book.setLayers(isolated);
+        final result = await pixels(book, area, 1);
+        expect(result[(64 * 128 + 64) * 4 + 3], closeTo(128, 1));
+        final file = File('${dir.path}/proof.png');
+        final out = file.openWrite();
+        try {
+          await book.export(out, area, 1);
+        } finally {
+          await out.close();
+        }
+        final codec = await instantiateImageCodec(await file.readAsBytes());
+        final image = (await codec.getNextFrame()).image;
+        try {
+          final bytes = await image.toByteData(
+            format: ImageByteFormat.rawStraightRgba,
+          );
+          expect(Uint8List.sublistView(bytes!), result);
+        } finally {
+          image.dispose();
+          codec.dispose();
+        }
+        await book.close();
+        book = await WorldBook.open(
+          dir,
+          adaptive: adaptive,
+          onStage: (s) {
+            if (s == 'layersFlushed') book.cancelPending();
+          },
+        );
+        await expectLater(
+          book.setLayers(const WorldLayers()),
+          throwsA(isA<WorldCancelled>()),
+        );
+        expect(await pixels(book, area, 1), result);
+        await book.close();
+        book = await WorldBook.open(dir, adaptive: adaptive);
+        expect(book.layers.toJson(), isolated.toJson());
+        expect(await pixels(book, area, 1), result);
+        await book.undo();
+        expect((await pixels(book, area, 1)).every((v) => v == 0), isTrue);
+        await book.setLayers(const WorldLayers());
+        expect(book.canRedo, isTrue);
+        await book.redo();
+        expect(await pixels(book, area, 1), both);
+        expect(book.length, 2);
+        await expectLater(
+          book.setLayers(const WorldLayers(paths: PlaneStyle('', opacity: 2))),
+          throwsFormatException,
+        );
+        expect(await pixels(book, area, 1), both);
+      },
+    );
+  }
   test(
     'live pigment grid samples signed cells at bounded display resolution',
     () async {

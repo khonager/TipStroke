@@ -21,6 +21,7 @@ import 'png_writer.dart';
 import 'world_index.dart';
 
 part 'world_view.dart';
+part 'world_layers.dart';
 part 'world_adaptive.dart';
 part 'export_progress.dart';
 part 'world_store.dart';
@@ -261,6 +262,7 @@ class WorldBook extends ChangeNotifier {
     final book = WorldBook._(disk);
     try {
       disk.mount(book);
+      book._layers = await WorldLayers.read(disk);
       return book;
     } catch (_) {
       await disk.release();
@@ -270,9 +272,14 @@ class WorldBook extends ChangeNotifier {
 
   // Immutable objects only. Never acquire or release an editor's lock,
   // create a checkpoint, repair a cache or publish a missing head here.
-  static Future<double?> inspectCover(Directory dir, bool adaptive,
-      Future<double?> Function(WorldBook) inspect) async {
-    final root = Directory('${dir.path}/${adaptive ? 'tip-world-adaptive-1' : 'tip-world-lab-1'}');
+  static Future<double?> inspectCover(
+    Directory dir,
+    bool adaptive,
+    Future<double?> Function(WorldBook) inspect,
+  ) async {
+    final root = Directory(
+      '${dir.path}/${adaptive ? 'tip-world-adaptive-1' : 'tip-world-lab-1'}',
+    );
     final disk = _Disk(root, 4, null, adaptive ? _Adaptive() : null)
       ..inspecting = true
       .._path = root.path;
@@ -281,12 +288,40 @@ class WorldBook extends ChangeNotifier {
       await disk._recover();
       if (disk.warning != null) return null;
       disk.mount(book);
+      book._layers = await WorldLayers.read(disk);
       if (book.paintedCells > 128) return null;
       return await inspect(book);
     } finally {
       await book.close();
     }
   }
+
+  WorldLayers _layers = const WorldLayers();
+  WorldLayers get layers => _layers;
+
+  // Keep appearance outside the contact journal: changing opacity must not
+  // overwrite redo history, resample wet pickup or change any contact seed.
+  Future<void> setLayers(WorldLayers next) => _schedule(() async {
+    final disk = _disk;
+    if (disk == null || disk.inspecting)
+      throw StateError('Requires editable world');
+    final bytes = utf8.encode(jsonEncode(next.toJson()));
+    if (bytes.length > 16384)
+      throw const FormatException('Layer name too long');
+    final checked = jsonDecode(utf8.decode(bytes)) as Map;
+    PlaneStyle.read(checked['paths']);
+    PlaneStyle.read(checked['pigment']);
+    await disk._replace(
+      disk._file('layers.json'),
+      bytes,
+      beforeRename: () {
+        disk.onStage?.call('layersFlushed');
+        _guard();
+      },
+    );
+    _layers = next;
+    _revision++;
+  });
 
   int get revision => _revision;
   bool get isClosed => _closed;
@@ -299,9 +334,10 @@ class WorldBook extends ChangeNotifier {
   // Current tree roots follow edits, recovery and undo. Pigment is
   // conservative to the outside of the occupied cells, never the paper.
   Rect? get contentBounds {
-    final lines = _index.extent;
-    final pigment =
-        (_disk?.adaptive?._index ?? _disk?.index ?? _paint.index).extent;
+    final lines = layers.paths.alpha == 0 ? null : _index.extent;
+    final pigment = layers.pigment.alpha == 0
+        ? null
+        : (_disk?.adaptive?._index ?? _disk?.index ?? _paint.index).extent;
     if (lines == null) return pigment;
     return pigment == null ? lines : lines.expandToInclude(pigment);
   }
@@ -646,9 +682,19 @@ class WorldBook extends ChangeNotifier {
     if (overview && (!adaptive || checkView == null)) {
       throw ArgumentError('Overview requires a cancellable Adaptive view');
     }
-    Future<Picture> single() => checkView == null
+    Future<Picture> single() =>
+        checkView == null &&
+            layers.paths.alpha == 1 &&
+            layers.pigment.alpha == 1
         ? view(area, density)
-        : _scene(this, area, density, cancel: checkView, overview: overview);
+        : _scene(
+            this,
+            area,
+            density,
+            cancel: checkView,
+            overview: overview,
+            rawPlanes: true,
+          );
     if (_index.length == 0) return (await single(), null);
     if (paintedCells == 0) return (null, await single());
     Picture? pigment;

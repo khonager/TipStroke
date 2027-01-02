@@ -162,6 +162,66 @@ class _Editor {
 
 void main() {
   testWidgets(
+    'Layer opacity applies once to overlapping marks, blocked ink and cancel are safe',
+    (t) async {
+      final e = await _Editor.mount(t, const Size(390, 844), adaptive: true);
+      await e.open();
+      await e.draw(const Offset(-60, 0), const Offset(60, 0));
+      await e.draw(const Offset(0, -60), const Offset(0, 60));
+      final initial = await e.alphaAt(0, 0);
+      expect(initial, 255);
+      Future<void> panel() async {
+        await t.tap(find.bySemanticsIdentifier('editor-layers'));
+        await e.wait(
+          () => find.text('Apply').hitTestable().evaluate().isNotEmpty,
+        );
+        await t.pumpAndSettle();
+      }
+
+      Future<void> apply() async {
+        await t.tap(find.text('Apply'));
+        await e.wait(
+          () =>
+              find.text('Apply').evaluate().isEmpty &&
+              !e.state.refreshing &&
+              !e.book.busy &&
+              find.byType(LinearProgressIndicator).evaluate().isEmpty,
+        );
+        await t.pumpAndSettle();
+      }
+
+      await panel();
+      final slider = find.descendant(
+        of: find.byKey(const ValueKey('plane-paths')),
+        matching: find.byType(Slider),
+      );
+      await t.tapAt(t.getCenter(slider));
+      await t.pumpAndSettle();
+      await apply();
+      expect(e.book.layers.paths.opacity, closeTo(.5, .03));
+      expect(await e.alphaAt(0, 0), closeTo(128, 7));
+      await panel();
+      await e.press('Hide layer 2');
+      await apply();
+      expect(await e.alphaAt(0, 0), 0);
+      await t.tapAt(e.center, kind: ui.PointerDeviceKind.stylus);
+      await t.pump();
+      expect(e.book.length, 2);
+      expect(e.state.pending, isFalse);
+      await e.close();
+      await e.open();
+      expect(e.book.layers.paths.visible, isFalse);
+      expect(e.book.layers.paths.opacity, closeTo(.5, .03));
+      await panel();
+      await e.press('Show layer 2');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(e.book.layers.paths.visible, isFalse);
+      await e.close();
+    },
+  );
+
+  testWidgets(
     'Adaptive shares the zoomed Pixel width preview without leaving ink',
     (t) async {
       final e = await _Editor.mount(t, const Size(430, 880), adaptive: true);
@@ -666,7 +726,15 @@ void main() {
           expect(e.state.visibleArea.size, const Size(360, 650));
           // Behind Export at the top and inside the bottom toolbar's row.
           // The pen starts outside each island and travels under the control.
-          await e.draw(const Offset(-65, -300), const Offset(-145, -300));
+          final leftEdge = t
+              .getRect(find.byTooltip('Export visible canvas'))
+              .right;
+          final rightEdge = t
+              .getRect(find.bySemanticsIdentifier('editor-layers'))
+              .left;
+          expect(rightEdge - leftEdge, greaterThan(8));
+          final gap = (leftEdge + rightEdge) / 2 - e.center.dx;
+          await e.draw(Offset(gap, -300), const Offset(-145, -300));
           await e.draw(const Offset(-110, 322), const Offset(-110, 265));
           await e.draw(const Offset(-40, -30), const Offset(40, -30));
           await e.press('Watercolor Wash');

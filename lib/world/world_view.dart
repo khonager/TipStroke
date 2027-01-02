@@ -263,6 +263,7 @@ Future<Picture> _scene(
   void Function()? cancel,
   void Function(Picture)? split,
   bool overview = false,
+  bool rawPlanes = false,
 }) async {
   if (!area.isFinite || area.isEmpty || !d.isFinite || d <= 0)
     throw ArgumentError('Invalid window');
@@ -292,16 +293,31 @@ Future<Picture> _scene(
       checkView?.call();
       _check(book, rev);
       final target = pigment == null ? c : (Canvas(pigment)..clipRect(clip));
-      if (sharedWash == null) {
-        await _paintCells(target, book, area, d, rev, cancel, pigmentPitch);
-      } else {
-        target
-          ..save()
-          ..translate(-sharedWash.x.toDouble(), -sharedWash.y.toDouble())
-          ..drawPicture(sharedWash.picture)
-          ..restore();
+      // The editor already groups each live overlay with its committed
+      // plane. Covers, play and PNG need the same operation here instead.
+      final composite = split == null && !rawPlanes;
+      final wash = composite ? book.layers.pigment.alpha : 1.0;
+      final pathsAlpha = composite ? book.layers.paths.alpha : 1.0;
+      void isolate(double alpha) => c.saveLayer(
+        clip,
+        Paint()..color = Color.fromRGBO(255, 255, 255, alpha),
+      );
+      if (wash > 0) {
+        if (wash < 1) isolate(wash);
+        if (sharedWash == null) {
+          await _paintCells(target, book, area, d, rev, cancel, pigmentPitch);
+        } else {
+          target
+            ..save()
+            ..translate(-sharedWash.x.toDouble(), -sharedWash.y.toDouble())
+            ..drawPicture(sharedWash.picture)
+            ..restore();
+        }
+        if (wash < 1) c.restore();
       }
       _check(book, rev);
+      if (pathsAlpha == 0) return recorder.endRecording();
+      if (pathsAlpha < 1) isolate(pathsAlpha);
       if (overview) {
         // The entire overview is smaller than two display tiles per axis.
         // Read each intersecting stroke once, without evicting sharp tiles.
@@ -312,6 +328,7 @@ Future<Picture> _scene(
           _check(book, rev);
           path.draw(c, area.topLeft, d);
         }
+        if (pathsAlpha < 1) c.restore();
         if (pigment != null) split!(pigment.endRecording());
         return recorder.endRecording();
       }
@@ -355,6 +372,7 @@ Future<Picture> _scene(
       }
       _check(book, rev);
       checkView?.call();
+      if (pathsAlpha < 1) c.restore();
       if (pigment != null) split!(pigment.endRecording());
       return recorder.endRecording();
     } on _Interrupted {

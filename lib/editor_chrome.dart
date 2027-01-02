@@ -213,6 +213,7 @@ class CanvasHeader extends StatelessWidget {
     required this.layerName,
     this.openLayers,
     this.layerControl,
+    this.layerAccessory,
     this.besideCamera = false,
     this.edges,
     this.colors,
@@ -284,7 +285,7 @@ class CanvasHeader extends StatelessWidget {
   final ValueListenable<int> zoomPercent;
   final ValueListenable<InkProgressState?>? inkProgress;
   final ValueChanged<BuildContext>? openLayers;
-  final Widget? layerControl;
+  final Widget? layerControl, layerAccessory;
 
   Widget _withProgress(Widget Function(InkProgressState?) build) {
     final progress = inkProgress;
@@ -349,7 +350,7 @@ class CanvasHeader extends StatelessWidget {
       final safe = edges?.safe ?? EdgeInsets.zero;
       final small = narrowHandle && width - (safe.left - safe.right).abs() < 340;
       final side = small ? 36.0 : besideCamera || width < 440 ? 40.0 : 46.0;
-      final iconLayers = compact || turns.isOdd || narrowHandle;
+      final iconLayers = compact || turns.isOdd || narrowHandle || layerAccessory != null && width < 520;
       final labelExport = (!besideCamera || spanHandle) && width >= 550 &&
           !compact && turns.isEven;
       final scaler = MediaQuery.textScalerOf(context);
@@ -478,6 +479,7 @@ class CanvasHeader extends StatelessWidget {
                   },
                 ),
               ),
+              if (layerAccessory != null) ChromeIsland(child: layerAccessory!),
               if (besideCamera && !narrowHandle)
                 const Spacer()
               else if (!narrowHandle || colors != null)

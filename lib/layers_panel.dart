@@ -1053,268 +1053,231 @@ class _LayerControlsState extends State<_LayerControls>
     final indented = doc.layerGroup(i) != null;
     final selectionLabel =
         '${selected ? 'Remove' : 'Add'} ${_rowName(i)} ${selected ? 'from' : 'to'} selection';
-    return Padding(
-      padding: EdgeInsets.fromLTRB(indented ? 16 : 6, 2, 6, 2),
-      child: Material(
-        color: selected
-            ? (floating ? AppAccents.layerSelection : scheme.secondaryContainer)
-            : (floating ? Colors.transparent : Colors.transparent),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(15),
-          side: BorderSide(
-            width: phone
-                ? 1
-                : active || selected
-                ? 2
-                : 1,
-            color: active
-                ? marker
-                : selected
-                ? dropColor
-                : phone
-                ? Colors.transparent
-                : const Color(0xff414349),
+    return _layerTile(
+      context,
+      floating: floating,
+      active: active,
+      selected: selected,
+      indented: indented,
+      onTap: !eligible
+          ? null
+          : picking
+          ? () => _finishClip(i)
+          : () => _selectRow(i),
+      children: [
+        Tooltip(
+          message: picking ? _rowName(i) : selectionLabel,
+          child: Semantics(
+            button: true,
+            label: picking ? _rowName(i) : selectionLabel,
+            child: InkWell(
+              onTap: picking ? null : () => toggleSelection(i),
+              child: SizedBox(
+                width: phone ? 64 : 46,
+                height: phone ? 62 : 48,
+                child: Center(
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      ClipRRect(
+                        key: _thumbnailKeys.putIfAbsent(
+                          doc.layerId(i),
+                          GlobalKey.new,
+                        ),
+                        borderRadius: BorderRadius.circular(4),
+                        child: LayerArtworkThumbnail(
+                          doc: doc,
+                          index: i,
+                          size: phone ? 52 : layerThumbnailSize,
+                          cache: thumbnails,
+                        ),
+                      ),
+                      if (linkedColor != null)
+                        Positioned(
+                          left: 0,
+                          bottom: 0,
+                          child: Container(
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Color(linkedColor),
+                              border: Border.all(color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      if (selected && (!phone || doc.selectedLayerCount > 1))
+                        Positioned(
+                          right: -3,
+                          bottom: -3,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: marker,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const TipIcon(
+                              Icons.check,
+                              size: 13,
+                              color: Color(0xff201c1b),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: !eligible
-              ? null
-              : picking
-              ? () => _finishClip(i)
-              : () => _selectRow(i),
-          child: Row(
+        const SizedBox(width: 6),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Tooltip(
-                message: picking ? _rowName(i) : selectionLabel,
-                child: Semantics(
-                  button: true,
-                  label: picking ? _rowName(i) : selectionLabel,
+              if (active && editableName == doc.layerId(i))
+                _InlineLayerName(
+                  key: ValueKey(doc.layerId(i)),
+                  name: doc.layerName(i),
+                  color: textColor,
+                  onCommit: (name) {
+                    setState(() => editableName = null);
+                    update(doc.renameLayer(i, name));
+                  },
+                )
+              else
+                Row(
+                  children: [
+                    Text(
+                      layerNumber(i + 1),
+                      semanticsLabel: 'Layer ${i + 1} of ${doc.layerCount}',
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: phone ? 18 : 16,
+                        height: 1.15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (!_autoName.hasMatch(doc.layerName(i))) ...[
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          doc.layerName(i),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: secondary, fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              if (picking)
+                Text(
+                  [
+                    if (active) 'Clip source',
+                    if (_clipping == i) 'Clipping',
+                    if (!eligible && _clipping != i) 'Unavailable',
+                    kind,
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: secondary, fontSize: 11),
+                )
+              else
+                Tooltip(
+                  message:
+                      '${expandedLayer == doc.layerId(i) ? 'Collapse' : 'Expand'} settings for ${_rowName(i)}',
                   child: InkWell(
-                    onTap: picking ? null : () => toggleSelection(i),
-                    child: SizedBox(
-                      width: phone ? 64 : 46,
-                      height: phone ? 62 : 48,
-                      child: Center(
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            ClipRRect(
-                              key: _thumbnailKeys.putIfAbsent(
-                                doc.layerId(i),
-                                GlobalKey.new,
-                              ),
-                              borderRadius: BorderRadius.circular(4),
-                              child: LayerArtworkThumbnail(
-                                doc: doc,
-                                index: i,
-                                size: phone ? 52 : layerThumbnailSize,
-                                cache: thumbnails,
-                              ),
-                            ),
-                            if (linkedColor != null)
-                              Positioned(
-                                left: 0,
-                                bottom: 0,
-                                child: Container(
-                                  width: 14,
-                                  height: 14,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: Color(linkedColor),
-                                    border: Border.all(color: Colors.white),
+                    onTap: () => _selectRow(i, expand: true),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 25),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ValueListenableBuilder<LayerBlendMode?>(
+                                valueListenable: blendDraft,
+                                builder: (_, draft, _) => Text(
+                                  '${(active && draft != null ? draft : mode).label} · ',
+                                  style: TextStyle(
+                                    color: active ? marker : secondary,
+                                    fontSize: 12,
                                   ),
                                 ),
                               ),
-                            if (selected &&
-                                (!phone || doc.selectedLayerCount > 1))
-                              Positioned(
-                                right: -3,
-                                bottom: -3,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: marker,
-                                    shape: BoxShape.circle,
+                              if (active)
+                                ValueListenableBuilder<double?>(
+                                  valueListenable: draftOpacity,
+                                  builder: (_, draft, _) => opacityLabel(
+                                    opacityLayer == doc.layerId(i) &&
+                                            draft != null
+                                        ? draft
+                                        : doc.layerOpacity(i),
                                   ),
-                                  child: const TipIcon(
-                                    Icons.check,
-                                    size: 13,
-                                    color: Color(0xff201c1b),
-                                  ),
-                                ),
+                                )
+                              else
+                                opacityLabel(doc.layerOpacity(i)),
+                              TipIcon(
+                                expandedLayer == doc.layerId(i)
+                                    ? Icons.expand_less
+                                    : Icons.expand_more,
+                                size: 17,
+                                color: secondary,
                               ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (active && editableName == doc.layerId(i))
-                      _InlineLayerName(
-                        key: ValueKey(doc.layerId(i)),
-                        name: doc.layerName(i),
-                        color: textColor,
-                        onCommit: (name) {
-                          setState(() => editableName = null);
-                          update(doc.renameLayer(i, name));
-                        },
-                      )
-                    else
-                      Row(
-                        children: [
-                          Text(
-                            layerNumber(i + 1),
-                            semanticsLabel:
-                                'Layer ${i + 1} of ${doc.layerCount}',
-                            style: TextStyle(
-                              color: textColor,
-                              fontSize: phone ? 18 : 16,
-                              height: 1.15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          if (!_autoName.hasMatch(doc.layerName(i))) ...[
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Text(
-                                doc.layerName(i),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: secondary,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    if (picking)
-                      Text(
-                        [
-                          if (active) 'Clip source',
-                          if (_clipping == i) 'Clipping',
-                          if (!eligible && _clipping != i) 'Unavailable',
-                          kind,
-                        ].join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: secondary, fontSize: 11),
-                      )
-                    else
-                      Tooltip(
-                        message:
-                            '${expandedLayer == doc.layerId(i) ? 'Collapse' : 'Expand'} settings for ${_rowName(i)}',
-                        child: InkWell(
-                          onTap: () => _selectRow(i, expand: true),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 25),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    ValueListenableBuilder<LayerBlendMode?>(
-                                      valueListenable: blendDraft,
-                                      builder: (_, draft, _) => Text(
-                                        '${(active && draft != null ? draft : mode).label} · ',
-                                        style: TextStyle(
-                                          color: active ? marker : secondary,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ),
-                                    if (active)
-                                      ValueListenableBuilder<double?>(
-                                        valueListenable: draftOpacity,
-                                        builder: (_, draft, _) => opacityLabel(
-                                          opacityLayer == doc.layerId(i) &&
-                                                  draft != null
-                                              ? draft
-                                              : doc.layerOpacity(i),
-                                        ),
-                                      )
-                                    else
-                                      opacityLabel(doc.layerOpacity(i)),
-                                    TipIcon(
-                                      expandedLayer == doc.layerId(i)
-                                          ? Icons.expand_less
-                                          : Icons.expand_more,
-                                      size: 17,
-                                      color: secondary,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if (picking)
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: TipIcon(
-                    !eligible
-                        ? Icons.block
-                        : active
-                        ? Icons.check_circle
-                        : Icons.radio_button_unchecked,
-                    color: active ? marker : secondary,
-                    size: 20,
-                  ),
-                )
-              else ...[
-                if (svg)
-                  const Tooltip(
-                    message: 'SVG layer',
-                    child: TipIcon(Icons.polyline_outlined, size: 16),
-                  ),
-                if (doc.lettering(i) != null)
-                  const TipIcon(Icons.text_fields, size: 16),
-                if (doc.isUserLocked(i))
-                  TipIcon(Icons.lock_outline, size: 13, color: secondary),
-                if (doc.layerClip(i) != null)
-                  TipIcon(
-                    Icons.subdirectory_arrow_right,
-                    size: 15,
-                    color: secondary,
-                  ),
-                actionIcon(
-                  '${doc.isLayerVisible(i) ? 'Hide' : 'Show'} layer ${i + 1}',
-                  TipIcon(
-                    doc.isLayerVisible(i)
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                  ),
-                  () => update(doc.setLayerVisible(i, !doc.isLayerVisible(i))),
-                  color: doc.isLayerVisible(i) ? textColor : secondary,
-                ),
-                IconButton(
-                  tooltip: 'Options for ${_rowName(i)}',
-                  constraints: const BoxConstraints.tightFor(
-                    width: 48, height: 48,
-                  ),
-                  onPressed: () => _showActions(i),
-                  visualDensity: VisualDensity.standard,
-                  icon: const TipIcon(Icons.more_horiz),
-                ),
-              ],
             ],
           ),
         ),
-      ),
+        if (picking)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: TipIcon(
+              !eligible
+                  ? Icons.block
+                  : active
+                  ? Icons.check_circle
+                  : Icons.radio_button_unchecked,
+              color: active ? marker : secondary,
+              size: 20,
+            ),
+          )
+        else ...[
+          if (svg)
+            const Tooltip(
+              message: 'SVG layer',
+              child: TipIcon(Icons.polyline_outlined, size: 16),
+            ),
+          if (doc.lettering(i) != null)
+            const TipIcon(Icons.text_fields, size: 16),
+          if (doc.isUserLocked(i))
+            TipIcon(Icons.lock_outline, size: 13, color: secondary),
+          if (doc.layerClip(i) != null)
+            TipIcon(Icons.subdirectory_arrow_right, size: 15, color: secondary),
+          _layerEye(
+            index: i,
+            visible: doc.isLayerVisible(i),
+            change: (value) => update(doc.setLayerVisible(i, value)),
+            text: textColor,
+            secondary: secondary,
+          ),
+          IconButton(
+            tooltip: 'Options for ${_rowName(i)}',
+            constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+            onPressed: () => _showActions(i),
+            visualDensity: VisualDensity.standard,
+            icon: const TipIcon(Icons.more_horiz),
+          ),
+        ],
+      ],
     );
   }
 
@@ -2341,49 +2304,43 @@ class _LayerControlsState extends State<_LayerControls>
           const TextStyle(fontSize: 12, color: Color(0xffd5d3d5)),
           prefix: 'Opacity ',
         );
-        Widget buildSlider(BuildContext sliderContext) => Semantics(
+        Widget buildSlider(BuildContext sliderContext) => _layerOpacity(
           label: label,
-          child: Listener(
-            onPointerCancel: (_) => clearOpacity(),
-            child: FineSlider(
-              value: opacity,
-              activeColor: accent,
-              inactiveColor: const Color(0xff49484e),
-              onChangeStart: (_) {
-                opacityLayer = id;
-                _focusControl(sliderContext);
-              },
-              onChanged: (v) {
-                if (opacityLayer != id || !valid()) return;
-                draftOpacity.value = v;
-                _opacityFrame.schedule(() {
-                  final draft = draftOpacity.value;
-                  if (opacityLayer != id || !valid() || draft == null) return;
-                  if (group) {
-                    doc.previewGroupOpacity(index, draft);
-                  } else {
-                    doc.previewLayerAppearance(
-                      index,
-                      draft,
-                      doc.layerBlendMode(index),
-                    );
-                  }
-                  widget.onPreview?.call();
-                });
-              },
-              onChangeEnd: (v) {
-                final target = opacityLayer;
-                clearOpacity();
-                if (target == id && valid()) {
-                  update(
-                    group
-                        ? doc.setGroupAppearance(index, opacity: v)
-                        : doc.setLayerOpacity(index, v),
-                  );
-                }
-              },
-            ),
-          ),
+          opacity: opacity,
+          cancel: clearOpacity,
+          start: (_) {
+            opacityLayer = id;
+            _focusControl(sliderContext);
+          },
+          change: (v) {
+            if (opacityLayer != id || !valid()) return;
+            draftOpacity.value = v;
+            _opacityFrame.schedule(() {
+              final draft = draftOpacity.value;
+              if (opacityLayer != id || !valid() || draft == null) return;
+              if (group) {
+                doc.previewGroupOpacity(index, draft);
+              } else {
+                doc.previewLayerAppearance(
+                  index,
+                  draft,
+                  doc.layerBlendMode(index),
+                );
+              }
+              widget.onPreview?.call();
+            });
+          },
+          finish: (v) {
+            final target = opacityLayer;
+            clearOpacity();
+            if (target == id && valid()) {
+              update(
+                group
+                    ? doc.setGroupAppearance(index, opacity: v)
+                    : doc.setLayerOpacity(index, v),
+              );
+            }
+          },
         );
         final slider = Builder(builder: buildSlider);
         return Padding(

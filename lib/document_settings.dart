@@ -33,6 +33,7 @@ import 'drawing_palette.dart';
 import 'color_tools.dart';
 
 part 'layers_panel.dart';
+part 'layer_rows.dart';
 
 Future<void> showDocumentSettings(
   BuildContext context,

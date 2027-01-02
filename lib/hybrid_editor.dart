@@ -37,7 +37,10 @@ import 'gesture_options.dart';
 import 'world/world_book.dart';
 import 'world/world_pad.dart';
 
+import 'document_settings.dart' show PlaneLayerRow;
+
 part 'hybrid_views.dart';
+part 'hybrid_layers.dart';
 
 enum _Tool {
   pen('Round pen', Icons.edit_outlined, 4, WorldGrade.scalable),
@@ -95,7 +98,48 @@ class _HybridEditorState extends State<HybridEditor>
 
   final _zoomPercent = ValueNotifier(100);
   final _widths = {for (final t in _Tool.values) t: t.width};
-  _Tool _tool = _Tool.pen;
+  _Tool _current = _Tool.pen;
+  _Tool _lastPaths = _Tool.pen, _lastPaint = _Tool.wash;
+  _Tool get _tool => _current;
+  set _tool(_Tool value) {
+    _current = value;
+    if (_plane == WorldPlane.paths) {
+      _lastPaths = value;
+    } else {
+      _lastPaint = value;
+    }
+  }
+
+  WorldPlane get _plane => _tool.grade == WorldGrade.scalable
+      ? WorldPlane.paths
+      : WorldPlane.pigment;
+  final _planePreview = ValueNotifier<WorldLayers?>(null);
+
+  void _layers(BuildContext anchor) => _run((book, pad) async {
+    try {
+      final result = await showEditorPanel<(WorldPlane, WorldLayers)>(
+        context,
+        anchor: anchor,
+        size: const Size(374, 356),
+        builder: (_) => _PlanePanel(book.layers, _plane, pad, (draft) {
+          if (mounted) _planePreview.value = draft;
+        }),
+      );
+      if (!mounted || result == null) return;
+      if (result.$2 != book.layers) await book.setLayers(result.$2);
+      if (mounted)
+        setState(() {
+          _tool = result.$1 == WorldPlane.paths
+              ? _lastPaths
+              : _lastPaint == _Tool.stamp && _stamp == null
+              ? _Tool.wash
+              : _lastPaint;
+        });
+    } finally {
+      if (mounted) _planePreview.value = null;
+    }
+  });
+
   LibraryBrush? _stamp;
   AdaptiveTips? _library;
   late LibraryBrush _nativeWash = paintPresets().firstWhere(
@@ -232,6 +276,7 @@ class _HybridEditorState extends State<HybridEditor>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _saveLater?.cancel();
+    _planePreview.dispose();
     _zoomPercent.dispose();
     _tipValue.dispose();
     final book = _book;
@@ -295,7 +340,14 @@ class _HybridEditorState extends State<HybridEditor>
               _screenTools.add(tool);
           }
         }
-        if (_hasLibrary && data['tool'] == _Tool.stamp.name) {
+        if (data['lastPaths'] == _Tool.rectangle.name &&
+            _plane == WorldPlane.pigment) {
+          _lastPaths = _Tool.rectangle;
+        }
+        if (_hasLibrary &&
+            (data['tool'] == _Tool.stamp.name ||
+                (_plane == WorldPlane.paths &&
+                    data['lastPaint'] == _Tool.stamp.name))) {
           _library = await AdaptiveTips.load(widget.brushDirectory!);
           final tip = _library?.byId(data['activeTip']);
           if (tip != null) {
@@ -304,8 +356,9 @@ class _HybridEditorState extends State<HybridEditor>
                 when opacity >= 0.05 && opacity <= 1) {
               _stamp!.opacity = opacity.toDouble();
             }
-            _tool = _Tool.stamp;
-          } else {
+            _lastPaint = _Tool.stamp;
+            if (data['tool'] == _Tool.stamp.name) _tool = _Tool.stamp;
+          } else if (data['tool'] == _Tool.stamp.name) {
             warning ??= 'The last tip is unavailable. Round pen selected.';
           }
         }
@@ -373,8 +426,11 @@ class _HybridEditorState extends State<HybridEditor>
       for (final tool in _screenTools) 'screen-${tool.name}': true,
       'color': _ink,
       'tool': _tool.name,
-      if (_tool == _Tool.stamp) 'activeTip': _stamp!.id,
-      if (_tool == _Tool.stamp) 'stampOpacity': _stamp!.opacity,
+      'lastPaths': _lastPaths.name,
+      'lastPaint': _lastPaint.name,
+      if (_lastPaint == _Tool.stamp && _stamp != null) 'activeTip': _stamp!.id,
+      if (_lastPaint == _Tool.stamp && _stamp != null)
+        'stampOpacity': _stamp!.opacity,
       for (final e in _widths.entries) e.key.name: e.value,
     });
     return _viewSave = _viewSave
@@ -396,7 +452,8 @@ class _HybridEditorState extends State<HybridEditor>
       final cover = _file('cover.png');
       final png = await _surface.currentState?.thumbnail(fitBounds: true);
       if (png == null) {
-        if (_book?.length == 0 && await cover.exists()) await cover.delete();
+        if (_book?.contentBounds == null && await cover.exists())
+          await cover.delete();
         return;
       }
       final temp = _file('cover.tmp');
@@ -482,7 +539,7 @@ class _HybridEditorState extends State<HybridEditor>
 
   void _info() {
     final wash = widget.adaptive
-        ? 'Adaptive · Tap the brush to pick compatible tips from the Tip Library. Import and edit tips in Pixel. Watercolor and stamps share pigment at working resolution. Zooming in and large exports enlarge those samples.'
+        ? 'Adaptive · Tap the brush to pick compatible tips from the Tip Library. Use Manage library to organize or import tips. Watercolor and stamps share pigment at working resolution. Zooming in and large exports enlarge those samples.'
         : 'Hybrid · Watercolor Wash mixes with other washes at one pigment sample per canvas unit. A larger export can preserve the pigment or recompute it with a different result.';
     showDialog<void>(
       context: context,
@@ -493,6 +550,7 @@ class _HybridEditorState extends State<HybridEditor>
             'Pinch to pan and zoom. With a mouse, scroll to zoom and drag with the right button to pan.\n\n'
             'Scalable · Round pen and rectangles redraw at export size. They always sit above the pigment.\n\n'
             '$wash\n\n'
+            'Layers · Paths stay above pigment. Apply saves names, visibility and opacity on this page. Layer undo is available while editing the panel. Older versions show both layers at full opacity.\n\n'
             'Other paint tips are available in regular drawings. Completed strokes save locally. Export captures the visible canvas only.',
           ),
         ),
@@ -512,8 +570,9 @@ class _HybridEditorState extends State<HybridEditor>
       title: widget.title,
       exit: _exit,
       zoomPercent: _zoomPercent,
-      layerName: '',
-      layerControl: IconButton(
+      layerName: book.layers[_plane].name,
+      openLayers: _layers,
+      layerAccessory: IconButton(
         tooltip: book.length == 0 ? 'Reset view' : 'Fit artwork',
         onPressed: () => _surface.currentState?.resetView(),
         icon: const TipIcon(Icons.center_focus_strong),
@@ -591,6 +650,7 @@ class _HybridEditorState extends State<HybridEditor>
               _library = library;
               if (_stamp != null && library.byId(_stamp!.id) == null) {
                 _stamp = null;
+                _lastPaint = _Tool.wash;
                 if (_tool == _Tool.stamp) _tool = _Tool.pen;
               }
             });
@@ -1074,6 +1134,10 @@ class _HybridEditorState extends State<HybridEditor>
                     // use the full window. Only controls need insets.
                     WorldPad(
                       key: _surface,
+                      layerPreview: _planePreview,
+                      onHiddenLayer: () => _notice(
+                        'This layer is hidden or at 0% opacity. Open Layers to show it.',
+                      ),
                       onFirstView: () {
                         if (_loading && mounted)
                           setState(() => _loading = false);

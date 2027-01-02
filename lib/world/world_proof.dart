@@ -136,6 +136,7 @@ extension WorldProof on WorldBook {
         progress?.remixed++;
       }
       guard();
+      printBook._layers = layers;
       return printBook;
     } catch (_) {
       await printBook.close();

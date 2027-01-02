@@ -56,10 +56,14 @@ class WorldPad extends StatefulWidget {
     this.initialZoom = 1,
     this.onEvent,
     this.onError,
+    this.layerPreview,
+    this.onHiddenLayer,
   }) : assert(!wash || !rectangle),
        assert(width > 0 && width < double.infinity),
        assert(initialZoom > 0 && initialZoom < double.infinity);
 
+  final ValueNotifier<WorldLayers?>? layerPreview;
+  final VoidCallback? onHiddenLayer;
   final WorldBook book;
   final bool wash, rectangle, screenWidth;
   final LibraryBrush? brush;
@@ -169,7 +173,10 @@ class WorldPadState extends State<WorldPad> {
     return renderCover(book, fitBounds: fitBounds);
   }
 
-  static Future<Uint8List?> renderCover(WorldBook book, {bool fitBounds = false}) async {
+  static Future<Uint8List?> renderCover(
+    WorldBook book, {
+    bool fitBounds = false,
+  }) async {
     final bounds = book.contentBounds;
     if (bounds == null) return null;
     final area = Rect.fromCenter(
@@ -186,8 +193,10 @@ class WorldPadState extends State<WorldPad> {
     final picture = recorder.endRecording();
     art.dispose();
     try {
-      final image = await picture.toImage((area.width * scale).ceil().clamp(1,240),
-          (area.height * scale).ceil().clamp(1,240));
+      final image = await picture.toImage(
+        (area.width * scale).ceil().clamp(1, 240),
+        (area.height * scale).ceil().clamp(1, 240),
+      );
       try {
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
         return data?.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
@@ -312,7 +321,9 @@ class WorldPadState extends State<WorldPad> {
           color: c.color,
           seed: c.id,
           pigment: handoff.base,
-          relative: !overscreen && handoff.base.isNotEmpty &&
+          relative:
+              !overscreen &&
+              handoff.base.isNotEmpty &&
               book.hasOtherPitch(w, visibleArea),
           crop: overscreen
               ? WetCrop.inside(
@@ -594,7 +605,9 @@ class WorldPadState extends State<WorldPad> {
       _placed = revision;
       _density = density;
       if (ready > 0) {
-        _visible.addAll(_pending.take(ready).map((c) => c.id));
+        if (widget.onEvent != null) {
+          _visible.addAll(_pending.take(ready).map((c) => c.id));
+        }
         _retire(ready);
       }
       _scene.value++;
@@ -628,7 +641,8 @@ class WorldPadState extends State<WorldPad> {
     }
   }
 
-  bool get canSizeCamera => !pending && _touches.isEmpty && _trackpad == null && _drag == null;
+  bool get canSizeCamera =>
+      !pending && _touches.isEmpty && _trackpad == null && _drag == null;
 
   void sizeCamera(double scale) {
     if (!canSizeCamera) return;
@@ -693,6 +707,14 @@ class WorldPadState extends State<WorldPad> {
         return;
       }
       if (e.buttons != kPrimaryButton) return;
+    }
+    if (widget
+            .book
+            .layers[widget.wash ? WorldPlane.pigment : WorldPlane.paths]
+            .alpha ==
+        0) {
+      widget.onHiddenLayer?.call();
+      return;
     }
     final c = _drawing = _Contact(
       ++_number,
@@ -845,14 +867,6 @@ class WorldPadState extends State<WorldPad> {
     });
   }
 
-  void _drawScene(Canvas canvas, Size size, {bool includeLines = true}) {
-    final frame = Offset.zero & size;
-    canvas.drawRect(frame, Paint()..color = const Color(0xffffffff));
-    if (!includeLines) _drawEdges(canvas, size, false);
-    _drawPlane(canvas, size, _pigment);
-    if (includeLines) _drawPlane(canvas, size, _lines);
-  }
-
   void _drawEdges(Canvas canvas, Size size, bool linework) {
     final map = _edges;
     final image = linework ? map?.paths : map?.wash;
@@ -899,8 +913,71 @@ class WorldPadState extends State<WorldPad> {
       ..restore();
   }
 
+  /// Reuse the retained picture of the viewport, never read back the canvas.
+  Widget layerThumbnail(WorldPlane plane) => ColoredBox(
+    color: const Color(0xffffffff),
+    child: CustomPaint(
+      painter: _Painter(_scene, (canvas, size) {
+        if (!mounted || _size.isEmpty) return;
+        final k = math.min(
+          size.width / _size.width,
+          size.height / _size.height,
+        );
+        canvas
+          ..save()
+          ..translate(
+            (size.width - _size.width * k) / 2,
+            (size.height - _size.height * k) / 2,
+          )
+          ..scale(k);
+        _drawPlane(
+          canvas,
+          _size,
+          plane == WorldPlane.paths ? _lines : _pigment,
+        );
+        canvas.restore();
+      }, widget.book),
+    ),
+  );
+
+  Widget _planes(WorldLayers layers) {
+    Widget plane(
+      double alpha,
+      void Function(Canvas, Size) stored,
+      void Function(Canvas, Size) live,
+    ) => Opacity(
+      opacity: alpha,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          RepaintBoundary(
+            child: CustomPaint(painter: _Painter(_scene, stored, widget.book)),
+          ),
+          RepaintBoundary(
+            child: CustomPaint(painter: _Painter(_ink, live, widget.book)),
+          ),
+        ],
+      ),
+    );
+    return ColoredBox(
+      color: const Color(0xffffffff),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          plane(layers.pigment.alpha, _paintBook, _paintWash),
+          plane(layers.paths.alpha, _paintLines, _paintInk),
+        ],
+      ),
+    );
+  }
+
   void _paintBook(Canvas canvas, Size size) {
-    _drawScene(canvas, size, includeLines: false);
+    _drawEdges(canvas, size, false);
+    _drawPlane(canvas, size, _pigment);
+    _reportVisible();
+  }
+
+  void _reportVisible() {
     for (final id in _visible) {
       widget.onEvent?.call('viewPaint', id);
     }
@@ -910,6 +987,7 @@ class WorldPadState extends State<WorldPad> {
   void _paintLines(Canvas canvas, Size size) {
     _drawEdges(canvas, size, true);
     _drawPlane(canvas, size, _lines);
+    _reportVisible();
   }
 
   void _paintInk(Canvas canvas, Size size) =>
@@ -1028,31 +1106,13 @@ class WorldPadState extends State<WorldPad> {
               if (_refine?.isActive ?? false) _request();
             }
           },
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              RepaintBoundary(
-                child: CustomPaint(
-                  painter: _Painter(_scene, _paintBook, widget.book),
+          child: widget.layerPreview == null
+              ? _planes(widget.book.layers)
+              : ValueListenableBuilder<WorldLayers?>(
+                  valueListenable: widget.layerPreview!,
+                  builder: (_, draft, _) =>
+                      _planes(draft ?? widget.book.layers),
                 ),
-              ),
-              RepaintBoundary(
-                child: CustomPaint(
-                  painter: _Painter(_ink, _paintWash, widget.book),
-                ),
-              ),
-              RepaintBoundary(
-                child: CustomPaint(
-                  painter: _Painter(_scene, _paintLines, widget.book),
-                ),
-              ),
-              RepaintBoundary(
-                child: CustomPaint(
-                  painter: _Painter(_ink, _paintInk, widget.book),
-                ),
-              ),
-            ],
-          ),
         );
       },
     );

@@ -460,6 +460,17 @@ void main() {
     await choose('Drawing');
     await wait(() => page().mode == null, 'drawing');
     await capture('drawing');
+    await t.tap(find.bySemanticsIdentifier('editor-layers'));
+    await t.pumpAndSettle();
+    await capture('pixel-layers');
+    await t.tap(find.byTooltip('Hide layer 2'));
+    await t.pumpAndSettle();
+    expect(second.isLayerVisible(1),isFalse);
+    await t.tap(find.byTooltip('Show layer 2'));
+    await t.pumpAndSettle();
+    expect(second.isLayerVisible(1),isTrue);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
     expect(editorDocument(t), same(second));
     expect(find.byKey(const ValueKey('manage-view')), findsNothing);
     await choose('Comic');
