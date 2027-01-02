@@ -20,7 +20,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals, kDebugMode, kReleaseMode;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
-    show MethodChannel, Clipboard, ClipboardData, HardwareKeyboard, HapticFeedback, KeyUpEvent, KeyRepeatEvent, LogicalKeyboardKey;
+    show MethodChannel, Clipboard, ClipboardData, HapticFeedback, KeyUpEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:flutter/material.dart';
 import 'fine_slider.dart';
 import 'tip_icon.dart';
@@ -120,6 +120,7 @@ import 'progress_recording.dart';
 import 'progress_replay.dart';
 import 'motion_export.dart';
 import 'quick_fit_pinch.dart';
+import 'canvas_navigation.dart';
 import 'layer_thumbnail.dart';
 
 part 'ink_device.dart';
@@ -5395,7 +5396,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   final quickFit = QuickFitPinch();
   int? mousePanPointer;
   Offset mousePanPoint = Offset.zero;
-  ({int pointer, double scale, double angle})? trackpad;
+  final _navigation = CanvasNavigation();
   Offset? anchor;
   Rect? draft;
   final lasso = <Offset>[];
@@ -5871,54 +5872,24 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void _scrollCamera(PointerSignalEvent signal) {
-    if (signal is! PointerScrollEvent || active != null || navigating) return;
-    GestureBinding.instance.pointerSignalResolver.register(signal, (event) {
-      _interruptFit();
-      final keyboard = HardwareKeyboard.instance;
-      final scroll = signal.scrollDelta;
-      final cursor = signal.localPosition;
-      final delta = keyboard.isShiftPressed && scroll.dx == 0
-          ? Offset(scroll.dy, 0)
-          : scroll;
-      if (keyboard.isControlPressed || keyboard.isMetaPressed) {
-        if (delta.dy != 0) {
-          _navigate(cursor, cursor, math.exp(-delta.dy / 400), 0);
-          widget.board?.wheel(widget.returnToBoard!);
-        }
-      } else {
-        _navigate(cursor, cursor - delta, 1, 0);
-      }
-    });
+    if (active != null || navigating) return;
+    _navigation.wheel(signal, _navigate,
+      beforeMove: _interruptFit,
+      afterZoom: () => widget.board?.wheel(widget.returnToBoard!),
+    );
   }
 
   void _trackpadStart(PointerPanZoomStartEvent event) {
     if (active != null || pointers.isNotEmpty) return;
     _interruptFit();
-    trackpad = (pointer: event.pointer, scale: 1, angle: 0);
+    _navigation.begin(event);
   }
 
-  void _trackpadUpdate(PointerPanZoomUpdateEvent event) {
-    final previous = trackpad;
-    if (previous == null || previous.pointer != event.pointer) return;
-    // Pan is a displacement. Transform the two global focal points so
-    // the canvas layout offset is applied only once.
-    final center = event.position + event.pan;
-    _navigate(
-      PointerEvent.transformPosition(event.transform, center - event.panDelta),
-      PointerEvent.transformPosition(event.transform, center),
-      event.scale / previous.scale,
-      event.rotation - previous.angle,
-    );
-    trackpad = (
-      pointer: event.pointer,
-      scale: event.scale,
-      angle: event.rotation,
-    );
-  }
+  void _trackpadUpdate(PointerPanZoomUpdateEvent event) =>
+      _navigation.update(event, _navigate);
 
   void _trackpadEnd(PointerPanZoomEndEvent event) {
-    if (trackpad?.pointer != event.pointer) return;
-    trackpad = null;
+    if (!_navigation.end(event)) return;
     saveOrientation();
     widget.board?.finish(widget.returnToBoard!);
   }
@@ -7241,7 +7212,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     _interruptFit();
-    trackpad = null;
+    _navigation.cancel();
     if (mousePan) {
       if (active == null && pointers.isEmpty) {
         mousePanPointer = e.pointer;

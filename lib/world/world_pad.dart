@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import '../linux_pen.dart' show penAngles;
 import '../app_accents.dart';
 import '../quick_fit_pinch.dart';
+import '../canvas_navigation.dart';
 import '../gesture_options.dart' show TouchChord;
 import '../brush_catalog.dart';
 import '../paint_presets.dart';
@@ -92,9 +93,8 @@ class WorldPadState extends State<WorldPad> {
   final _scene = ValueNotifier<int>(0), _ink = ValueNotifier<int>(0);
   final _fit = QuickFitPinch();
   final _touches = <int, Offset>{};
-  int? _drag, _trackpad;
-  double _trackScale = 1;
-  Offset _trackFocus = Offset.zero;
+  int? _drag;
+  final _navigation = CanvasNavigation();
   late int _number = widget.book.length;
   _Contact? _drawing;
   final _pending = <_Contact>[];
@@ -142,12 +142,13 @@ class WorldPadState extends State<WorldPad> {
     if (!mounted) return;
     _touches.clear();
     _chord.clear();
-    _drag = _trackpad = null;
+    _drag = null;
+    _navigation.cancel();
     _cancelInk();
   }
 
   void resetView() {
-    if (drawing || _touches.isNotEmpty || _trackpad != null || _drag != null)
+    if (drawing || _touches.isNotEmpty || _navigation.active || _drag != null)
       return;
     _fitArtwork();
   }
@@ -241,7 +242,8 @@ class WorldPadState extends State<WorldPad> {
       _visible.clear();
       _touches.clear();
       _chord.clear();
-      _drag = _trackpad = null;
+      _drag = null;
+      _navigation.cancel();
       widget.book.addListener(_changed);
       _changed();
     }
@@ -642,7 +644,7 @@ class WorldPadState extends State<WorldPad> {
   }
 
   bool get canSizeCamera =>
-      !pending && _touches.isEmpty && _trackpad == null && _drag == null;
+      !pending && _touches.isEmpty && !_navigation.active && _drag == null;
 
   void sizeCamera(double scale) {
     if (!canSizeCamera) return;
@@ -668,7 +670,7 @@ class WorldPadState extends State<WorldPad> {
         !_requested &&
         !_rendering &&
         !_warming &&
-        (_touches.length == 2 || _trackpad != null || _drag != null) &&
+        (_touches.length == 2 || _navigation.active || _drag != null) &&
         zoom * _dpr <= _density &&
         (_edges?.covers(visibleArea) ?? false)) {
       _refine?.cancel();
@@ -680,7 +682,7 @@ class WorldPadState extends State<WorldPad> {
 
   final _chord = TouchChord();
   void _down(PointerDownEvent e) {
-    if (_drag != null || _trackpad != null) return;
+    if (_drag != null || _navigation.active) return;
     if (e.kind == PointerDeviceKind.touch) {
       if (_drawing != null && _touches.isEmpty) return; // Palm during pen.
       if (widget.onChord != null) {
@@ -851,20 +853,13 @@ class WorldPadState extends State<WorldPad> {
     _request();
   }
 
+  void _moveCamera(Offset from, Offset to, double scale, double _) {
+    if (mounted) _camera(from, to, scale);
+  }
+
   void _wheel(PointerSignalEvent e) {
-    if (e is! PointerScrollEvent ||
-        _drawing != null ||
-        _touches.isNotEmpty ||
-        _drag != null)
-      return;
-    GestureBinding.instance.pointerSignalResolver.register(e, (_) {
-      if (mounted)
-        _camera(
-          e.localPosition,
-          e.localPosition,
-          math.exp(-e.scrollDelta.dy / 500),
-        );
-    });
+    if (_drawing != null || _touches.isNotEmpty || _drag != null) return;
+    _navigation.wheel(e, _moveCamera, plainWheelZoom: true);
   }
 
   void _drawEdges(Canvas canvas, Size size, bool linework) {
@@ -1084,27 +1079,11 @@ class WorldPadState extends State<WorldPad> {
           onPointerPanZoomStart: (e) {
             if (_drawing != null || _touches.isNotEmpty || _drag != null)
               return;
-            _trackpad = e.pointer;
-            _trackScale = 1;
-            _trackFocus = e.localPosition;
+            _navigation.begin(e);
           },
-          onPointerPanZoomUpdate: (e) {
-            if (_trackpad != e.pointer || e.scale <= 0) return;
-            // localPan itself includes the widget translation. Transform the
-            // absolute focus only once, even inside a positioned surface.
-            final next = PointerEvent.transformPosition(
-              e.transform,
-              e.position + e.pan,
-            );
-            _camera(_trackFocus, next, e.scale / _trackScale);
-            _trackFocus = next;
-            _trackScale = e.scale;
-          },
+          onPointerPanZoomUpdate: (e) => _navigation.update(e, _moveCamera),
           onPointerPanZoomEnd: (e) {
-            if (_trackpad == e.pointer) {
-              _trackpad = null;
-              if (_refine?.isActive ?? false) _request();
-            }
+            if (_navigation.end(e) && (_refine?.isActive ?? false)) _request();
           },
           child: widget.layerPreview == null
               ? _planes(widget.book.layers)

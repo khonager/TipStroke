@@ -547,7 +547,7 @@ class _HybridEditorState extends State<HybridEditor>
         title: Text(widget.adaptive ? 'Adaptive Hybrid' : 'Hybrid canvas'),
         content: SingleChildScrollView(
           child: Text(
-            'Pinch to pan and zoom. With a mouse, scroll to zoom and drag with the right button to pan.\n\n'
+            'Pinch to pan and zoom. With a mouse, scroll to zoom, Shift-scroll to pan sideways, or drag with the right button to pan.\n\n'
             'Scalable · Round pen and rectangles redraw at export size. They always sit above the pigment.\n\n'
             '$wash\n\n'
             'Layers · Paths stay above pigment. Apply saves names, visibility and opacity on this page. Layer undo is available while editing the panel. Older versions show both layers at full opacity.\n\n'

@@ -1,3 +1,4 @@
+import 'camera_sequence.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -441,6 +442,14 @@ void main() {
       expect(t.state<WorldPadState>(pad).zoom, closeTo(2, 1e-6));
       await stroke(50);
       final texture = await pixels();
+      final camera = t.state<WorldPadState>(pad);
+      await checkCameraSequence(t, pad, camera.toWorld, () => camera.zoom, () async {
+        await ready();
+        await shot('camera');
+      });
+      await ready();
+      expect(await pixels(), texture);
+
       Future<void> openLayers() async {
         await t.tap(find.bySemanticsIdentifier('editor-layers'));
         await until(

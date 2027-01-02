@@ -1,3 +1,4 @@
+import 'camera_sequence.dart';
 import 'package:ink_lab/page_browser.dart' show PageDesk;
 
 import 'dart:io';
@@ -459,6 +460,10 @@ void main() {
     await wait(() => find.byType(PrototypeLinks).evaluate().isEmpty, 'back');
     await choose('Drawing');
     await wait(() => page().mode == null, 'drawing');
+    final paperSurface = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Paper');
+    final dynamic camera = t.state(paperSurface);
+    await checkCameraSequence(t, paperSurface, (point) => camera.logical(point) as Offset,
+      () => camera.zoom as double, () => capture('camera'));
     await capture('drawing');
     await t.tap(find.bySemanticsIdentifier('editor-layers'));
     await t.pumpAndSettle();
