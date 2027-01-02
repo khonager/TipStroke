@@ -198,6 +198,7 @@ class _HybridEditorState extends State<HybridEditor>
   bool get _hasLibrary => widget.adaptive && widget.brushDirectory != null;
   var _ink = 0xff25232b;
   Offset _center = Offset.zero;
+  bool _previewOpen = false;
   double _zoom = 1;
   final _screenStamps = <String>{};
   final _screenTools = <_Tool>{};
@@ -602,6 +603,8 @@ class _HybridEditorState extends State<HybridEditor>
             _views();
           } else if (choice == 'export') {
             _export();
+          } else if (choice == 'preview') {
+            setState(() => _previewOpen = !_previewOpen);
           } else if (choice == 'fit') {
             _surface.currentState?.resetView();
           } else if (choice == 'rectangle') {
@@ -616,6 +619,10 @@ class _HybridEditorState extends State<HybridEditor>
           const PopupMenuItem(
             value: 'export',
             child: Text('Export visible canvas'),
+          ),
+          PopupMenuItem(
+            value: 'preview',
+            child: Text(_previewOpen ? 'Hide canvas preview' : 'Canvas preview'),
           ),
           PopupMenuItem(
             value: 'fit',
@@ -1164,6 +1171,13 @@ class _HybridEditorState extends State<HybridEditor>
                           : _ink,
                       onError: _onError,
                     ),
+                    if (_previewOpen && !_loading && _surface.currentState != null)
+                      WorldPreview(
+                        key: ObjectKey(book),
+                        pad: _surface.currentState!,
+                        ink: Color(_ink),
+                        onRemove: () => setState(() => _previewOpen = false),
+                      ),
                     if (_sizing case final sample?) _sizePreview(sample),
                     if (_loading)
                       ColoredBox(

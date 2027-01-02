@@ -19,6 +19,10 @@ import '../sketch.dart' show RevealPoint;
 import 'paint_patch.dart';
 import 'world_book.dart';
 
+import '../canvas_preview.dart' show PreviewWindow;
+
+part 'world_preview.dart';
+
 final _wash = paintPresets().singleWhere((tip) => tip.id == 'paint-wash-v1');
 
 // A cheap guard band for the next pinch. These pixels are derived from
@@ -990,19 +994,19 @@ class WorldPadState extends State<WorldPad> {
   void _paintWash(Canvas canvas, Size size) =>
       _contacts(canvas, size, wet: true);
 
-  void _contacts(Canvas canvas, Size size, {required bool wet}) {
+  void _contacts(Canvas canvas, Size size, {required bool wet, bool report = true}) {
     canvas
       ..save()
       ..clipRect(Offset.zero & size);
     for (final c in _pending) {
-      if (c.wash == wet) _guide(canvas, c);
+      if (c.wash == wet) _guide(canvas, c, report);
     }
     final active = _drawing;
-    if (active != null && active.wash == wet) _guide(canvas, active);
+    if (active != null && active.wash == wet) _guide(canvas, active, report);
     canvas.restore();
   }
 
-  void _guide(Canvas canvas, _Contact c) {
+  void _guide(Canvas canvas, _Contact c, bool report) {
     final live = c.live;
     if (live != null) {
       final step = c.window?.pitch ?? 1.0;
@@ -1014,7 +1018,7 @@ class WorldPadState extends State<WorldPad> {
       final painted = live.paintWorld(canvas);
       canvas.restore();
       if (painted) {
-        if (c.lastUpdate != live.updates) {
+        if (report && c.lastUpdate != live.updates) {
           c.lastUpdate = live.updates;
           widget.onEvent?.call('washPaint', c.id);
           if (live.caughtUp(c.samples.length)) {
@@ -1053,7 +1057,7 @@ class WorldPadState extends State<WorldPad> {
       }
     }
     canvas.restore();
-    if (!c.shown) {
+    if (report && !c.shown) {
       c.shown = true;
       widget.onEvent?.call('guidePaint', c.id);
     }

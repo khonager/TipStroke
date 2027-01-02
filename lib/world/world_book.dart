@@ -649,6 +649,10 @@ class WorldBook extends ChangeNotifier {
   Future<Picture> view(Rect area, double pixelsPerUnit) =>
       _scene(this, area, pixelsPerUnit);
 
+  /// Small cancellable whole-art view, independent of the editing camera.
+  Future<Picture> previewPicture(Rect area, double density, void Function() check) =>
+      _scene(this, area, density, cancel: check, overview: adaptive);
+
   /// Fast rejection only. The index contains conservative bounds, so the
   /// actual stored pigment and geometry must still be read before display.
   bool inkOutside(Rect inside, Rect outer) {
