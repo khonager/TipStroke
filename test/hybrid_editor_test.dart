@@ -86,6 +86,12 @@ class _Editor {
   WorldPadState get state => t.state<WorldPadState>(canvas);
   WorldBook get book => pad.book;
   Offset get center => t.getCenter(canvas);
+  Offset get headerGap {
+    final left = t.getRect(find.byTooltip('Export visible canvas')).right;
+    final right = t.getRect(find.bySemanticsIdentifier('editor-layers')).left;
+    expect(right - left, greaterThan(8));
+    return Offset((left + right) / 2, t.getCenter(find.byType(BackButton)).dy);
+  }
 
   Future<void> wait(bool Function() done, {int attempts = 1500}) async {
     for (var i = 0; i < attempts; i++) {
@@ -427,7 +433,7 @@ void main() {
     expect(e.state.pending || e.state.drawing, isFalse);
 
     // Between the two groups at the top, a pen still reaches the artwork.
-    final gap = Offset(124, t.getCenter(find.byType(BackButton)).dy);
+    final gap = e.headerGap;
     await e.draw(gap - e.center, gap - e.center + const Offset(0, 54));
     final a = await t.startGesture(const Offset(125, 12));
     final b = await t.startGesture(const Offset(225, 12));
@@ -541,6 +547,7 @@ void main() {
       await a.up();
       await e.wait(() => !e.state.refreshing);
       final camera = (e.state.zoom, e.state.center);
+      expect(find.byTooltip('Reset view'), findsNothing);
       expect(camera.$1, closeTo(2, 0.01));
       expect(camera.$2, isNot(Offset.zero));
       t.view.physicalSize = const Size(320, 520);
@@ -552,7 +559,18 @@ void main() {
       expect((e.state.zoom, e.state.center), camera);
       expect(e.pad.color, 0xffda5030);
       expect(e.pad.width, width);
-      await e.press('Reset view');
+      expect(find.byTooltip('Reset view'), findsNothing);
+      expect(find.byIcon(Icons.center_focus_strong), findsNothing);
+      expect(find.bySemanticsIdentifier('editor-layers').hitTestable(), findsOneWidget);
+      final left = await t.startGesture(e.center - const Offset(90, 0));
+      final right = await t.startGesture(e.center + const Offset(90, 0));
+      await left.moveTo(e.center - const Offset(20, 0),
+          timeStamp: const Duration(milliseconds: 50));
+      await right.moveTo(e.center + const Offset(20, 0),
+          timeStamp: const Duration(milliseconds: 75));
+      await right.up(timeStamp: const Duration(milliseconds: 90));
+      await left.up(timeStamp: const Duration(milliseconds: 96));
+      await e.wait(() => !e.state.refreshing);
       expect(e.state.center, Offset.zero);
       expect(e.state.zoom, 1);
       expect(e.book.length, 0);
@@ -726,14 +744,7 @@ void main() {
           expect(e.state.visibleArea.size, const Size(360, 650));
           // Behind Export at the top and inside the bottom toolbar's row.
           // The pen starts outside each island and travels under the control.
-          final leftEdge = t
-              .getRect(find.byTooltip('Export visible canvas'))
-              .right;
-          final rightEdge = t
-              .getRect(find.bySemanticsIdentifier('editor-layers'))
-              .left;
-          expect(rightEdge - leftEdge, greaterThan(8));
-          final gap = (leftEdge + rightEdge) / 2 - e.center.dx;
+          final gap = e.headerGap.dx - e.center.dx;
           await e.draw(Offset(gap, -300), const Offset(-145, -300));
           await e.draw(const Offset(-110, 322), const Offset(-110, 265));
           await e.draw(const Offset(-40, -30), const Offset(40, -30));

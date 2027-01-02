@@ -547,7 +547,7 @@ class _HybridEditorState extends State<HybridEditor>
         title: Text(widget.adaptive ? 'Adaptive Hybrid' : 'Hybrid canvas'),
         content: SingleChildScrollView(
           child: Text(
-            'Pinch to pan and zoom. With a mouse, scroll to zoom, Shift-scroll to pan sideways, or drag with the right button to pan.\n\n'
+            'Pinch to pan and zoom. Pinch inward quickly to fit. With a mouse, scroll to zoom, Shift-scroll to pan sideways, or drag with the right button to pan.\n\n'
             'Scalable · Round pen and rectangles redraw at export size. They always sit above the pigment.\n\n'
             '$wash\n\n'
             'Layers · Paths stay above pigment. Apply saves names, visibility and opacity on this page. Layer undo is available while editing the panel. Older versions show both layers at full opacity.\n\n'
@@ -572,11 +572,6 @@ class _HybridEditorState extends State<HybridEditor>
       zoomPercent: _zoomPercent,
       layerName: book.layers[_plane].name,
       openLayers: _layers,
-      layerAccessory: IconButton(
-        tooltip: book.length == 0 ? 'Reset view' : 'Fit artwork',
-        onPressed: () => _surface.currentState?.resetView(),
-        icon: const TipIcon(Icons.center_focus_strong),
-      ),
       exportMenu: (_) => IconButton(
         key: const ValueKey('hybrid-export'),
         tooltip: 'Export visible canvas',
@@ -607,6 +602,8 @@ class _HybridEditorState extends State<HybridEditor>
             _views();
           } else if (choice == 'export') {
             _export();
+          } else if (choice == 'fit') {
+            _surface.currentState?.resetView();
           } else if (choice == 'rectangle') {
             setState(() => _tool = _Tool.rectangle);
           } else {
@@ -619,6 +616,10 @@ class _HybridEditorState extends State<HybridEditor>
           const PopupMenuItem(
             value: 'export',
             child: Text('Export visible canvas'),
+          ),
+          PopupMenuItem(
+            value: 'fit',
+            child: Text(book.length == 0 ? 'Reset view' : 'Fit artwork'),
           ),
           if (_hasLibrary)
             const PopupMenuItem(
